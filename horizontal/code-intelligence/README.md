@@ -6,7 +6,7 @@ Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an interna
 
 ## A typical call
 
-`createCodeIntelligence({ servers, rootPath, findProgram, say })` returns one owner's servers. Nothing starts until the first lookup or check, and `close()` ends every server it started. `say` gives the words a lookup answers with: they are the caller's registered prompts, so this package holds no text written for a model.
+`createCodeIntelligence({ servers, rootPath, findProgram, say, protectedPath })` returns one owner's servers. Nothing starts until the first lookup or check, and `close()` ends every server it started. `say` gives the words a lookup answers with: they are the caller's registered prompts, so this package holds no text written for a model. `protectedPath` is the caller's floor (C-03): credentials, `.git` and installed packages are never opened or shown to a server.
 
 ## Where to read the code
 
@@ -37,6 +37,7 @@ pnpm --filter @molis-ai/molis-work-service-code-intelligence build
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. Direction: it does not depend on the Agent Host, the Prologue SDK, the Host, Modules or plugins ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants: (security invariant [S-code-intelligence](../../docs/system/security-invariants/S-code-intelligence.md))
   - Only real files inside the folder are read: both sides go through `realpath` first, and links that point outside, absolute paths and `..` are refused.
+  - A path the caller protects is refused as written and again by its real location, for a lookup and for a write check.
   - Nothing is downloaded unless the person set `downloads` to `"allow"` and named a registry; a download never runs package scripts and never writes into the project.
   - A server never receives the platform's own `MOLIS_WORK_*` environment.
   - A check that could not run says "not checked" with its reason, never "no errors".

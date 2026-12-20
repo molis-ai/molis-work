@@ -587,3 +587,28 @@ test("X6-13 S-54 a Manifest that subscribes to a workspace change must declare w
   }
   assert.doesNotThrow(() => parse([SETTLED], []), "an addressed host event asks for no permission of its own");
 });
+
+test("P1-10 PluginHostEvents.close() waits for an active onEvent callback to settle after abort", async t => {
+  const { running, queue, asker, ask } = await platform(t);
+  const entered = deferred(), release = deferred();
+  let handlerFinished = false;
+  asker.state.handle = async () => {
+    entered.resolve();
+    await release.promise;
+    handlerFinished = true;
+  };
+  const reviewId = await ask(asker);
+  queue.settle(reviewId, { ok: true });
+  await entered.promise;
+
+  let closeResolved = false;
+  const closing = running.hostEvents.close().then(() => { closeResolved = true; });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(closeResolved, false, "close() must wait until the active host onEvent callback finishes unwinding");
+  assert.equal(handlerFinished, false);
+
+  release.resolve();
+  await closing;
+  assert.equal(closeResolved, true);
+  assert.equal(handlerFinished, true);
+});

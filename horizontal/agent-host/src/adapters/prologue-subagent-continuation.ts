@@ -248,7 +248,8 @@ async function continueSubagentAttempt(
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
   if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-  const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
+  const childCleanup = new AbortController();
+  const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels, undefined, childCleanup.signal) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
@@ -280,9 +281,9 @@ async function continueSubagentAttempt(
   }));
   const continued = await (!child.character && parentAttempt.memory_context
     ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, authority.prepare, undefined, child.session)
-    : resume()).catch(error => { bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
+    : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
-  try { work?.accept(continued.run); } catch (error) { bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
+  try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
   const newRunId = continued.run.ref.id;
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
@@ -334,6 +335,7 @@ async function continueSubagentAttempt(
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
       childController?.abort(); state.actionControllers.delete(newRunId);
+      childCleanup.abort();
     }
     if (event.type === "command-receipt") {
       const events = state.commandEvents.get(newRunId) ?? [];

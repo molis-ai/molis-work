@@ -86,7 +86,7 @@ for (const path of ["question card", "composer", "composer disconnected"] as con
         target: "answer" as const, answer_to: { ...target, pending_revision: question.pending_revision! } };
       t.mock.method(adapter, "control", async (...args: Parameters<typeof control>) => {
         if (args[1].kind !== "answer") return control(...args);
-        if (++attempts === 1) throw new ActionError("agent.answer_invalid", "Question rejected this answer");
+        if (++attempts === 1) throw new ActionError("agent.answer_invalid", "Question rejected this answer", { text_key: "" });
         await control(...args);
         accepted = true;
       });
@@ -98,7 +98,7 @@ for (const path of ["question card", "composer", "composer disconnected"] as con
         await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart: current }, undefined, current), { name: "AbortError" });
       } else {
         await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart() {
-          if (accepted) throw new ActionError("assistant.cancelled", "Page closed after answering");
+          if (accepted) throw new ActionError("assistant.cancelled", "Page closed after answering", { text_key: "" });
         } }), { code: "assistant.pending_request" });
       }
       const receipt = store.requests.read("web-user", send.request_id);
@@ -759,7 +759,7 @@ test("handoff withdraws the old review without execution and a new round needs a
   assert.deepEqual(f.store.get("web-user", next.work_id).handoff!.checks, [], "a withdrawn approval has no dispatched write to check");
   const receipt = f.queue.receipt(old.review_id)!;
   assert.equal(receipt.status, "rejected");
-  assert.ok(receipt.note?.includes("交接"));
+  assert.ok(typeof receipt.note === "string" && receipt.note.includes("交接"));
   assert.equal(receipt.effect_settled, false);
   const archived = await service.read(source);
   assert.equal(archived.work.archived, true);

@@ -477,6 +477,76 @@ test("S-unified-account-provider-callback T01-CALLBACK-02: only live native prov
   assert.equal(contacted, 6, "only the three create/start pairs reached Auth");
 });
 
+test("HR-P1-07: account-callback-http renders completion, failure, and cancellation for frozen ProductCallbackResult", { timeout: 60_000 }, async t => {
+  const transactions = "/api/account/auth/transactions";
+  let transactionId = "", state = "", txStatus = "PENDING", txNextStep = "START_PROVIDER";
+  const account = identity("callback");
+  const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const requestId = randomBytes(16).toString("hex");
+    if (path === "/api/v1/auth/transactions") {
+      transactionId = randomBytes(16).toString("hex");
+      state = JSON.parse(String(init?.body)).state;
+      return Response.json({ requestId, data: { transactionId, status: "PENDING", nextStep: "START_PROVIDER", expiresAt: new Date(Date.now() + 600_000).toISOString() } });
+    }
+    if (path === `/api/v1/auth/transactions/${transactionId}/providers/google/start`) {
+      const browserStartUrl = `${environment(origin).authOrigin}/api/v1/auth/external/google/browser-start?ticket=${randomBytes(32).toString("hex")}`;
+      return Response.json({ requestId, data: { browserStartUrl } });
+    }
+    if (path === `/api/v1/auth/transactions/${transactionId}`) {
+      return Response.json({ requestId, data: { transactionId, status: txStatus, nextStep: txNextStep, expiresAt: new Date(Date.now() + 600_000).toISOString() } });
+    }
+    if (path === `/api/v1/auth/transactions/${transactionId}/complete`) {
+      return Response.json({ requestId, data: { kind: "LOGIN_CODE", code: randomBytes(16).toString("hex"), state, expiresAt: new Date(Date.now() + 600_000).toISOString() } });
+    }
+    if (path === "/api/v1/auth/token") {
+      return Response.json({ requestId, data: account.tokens });
+    }
+    return upstream(account, url);
+  } }));
+
+  async function startGoogle() {
+    txStatus = "PENDING"; txNextStep = "START_PROVIDER";
+    const created = await post(f.origin, transactions, writeHeaders(f.headers), { purpose: "LOGIN", method: "GOOGLE" });
+    assert.equal(created.status, 200);
+    const route = `${transactions}/${(created.body.data as { handle: string }).handle}`;
+    assert.equal((await post(f.origin, route + "/submit", writeHeaders(f.headers), { step: "START_PROVIDER" })).status, 200);
+  }
+  async function hitCallback(result: "VERIFIED" | "FAILED" | "CANCELLED") {
+    const query = new URLSearchParams({ transactionId, state, result });
+    return new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const req = http.request(new URL(`/account/callback?${query}`, f.origin), {
+        method: "GET", agent: false, headers: { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+      }, incoming => {
+        const chunks: Buffer[] = [];
+        incoming.on("data", chunk => chunks.push(Buffer.from(chunk)));
+        incoming.on("error", reject);
+        incoming.on("end", () => resolve({ status: incoming.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  await startGoogle();
+  txStatus = "CANCELLED"; txNextStep = "NONE";
+  const failed = await hitCallback("FAILED");
+  assert.equal(failed.status, 200);
+  assert.match(failed.text, /验证失败/u);
+
+  await startGoogle();
+  txStatus = "CANCELLED"; txNextStep = "NONE";
+  const cancelled = await hitCallback("CANCELLED");
+  assert.equal(cancelled.status, 200);
+  assert.match(cancelled.text, /验证已取消/u);
+
+  await startGoogle();
+  txStatus = "VERIFIED"; txNextStep = "COMPLETE";
+  const verified = await hitCallback("VERIFIED");
+  assert.equal(verified.status, 200);
+  assert.match(verified.text, /验证完成/u);
+});
+
 // WORK-05 / WUA-17: a sensitive handle is bound to the original login epoch, not just to this Home.
 test("S-unified-account-sensitive-operations: sensitive account routes reject injected proofs, foreign entry and handles from an ended login", { timeout: 60_000 }, async t => {
   const account = identity("sensitive"); let created = 0;

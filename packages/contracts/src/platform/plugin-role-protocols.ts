@@ -1,4 +1,3 @@
-import type { JsonSchema } from "./json.js";
 /**
  * Typed role protocols for plugin-to-plugin discovery (Audit #10, PEQ-09).
  * Providers tag their public actions with these input/output types; consumers discover providers through
@@ -137,16 +136,3 @@ export const IMAGE_GENERATION_PROTOCOL: Record<ImageGenerationRole, { readonly i
     output_type: "molis.imagegen.image.output.v1",
   },
 };
-
-// The transferable part of a generation job. Providers may keep additional private job and connection fields.
-const imageId = { type: "string", minLength: 1, maxLength: 256 } as const;
-const imageObject = (properties: Record<string, JsonSchema>): JsonSchema =>
-  ({ type: "object", properties, required: Object.keys(properties) } as const);
-const imageJob = imageObject({ job: imageObject({ id: imageId, connection_id: imageId, status: { type: "string", enum: ["running", "succeeded", "failed", "cancelled", "interrupted"] },
-  images: { type: "array", items: imageObject({ id: imageId }) }, error: { type: "string" } }) });
-export const IMAGE_GENERATION_SCHEMAS = {
-  "services.list": { input: imageObject({}), output: imageObject({ connections: { type: "array", items: imageObject({ id: imageId, available: { type: "boolean" } }) } }) },
-  generate: { input: imageObject({ request_id: { ...imageId, maxLength: 128 }, connection_id: imageId, prompt: { type: "string", minLength: 1 } }), output: imageJob },
-  "generations.get": { input: imageObject({ id: imageId }), output: imageJob },
-  "image.read": { input: imageObject({ id: imageId, image_id: imageId }), output: imageObject({ base64: { type: "string" }, mime_type: { type: "string" } }) },
-} as const;

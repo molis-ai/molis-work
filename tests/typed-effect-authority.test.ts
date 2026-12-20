@@ -155,7 +155,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const sdk = capturedSdk;
     // A promise fits TypeScript's void callback convention; the production tail must reject it at runtime.
     const current = () => {
-      if (!allowed) throw new ActionError("fixture.origin_revoked", "The original authority is gone");
+      if (!allowed) throw new ActionError("fixture.origin_revoked", "The original authority is gone", { text_key: "" });
       if (returnsPromise) return Promise.resolve();
     };
     t.signal.addEventListener("abort", () => release.resolve(), { once: true });

@@ -39,14 +39,35 @@ async function gitDirectory(t: TestContext) {
     },
   };
   const id = gitManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: gitManifest.name };
-  const harness = createIsolatedPluginHarness({ stubs: [{
+  const harness = createIsolatedPluginHarness({
+    ownerActorId: LOCAL_PERSON_ACTOR_ID,
+    defaultCaller: {
+      actor_id: LOCAL_PERSON_ACTOR_ID,
+      project_id: "isolated-test-project",
+      audience: "user",
+      principal: { kind: "human", entry: "workbench" },
+      permissions: [...new Set([...gitManifest.actions!.flatMap(action => action.action.permissions), ...projectDirectoryActions.get.action.permissions])],
+    },
+    stubs: [{
     view: { ...projectDirectoryActions.get, provider: { provider_id: "projects", kind: "system", title: "Projects" }, availability: { available: true } },
-    invoke: () => ({ directories }),
+    invoke: () => ({
+      project_id: "isolated-test-project",
+      directories: directories.map(entry => ({
+        ...entry,
+        canonical_path: root,
+        realpath_verified: true,
+        access: "read_write" as const,
+      })),
+      source_links: [],
+      instructions: { off: false, trusted: true },
+      revision: "1",
+    }),
   }], plugins: [{
     id, actions: gitManifest.actions!.map(action => ({ ...action, provider, availability: { available: true } })),
     invoke: (ref, input, caller) => plugin.actions!.find(handler => handler.capability_id === ref.capability_id)!
       .handle({ ...caller, beforeEffect: async () => assert.fail("A directory read must not write") }, input),
-  }] });
+  }],
+  });
   const actions = { ...harness.boundActions, availability: () => ({ available: true as const }), invokeQuery: unexpected };
   const plugin = await createGitPlugin().start({
     plugin_id: id, provider_id: id, install_id: "git-test", installation_generation: "1", deployment: "local",
@@ -55,7 +76,7 @@ async function gitDirectory(t: TestContext) {
   });
   return { root, git, options, directories, harness,
     list: (limit: number) => harness.boundActions.invoke(gitActions.directoryList, { limit }),
-    state: (page_size: number, cursor?: string | null) => harness.boundActions.invoke(gitActions.state, { page_size, cursor }),
+    state: (page_size: number, cursor?: string | null) => harness.boundActions.invoke(gitActions.state, { page_size, ...(cursor !== undefined ? { cursor } : {}) }),
   };
 }
 

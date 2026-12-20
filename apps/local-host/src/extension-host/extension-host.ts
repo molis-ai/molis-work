@@ -352,7 +352,7 @@ export interface ExtensionHostOptions {
   /** The ExtensionHost process: the confined command and its arguments (`launch.ts`). */
   readonly launch: ExtensionHostLaunch;
   /** The Home owns the listener. Only its network tiers can issue and revoke worker credentials. */
-  readonly forwarder?: Pick<NetworkForwarder, "port" | "issue" | "revoke">;
+  readonly forwarder?: Pick<NetworkForwarder, "port" | "socketPath" | "issue" | "revoke">;
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;
@@ -447,7 +447,9 @@ export class ExtensionHost {
 
   /** Only a fully started worker can be idle. Its definition owns unloading and releasing local access. */
   unloadWhenIdle(instance: string, unload: () => Promise<void>): void {
-    const channel = this.#plugins.get(this.#instances.get(instance)!)!;
+    const worker = this.#instances.get(instance);
+    const channel = worker === undefined ? undefined : this.#plugins.get(worker);
+    if (!channel) return;
     channel.idle = { lastUsed: Date.now(), hasResults: channel.peer.trackCallResults(), unload };
   }
 

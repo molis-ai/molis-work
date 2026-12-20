@@ -21,6 +21,11 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', operati
     output_schema: { type: 'string' } } };
 function futurePlugin(): HostSurfaceRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
+  const entry = {
+    descriptor: { contribution_id: contribution, kind: 'primary-page' as const, label: 'Future', slots: [],
+      surfaces: [{ surface_id: 'workbench', target_slot_id: 'workbench.main', format: 'declarative-html' as const }] },
+    get render(): never { return assert.fail("the registry cannot read a plugin renderer"); },
+  };
   return { manifest: { plugin_uuid: id, name: 'Future',
       publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
@@ -30,9 +35,7 @@ function futurePlugin(): HostSurfaceRegistration {
         search_row: { selector: '[data-future-id]', id_dataset: 'futureId' },
         views: [{ view_id: 'panel', slot: 'stage', title: 'Future', contribution_id: contribution }],
       } },
-    workbench: { order: 0, contributions: [{ descriptor: { contribution_id: contribution, kind: 'primary-page', label: 'Future', slots: [],
-      surfaces: [{ surface_id: 'workbench', target_slot_id: 'workbench.main', format: 'declarative-html' }] },
-      get render(): never { assert.fail("the registry cannot read a plugin renderer"); } }],
+    workbench: { order: 0, contributions: [entry],
       stylesheet: '.future{color:red}', clientFactory: new URL('./fixtures/future-client.mjs', import.meta.url) },
   };
 }

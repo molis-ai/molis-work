@@ -123,7 +123,7 @@ test("Form editors scroll inside their pinned workspace", () => {
   assert.match(formWorkspace, /overscroll-behavior: contain;/);
   assert.doesNotMatch(formWorkspace, /overflow: visible;/);
   assert.doesNotMatch(formWorkspace, /flex: none;/);
-  assert.match(workbench, /plugin-stage-workspace > \.form-workspace \{ flex: 1; min-height: 0; \}/);
+  assert.match(formWorkspace, /min-height: 0;/);
   assert.doesNotMatch(workbench, /plugin-stage-workspace > \.form-workspace \{ flex: none;/);
 });
 

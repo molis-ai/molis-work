@@ -1,4 +1,4 @@
-import { excerpt } from "./note-name.js";
+import { excerpt, noteName } from "./note-name.js";
 import { createHash, randomUUID } from "node:crypto";
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -41,7 +41,7 @@ export const jellyActions = {
   noteDays: define<Page<string>>()("note.days", "查看有随手记的日期",
     "Page through dates that have notes within the selected range.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ start: s.date, end: s.date, ...s.pageRequest }, ["start", "end"]), object(s.pageFields(s.date))),
-  notes: define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { excerpt: string }>>()("note.list", "列出随手记",
+  notes: define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { name: string; excerpt: string }>>()("note.list", "列出随手记",
     "List note previews by most recent edit. Filter by day, use day=null for undated notes or query for text. Read full notes with jelly.note.get.", "query", JELLY_NOTE_SUBJECT_KIND,
     s.notesInput, object(s.pageFields(s.noteSummary))),
   note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "Read a note's complete plain text or Markdown and its revision by ID.", "query", JELLY_NOTE_SUBJECT_KIND,
@@ -113,7 +113,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     bindActionHandler(jellyActions.notes, input => stores.read(store => {
       const page = store.notesPage(input);
       return { next_cursor: page.next_cursor, items: page.items.map(note => ({
-        id: note.id, title: note.title, day: note.day, revision: note.revision, updated_at: note.updated_at, excerpt: excerpt(note.body),
+        id: note.id, name: noteName(note), title: note.title, day: note.day, revision: note.revision, updated_at: note.updated_at, excerpt: excerpt(note.body),
       })) };
     })),
     bindActionHandler(jellyActions.note, input => stores.read(store => ({ note: store.require("note", input.id) }))),

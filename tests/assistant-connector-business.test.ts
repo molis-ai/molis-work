@@ -12,7 +12,7 @@ import { connectorAssistantModel, modelMaterial, takingUpSteps, toolField, until
 
 const SOURCE = "Quarterly inventory: 17 blue notebooks remain.";
 const TITLE = "Inventory from the connected source";
-const SETUP_TITLE = "本会话未完成的服务接入（当前状态）";
+const SETUP_TITLE = "Unfinished connector setups in this session (current state)";
 type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; status: string }> };
 // A separate process serves the actual MCP resource and records every read outside the Assistant.
 const RESOURCE_SERVER = `import {createInterface} from 'node:readline';

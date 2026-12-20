@@ -96,7 +96,7 @@ test("RAC-357-U1 reinstall requires a synchronous cleanup capability, also after
 });
 
 test("RAC-357-U1 reinstall validates grants before cleaning, preserves ActionError and maps an ordinary Host cleanup failure", async t => {
-  for (const failure of [new ActionError("plugin.declaration_invalid", "unsafe owner-files path"), new Error("KV deletion unavailable")])
+  for (const failure of [new ActionError("plugin.declaration_invalid", "unsafe owner-files path", { text_key: "" }), new Error("KV deletion unavailable")])
   await t.test(failure.name + ": " + failure.message, async () => {
     const stored = new MemoryPluginRuntimeRepository();
     let writes = 0, cleanups = 0;
@@ -1044,7 +1044,7 @@ test("a start the runtime committed stays supervised when its caller turned stal
   const { executor, stops } = countingExecutor();
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   // The caller turns stale right after the runtime committed the start (its record reads running).
-  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale"); };
+  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale", { text_key: "" }); };
   let announced = 0;
   supervisor.observeActivation(() => { announced += 1; });
   await assert.rejects(supervisor.start([{ definition: probe("1.0.0"), grants: [] }], { assertCurrent: stale }), { code: "actions.provider_replaced" });
@@ -1098,8 +1098,8 @@ test("P1-14 assertCurrent-only last-waiter revocation preserves the refusal with
   const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
   writes.length = 0;
 
-  const errA = new ActionError("actions.cancelled", "caller A revoked before assertCurrent");
-  const errB = new ActionError("actions.cancelled", "caller B revoked in beforeEffect");
+  const errA = new ActionError("actions.cancelled", "caller A revoked before assertCurrent", { text_key: "" });
+  const errB = new ActionError("actions.cancelled", "caller B revoked in beforeEffect", { text_key: "" });
   let aRevoked = false, pauseB = false, bAssertCalls = 0;
   const bJoining = Promise.withResolvers<void>(), bInBeforeEffect = Promise.withResolvers<void>(), bRelease = Promise.withResolvers<void>();
 
@@ -1177,7 +1177,7 @@ test("P1-14 captureStartControl caches an assertCurrent-only refusal without bef
   await runtime.start(id);
   writes.length = 0;
 
-  const revoked = new ActionError("actions.cancelled", "upgrade caller revoked once");
+  const revoked = new ActionError("actions.cancelled", "upgrade caller revoked once", { text_key: "" });
   let threwOnce = false, callsAfterThrow = 0;
   // One-shot assertCurrent (no beforeEffect): throws once after candidate start and would succeed if called again after stopActivation.
   const assertCurrent = () => {
@@ -1195,4 +1195,97 @@ test("P1-14 captureStartControl caches an assertCurrent-only refusal without bef
   assert.equal(runtime.get(id).state, "installed");
   assert.equal(runtime.get(id).last_error_code, null);
   assert.equal(runtime.contribution(id), null);
+});
+
+test("P0-05: startOnce and recoverOnce stop activation without publishing running or crashed when revoked while executor.start resolves normally", async () => {
+  for (const mode of ["start", "recover"] as const) {
+    const repository = new MemoryPluginRuntimeRepository();
+    const writes: string[] = [];
+    const save = repository.save.bind(repository);
+    repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+    let stops = 0;
+    let armStop = mode === "start";
+    let activeContext: PluginStartContext | undefined;
+    let stopPromise: Promise<unknown> | undefined;
+    const base = probe("1.0.0");
+    const definition: PluginDefinition = { ...base, manifest: { ...base.manifest, permissions: [] } };
+    const executor: PluginExecutor = {
+      async start(def, context) {
+        activeContext = context;
+        const handle = await new NativePluginExecutor().start(def, context);
+        if (armStop && !stopPromise) {
+          // Concurrent user stop revokes authority synchronously while executor.start is about to resolve normally.
+          stopPromise = runtime.stop(id);
+        }
+        return handle;
+      },
+      async stop() { stops += 1; },
+    };
+    const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+    const id = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
+    if (mode === "recover") {
+      await runtime.start(id);
+      await runtime.reportCrash(id, "boom");
+      armStop = true;
+    }
+    stops = 0;
+    writes.length = 0;
+
+    await assert.rejects(
+      mode === "start" ? runtime.start(id) : runtime.recover(id),
+      { code: "plugin.state_invalid" },
+    );
+    await stopPromise;
+    assert.ok(activeContext);
+    assert.equal(stops, 1, `${mode}: started activation must be stopped on revocation`);
+    assert.equal(runtime.contribution(id), null, `${mode}: revoked activation must not publish`);
+    assert.deepEqual(writes.filter(state => state === "running" || state === "crashed"), [], `${mode}: revoked activation must write neither running nor crashed`);
+  }
+});
+
+test("P1-10 upgrade allows shrinking undeclared permissions without grants, rejects omitting declared grants when passed explicitly, and exposes new grants during start", async () => {
+  const repository = new MemoryPluginRuntimeRepository();
+  const withPerms = (summary: string, perms: string[], onStart?: () => void): PluginDefinition => ({
+    manifest: {
+      plugin_uuid: ID,
+      name: "Probe",
+      summary,
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: perms.map(permission => ({ permission, reason: "test" })),
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+    },
+    async start() { onStart?.(); return {}; },
+  });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const supervisor = new PluginSupervisor(runtime);
+  await supervisor.start([{ definition: withPerms("v1", ["alpha:read", "beta:write"]), grants: ["alpha:read", "beta:write"] }]);
+  const id = runtime.list()[0]!.install_id;
+
+  // Implicit upgrade to a smaller permission set drops the removed permission instead of refusing.
+  const shrunk = await supervisor.upgrade(ID, withPerms("v2-shrunk", ["alpha:read"]));
+  assert.equal(shrunk.status, "running");
+  assert.deepEqual(runtime.get(id).grants, ["alpha:read"]);
+
+  // Explicit grants that omit a permission still declared by the manifest remain refused.
+  await runtime.upgrade({ install_id: id, definition: withPerms("v3-both", ["alpha:read", "beta:write"]) });
+  assert.deepEqual(runtime.get(id).grants, ["alpha:read", "beta:write"]);
+  await assert.rejects(
+    runtime.upgrade({ install_id: id, definition: withPerms("v4-still-both", ["alpha:read", "beta:write"]), grants: ["alpha:read"] }),
+    { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.upgrade-permissions" },
+  );
+
+  // Expanding permissions exposes the new grant to supervisor.grantsOf() during candidate start().
+  let grantsDuringStart: readonly string[] | undefined;
+  const expanded = await supervisor.upgrade(
+    ID,
+    withPerms("v5-expanded", ["alpha:read", "beta:write", "gamma:use"], () => {
+      grantsDuringStart = supervisor.grantsOf(ID);
+    }),
+  );
+  assert.equal(expanded.status, "running");
+  assert.deepEqual([...(grantsDuringStart ?? [])].sort(), ["alpha:read", "beta:write", "gamma:use"]);
+  await runtime.stop(id);
 });

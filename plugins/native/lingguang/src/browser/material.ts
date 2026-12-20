@@ -8,7 +8,7 @@ const uiText = globalThis.t;
 
 /** Reading a file or a page into a spark: the progress dialog, the link question and the import. */
 export function installMaterial(page: LingguangPage): void {
-  const { el, s, request, api } = page;
+  const { el, request, api } = page;
   /** Read a file or a page with its progress shown; closing the dialog stops it. The reading, or null when stopped. */
   page.readMaterial = async (path, payload) => {
     const controller = new AbortController();
@@ -24,7 +24,7 @@ export function installMaterial(page: LingguangPage): void {
     } catch (error) { failure = error as Failure; }
     finally { dialog.removeEventListener("close", onClose); if (dialog.open) dialog.close(); }
     if (failure) {
-      if (isAbort(failure)) { page.showNote(uiText.text("lingguang.reading.stopped")); return null; }
+      if (isAbort(failure)) { page.say(uiText.text("lingguang.reading.stopped")); return null; }
       throw failure;
     }
     return result;
@@ -51,7 +51,6 @@ export function installMaterial(page: LingguangPage): void {
       ? uiText.text("lingguang.reading.issues", { issues: listArg(reading.issues) }) : "";
     const body = [reading.text, origin, issues].filter(Boolean).join("\n\n");
     const payload = await request<{ spark: Spark }>("POST", api, { title: reading.title || fallbackTitle, body });
-    s.picks = new Set([payload.spark.id]);
     await page.loadList();
     page.fillEditor(payload.spark);
     page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });

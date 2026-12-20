@@ -10,7 +10,7 @@ import { composerSender, type ComposerSender } from "./composer-send.js";
 import { composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
 import { molisPicture } from "./picture.js";
 import { attached, composerBasics, composerState, itemKey, letGo, type Composer, type Item } from "./composer-state.js";
-import { firstScreen, paint, watchComposerWidth } from "./composer-view.js";
+import { clearRequirement, firstScreen, paint, watchComposerWidth } from "./composer-view.js";
 
 /**
  * The unified input's one program per document (specs/unified-input-voice/implementation-plan.md §3.1–3.5, slice K2), served
@@ -94,6 +94,7 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
   function release() {
     if (c.signal.aborted) return;
     size.disconnect(); drafts.stop(); c.close(); life.abort(); retained.release(); c.queries.end(); files.remove(); c.field.value = "";
+    clearRequirement(c);
     // A hold is this mount's: the next mount starts open and holds again if its page says so.
     c.field.disabled = false;
     if (carried.length) { carried = []; options.onMaterials?.(); }

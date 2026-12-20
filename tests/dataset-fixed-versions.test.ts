@@ -64,7 +64,7 @@ test("Dataset refuses a late save if authority changes while the fixed version i
   const { store, copy, caller, version_uuid } = fixture(t, async uuid => { started.resolve(uuid); return result.promise; });
   let allowed = true;
   const waiting = copy({ ...caller, assert_authority_current() {
-    if (!allowed) throw new ActionError("actions.forbidden", "revoked");
+    if (!allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
   } });
   assert.equal(await started.promise, version_uuid);
   allowed = false;

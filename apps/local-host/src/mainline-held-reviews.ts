@@ -1,4 +1,5 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionCallContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { mainlineErrors, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -8,7 +9,7 @@ import type { ComputerRoundHolder } from "./computer/computer-policy.js";
 import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
 
 function isPerson(caller: ActionCallContext): boolean {
-  return caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.host_plugin && !caller.delegated_by;
+  return isDirectLocalPerson(caller);
 }
 
 function ownerOf(caller: ActionCallContext, provider: ActionProvider) {

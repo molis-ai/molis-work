@@ -709,7 +709,7 @@ test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query 
   const cancelled = new AbortController(), pending = waitFor(first.version, 25_000, cancelled.signal);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(observers.size, 1);
-  cancelled.abort(new ActionError("actions.cancelled", "page closed"));
+  cancelled.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
   await assert.rejects(pending, { code: "actions.cancelled" });
   assert.equal(observers.size, 0, "the cancelled wait let go of the round");
   assert.deepEqual(rows().map(row => [row.ok, row.code, row.message]), [[false, "actions.cancelled", undefined]], "only the cancelled wait left a row, with its code alone");
@@ -861,14 +861,14 @@ test("C-09: the registered MCP save and control give their owner the original ac
       try { await release.promise; await lifetime?.beforeDispatch?.(); lifetime?.assertCurrent?.(); writes++; }
       finally { finished.resolve(); }
     };
-    t.mock.method(library, "save", async (_owner, _input, lifetime) => { await commit(lifetime); return server("s1"); });
-    t.mock.method(library, "control", async (_owner, _id, _action, lifetime) => commit(lifetime));
+    t.mock.method(library, "save", async (...[, , lifetime]: Parameters<typeof library.save>) => { await commit(lifetime); return server("s1"); });
+    t.mock.method(library, "control", async (...[, , , lifetime]: Parameters<typeof library.control>) => commit(lifetime));
     const options = { signal: controller.signal, beforeEffect: async () => {} };
     const pending = method === "control" ? actions.invoke(agent.controlMcp, [LIBRARY, "s1", "remove"], options)
       : actions.invoke(agent.saveMcp, [LIBRARY, { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http", endpoint: "https://example.test/", auth: { kind: "none" } }], options);
     const lifetime = await Promise.race([entered.promise, pending.then(() => assert.fail("action bypassed its owner"))]);
     const refused = assert.rejects(pending, { code: "actions.cancelled" });
-    controller.abort(new ActionError("actions.cancelled", "page closed"));
+    controller.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
     try {
       assert.ok(lifetime?.signal?.aborted, "the owner hears the caller");
       assert.throws(() => lifetime.assertCurrent!(), { code: "actions.cancelled" });
@@ -899,7 +899,7 @@ async function stoppedMidway(gate: { current?: Promise<void> }, call: (signal: A
   gate.current = opened.promise;
   const pending = call(control.signal);
   await new Promise(resolve => setTimeout(resolve, 20));
-  control.abort(new ActionError("actions.cancelled", "page closed"));
+  control.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
   opened.resolve(); gate.current = undefined;
   await assert.rejects(pending, { code: "actions.cancelled" });
 }

@@ -174,6 +174,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     ...(input.compaction ? {
       compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt, connection: parts.compactionConnection,
         ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }),
+        ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
         selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id) }),
       ...(deps.options.beforeCompaction ? { beforeCompaction: deps.options.beforeCompaction } : {}),
     } : {}),
@@ -356,7 +357,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (actionTools) labels.set(input.session_id, actionTools.effects);
     let idleRun: string | undefined;
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
-      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }),
+      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
       [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));

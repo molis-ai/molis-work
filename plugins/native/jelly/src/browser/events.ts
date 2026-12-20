@@ -25,6 +25,8 @@ export interface JellyPage {
   openEntry(id: string): Promise<void>;
   readForm(): void;
   saveEntry(): Promise<void>;
+  /** Closes the entry's form; unless told not to, asks first when something was written in it. */
+  closePanel(ask?: boolean): Promise<void>;
   deleteEntry(entry: JellyOccurrence, scope?: Draft["scope"]): Promise<void>;
   toggleDone(entry: JellyOccurrence): Promise<void>;
   quickAdd(input: HTMLInputElement): Promise<void>;
@@ -51,15 +53,33 @@ export function bindPageEvents(page: JellyPage): void {
     openNote,
     deleteNote,
   } = page;
-  const { draftFor, openEntry, readForm, saveEntry, deleteEntry, toggleDone, quickAdd, saveCategory, deleteCategory } =
+  const { draftFor, openEntry, readForm, saveEntry, closePanel, deleteEntry, toggleDone, quickAdd, saveCategory, deleteCategory } =
     page;
+  const openNew = (day?: string): void => {
+    state.draft = draftFor(null, day);
+    paint();
+  };
+  const closeCategories = (): void => {
+    state.categoriesOpen = false;
+    paint();
+  };
+  // The platform's own way out of a dialog (a back gesture, for one) is the same as pressing Escape.
+  for (const [selector, close] of [["[data-jelly-panel]", () => run(() => closePanel())], ["[data-jelly-categories]", closeCategories]] as const)
+    view.querySelector(selector)?.addEventListener("cancel", (event) => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      close();
+    });
   view.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     if (state.notice) {
       state.notice = null;
-      view.querySelector("[data-jelly-notice]")?.remove();
+      paint();
     }
     const at = <T extends HTMLElement = HTMLElement>(selector: string) => target.closest<T>(selector);
+    // Beside a side sheet, not in it.
+    if (target === at("dialog[data-jelly-panel]")) return run(() => closePanel());
+    if (target === at("dialog[data-jelly-categories]")) return closeCategories();
     const tab = at("[data-jelly-tab]");
     if (tab) {
       const next = tab.dataset.jellyTab as JellyState["tab"];
@@ -117,7 +137,6 @@ export function bindPageEvents(page: JellyPage): void {
         readForm();
         await openEntry(id);
         paint();
-        view.querySelector<HTMLInputElement>("[data-jelly-panel] input[name=title]")?.focus();
       });
       return;
     }
@@ -196,14 +215,9 @@ export function bindPageEvents(page: JellyPage): void {
           state.selected = today;
         }),
       );
-    else if (act === "new") {
-      state.draft = draftFor(null);
-      paint();
-      view.querySelector<HTMLInputElement>("[data-jelly-panel] input[name=title]")?.focus();
-    } else if (act === "close") {
-      state.draft = null;
-      paint();
-    } else if (act === "save-item") run(saveEntry);
+    else if (act === "new") openNew();
+    else if (act === "close") run(() => closePanel());
+    else if (act === "cancel") run(() => closePanel(false));
     else if (act === "delete-item" && state.draft?.occurrence) {
       readForm();
       const entry = state.draft.occurrence,
@@ -212,6 +226,7 @@ export function bindPageEvents(page: JellyPage): void {
     } else if (act === "complete-item" && state.draft?.occurrence) {
       const entry = state.draft.occurrence;
       state.draft = null;
+      paint();
       run(() => toggleDone(entry));
     } else if (act === "reload-item") {
       const id = state.draft?.occurrence?.id;
@@ -226,10 +241,8 @@ export function bindPageEvents(page: JellyPage): void {
     } else if (act === "categories") {
       state.categoriesOpen = true;
       paint();
-    } else if (act === "close-categories") {
-      state.categoriesOpen = false;
-      paint();
-    } else if (act === "more-notes") run(async () => { await loadNotes(true); paint(); });
+    } else if (act === "close-categories") closeCategories();
+    else if (act === "more-notes") run(async () => { await loadNotes(true); paint(); });
     else if (act === "new-note")
       run(async () => {
         await saveNote(state.note);
@@ -273,6 +286,13 @@ export function bindPageEvents(page: JellyPage): void {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement;
     if (target.closest("[data-jelly-form]")) {
       readForm();
+      if (state.draft?.error) {
+        state.draft.error = null;
+        state.draft.invalid = undefined;
+        const line = view.querySelector<HTMLElement>(".jelly-form-error");
+        if (line) line.hidden = true;
+        target.removeAttribute("aria-invalid");
+      }
       return;
     }
     if (target.matches("[data-jelly-search]")) {
@@ -311,7 +331,6 @@ export function bindPageEvents(page: JellyPage): void {
     } else if (target.matches("[data-jelly-note-day]")) {
       state.note.day = target.value || null;
       queueSave(state.note);
-      paint();
     } else if (target.matches("[data-jelly-category-name]")) {
       const name = target.value.trim();
       if (name) run(() => saveCategory(target.dataset.jellyCategoryName!, { name }));
@@ -319,6 +338,8 @@ export function bindPageEvents(page: JellyPage): void {
   });
   view.addEventListener("submit", (event) => {
     const form = event.target as HTMLFormElement;
+    // The question about leaving a form is a dialog's own form: the platform answers it.
+    if (form.matches("[data-jelly-confirm] form")) return;
     event.preventDefault();
     if (form.matches("[data-jelly-category-new]")) {
       const input = form.elements.namedItem("name") as HTMLInputElement,
@@ -330,20 +351,36 @@ export function bindPageEvents(page: JellyPage): void {
             color:
               TONE_COLORS[(["blue", "green", "amber", "purple", "teal", "red"] as const)[state.categories.length % 6]!],
           });
+          if (input.value.trim() === name) input.value = "";
           await refresh();
-          view.querySelector<HTMLInputElement>("[data-jelly-category-new] input")?.focus();
+          input.focus();
         });
     } else if (form.matches("[data-jelly-form]")) run(saveEntry);
   });
   view.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement;
-    if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && target.matches("[data-jelly-quick]")) {
+    const day = target.matches("[role=gridcell][data-jelly-day]") ? target.dataset.jellyDay! : null;
+    const days = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[event.key];
+    if (day && days && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      run(async () => {
+        await show(() => {
+          state.selected = addLocalDays(day, days);
+          const { start, end } = period(state);
+          if (state.selected < start || state.selected > end) state.anchor = state.selected;
+        });
+        view.querySelector<HTMLElement>(`[role=gridcell][data-jelly-day="${state.selected}"]`)?.focus();
+      });
+    } else if (day && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openNew(day);
+    } else if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && target.matches("[data-jelly-quick]")) {
       event.preventDefault();
       run(() => quickAdd(target as HTMLInputElement));
-    } else if (event.key === "Escape" && (state.draft || state.categoriesOpen)) {
-      state.draft = null;
-      state.categoriesOpen = false;
-      paint();
+    } else if (event.key === "Escape" && !event.isComposing && (state.draft || state.categoriesOpen) && !target.closest("[data-jelly-confirm]")) {
+      event.preventDefault();
+      if (state.draft) run(() => closePanel());
+      else closeCategories();
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
       run(async () => {

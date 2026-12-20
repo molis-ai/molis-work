@@ -9,13 +9,13 @@ import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { functionsActions, ruleFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleCriteria, TypeSafeProvider, TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentRuleRecord, TypeSafeProvider, TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke"] };
-const criteria: Record<JudgmentRulePrimitive, JudgmentRuleCriteria> = {
+const criteria = {
   choice: [{ key: "yes", description: "符合条件" }, { key: "no", description: "不符合" }],
   noul: { true_description: "符合", false_description: "不符合" }, score: ["低", "高"],
 };

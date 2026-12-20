@@ -5,9 +5,56 @@
  */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+const branchesOf = (schema: Record<string, unknown>, key: "anyOf" | "oneOf" | "allOf"): Record<string, unknown>[] | undefined => {
+  const value = schema[key];
+  return Array.isArray(value) && value.length > 0 && value.every(isRecord) ? value : undefined;
+};
+
+const unionBranches = (schema: Record<string, unknown>): Record<string, unknown>[] | undefined =>
+  branchesOf(schema, "anyOf") ?? branchesOf(schema, "oneOf");
+
+function withCombinatorBase(base: Record<string, unknown>, branch: Record<string, unknown>, keys: readonly ("anyOf" | "oneOf" | "allOf")[]): Record<string, unknown> {
+  const rest = { ...base };
+  for (const key of keys) delete rest[key];
+  return { ...rest, ...branch };
+}
+
 // A reader accepts every protocol argument and guarantees the common result fields. Owners may describe more fields or annotations.
 function schemaFits(actual: unknown, expected: Record<string, unknown>, input: boolean): boolean {
   if (!isRecord(actual)) return false;
+  const expUnion = unionBranches(expected);
+  const actUnion = unionBranches(actual);
+  if (expUnion) {
+    if (input) {
+      if (!expUnion.every(branch => schemaFits(actual, withCombinatorBase(expected, branch, ["anyOf", "oneOf"]), true))) return false;
+    } else if (actUnion) {
+      if (!actUnion.every(actualBranch => {
+        const mergedActual = withCombinatorBase(actual, actualBranch, ["anyOf", "oneOf"]);
+        return expUnion.some(expectedBranch => schemaFits(mergedActual, withCombinatorBase(expected, expectedBranch, ["anyOf", "oneOf"]), false));
+      })) return false;
+    } else if (!expUnion.some(branch => schemaFits(actual, withCombinatorBase(expected, branch, ["anyOf", "oneOf"]), false))) {
+      return false;
+    }
+  } else if (actUnion) {
+    const merged = actUnion.map(branch => withCombinatorBase(actual, branch, ["anyOf", "oneOf"]));
+    return input ? merged.some(branch => schemaFits(branch, expected, true)) : merged.every(branch => schemaFits(branch, expected, false));
+  }
+  const expAll = branchesOf(expected, "allOf");
+  const actAll = branchesOf(actual, "allOf");
+  if (expAll) {
+    if (!input) {
+      if (!expAll.every(branch => schemaFits(actual, withCombinatorBase(expected, branch, ["allOf"]), false))) return false;
+    } else if (actAll) {
+      const mergedActual = actAll.map(branch => withCombinatorBase(actual, branch, ["allOf"]));
+      const mergedExpected = expAll.map(branch => withCombinatorBase(expected, branch, ["allOf"]));
+      if (!mergedActual.every(actualBranch => mergedExpected.some(expectedBranch => schemaFits(actualBranch, expectedBranch, true)))) return false;
+    } else if (!expAll.some(branch => schemaFits(actual, withCombinatorBase(expected, branch, ["allOf"]), true))) {
+      return false;
+    }
+  } else if (actAll) {
+    const merged = actAll.map(branch => withCombinatorBase(actual, branch, ["allOf"]));
+    return input ? merged.every(branch => schemaFits(branch, expected, true)) : merged.some(branch => schemaFits(branch, expected, false));
+  }
   // Every input accepted by the protocol must fit the owner. For results, the inclusion runs the other way.
   const [offered, accepted] = input ? [expected, actual] : [actual, expected];
   for (const key of ["maxLength", "maximum", "maxItems", "maxProperties"]) {

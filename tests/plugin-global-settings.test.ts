@@ -147,7 +147,7 @@ async function runtimeSettingsServer(t: TestContext, ready: () => Promise<void>)
 }
 
 for (const [name, ready] of [
-  ["rejects", async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); }],
+  ["rejects", async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable", { text_key: "" }); }],
   ["never settles", () => new Promise<void>(() => {})],
 ] as const) {
   test(`FIX-4 Shelf's real data page returns without calling a runtime provider that ${name}`, { timeout: 20_000 }, async t => {
@@ -193,7 +193,7 @@ async function assertSettingsFailure(t: TestContext, get: () => Promise<Response
 }
 
 test("FIX-4 runtime failure on a dependent page remains a visible HTTP action error", { timeout: 20_000 }, async t => {
-  const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); });
+  const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable", { text_key: "" }); });
   await assertSettingsFailure(t, () => fixture.get(builtinPluginUuid("coding")), "runtime directory unavailable");
   assert.equal(fixture.readyQuery.mock.callCount(), 1);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
@@ -202,7 +202,7 @@ test("FIX-4 runtime failure on a dependent page remains a visible HTTP action er
 test("FIX-4 a settings data action's own failure is still visible without a runtime dependency", { timeout: 20_000 }, async t => {
   const fixture = await runtimeSettingsServer(t, async () => { throw new Error("unrequested runtime provider"); });
   const client = fixture.host.homeActionClient();
-  t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable"); });
+  t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable", { text_key: "" }); });
   t.mock.method(fixture.host, "homeActionClient", () => client);
   await assertSettingsFailure(t, () => fixture.get(SHELF_PLUGIN_ID), "settings data unavailable");
   assert.equal(fixture.readyQuery.mock.callCount(), 0);
@@ -1226,4 +1226,49 @@ test("P2-13: settings plugin-entries refusal (L549) and ambiguous settings slug 
     assert.equal(ambiguousBody.text_key, "common.error.same-name-choice", `${locale}: L605 carries shared text_key`);
     assert.equal(ambiguousBody.error, messages["common.error.same-name-choice"], `${locale}: L605 localized from dictionary`);
   }
+});
+
+// RB-P1-06: a projects store that cannot be read refuses a plugin settings write as it is, never as an empty list that reads as
+// "plugin settings changed" (409 `actions.provider_changed`).
+test("RB-P1-06 a plugin settings write keeps the projects store's own refusal", async () => {
+  installHostUiText();
+  const refusal = new ActionError("storage.owner.busy", "Projects store busy", { kind: "unavailable", text_key: "common.error.storage-busy" });
+  const req = new IncomingMessage(new Socket());
+  req.method = "POST";
+  req.url = "/api/settings/plugin-entries/write";
+  req.headers = { host: "127.0.0.1", "content-type": "application/json" };
+  req.push(JSON.stringify({ plugin_id: "5e08d574-ba8b-4fc7-9650-27eda74735c5", scope: "home", key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }));
+  req.push(null);
+  const chunks: Buffer[] = [];
+  let status = 0;
+  const res = new ServerResponse(req);
+  res.writeHead = ((code: number) => { status = code; return res; }) as ServerResponse["writeHead"];
+  res.end = ((chunk?: string | Buffer) => {
+    if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    res.emit("finish");
+    return res;
+  }) as ServerResponse["end"];
+  let reads = 0;
+  const handled = await handlePluginSettingsPage({
+    request: req,
+    response: res,
+    url: new URL("http://127.0.0.1/api/settings/plugin-entries/write"),
+    serverOptions: { homeDirectory: "/molis-work-test-home-unused" },
+    webService: {} as never,
+    controlToken: "synthetic-control-token",
+    localHost: {} as never,
+    composition: { PAGE_CSP: "", projectSettings: { settingsProjects: async () => { reads++; throw refusal; } }, workbenchRenderer: { renderMolisWorkSettings: () => "" } } as never,
+    agentRuntimes: async () => [],
+    projects: [],
+    projectCount: 0,
+    runtimeIntegrations: {} as never,
+    deletionPorts: {} as never,
+  });
+  assert.equal(handled, true);
+  assert.equal(reads, 1);
+  assert.equal(status, 503, "the store's own status, not 409");
+  const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { code?: string; text_key?: string };
+  assert.equal(body.code, "storage.owner.busy");
+  assert.notEqual(body.code, "actions.provider_changed");
+  assert.equal(body.text_key, "common.error.storage-busy");
 });

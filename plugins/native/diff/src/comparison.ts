@@ -32,6 +32,14 @@ export type { DiffFileEntry, DiffMode, DiffPhase, DiffSide } from "@molis-ai/mol
 /** Which interchangeable set of inputs is selected. */
 export type DiffInputGroup = "snapshots" | "change-set" | "git-change-set";
 
+/** One of the three kinds of input and whether there is something in it to compare: which of its ports hold a fixed version, and since when. */
+export interface DiffSource {
+  readonly group: DiffInputGroup;
+  readonly ready: boolean;
+  readonly pinned: readonly string[];
+  readonly pinned_at?: string;
+}
+
 /**
  * Null `group` when the user has not chosen a group yet.
  *

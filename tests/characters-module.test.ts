@@ -39,8 +39,8 @@ test("personal Characters survive reopening, isolate actors and do not expose mu
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "characters.not_found");
     assert.equal(error.text_key, "workbench.characters.error.not-found");
-    assert.equal(error.kind, "invalid");
-    assert.equal(actionHttpStatus(error), 400);
+    assert.equal(error.kind, "not_found");
+    assert.equal(actionHttpStatus(error), 404);
     return true;
   });
   assert.deepEqual(first.get(created.character_id), unchanged);

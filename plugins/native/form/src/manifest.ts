@@ -64,7 +64,7 @@ export const formManifest: PluginManifest = {
   },
   push: { kinds: [{ kind: "form", pin_action: formActions.artifactPin.capability_id,
     preview_action: formActions.artifactPreview.capability_id, continue_action: formActions.artifactContinue.capability_id }] },
-  ui: { style_features: ["interaction"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
+  ui: { style_features: ["charts", "interaction"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
     help: {
       default_topic: "page",
       topics: [{
@@ -81,7 +81,7 @@ export const formManifest: PluginManifest = {
     contributions: [FORM_UI_CONTRIBUTION_ID],
     search_row: { selector: "[data-form-id]", id_dataset: "formId" },
     views: [
-      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make", accepts_objects: true },
     ],
   },
 };

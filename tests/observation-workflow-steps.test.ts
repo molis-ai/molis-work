@@ -158,7 +158,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
   await assert.rejects(client.invoke({
     ...baseCaller,
     idempotency_key: randomUUID(),
-    assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "权限已收回"); },
+    assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "权限已收回", { text_key: "" }); },
   } as Parameters<typeof client.invoke>[0], workflowsActions.continue, { id: runRevoke }), { code: "actions.forbidden" });
   assert.equal(stepEntered, 2, "STEP handler was entered on the revoked continuation too");
   const unconfirmedRevoke = await call("POST", `/workflows/instances/${runRevoke}/continue`, {});

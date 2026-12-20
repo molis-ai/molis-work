@@ -612,7 +612,7 @@ test("revocation while reading the handover is a known refusal and leaves the re
   const request = { work_id: work.work_id, text: "implement", request_id: randomUUID() };
   try {
     await assert.rejects(service.send(request, { ...caller, assertBeforeStart: () => {
-      if (!active) throw new ActionError("actions.forbidden", "Revoked");
+      if (!active) throw new ActionError("actions.forbidden", "Revoked", { text_key: "" });
     } }), { code: "actions.forbidden" });
     assert.equal(exec.started.length, 0);
     assert.equal(store.requests.workOf("web-user", request.request_id), undefined, "not handed off");

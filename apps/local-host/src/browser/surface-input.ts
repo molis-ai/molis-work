@@ -59,7 +59,6 @@ async function key(round: BrowserSurfaceRound, session: BrowserSurfaceSession, k
   const { stroke: key, modifiers, label } = parseKeyChord(keys);
   const command = KEY_MODIFIER.control | KEY_MODIFIER.meta;
   const text = modifiers & command ? undefined : key.text;
-  const paste = (key.code === "KeyV" && (modifiers & command) !== 0) || (key.key === "Insert" && (modifiers & KEY_MODIFIER.shift) !== 0);
   const commands = process.platform === "darwin" ? shortcutCommands(key.code, modifiers, command) : [];
   const up = { type: "keyUp", key: key.key, code: key.code, windowsVirtualKeyCode: key.keyCode, modifiers };
   let held = false, failure: unknown;
@@ -68,8 +67,9 @@ async function key(round: BrowserSurfaceRound, session: BrowserSurfaceSession, k
       round.mark(`在 ${round.page.snapshot().origin || "空白页"} 按下 ${label}`, null); dispatched(); held = true;
     });
     const stroke = async () => { await press(); await session.send("Input.dispatchKeyEvent", up, dispatched); held = false; };
-    // A key that types or pastes is checked against the focused field; with focus on a button or the page itself it types nowhere.
-    if (text || paste) await withSurfaceFocus(session, field => {
+    // Every key except pure Tab/Escape navigation is checked against the focused field so shortcuts like Meta+a/c/x and Backspace/Delete cannot bypass sensitive fields.
+    const pureNavigation = (key.key === "Tab" && (modifiers & ~KEY_MODIFIER.shift) === 0) || (key.key === "Escape" && modifiers === 0);
+    if (!pureNavigation) await withSurfaceFocus(session, field => {
       if (field?.sensitive) throw browserErrors.load_failed("Sensitive field has focus", { key: "workbench.browser.error.sensitive-field" });
       return stroke();
     });

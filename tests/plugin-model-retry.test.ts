@@ -52,7 +52,7 @@ for (const change of ["before retry", "before effect", "after effect", "cancel",
       await retry.recheck();
       reached = "before effect";
       if (change === "before effect") disconnect();
-      if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "cancelled"));
+      if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "" }));
       if (change === "revoke") revoked = true;
       await caller.beforeEffect();
       reached = "write";
@@ -60,7 +60,7 @@ for (const change of ["before retry", "before effect", "after effect", "cancel",
       f.probe.contexts.at(-1)!.services!.storage!.set("retry", text);
       return text;
     }, { signal: controller.signal, assert_authority_current: () => {
-      if (revoked) throw new ActionError("actions.forbidden", "withdrawn");
+      if (revoked) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" });
     } });
     const code = change === "cancel" ? "actions.cancelled" : change === "revoke" ? "actions.forbidden"
       : change === "restart" ? "plugin.model_action_required" : "actions.configuration_changed";

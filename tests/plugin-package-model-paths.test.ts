@@ -249,7 +249,7 @@ for (const origin of ["Studio", "external"] as const) {
         await Promise.race([sent.promise, pending.then(() => assert.fail("the action returned before dispatch"))]);
         assert.equal(f.requests.length, 1);
         assert.deepEqual(f.stored(), initial);
-        if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "Cancelled"));
+        if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "Cancelled", { text_key: "" }));
         if (change === "revoke") await f.grant(false);
         if (change === "disable") await f.disable();
         const error = await outcome;

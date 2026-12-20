@@ -446,7 +446,7 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, origin);
   t.after(() => mcp.close());
   try {
-    localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { kind: "conflict", details }); };
+    localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { text_key: "", kind: "conflict", details }); };
     const reply = await fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
     }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
@@ -802,12 +802,13 @@ test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProje
     connection: { connection: null, explicit: false, observe: () => "current", clear: () => { cleared++; }, accept: () => undefined },
     requireHost: () => runtimeHost,
     actorFor: () => "runtime:codex",
+    authorizeBinding: () => {},
     presentResolution: async () => "{}",
     deleteProject: async (input) => {
       deletedInputs.push(input);
       return { replayed: false, deletion: { deletion_id: "del-d2", project_id: input.project_id, cleanup_state: "complete" } } as never;
     },
-    createError: (code, message) => new ActionError(code, message),
+    createError: (code, message) => new ActionError(code, message, { text_key: "" }),
   });
 
   const reply = JSON.parse(await handlers.molis_work_v1_project_delete(

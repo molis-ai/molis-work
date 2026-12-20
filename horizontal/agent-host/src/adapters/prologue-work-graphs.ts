@@ -28,7 +28,7 @@ const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.co
  * board, prologue-conversation-board.ts `bindingFor`), so neither the work nor the round names a cell the board could
  * disagree with.
  */
-export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards) {
+export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards, now: () => number = () => Date.now()) {
   const sessionOf = async (id: string) => {
     const saved = await index.read(id);
     if (!saved) throw agentErrors.session_unknown("Cannot assign work to an unreadable session", { key: "workbench.prologue.error.session-missing" });
@@ -96,7 +96,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       }
       if (withdrawn()) return;
       try {
-        await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, session: node.assignee, atMs: Date.now(),
+        await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, session: node.assignee, atMs: now(),
           note, to: type === "completed" ? "succeeded" : type === "failed" ? "failed" : "cancelled", scope: { node: nodeId, generation } });
         return;
       } catch (error) { if (!NOT_OURS.includes(codeOf(error)) || tries >= 2) throw error; }
@@ -152,7 +152,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     if (!node) throw agentErrors.collaboration_unknown("Work graph step not found", { key: "workbench.prologue.error.step-missing" });
     if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
     const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
-    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note, atMs: Date.now(), to: "cancelled",
+    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note, atMs: now(), to: "cancelled",
       ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
   }
 
@@ -171,10 +171,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       if (!step) return at;
       // Ending the conversation (archive) cancelled the root; restoring it and starting a round goes on on the same board.
       if (step.state === "cancelled") await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT,
-        human: { kind: "human", id: actor }, note: "你重新开始了这项工作", atMs: Date.now() });
+        human: { kind: "human", id: actor }, note: "你重新开始了这项工作", atMs: now() });
       else if (ENDED.includes(step.state)) return at;
       else if (step.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT, by: undefined,
-        human: { kind: "human", id: actor }, override: true, note: "你开始了这项工作的新一轮", atMs: Date.now(), to: "ready" });
+        human: { kind: "human", id: actor }, override: true, note: "你开始了这项工作的新一轮", atMs: now(), to: "ready" });
       else if (step.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: ROOT, to: "ready" });
       return { board: at.board, node: ROOT };
     },

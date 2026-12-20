@@ -81,11 +81,11 @@ test("W3-09-AUTH-03 a bound child uses its own caller's exact grant while contro
   const principal = (actor: string, action: ActionDefinition, provider: string, active: () => boolean): ActionCallContext => {
     const reference = { capability_id: action.capability_id, provider_id: provider };
     const check = (target?: ActionReference, permissions: readonly string[] = []) => {
-      if (!active()) throw new ActionError("fixture.parent_revoked", "The original parent's grant was revoked");
+      if (!active()) throw new ActionError("fixture.parent_revoked", "The original parent's grant was revoked", { text_key: "" });
       if (target && (target.capability_id !== reference.capability_id || target.provider_id !== reference.provider_id)) {
-        throw new ActionError("actions.forbidden", "This caller has no grant for another caller's target");
+        throw new ActionError("actions.forbidden", "This caller has no grant for another caller's target", { text_key: "" });
       }
-      if (!permissions.every(permission => action.action.permissions.includes(permission))) throw new ActionError("actions.forbidden", "This caller has no other permissions");
+      if (!permissions.every(permission => action.action.permissions.includes(permission))) throw new ActionError("actions.forbidden", "This caller has no other permissions", { text_key: "" });
     };
     return { ...caller, actor_id: actor, permissions: action.action.permissions, allowed_actions: [reference],
       validate_authority: async target => { await Promise.resolve(); check(target); },
@@ -116,14 +116,14 @@ function sceneFixture(fail = false) {
   const state = { granted: true, permissionsGranted: true, configureGranted: true, returned: false, held: false, consumed: 0, failures: 0, writes: 0 };
   const assertPermissions = (permissions: readonly string[] = []) => {
     if ((!state.permissionsGranted && permissions.includes("fixture:consume")) || (!state.configureGranted && permissions.includes("fixture:configure"))) {
-      throw new ActionError("fixture.permission_revoked", "Consumer permission revoked");
+      throw new ActionError("fixture.permission_revoked", "Consumer permission revoked", { text_key: "" });
     }
   };
   const current: ActionCallContext = { ...caller,
-    validate_authority: async () => { await Promise.resolve(); if (!state.granted) throw new ActionError("fixture.revoked", "Judgment grant revoked"); },
+    validate_authority: async () => { await Promise.resolve(); if (!state.granted) throw new ActionError("fixture.revoked", "Judgment grant revoked", { text_key: "" }); },
     validate_permissions: async permissions => { await Promise.resolve(); assertPermissions(permissions); },
     assert_authority_current: (target, permissions) => {
-      if (target?.capability_id === judgment.capability_id && !state.granted) throw new ActionError("fixture.revoked", "Judgment grant revoked");
+      if (target?.capability_id === judgment.capability_id && !state.granted) throw new ActionError("fixture.revoked", "Judgment grant revoked", { text_key: "" });
       assertPermissions(permissions);
     },
   };
@@ -161,7 +161,7 @@ test("W3-09-AUTH-03 enabling a binding rechecks its exact judgment after permiss
     }] });
     try {
       const manager: ActionCallContext = { ...f.current, permissions: ["fixture:configure"], allowed_actions: [{ ...origin, provider_id: "manager" }],
-        validate_authority: async target => { if (target.capability_id === judgment.capability_id) throw new ActionError("fixture.revoked", "No target grant"); } };
+        validate_authority: async target => { if (target.capability_id === judgment.capability_id) throw new ActionError("fixture.revoked", "No target grant", { text_key: "" }); } };
       assert.equal(await f.service.invoke(manager, origin, {}), true);
       assert.equal(f.bindings.get("slot")?.enabled, false);
       await assert.rejects(f.service.invoke(manager, judgment, {}), { code: "fixture.revoked" });
@@ -215,7 +215,7 @@ for (const fail of [false, true]) for (const independentPermission of [false, tr
 test("MEM-V0-C2 bound nested calls intersect both live source checks and reject asynchronous final checks", async () => {
   const service = new ActionService(); let writes = 0, original = true, nested = true;
   const refs = [{ event_id: "original", version: "1", session_id: "session" }];
-  const current = (allowed: boolean) => { if (!allowed) throw new ActionError("actions.forbidden", "source archived"); };
+  const current = (allowed: boolean) => { if (!allowed) throw new ActionError("actions.forbidden", "source archived", { text_key: "" }); };
   const dispose = service.registerProvider({ provider: { provider_id: "effects", title: "Effects", kind: "system" }, definitions: [effect],
     handlers: [{ ...effect, handle: async context => { await context.beforeEffect(); context.assert_memory_sources_current?.(refs); return ++writes; } }] });
   const client = bindActionClient(service, () => ({ ...caller, assert_memory_sources_current: sources => { assert.deepEqual(sources, refs); current(original); } }));

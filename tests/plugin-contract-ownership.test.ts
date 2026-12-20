@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -170,8 +170,8 @@ test("RAC-1750: Feed exposes its own public contract, and its root and store ent
   assert.equal(contract.sourceDeletedAt({ config: { _molis_work_lifecycle: { deleted_at: "2026-10-29T00:00:00.000Z" } } }), "2026-10-29T00:00:00.000Z");
   assert.equal(contract.sourceDeletedAt({ config: {} }), null);
   // The two declarations whose owner is the store file that raises them, not Feed: same codes and kinds as before the move.
-  const codes = (declared: Record<string, (message: string) => ActionError>) => Object.fromEntries(Object.entries(declared).map(([reason, raise]) => {
-    const error = raise("m");
+  const codes = (declared: Record<string, (message: string, text: ActionErrorText) => ActionError>) => Object.fromEntries(Object.entries(declared).map(([reason, raise]) => {
+    const error = raise("m", { key: "" });
     return [reason, [error.code, actionErrorResponse(error).status]];
   }));
   assert.deepEqual(codes(store.sourceErrors), { not_found: ["sources.not_found", 400], invalid_schedule: ["sources.invalid_schedule", 400], invalid_transition: ["sources.invalid_transition", 400] });

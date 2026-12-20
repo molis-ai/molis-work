@@ -11,8 +11,17 @@ type StorageCommitInput = Parameters<NodeHost["storage"]["commit"]>[0];
 /** Marks the storage that judges a start's board writes; only `prologueEffects` makes it, so the bare Node host's storage is not one. */
 const JUDGED: unique symbol = Symbol("judged runtime storage");
 type JudgedStorage = NodeHost["storage"] & { readonly [JUDGED]: true };
+/** Runtime identity set backing `JUDGED` so even a copied object carrying the symbol is rejected by `createNodeRuntime` (S-18). */
+const JUDGED_STORAGES = new WeakSet<NodeHost["storage"]>();
 /** The Node host as the Runtime must be given it: its storage settles a refused start's board writes (S-18), so the mark is on the storage. */
 export type RuntimeHost = Omit<NodeHost, "storage"> & { readonly storage: JudgedStorage };
+
+/** Runtime brand guard (S-18): refuses any host whose storage was not created directly by `prologueEffects`. */
+export function assertJudgedRuntimeHost(host: RuntimeHost | undefined): void {
+  if (!host || !JUDGED_STORAGES.has(host.storage)) {
+    throw agentErrors.delegation_invalid("Runtime requires the storage created by prologueEffects", { key: "common.error.invalid" });
+  }
+}
 
 export interface PrologueEffects {
   /** For Work's own writes (the session index, boards, plugin operations): each is checked here, whole. */
@@ -294,6 +303,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       commitGuarded: (inputs, check) => commitRuntime(() => host.storage.commitGuarded!(inputs, check), inputs),
     }),
   };
+  JUDGED_STORAGES.add(runtimeStorage);
   const storage: NodeHost["storage"] = {
     ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
     get: input => host.storage.get(input), list: input => host.storage.list(input), readSecure: input => host.storage.readSecure(input),

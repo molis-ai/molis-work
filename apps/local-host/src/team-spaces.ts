@@ -84,10 +84,11 @@ export class TeamSeatUnconfirmed extends Error {
   constructor() { super("TEAM_SEAT_UNCONFIRMED"); }
 }
 
-export async function readTeamStatus(lease: PersonalAccountLease, teamId: string): Promise<TeamSpaceStatus> {
+export async function readTeamStatus(lease: PersonalAccountLease, teamId: string, callerSignal?: AbortSignal): Promise<TeamSpaceStatus> {
   const origin = cloudServiceEndpoint()?.endpoint;
   if (!origin) throw new Error("SYNC_UNAVAILABLE");
-  const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(15_000)]);
+  // R8: read-only status probe bound so space switching fails cleanly when the cloud service hangs offline.
+  const signal = AbortSignal.any([lease.signal, ...(callerSignal ? [callerSignal] : []), AbortSignal.timeout(15_000)]);
   const response = await requestTeamJson(lease, signal, token => fetch(new URL("/v1/team/status", origin), {
     signal, redirect: "error", headers: { Authorization: "Bearer " + token, [TEAM_ID_HEADER]: teamId },
   }));

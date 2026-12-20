@@ -7,6 +7,7 @@ import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySou
 import { readMemoryInputSource } from "./memory-source-identity.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   isMemorySessionBindingAction,
@@ -118,18 +119,36 @@ interface MemoryHostPorts {
 function memoryBackgroundWork(input: {
   ports: MemoryHostPorts; service: MemoryService; servicePorts: MemoryServicePorts;
   store(): Promise<AgentMemoryCapability>; businessAlive(): boolean; assertBusiness(): void;
+  shutdownSignal: AbortSignal;
 }) {
-  const { ports, service, servicePorts, store, businessAlive, assertBusiness } = input;
+  const { ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal } = input;
   const { ledger, backend } = servicePorts;
   // Drawing out memories, and daily upkeep: tasks of the runtime's own durable queue (one runner for each kind).
   const LEARN_KIND = "memory.learn", UPKEEP_KIND = "memory.upkeep";
   let queueAttached = false;
   const person: MemoryCaller = { actor_id: LOCAL_PERSON, project_id: null, consumer: "ui", person: true };
-  const upkeepNow = async (current = service) => {
+  const upkeepNow = async (current = service, callContext?: Pick<ActionExecutionContext, "signal" | "beforeEffect">) => {
+    const signal = callContext?.signal ? AbortSignal.any([callContext.signal, shutdownSignal]) : shutdownSignal;
+    const beforeDispatch = async () => {
+      signal.throwIfAborted();
+      assertBusiness();
+      if (callContext) await callContext.beforeEffect();
+      signal.throwIfAborted();
+      assertBusiness();
+    };
+    signal.throwIfAborted();
     assertBusiness();
     const projects = await ports.projects?.().catch(() => []) ?? [];
+    signal.throwIfAborted();
     assertBusiness();
-    return runUpkeep(current, { homeDirectory: ports.homeDirectory, localHost: ports.localHost, caller: person, projects });
+    return runUpkeep(current, {
+      homeDirectory: ports.homeDirectory,
+      localHost: ports.localHost,
+      caller: { ...person, signal },
+      projects,
+      signal,
+      beforeDispatch,
+    });
   };
   /** The runtime's queue hangs tasks on a session: upkeep has its own, made once and kept in the ledger. */
   const upkeepSession = async (): Promise<string> => {
@@ -228,6 +247,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   if (existing && existing.home === ports.homeDirectory) return existing.host;
   const permissions = ports.localHost.ensureHomePermissions(ports.homeDirectory, ports.storageOwner).service;
   let stopped = false, closed = false;
+  const shutdown = new AbortController();
   const businessAlive = () => !stopped && !closed && ports.localHost.lifecycle() === "running";
   const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("Memory service closed", { key: "common.error.unavailable" }); };
   const ledger = openMemoryLedger({ homeDirectory: ports.homeDirectory, storageOwner: ports.storageOwner });
@@ -249,7 +269,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
     memoryEditCheck(permissions, context));
   const caller = memoryCaller;
-  const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
+  const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
   const bindings: ActionHandlerBinding[] = [
     ...memorySettingHandlers(ledger, assertBusiness),
     bindActionHandler(memoryWorkEventsAction, async (input, context) => {
@@ -285,7 +305,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.pairs, async (input, context) => { return { pairs: await forCall(context).pairs(caller(context), input) }; }),
     bindActionHandler(memoryActions.resolvePair, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.resolvePair(caller(context), input.pair_id, input.keep); }),
-    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (context.audience !== "user") throw memoryErrors.forbidden("Only the person can start memory upkeep", { key: "workbench.memory.error.person-only" }); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call); }),
+    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person can start memory upkeep", { key: "workbench.memory.error.person-only" }); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call, context); }),
     bindActionHandler(memoryActions.batch, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeBatch(caller(context), input); }),
     bindActionHandler(memoryActions.sessionClear, async (_input, context) => { const call = forCall(context); await context.beforeEffect(); return call.sessionClear.clear(caller(context)); }),
     bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
@@ -322,7 +342,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     },
     caller,
     learnLater,
-    stopBusiness: () => { stopped = true; dispose(); deletion.dispose(); },
+    stopBusiness: () => {
+      stopped = true;
+      if (!shutdown.signal.aborted) {
+        shutdown.abort(memoryErrors.unavailable("Memory service closed", { key: "common.error.unavailable" }));
+      }
+      dispose();
+      deletion.dispose();
+    },
     close: () => {
       host.stopBusiness();
       if (closed) return;

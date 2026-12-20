@@ -26,8 +26,8 @@ export async function observeMemoryFormation(env: SequenceEnvironment, sequence:
     try {
       // The product sizes a drawing-out's output from the model's window; a paid evaluation holds each call to its own approved budget.
       const result = await actualGenerate(prompt, { ...options, maxOutputTokens: MEMORY_SEQUENCE_PROTOCOL.budget.formation.maxOutputTokens });
-      const { run_ref, state: phase, configuredModel, reportedModels, usage } = result;
-      executions.push({ run_ref, state: phase, configuredModel, reportedModels, usage });
+      const { run_ref, state: phase, configuredModel, reportedModels, usage, attempts } = result;
+      executions.push({ run_ref, state: phase, configuredModel, reportedModels, usage, attempts });
       outputs.push({ value: result.value, structured: result.structured ?? null });
       return result;
     } catch (error) {

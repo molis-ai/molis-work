@@ -1,5 +1,5 @@
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { WORKSPACE_REWIND_KIND, type Effect, type ExactRef, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentCheckpoint, AgentCheckpointsCapability, AgentReviewDecisionInput, AgentReviewReceipt, AgentReviewRequest, AgentRewindReviewDocument, AgentWorkingDirectory } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -97,7 +97,9 @@ function rewindContext(queue: AgentReviewQueue, projectId: string, sessionId: st
     paths: (item.document as AgentRewindReviewDocument).files.map(file => file.path),
     result: item.receipt?.effect_settled ? "restored" : item.receipt?.effect_error ? "failed"
       : item.receipt?.effect_uncertain ? "unknown" : item.receipt?.status ?? "pending" }));
-  return fencedMaterials({ source: "manual-rewinds", total: operations.length, recent }, "REWIND_" + randomUUID());
+  const payload = { source: "manual-rewinds", total: operations.length, recent };
+  const boundary = `REWIND_${createHash("sha256").update(JSON.stringify(payload)).digest("hex")}`;
+  return fencedMaterials(payload, boundary);
 }
 
 /** The session's checkpoints in every directory its rounds worked in, newest first. */

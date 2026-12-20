@@ -1,7 +1,8 @@
 import type { LingguangConversation, LingguangMessage, LingguangSpark, LingguangSparkSummary } from "../contract.js";
 import type { UiClientScope, UiClientTranslate as Translate, UiFailureSteps, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 // The type brings `window.molisCopy` and `window.molisFit`, which the workbench page provides; nothing of the package is bundled.
-import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 
 export type { Translate };
 export type Spark = LingguangSpark;
@@ -13,7 +14,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -47,8 +48,9 @@ export interface Elements {
   readonly note: HTMLElement;
   readonly confirmDialog: HTMLDialogElement;
   readonly saveStatus: HTMLElement;
-  readonly saveRetry: HTMLElement;
   readonly todoButton: HTMLElement;
+  readonly views: HTMLElement;
+  readonly talk: HTMLElement;
   readonly contextEl: HTMLElement;
   readonly messagesEl: HTMLElement;
   readonly chatForm: HTMLFormElement;
@@ -62,7 +64,8 @@ export interface Elements {
 
 export interface LingguangState {
   records: SparkSummary[];
-  picks: Set<string>;
+  /** The rows picked for an action on several; the open spark is not one of them. One set for the page's life (`bindListboxSelection`). */
+  readonly picks: Set<string>;
   /** The spark open in the editor, and the copy the Host last gave for it (what a save is judged against). */
   selected: Spark | null;
   editorBase: { record: Spark; submitted?: { title: string; body: string } } | null;
@@ -71,6 +74,10 @@ export interface LingguangState {
   listSeq: number;
   nextCursor: string | null;
   saveQueue: Promise<unknown>;
+  /** What the open spark stands at; the save line beside the title paints itself (`followSave`) from the write that is out. */
+  saveState: SaveState;
+  writing: Promise<unknown> | null;
+  autosave: AutosaveController | null;
   sending: boolean;
   /** Sparks 「记下」 made blank, with the title the Host gave them (W2-18 decision 6). */
   fresh: Map<string, string>;
@@ -94,17 +101,23 @@ export interface LingguangPage {
   readonly el: Elements;
   readonly s: LingguangState;
   readonly request: LingguangRequest;
+  readonly work: PageWork;
   /** The spark routes under this plugin. */
   readonly api: string;
   showNote(text: string, isError?: boolean): void;
+  /** Something done that asks nothing more: the workbench's own toast. */
+  say(text: string): void;
   showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   /** Shows the brainstorm pane in place of the editor, or the editor in place of the brainstorm. */
-  showChat(on: boolean): void;
+  /** The brainstorm or the text; `several` is a brainstorm about more than one spark, which has no text of its own to go back to. */
+  showChat(on: boolean, several?: boolean): void;
+  /** The line that asks what the Assistant should do with this spark. */
+  showAsk(open: boolean): void;
   ask(message: string, okLabel: string): Promise<boolean>;
   /** Tells the placement bar a spark was made. */
   placed(detail: { verb: string; title: string; object: { kind: string; id: string } }): void;
   // Installed by the editor part.
-  showSave(state: SaveState): void;
+  setSave(state: SaveState): void;
   publishContext(unsaved: boolean): void;
   closingBlank(): void;
   fillEditor(record: Spark): void;
@@ -118,23 +131,27 @@ export interface LingguangPage {
   dropBlank(id: string | undefined): Promise<void>;
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
+  // Installed by the commands: opens the spark the person chose in the list.
+  pick(id: string): Promise<void>;
   // Installed by the list part.
   loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   renderList(): void;
   /** Puts a spark the Host returned into the list (first when new) and refreshes its row; `base` is the editor it was saved from. */
   remember(record: Spark, base: { record: Spark } | null): void;
   markSelected(id: string): void;
-  syncSelectionBar(): void;
+  /** Paints the picked rows and the bar that acts on them. */
+  paintPicks(): void;
   openWanted(signal?: AbortSignal | void): Promise<boolean>;
   listFailed(error: unknown): void;
-  selectedRecords(): SparkSummary[];
   // Installed by the material part.
   readMaterial(path: string, payload: Record<string, unknown>): Promise<Reading | null>;
   askLink(): Promise<string | null>;
   keepReading(reading: Reading, fallbackTitle: string, origin: string): Promise<void>;
   // Installed by the chat part.
   refreshConversation(signal: AbortSignal): Promise<void>;
-  openBrainstorm(): Promise<void>;
+  /** Talks about these sparks; about the open one, its text stays one press away. */
+  openBrainstorm(ids: readonly string[]): Promise<void>;
+  closeBrainstorm(): void;
   handOver(purpose: string, text: string): void;
-  copyDispatch(button: Element): Promise<void>;
+  copySparks(button: Element, ids: readonly string[]): Promise<void>;
 }

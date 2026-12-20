@@ -47,6 +47,19 @@ async function imageInput(file: File): Promise<IssueImage> {
   } finally { bitmap.close(); }
 }
 
+const sameImage = (a: IssueImage, b: IssueImage) => a.name === b.name && a.data_url === b.data_url;
+
+/** Remove one matching screenshot: prefer the exact reference or slot when still present, else match by content key so CAS retries on parsed clones still delete it. */
+export function removeIssueImage(items: readonly IssueImage[], removed: IssueImage, preferredIndex = -1): IssueImage[] {
+  const byRef = items.indexOf(removed);
+  const at = byRef >= 0
+    ? byRef
+    : preferredIndex >= 0 && preferredIndex < items.length && sameImage(items[preferredIndex]!, removed)
+      ? preferredIndex
+      : items.findIndex((image) => sameImage(image, removed));
+  return at < 0 ? [...items] : items.filter((_, index) => index !== at);
+}
+
 /** Screenshots the person took themselves: pasted, dropped or picked, into the composer or the record being edited. */
 export function installImages(page: IssuesPage): void {
   const { el, state, scope, $ } = page;
@@ -87,7 +100,7 @@ export function installImages(page: IssuesPage): void {
   // The thumbnails shown in each box: drawn again only when the pictures differ, so one taken out in place (and its neighbours
   // closing up) is not drawn over by the draft's own answer.
   const drawn = new WeakMap<HTMLElement, IssueImage[]>();
-  const same = (a: readonly IssueImage[], b: readonly IssueImage[]) => a.length === b.length && a.every((image, index) => image.name === b[index]!.name && image.data_url === b[index]!.data_url);
+  const same = (a: readonly IssueImage[], b: readonly IssueImage[]) => a.length === b.length && a.every((image, index) => sameImage(image, b[index]!));
   const draw = (box: HTMLElement, items: IssueImage[]) => {
     const before = drawn.get(box);
     drawn.set(box, items);
@@ -173,10 +186,11 @@ export function installImages(page: IssuesPage): void {
         return;
       }
       // The picture is the one shown there (an earlier removal may still be on its way to the draft), and the draft is changed by
-      // the picture, not by its place: another view may have changed the draft meanwhile.
+      // its content key rather than object reference: another view's edit triggers a DraftStore CAS retry that parses fresh copies.
       const shown = drawn.get(figure.parentElement) ?? state.images, removed = shown[index];
-      takeOut(figure, shown.filter((image) => image !== removed));
-      await page.pictures((items) => items.filter((image) => image !== removed));
+      if (!removed) return;
+      takeOut(figure, shown.filter((_, at) => at !== index));
+      await page.pictures((items) => removeIssueImage(items, removed, index));
     }
   }));
   // The composer's words and pictures come back together; sending waits for both (`state.restoring`). The words come back with an

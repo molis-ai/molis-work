@@ -66,10 +66,10 @@ test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release eve
     };
     const result = router.dispatch({ method: "POST", pathname: `/api/plugins/${probe.id}/direct`, actor_id: "person",
       execution: { signal: abort.signal, beforeEffect: async () => { abort.signal.throwIfAborted(); } }, emit: () => {},
-      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped")); } });
+      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped", { text_key: "" })); } });
     const expected = outcome === "throw" ? assert.rejects(result, /handler failed/) : result;
     await entered.promise; assert.equal(watching.size, 1, "an active instance keeps its watch");
-    if (outcome === "cancel") abort.abort(new ActionError("actions.cancelled", "cancelled"));
+    if (outcome === "cancel") abort.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "" }));
     else if (outcome === "stop") {
       await runtime.stop(supervisor.state(probe.id)!.install_id!);
       assert.equal(stopped, 1, "the stop itself tells the stream, with no timer to wait for");
@@ -114,7 +114,7 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
     let stopped = 0;
     const answer = router.dispatch({ method: "POST", pathname: `/api/plugins/${probe.id}/${route}`, actor_id: "person",
       execution: { signal: abort.signal, beforeEffect: async () => { abort.signal.throwIfAborted(); } }, emit: () => {},
-      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped")); } });
+      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped", { text_key: "" })); } });
     return { answer, stopped: () => stopped };
   };
   const plainCall = call("json"), streamCall = call("direct");

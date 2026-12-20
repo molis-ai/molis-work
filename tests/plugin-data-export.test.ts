@@ -230,4 +230,17 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   await rm(join(home.home, "storage-space.json"), { force: true });
   await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
     { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
+
+  // PR-01: direct local person check rejects scene_binding and non-human principals even with audience: "user".
+  for (const [label, extra] of [
+    ["scene_binding", { scene_binding: { scene_id: "s1", binding_id: "b1" } }],
+    ["system principal", { principal: { kind: "system", subsystem: "scheduler" } }],
+    ["plugin principal", { principal: { kind: "plugin", plugin_uuid: imagesManifest.plugin_uuid } }],
+  ] as const) {
+    await assert.rejects(
+      client.invoke({ ...caller, ...extra } as ActionCallContext, ref(pluginDataActions.sections), {}),
+      { code: "actions.forbidden" },
+      label,
+    );
+  }
 });

@@ -413,7 +413,7 @@ test("Git missing local VCS or review services report actions.unavailable withou
   const opsHandler = contribution.actions?.find((binding) => binding.capability_id === gitActions.operations.capability_id);
   assert.ok(opsHandler);
   await assert.rejects(
-    () => opsHandler.handle(caller, { workspace_id: "ws-default" }),
+    async () => opsHandler.handle(caller, { workspace_id: "ws-default" }),
     (error: unknown) => {
       assert.equal((error as { code?: string }).code, "actions.unavailable");
       assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");
@@ -425,7 +425,7 @@ test("Git missing local VCS or review services report actions.unavailable withou
   const integrationHandler = contribution.actions?.find((binding) => binding.capability_id === gitActions.integrationRead.capability_id);
   assert.ok(integrationHandler);
   await assert.rejects(
-    () => integrationHandler.handle(caller, { session_id: "s1", run_id: "r1" }),
+    async () => integrationHandler.handle(caller, { session_id: "s1", run_id: "r1" }),
     (error: unknown) => {
       assert.equal((error as { code?: string }).code, "actions.unavailable");
       assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");

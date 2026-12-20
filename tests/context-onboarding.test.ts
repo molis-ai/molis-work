@@ -10,7 +10,7 @@ import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -708,7 +708,7 @@ test('RAC-661 adoption writes no document and makes no project when no plugin de
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id); assert.equal(ready.phase, 'review');
   const invoked: string[] = [];
-  const noKeeper = { ...ports, takers: (kind: Parameters<typeof onboardingTakers>[0]) => kind === 'documents' ? [] : onboardingTakers(kind),
+  const noKeeper = { ...ports, takers: <K extends Parameters<typeof onboardingTakers>[0]>(kind: K): readonly OnboardingTaker<K>[] => kind === 'documents' ? [] : onboardingTakers(kind),
     actions: async (home: string, projectId: string, original_file?: { path: string; install_id: string }): Promise<BoundActionClient> => {
       const client = await base.actions(home, projectId, original_file);
       // The directory shows Pages' actions only under another provider's id.
@@ -1073,7 +1073,8 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     return { discover: async () => [], discoverOne: async () => undefined, invoke: async (_definition, input) => { calls.push({ project, input: input as Record<string, unknown> }); return { open: { item_id: 'session-1', title: 'From getting started' } } as never; } };
   };
   const ports = { ...base, model: async () => ({ completeText: async () => onboardingProposal("My app", "Ship the login page.", ["S1"]) }),
-    takers: (kind: Parameters<typeof onboardingTakers>[0]) => kind === 'code_root' ? [taker] : onboardingTakers(kind), take };
+    takers: <K extends Parameters<typeof onboardingTakers>[0]>(kind: K): readonly OnboardingTaker<K>[] =>
+      kind === 'code_root' ? ([taker] as unknown as readonly OnboardingTaker<K>[]) : onboardingTakers(kind), take };
   const journeyOf = async (pick: string | undefined) => {
     const id = randomUUID(); withContextJourneys(dir, s => s.create(id));
     selectContextSources(dir, id, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json', 'README.md']),
@@ -1101,7 +1102,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   assert.equal((await adoptContextJourney(dir, ticked.id, { take: taker.plugin_id }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
   // A taker that refuses does not hold the round: the project and materials are made, it completes, and says nothing was handed.
   const refusing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
-    ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new ActionError('actions.conflict', 'not now', { kind: 'conflict' }); } }) };
+    ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new ActionError('actions.conflict', 'not now', { text_key: "", kind: 'conflict' }); } }) };
   const refusedId = randomUUID(); withContextJourneys(dir, s => s.create(refusedId));
   selectContextSources(dir, refusedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, refusedId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, refusedId, refusing); const refusedReady = await waitContextJourney(dir, refusedId);

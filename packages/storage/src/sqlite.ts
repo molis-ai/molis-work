@@ -1,5 +1,5 @@
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
-import { openSqliteConnection, type SqliteDatabase } from "./sqlite-connection.js";
+import { deferSqliteAfterCommit, openSqliteConnection, type SqliteDatabase } from "./sqlite-connection.js";
 export type { SqliteDatabase } from "./sqlite-connection.js";
 type Row = Record<string, unknown>;
 
@@ -114,7 +114,31 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
         json(input.payload),
         input.at,
       );
-    for (const listener of APPENDED) { try { listener(input.projectId); } catch { /* a listener never fails a write */ } }
+    const emitAppended = () => {
+      for (const listener of APPENDED) {
+        try {
+          listener(input.projectId);
+        } catch {
+          /* a listener never fails a write */
+        }
+      }
+    };
+    if (!deferSqliteAfterCommit(this.db, emitAppended)) {
+      if ("isTransaction" in this.db && (this.db as { isTransaction?: boolean }).isTransaction === true) {
+        const rawDb = this.db as JournalSqliteDatabase & { isOpen?: boolean; isTransaction?: boolean };
+        queueMicrotask(() => {
+          if (rawDb.isOpen === false || rawDb.isTransaction === true) return;
+          try {
+            const exists = rawDb.prepare("SELECT 1 FROM events WHERE event_id = ?").get(input.eventId);
+            if (exists) emitAppended();
+          } catch {
+            // Connection closed or row rolled back.
+          }
+        });
+      } else {
+        emitAppended();
+      }
+    }
     return Number(result.lastInsertRowid);
   }
 

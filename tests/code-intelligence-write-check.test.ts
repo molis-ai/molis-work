@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { registerWriteChecks, writeCheckKey, symbolReplies } from "@molis-ai/molis-work-service-agent-host/testing";
+import { registerWriteChecks, writeCheckKey, symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
 import { languageServersFrom, checkProposedWrite, CheckCauseError } from "@molis-ai/molis-work-service-code-intelligence/testing";
@@ -36,7 +36,7 @@ function round(t: test.TestContext, env: Record<string, string> = {}) {
     { extensions: [".go"], command: process.execPath, args: [fake], languageId: "go" },
     { extensions: [".ts"], command: process.execPath, args: [fake], languageId: "typescript" },
   ] });
-  const intelligence = createCodeIntelligence({ say: symbolReplies(), findProgram, servers, rootPath: root });
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers, rootPath: root });
   t.after(async () => {
     await intelligence.close(); rmSync(root, { recursive: true, force: true });
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -205,7 +205,7 @@ test("A4-2 CLS-03: the cause of an unchecked write is the one thrown with it; wo
   assert.equal(none.checks.diagnostics.state === "unchecked" && none.checks.diagnostics.cause, "no-server", "no server for the file type");
   const silent = await intelligence.checkWrite({ path: "src/new.go", before: undefined, after: "package test\n" });
   assert.equal(silent.checks.diagnostics.state === "unchecked" && silent.checks.diagnostics.cause, "silent", "a server that gave no diagnostics for this version");
-  const absent = createCodeIntelligence({ say: symbolReplies(), findProgram: () => null, rootPath: root,
+  const absent = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: () => null, rootPath: root,
     servers: languageServersFrom({ servers: [{ extensions: [".go"], command: "molis-no-such-language-server", languageId: "go" }] }) });
   t.after(() => absent.close());
   const missing = await absent.checkWrite({ path: "src/new.go", before: undefined, after: "package test\n" });
@@ -239,4 +239,24 @@ test("ending a round during its write check refuses the write and records the un
   result.reject(new Error("server closed"));
   await result.promise.catch(() => undefined);
   assert.equal(store.get(key)?.formatting.cause, "incomplete");
+});
+
+test("P0-08: registerWriteChecks skips .git and symlink-to-.env targets with zero LSP reads", async t => {
+  const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const { root, intelligence } = round(t);
+  mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+  writeFileSync(join(root, ".git", "hooks", "editme.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, ".env.ts"), "export const SECRET = 1;\n");
+  symlinkSync(join(root, ".env.ts"), join(root, "alias-env.ts"));
+  let calls = 0;
+  t.mock.method(intelligence, "checkWrite", async () => { calls += 1; throw new Error("must not call LSP"); });
+  let handle!: (context: { toolName: string; input: unknown }) => Promise<{ kind: string }>;
+  const hooks = { register: (hook: { handler: typeof handle }) => { handle = hook.handler; }, unregister() {} };
+  const stop = registerWriteChecks({ hooks } as never, new Map(), { sessionId: "p0-08", rootPath: root, intelligence });
+  t.after(stop);
+  for (const file of [".git/hooks/editme.ts", "alias-env.ts"]) {
+    const verdict = await handle({ toolName: "write", input: { path: file, text: "export const b = 2;\n" } });
+    assert.equal(verdict.kind, "allow");
+  }
+  assert.equal(calls, 0, "protected paths and symlinks to them must never be sent to LSP");
 });

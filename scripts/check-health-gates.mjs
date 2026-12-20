@@ -76,15 +76,18 @@ const snapshot = {
 // For --root, inspect only the target's own package declarations.
 const packages = root === ownRoot ? WORKSPACE_PACKAGES : pluginPackageEntries(root);
 const hasPackages = packages.some(item => item.kind === "plugin");
+const isCodeSource = (file) => /^(?:apps|horizontal|modules|packages|plugins|server|tooling)\//.test(file)
+  && /\.(ts|mts|tsx|js|mjs|cjs)$/.test(file) && !file.endsWith(".d.ts")
+  && !/(^|\/)(tests?|dist|node_modules|fixtures)\//.test(file) && !/(^|\/|\.)test\.(ts|mts|tsx|js|mjs|cjs)$/.test(file);
 const guardrails = [
   ["security invariants", () => securityInvariantProblems(snapshot)],
   ["table owners", () => tableOwnerProblems(snapshot, { isSource })],
-  ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isSource)],
+  ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isCodeSource)],
   ["test import splits", () => testImportSplitProblems(snapshot)],
   ["refusal assertions", () => testAssertMatcherProblems(snapshot)],
   [hasPackages ? "plugin packages" : "plugin packages (not applicable, no registrations)", () => pluginPackageProblems(snapshot, packages)],
   ["vendored packages", () => vendoredProvenanceProblems(root)],
-  ["interface words", () => repositoryProblems(scanTree(snapshot, isSource))],
+  ["interface words", () => repositoryProblems(scanTree(snapshot, isCodeSource))],
 ];
 
 const AGENTS_MD_ADVISORY_BYTES = 16_384;

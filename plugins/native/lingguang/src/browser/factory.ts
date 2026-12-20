@@ -26,11 +26,11 @@ export default function mountLingguang(host: LingguangHost): void {
   installChat(page);
   installCommands(page);
   if (host.onRefresh) life.own(host.onRefresh(async ({ target, signal }) => {
-    const { s, el } = page;
+    const { s } = page;
     await page.loadList(signal);
     if (s.conversation) { await page.refreshConversation(signal); return; }
     const selected = s.selected, base = s.editorBase;
-    const clean = () => !signal.aborted && s.editorBase === base && !s.conversation && el.saveStatus.dataset.mwState === "saved";
+    const clean = () => !signal.aborted && s.editorBase === base && !s.conversation && s.saveState === "saved";
     const summary = s.records.find(item => item.id === selected?.id);
     // A change that names other sparks leaves the open one as it is shown; its own save still meets any unseen edit.
     const named = !target?.subjects?.length || target.subjects.some(subject => subject.kind === "lingguang_spark" && subject.id === selected?.id);

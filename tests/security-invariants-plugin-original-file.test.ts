@@ -75,7 +75,7 @@ test("S-45 an action that does not name materials:original keeps and reads no fi
   // Through the plugin's route its own claim action names the permission the person switched off: the installation's call is refused at
   // admission by the permission service's answer (`requireGrant`, perm-11b), before the claim runs.
   const refused = await importFile(env, probe, "other", file);
-  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.grant_denied");
+  assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.grant_denied");
   // Switched back on, reading shows what the refusal left: nothing registered.
   await holdServicesAsGranted(env.host, env.space.project_id, probe.id, probe.permissions, probe.permissions);
   await assert.rejects(env.read(probe, "other"), { code: "material.original.not_registered" }, "the refused import registered nothing");

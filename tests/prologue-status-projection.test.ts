@@ -62,7 +62,7 @@ test("who follows a round hears how each command ended while the round goes on, 
   });
   try {
     const directory = { canonical_path: "/tmp/followed", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Followed", directory });
+    const session = await adapter.createSession({ ...owner, title: "Followed" });
     const { ref: run } = await adapter.start({ ...owner, session, directory, task: "Check", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] }, text_materials: [] });
     const ends: unknown[][] = [], heard = new Promise<void>(resolve => adapter.observe(run, view => {
       ends.push(view.activity.map(item => item.command_end));

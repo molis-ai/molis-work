@@ -79,8 +79,8 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
     releaseOriginal: (key, options) => { calls.push(`releaseOriginal ${key.record_key}`); return releaseOriginalFile(home, key, options.beforeEffect); },
   };
   const client = createPluginMaterialsClient(manifest, port, { install_id: install, installation_generation: "g1", project_id: project,
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } });
   const { start } = await codePackageServices(t);
   const started = await start(CODE, { materials: client }, { install_id: install, ...(project ? { project_id: project } : {}) });
   const caller = (): Partial<ActionExecutionContext> => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, principal: simulatedPrincipal(state.audience), signal: state.abort.signal,
@@ -270,7 +270,7 @@ test("S-65 RAC-369 a stopped installation, a taken-back grant, a cancelled call 
   r.state.granted = true; r.state.active = false;
   for (const [method, args] of asks()) await r.refused(`${method}: stopped`, "actions.forbidden", method, args);
   r.state.active = true;
-  r.state.beforeEffect = async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销"); };
+  r.state.beforeEffect = async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销", { text_key: "" }); };
   for (const [method, args] of asks()) await r.refused(`${method}: the call no longer allows it`, "actions.forbidden", method, args);
   r.state.beforeEffect = async () => {};
   assert.deepEqual(page.hits, [], "nothing was fetched");

@@ -64,7 +64,7 @@ test("a judgment link hands content on only for the ticked results and records w
     const unticked = await start("客户投诉");
     await assert.rejects(actions.invoke(w.continue, { id: unticked.instance_id }), { code: "workflows.not_ready" });
     assert.equal(judged.length, 0, "a link without passing results never asks the rule");
-    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: workflow.stations, links: [judgmentLink([handle])] } });
+    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: [...workflow.stations], links: [judgmentLink([handle])] } });
 
     const passed = (await actions.invoke(w.continue, { id: unticked.instance_id })).instance;
     assert.equal(passed.status, "done");
@@ -112,7 +112,7 @@ test("a judgment link hands content on only for the ticked results and records w
     await assert.rejects(actions.invoke(w.retry, { id: ended.instance_id }), { code: "workflows.invalid" });
     assert.equal(judged.length, 4);
     const all = [...extra, "skip", handle];
-    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: workflow.stations, links: [judgmentLink(all)] } });
+    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: [...workflow.stations], links: [judgmentLink(all)] } });
     assert.deepEqual((await actions.invoke(w.get, { id: workflow.workflow_id })).workflow.links[0]!.pass, all);
     const ninth = await start("客户投诉");
     const completed = (await actions.invoke(w.continue, { id: ninth.instance_id })).instance;

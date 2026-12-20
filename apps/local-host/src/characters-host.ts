@@ -4,7 +4,7 @@ import { bindCharactersActions, CHARACTERS_ACTIONS, createCharactersActionHandle
 import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -23,7 +23,7 @@ export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSp
 
 /** The owner-bound Character provider for a project, including its Agent catalog and edit grants. */
 export function charactersActionProvider(runtime: MolisWorkProjectRuntime, options: CharactersHostOptions, agent: () => Omit<CharactersAgentCatalog, "pickedRuntime"> | undefined, homeRows: () => readonly PluginInstanceRecord[], permissions: UnifiedPermissionService | undefined): ActionProviderRegistration {
-  const catalog = () => agent() ?? (() => { throw new Error("Built-in agent directory not configured"); })();
+  const catalog = () => agent() ?? (() => { throw new ActionError("actions.service_unavailable", "Built-in agent directory not configured", { text_key: "common.error.unavailable" }); })();
   return charactersProvider(runtime, { ...characterActionPorts(options, LOCAL_PERSON_ACTOR_ID, runtime.project_id),
     pluginTemplates: characterPluginTemplates(options.homeDirectory, runtime.project_id, pluginInstallRecords(runtime.store.db), homeRows) }, {
     listRuntimes: () => catalog().listRuntimes(),

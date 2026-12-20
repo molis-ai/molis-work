@@ -345,7 +345,7 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.evaluate(`(() => { const el = document.querySelector('[data-wf-manual] textarea'); el.value = ${JSON.stringify(body)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const flow = b.flows[1]!, renamed = "B 在别处改了名";
   const seen = await b.evaluate<number>("window.__wfNotices.length");
-  const saved = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${flow.workflow_id}`, { title: renamed })).workflow;
+  await b.web.post<{ workflow: Workflow }>(`${b.path}/${flow.workflow_id}`, { title: renamed });
   await b.waitFor(`window.__wfNotices.length > ${seen}`);
   await b.frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-manual] textarea')?.value"), body, "the draft survives the notice");

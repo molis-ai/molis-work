@@ -452,7 +452,7 @@ test("mountProjectReferences deduplicates concurrent show() loads, syncs live ta
     let mountCalls = 0;
     const synced: Array<Array<{ id: string; root: unknown }>> = [];
     const { realm } = publishingRealm({
-      document: doc,
+      document: doc as unknown as Record<string, unknown>,
       CustomEvent,
       setTimeout: () => 0,
       clearTimeout: () => undefined,
@@ -544,7 +544,7 @@ test("mountPublishWindow closing mid-send with a missing target awaits host.chan
     });
     const storage = new Map<string, string>();
     const { realm } = publishingRealm({
-      document: doc,
+      document: doc as unknown as Record<string, unknown>,
       Event,
       CustomEvent,
       AbortController,
@@ -690,7 +690,7 @@ test("mountReferencePages ignores stale async rejection when user switched to an
   const shownProblems: unknown[] = [];
   const doc = Object.assign(new EventTarget(), { activeElement: null, createElement: () => ({ innerHTML: "" }) });
   const { realm } = publishingRealm({
-    document: doc,
+    document: doc as unknown as Record<string, unknown>,
     Event,
     AbortController,
     molisWorkRequest: Object.assign(async () => ({}), {

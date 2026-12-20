@@ -572,7 +572,9 @@ test("MCP authorization expires after ten minutes and rejected grants reveal no 
     const retry = await host.startMcpConnection(temp, input);
     const retryState = remote.authorize(retry.authorizationUrl!);
     await assert.rejects(host.completeMcpAuthorization(temp, { state: retryState, code: "wrong-code", origin: callbackOrigin }), error => {
-      assert.doesNotMatch(String(error), /do-not-echo-provider-secret|registered-client-secret/); return true;
+      assert.doesNotMatch(String(error), /do-not-echo-provider-secret|registered-client-secret/);
+      assert.match(String((error as { code?: string }).code ?? ""), /^connector\.mcp\./);
+      return true;
     });
     assert.equal(withConnectorConnections(temp, store => store.list()).length, 0);
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
@@ -619,7 +621,9 @@ test("MCP failure never registers a connection or exposes server error text", as
   const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
   try {
     await assert.rejects(host.startMcpConnection(temp, { serviceId: "github", displayName: "Failure", token: "test-access-token", origin: callbackOrigin }), error => {
-      assert.doesNotMatch(String(error), /raw-provider-secret|test-access-token/); return true;
+      assert.doesNotMatch(String(error), /raw-provider-secret|test-access-token/);
+      assert.match(String((error as { code?: string }).code ?? ""), /^connector\./);
+      return true;
     });
     assert.equal(withConnectorConnections(temp, store => store.list()).length, 0);
     const figma = connectorDirectory(await homeIntegrationRegistry(temp)).find(service => service.connector_id === "figma")!.method_options!.find(method => method.kind === "mcp")!;
@@ -642,7 +646,7 @@ test("MCP cancels an in-flight tool on caller abort, on connection disconnect an
       await remote.called;
       if (reason === "caller") abort.abort();
       else if (reason === "disconnect") withConnectorConnections(temp, store => store.disconnect(connection.connectionId));
-      else await host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销"));
+      else await host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }));
       const error = await rejected as ActionError;
       remote.releaseCall();
       // S-mcp-session-pool: a sent call closed by the person's disconnect or a withdrawal may have taken effect; it says so, with the reason.
@@ -808,7 +812,7 @@ test("D5-01: a new bearer token opens a new connection, and a connection that fa
     assert.match(JSON.stringify(result), /server back/u, "the failed opening is not kept");
     // Nor is one refused by the Host itself while it opened (an authority that ended): the next caller opens it afresh.
     await host.closeMcpConnections(temp);
-    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }), { code: "actions.forbidden" });
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended", { text_key: "" }); } }), { code: "actions.forbidden" });
     result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "next caller" });
     assert.match(JSON.stringify(result), /next caller/u);
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
@@ -834,18 +838,18 @@ test("D5-01 S-mcp-session-pool: operations on one pooled connection run one afte
     assert.deepEqual(opens.filter(key => key.startsWith("null/")).sort(),
       ["null/mcp_client:client-one", "null/person", "null/person via plugin-two", "null/plugin:plugin-one", "null/plugin:plugin-two"],
       "outside any project, the person, each plugin, each MCP client and a plugin relaying for the person open their own");
-    await pool.withdraw(temp, owner => owner.subject === "plugin:plugin-one", new ActionError("actions.unavailable", "已关闭"));
+    await pool.withdraw(temp, owner => owner.subject === "plugin:plugin-one", new ActionError("actions.unavailable", "已关闭", { text_key: "" }));
     assert.deepEqual(closed, ["null/plugin:plugin-one"], "withdrawing one plugin closes its session only");
-    await pool.withdraw(temp, owner => owner.delegator === "plugin-two", new ActionError("actions.unavailable", "已关闭"));
+    await pool.withdraw(temp, owner => owner.delegator === "plugin-two", new ActionError("actions.unavailable", "已关闭", { text_key: "" }));
     assert.deepEqual(closed, ["null/plugin:plugin-one", "null/person via plugin-two"], "and matching the relaying plugin's field closes only what it relayed");
-    await pool.withdraw(temp, owner => owner.project === "a", new ActionError("actions.unavailable", "已关闭"));
+    await pool.withdraw(temp, owner => owner.project === "a", new ActionError("actions.unavailable", "已关闭", { text_key: "" }));
     assert.deepEqual(closed.sort(), ["a/person", "null/person via plugin-two", "null/plugin:plugin-one"]);
   } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("S-mcp-session-pool: a withdrawal that lands between an operation's last wait and its write is refused at the write, before the connection's close has run, so nothing leaves", { timeout: 30_000 }, async () => {
   const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
-  const temp = await home(), sent: string[] = [], refusal = new ActionError("actions.forbidden", "授权已撤销");
+  const temp = await home(), sent: string[] = [], refusal = new ActionError("actions.forbidden", "授权已撤销", { text_key: "" });
   let binding!: McpConnectionBinding, closing!: () => void, withdrawn!: Promise<void>, refused!: (error: unknown) => void;
   const refusedAtWrite = new Promise<unknown>(resolve => { refused = resolve; });
   try {
@@ -883,7 +887,7 @@ test("S-mcp-session-pool: an HTTP call whose session is withdrawn while it waits
       if (!armed) return;
       armed = false;
       // Not awaited: the session's close follows on a later turn; the request resumes first.
-      void host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销"));
+      void host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }));
     };
     await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the revocation" }, { beforeDispatch }),
       (error: ActionError) => error.code === "actions.forbidden", "refused before it was sent: not an outcome that may have taken effect");
@@ -937,7 +941,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
       if (owner === project.project_id) opened.push({ id, project: owner, subject, ...(delegator ? { delegator } : {}) });
       return false;
     },
-      new ActionError("actions.forbidden", "unused"));
+      new ActionError("actions.forbidden", "unused", { text_key: "" }));
     return opened.sort((left, right) => left.subject.localeCompare(right.subject));
   };
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["mcp:external", "connections:use"] };
@@ -1069,7 +1073,7 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   await call("kept listing");
   assert.equal(checkedAt(), before);
   // Each operation is checked as itself on the shared program: another caller whose authority has ended sends nothing.
-  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }), { code: "actions.forbidden" });
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended", { text_key: "" }); } }), { code: "actions.forbidden" });
   assert.equal(lines("pids.log").length, 2);
   const pid = Number(lines("pids.log")[1]);
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
@@ -1079,7 +1083,7 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   assert.equal(lines("pids.log").length, 2, "and the program is not started again");
   // A caller whose authority has already ended does not get the program started at all.
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, true));
-  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "never started" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }), { code: "actions.forbidden" });
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "never started" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended", { text_key: "" }); } }), { code: "actions.forbidden" });
   assert.equal(lines("pids.log").length, 2, "checked before the program is started");
 });
 
@@ -1103,14 +1107,15 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   const target = local.host.connectorMcp!.reference(id, connectorMcpCapabilityId(id, "echo"))!;
   const view = () => local.host.inspectActionMetadata(user).find(row => row.capability_id === target.capability_id)!;
   const original = view(), source = await captureMcpOperationSource(local.home, id);
-  const held = await local.host.connectorMcp!.holdTool(original);
+  const originalView = (await local.host.inspectActions(user)).find(row => row.capability_id === target.capability_id)!;
+  const held = await local.host.connectorMcp!.holdTool(originalView);
   assert.ok(held);
   assert.equal(original.operation, "query");
   const permissions = local.host.permissions!.service;
   const queue = new AgentReviewQueue({ permissions });
   t.after(() => queue.close());
   const toolPermission = async () => {
-    const change = local.host.inspectActionMetadata(user).find(row => row.capability_id === connectorMcpCapabilityId(id, "append"))!;
+    const change = (await local.host.inspectActions(user)).find(row => row.capability_id === connectorMcpCapabilityId(id, "append"))!;
     const current = await local.host.holdMcpTool(change);
     assert.ok(current);
     return mcpToolPermission({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID }, current.facts, true, false);
@@ -1140,7 +1145,8 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   const first = await details();
   assert.deepEqual(first.reads, ["echo"]);
   assert.deepEqual(first.remembered, [{ tool: "append", grants: [granted.grantId] }]);
-  await assert.rejects(details({ revoke: "append", grants: ["not-this-permission"] }), { status: 400 });
+  // RB-P1-06: a grant group that changed since it was shown is a conflict with its own code, not a malformed request.
+  await assert.rejects(details({ revoke: "append", grants: ["not-this-permission"] }), { status: 409, code: "actions.provider_changed" });
   assert.ok(await queue.matchRule(await toolPermission(), false));
   const revoked = await details({ revoke: "append", grants: first.remembered[0]!.grants, identity: first.identity });
   assert.deepEqual(revoked.remembered, []);
@@ -1158,7 +1164,7 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   const current = await toolPermission();
   const fresh = await permissions.recordGrant(user, { scope: { kind: "home" }, subjectKey: "assistant", capability: current.capability,
     origin: "explicit_grant", source: "approval_card", coverage: current.lasting!.coverage });
-  await assert.rejects(details({ revoke: "append", grants: [old.grantId], identity: first.identity }), { status: 400 });
+  await assert.rejects(details({ revoke: "append", grants: [old.grantId], identity: first.identity }), { status: 409, code: "actions.provider_changed" });
   const after = await details({ revoke: "append", expired: true, grants: [old.grantId], identity: first.identity });
   assert.deepEqual(after.remembered, [{ tool: "append", grants: [fresh.grantId] }]);
   assert.ok(!after.ask.includes("append"));
@@ -1264,7 +1270,7 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     await assert.rejects(ports.resolveMcpConnection(started.connectionId, remote.endpoint + "?other=1"), { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.endpoint-mismatch" });
     adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.connector-agent-review", appVersion: "1.0.0" },
       reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
-      resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential, subscribeMcpConnections: ports.subscribeMcpConnections });
+      resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: (ref, _channel, control) => ports.resolveMcpCredential(ref, control), subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "review", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     const library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "Notion tools", transport: "http", enabled: true, timeout_ms: 5000,
@@ -2323,7 +2329,8 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
           const { source: _removed, ...withoutPin } = config;
           withConnectorProtocols(temp, store => store.save(withoutPin));
         } else if (change === "owner") {
-          withConnectorProtocols(temp, store => store.save({ ...config, source: { ...config.source!, plugin_id: "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" } }));
+          const updated: McpConfiguration = { ...config, source: { ...config.source!, plugin_id: "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" } };
+          withConnectorProtocols(temp, store => store.save(updated));
         } else {
           registry.detach(definition.manifest.plugin_uuid);
           const changed: PluginMcpMethodDeclaration = { ...method,
@@ -2476,7 +2483,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
       const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
       adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-tail", appVersion: "1.0.0" },
         reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
-        resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
+        resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: (ref, _channel, control) => ports.resolveMcpCredential(ref, control),
         subscribeMcpConnections: ports.subscribeMcpConnections });
       const owner = { project_id: "source-tail", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
       const saved = await library.save(owner, { expected_version: 0, label: "Cached source tools", transport: "http", enabled: true,
@@ -2538,7 +2545,7 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
     const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
     adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-flight", appVersion: "1.0.0" },
       reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
-      resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
+      resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: (ref, _channel, control) => ports.resolveMcpCredential(ref, control),
       subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "source-flight", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "In-flight tools", transport: "http", enabled: true,

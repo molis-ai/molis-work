@@ -85,11 +85,11 @@ test("APR-11: an old screenshot removes only its own mask and cannot authorize b
   await capture.reached; await f.surface.release!(old.control);
   const later = f.holdNext("Page.captureScreenshot"), shown = observeSurface(f.surface, "screenshot", next.control);
   await later.reached;
-  const masks = f.frames.filter(frame => frame.method === "Runtime.evaluate" && String(frame.params.expression).includes("s.id ="))
-    .map(frame => /s.id = '([^']+)'/u.exec(String(frame.params.expression))?.[1]);
-  assert.equal(masks.length, 2); assert.notEqual(masks[0], masks[1]);
+  const masks = f.frames.filter(frame => frame.method === "Runtime.evaluate" && String(frame.params.expression).includes("const id = \"__molis_side_mask_") && String(frame.params.expression).includes("s.id = id;"))
+    .map(frame => /const id = "(__molis_side_mask_[^"]+)"/u.exec(String(frame.params.expression))?.[1]);
+  assert.equal(masks.length, 2); assert.ok(masks[0]); assert.ok(masks[1]); assert.notEqual(masks[0], masks[1]);
   capture.release({ data: Buffer.from("old screenshot").toString("base64") }); await rejected;
-  const removed = f.frames.filter(frame => String(frame.params.expression).includes("?.remove()"));
+  const removed = f.frames.filter(frame => frame.method === "Runtime.evaluate" && String(frame.params.expression).includes(".remove()") && String(frame.params.expression).includes("querySelectorAll('[id^=\"' + id + '\"]')"));
   assert.equal(removed.length, 1); assert.ok(String(removed[0]!.params.expression).includes(masks[0]!));
   assert.equal(f.surface.masked(new TextEncoder().encode("old screenshot")), false);
   later.release({ data: Buffer.from("new screenshot").toString("base64") });

@@ -30,7 +30,6 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
-import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { settingsEditor } from "./fixtures/plugin-settings-frame.js";
@@ -93,7 +92,7 @@ test("a settings refusal uses only the actual plugin's words or the shared words
       if (action.capability_id !== id("settings.write") && action.capability_id !== id("settings.read")) return action;
       return { ...action, handle(...args: Parameters<typeof action.handle>) {
         if (!rejectReads && action.capability_id === id("settings.read")) return action.handle(...args);
-        throw new ActionError("notes.setting_invalid", diagnostic, {
+        throw new ActionError("notes.setting_invalid", diagnostic, { text_key: "",
           kind: "invalid", details: { layer: "project" }, ...(key ? { text_key: key } : {}),
         });
       } };
@@ -164,7 +163,7 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
     return { ...contribution, views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [],
       surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }],
       actions: contribution.actions?.map(action => [id("settings.write"), id("health")].includes(action.capability_id)
-        ? { ...action, handle() { throw new ActionError(code, "The sample provider rejected this operation"); } } : action) };
+        ? { ...action, handle() { throw new ActionError(code, "The sample provider rejected this operation", { text_key: "" }); } } : action) };
   } };
   const fixture = { definition, localePacks: () => pluginLocaleReader(manifest, path => readFileSync(new URL(path, SAMPLE), "utf8")) };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
@@ -555,7 +554,7 @@ test("Home dock judges with the joins enabled in each project, across install an
   const inboxKeys = [INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID].sort();
   const inboxTargets = inboxKeys.map(key => before.scene_map[key]!).sort();
   const ruleRef = ruleFunctionReference(before);
-  const recommendations = (directory: ActionView[]) => {
+  const recommendations = (directory: readonly ActionView[]) => {
     const matches = directory.filter(view => view.capability_id === ruleRef.capability_id && view.provider.provider_id === ruleRef.provider_id);
     assert.equal(matches.length, 1);
     return judgmentRecommendationKeys(matches[0]!)?.sort();
@@ -1267,8 +1266,8 @@ test("P2-09: cold (unstarted) installed external plugin resolves localized name_
           output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
           intake: { intake_id: "coldext.documents", item_kind: "note", accepts: [{ kind: "documents" as const }] },
         },
-      }),
-      previewAction,
+      } as NonNullable<PluginManifest["actions"]>[number]),
+      previewAction as NonNullable<PluginManifest["actions"]>[number],
     ];
   }, { pluginId, name: rawName });
 

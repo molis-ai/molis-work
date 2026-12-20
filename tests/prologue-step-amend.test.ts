@@ -91,10 +91,10 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.equal(final.terminal, true);
     const notes = (id: string) => final.nodes.find(node => node.id === id)!.reports.map(report => report.note).join(" | ");
     assert.deepEqual(final.nodes.find(node => node.id === "user-1")!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } });
-    assert.match(notes("step-3"), /用户跳过：这次不需要总结/);
+    assert.match(notes("step-3"), /User skipped: 这次不需要总结/);
     assert.equal(final.nodes.find(node => node.id === "step-3")!.skipped, true, "the person's skip is on the record");
     assert.equal(final.nodes.find(node => node.id === "step-2")!.skipped, undefined, "a note that reads like a skip is not one");
-    assert.match(notes("step-2"), /用户把这一步提前/);
+    assert.match(notes("step-2"), /User moved this step earlier/);
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "user-1", reason: "x" }, "user"), { code: "agent.session_busy", text_key: "workbench.prologue.error.plan-ended" }, "an ended round keeps its graph as the record");
   } finally { release(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

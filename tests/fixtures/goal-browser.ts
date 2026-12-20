@@ -122,10 +122,21 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   functions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"], workspaceFor?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["workspaceFor"],
   webOptions: Pick<WebServerOptions, "chooseDirectory" | "cloudImLease"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
     /** The file's shared Chrome: this call then opens its page in a browser context of its own instead of starting Chrome. */
-    chrome?: SharedGoalChrome } = {},
+    chrome?: SharedGoalChrome;
+    /** Fail closed instead of skipping when Chrome is unavailable. Defaults to `true` when `process.env.CI` is set. */
+    requireChrome?: boolean } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {
+  const requested = process.env.MOLIS_WORK_TEST_CHROME;
   const chrome = locateTestChrome();
-  if (!chrome) { t.skip("Chrome is required for Goals UI E2E"); return null; }
+  const requireChrome = webOptions.requireChrome ?? Boolean(process.env.CI);
+  if (requireChrome && requested && chrome !== requested) {
+    assert.fail(`The configured MOLIS_WORK_TEST_CHROME (${requested}) must exist; no system-browser fallback`);
+  }
+  if (!chrome) {
+    if (requireChrome) assert.fail("Chrome is required for Goals UI E2E (set MOLIS_WORK_TEST_CHROME to a dedicated test browser)");
+    t.skip("Chrome is required for Goals UI E2E");
+    return null;
+  }
   // The Host keys its in-process registries by the real Home path. On macOS tmpdir() can contain a symlink.
   const directory = await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-browser-")));
   let store: LocalProjectDatabase | undefined;
@@ -333,7 +344,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         reveal(element);
         await new Promise(resolve => requestAnimationFrame(resolve));
         // A background refresh can disable and replace a button after the caller's ready check. Wait at most 5 s,
-        // reacquiring the current node after layout, before sending any pointer event (ASC-38, ASC-39).
+        // reacquiring the current node after layout, before sending any pointer event (ASC-83, ASC-84; renumbered from duplicate ASC-38, ASC-39).
         const deadline = performance.now() + 5_000;
         while (true) {
           element = document.querySelector(${JSON.stringify(selector)});

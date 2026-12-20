@@ -27,49 +27,82 @@ export interface StoredServiceAllows {
   close(): void;
 }
 
+interface RunningAllow {
+  readonly scopeKey: PermissionScopeKey;
+  readonly pluginUuid: string;
+  readonly space: string | null;
+  readonly permission: string;
+  readonly effect: EffectClass;
+  readonly end: () => void;
+}
+
+const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
 // The space the call works in, as the Host's service answers ask it (`servicePermission`): the personal owner is the personal space.
 const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
-const allowKey = (scopeKey: PermissionScopeKey, subjectKey: string, capabilityName: string) => JSON.stringify([scopeKey, subjectKey, capabilityName]);
+const subjectCapKey = (subjectKey: string, capabilityName: string) => JSON.stringify([subjectKey, capabilityName]);
 
 export function createStoredServiceAllows(service: UnifiedPermissionService): StoredServiceAllows {
   let closed = false;
-  /** What keeps running on a stored allow once a call is done (a terminal's program), by space, plugin and capability. */
-  const running = new Map<string, Set<() => void>>();
-  const assert = (pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass) => {
-    let allowed = false;
-    if (!closed) {
-      // The permission service's one answer for a platform service (`holdsService`), the same every other Host path asks.
-      try {
-        allowed = service.holdsService({ plugin_uuid: pluginUuid, space: projectId || null, permission, effect });
-      } catch {
-        allowed = false;
-      }
+  /** What keeps running on a stored allow once a call is done (a terminal's program), indexed by plugin and capability so Home revocations reach partition entries. */
+  const running = new Map<string, Set<RunningAllow>>();
+  const stillAllowed = (pluginUuid: string, space: string | null, permission: string, effect: EffectClass): boolean => {
+    if (closed) return false;
+    // The permission service's one answer for a platform service (`holdsService`), the same every other Host path asks.
+    try {
+      return service.holdsService({ plugin_uuid: pluginUuid, space, permission, effect });
+    } catch {
+      return false;
     }
-    if (!allowed) throw pluginErrors.grant_denied(`Plugin lacks the stored grant for ${permission}`, { key: "workbench.plugin-runtime.error.permission-required" });
+  };
+  const assert = (pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass) => {
+    if (!stillAllowed(pluginUuid, projectId || null, permission, effect)) {
+      throw pluginErrors.grant_denied(`Plugin lacks the stored grant for ${permission}`, { key: "workbench.plugin-runtime.error.permission-required" });
+    }
   };
   return {
     whileAllowed(pluginUuid, projectId, permission, effect, end) {
       assert(pluginUuid, projectId, permission, effect);
-      const key = allowKey(permissionScopeKey(callScope(projectId)), pluginSubjectKey(pluginUuid), capability.service(permission));
-      const ends = running.get(key) ?? new Set();
-      ends.add(end);
-      running.set(key, ends);
+      const space = projectId || null;
+      const entry: RunningAllow = {
+        scopeKey: permissionScopeKey(callScope(projectId)),
+        pluginUuid,
+        space,
+        permission,
+        effect,
+        end,
+      };
+      const key = subjectCapKey(pluginSubjectKey(pluginUuid), capability.service(permission));
+      const entries = running.get(key) ?? new Set<RunningAllow>();
+      entries.add(entry);
+      running.set(key, entries);
       return () => {
-        ends.delete(end);
-        if (ends.size === 0 && running.get(key) === ends) running.delete(key);
+        entries.delete(entry);
+        if (entries.size === 0 && running.get(key) === entries) running.delete(key);
       };
     },
     end(event) {
-      const key = allowKey(event.scopeKey, event.subjectKey, event.capability), ends = running.get(key);
-      if (!ends) return;
-      running.delete(key);
+      const key = subjectCapKey(event.subjectKey, event.capability), entries = running.get(key);
+      if (!entries) return;
+      const matched: RunningAllow[] = [];
+      for (const entry of [...entries]) {
+        const affected = event.scopeKey === HOME_SCOPE_KEY
+          ? entry.scopeKey === HOME_SCOPE_KEY || !stillAllowed(entry.pluginUuid, entry.space, entry.permission, entry.effect)
+          : entry.scopeKey === event.scopeKey;
+        if (!affected) continue;
+        entries.delete(entry);
+        matched.push(entry);
+      }
+      if (entries.size === 0 && running.get(key) === entries) running.delete(key);
       const endErrors: unknown[] = [];
-      for (const end of ends) {
-        try { end(); } catch (error) { endErrors.push(error); }
+      for (const entry of matched) {
+        try { entry.end(); } catch (error) { endErrors.push(error); }
       }
       if (endErrors.length) throw endErrors[0];
     },
-    close() { closed = true; },
+    close() {
+      closed = true;
+      running.clear();
+    },
   };
 }
 

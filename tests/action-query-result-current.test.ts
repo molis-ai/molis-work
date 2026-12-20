@@ -24,7 +24,7 @@ for (const change of ["replacement", "permission", "cancel"] as const) {
       await started.promise;
       if (change === "replacement") { dispose(); dispose = register(); }
       if (change === "permission") allowed = false;
-      if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "cancelled"));
+      if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "" }));
       release.resolve(); await refusal;
     } finally { release.resolve(); dispose(); }
   });

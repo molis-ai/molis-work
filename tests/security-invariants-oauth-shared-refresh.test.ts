@@ -196,7 +196,7 @@ test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its 
   const { home, id, stored, protocol } = await connected(t), net = network(t);
   const before = { stored: stored(), protocol: protocol() }, stopped = call();
   const registry = await homeIntegrationRegistry(home);
-  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: undefined, granted: () => true }), stopped.dispatch);
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: target.install_id, granted: () => true }), stopped.dispatch);
   try {
     const sent = net.next(), pending = account.request({ url: ASANA_ME });
     await sent;
@@ -214,7 +214,7 @@ test("S-95 C7 RAC-2463: a source call's account whose integration no longer hold
   const before = { stored: stored(), protocol: protocol() }, pull = call();
   let live = true;
   const registry = await homeIntegrationRegistry(home);
-  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: undefined, granted: () => live }), pull.dispatch);
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: target.install_id, granted: () => live }), pull.dispatch);
   try {
     const sent = net.next(), pending = account.request({ url: ASANA_ME });
     // The pull itself still holds; only the grant the registry answers with goes, as it does once the instance is let go. The real
@@ -330,13 +330,13 @@ test("S-95 RAC-1085 calls that lost their authority in the microtask after the r
 // None of these is the caller leaving, so none may write; an abort is a cancellation only for `cancelled` or `timeout`, or an `AbortError`.
 test("RAC-1085 a call the platform withdrew by aborting it keeps nothing of the answer: only a cancellation is the caller leaving", { timeout: 30_000 }, async t => {
   const withdrawals: Record<string, unknown> = {
-    "a stopped plugin instance": new ActionError("actions.plugin_unavailable", "插件实例已停止"),
+    "a stopped plugin instance": new ActionError("actions.plugin_unavailable", "插件实例已停止", { text_key: "" }),
     "an authority its monitor saw lost": new Error("调用已失去授权"),
-    "a connection changed under it": new ActionError("connector.request.changed", "连接已改变，请重新执行", { kind: "conflict" }),
+    "a connection changed under it": new ActionError("connector.request.changed", "连接已改变，请重新执行", { text_key: "", kind: "conflict" }),
   };
   const cancellations: Record<string, unknown> = {
-    "a cancelled action call": new ActionError("actions.cancelled", "调用连接已断开"),
-    "the call's own time limit": new ActionError("actions.timeout", "执行超时"),
+    "a cancelled action call": new ActionError("actions.cancelled", "调用连接已断开", { text_key: "" }),
+    "the call's own time limit": new ActionError("actions.timeout", "执行超时", { text_key: "" }),
     "an abort with no reason": undefined,
   };
   for (const [why, reason, withdrawn] of [...Object.entries(withdrawals).map(([why, reason]) => [why, reason, true] as const),
@@ -486,7 +486,7 @@ function pageRequest(t: TestContext, home: string) {
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
   const pages = pluginPagesFor(home);
   const withdraw = pages.connect({ manifest, install_id: target.install_id, project_id: null, actor_id: "web-user",
-    assertCurrent: () => { if (lost) throw new ActionError("actions.forbidden", "插件授权已收回"); } });
+    assertCurrent: () => { if (lost) throw new ActionError("actions.forbidden", "插件授权已收回", { text_key: "" }); } });
   t.after(withdraw);
   const { page_id } = pages.open(target.plugin_id, null, "web-user");
   return {
@@ -560,7 +560,7 @@ test("S-95 RAC-2460 RAC-2461 a plugin aborting its own request is a cancellation
     };
     probe.behavior.send = async context => createPluginConnectionsClient(probe.definition.manifest, forwarded, { install_id: context.install_id,
       installation_generation: context.installation_generation, assertActive() {},
-      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } }).request("github", { url: ASANA_ME, signal: own.signal });
+      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } }).request("github", { url: ASANA_ME, signal: own.signal });
     try {
       const sent = net.next();
       const settled = Promise.allSettled([host.actionClient(space.reference).invoke(person(probe.permissions, space.project_id), probe.send, {})]);

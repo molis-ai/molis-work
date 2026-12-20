@@ -1,7 +1,10 @@
+import { isIP } from "node:net";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { anthropicApiUrl, anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveModelHostname } from "./adapters/node-model-dns.js";
 
 // Asking a model service which models it offers (spec assistant-service-connections §13.2, PF-A04): the settings page lists them to pick
 // from instead of copying names by hand. It is not an inference call and Prologue has no such request, so it is built and sent here, by
@@ -15,11 +18,55 @@ export const modelListErrors = defineErrorCodes("agent.model_list", {
 
 /** Sends one GET and gives back the status and body. The default is `fetchModelList`; tests pass their own. */
 export type ModelListSend = (request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal) => Promise<{ status: number; body: string }>;
+type ModelListResolveHost = (hostname: string) => Promise<readonly string[]>;
 export interface ListedModel { model_id: string; display_name?: string }
 
 // R8 L5-16: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
 // list is refused with `response_invalid` / `too_large` (the page asks for the name by hand), never cut short.
 const MAX_BODY = 4 * 1024 * 1024;
+// R8 L5: bound pagination depth and retained model count so a misbehaving server cannot loop or grow memory unboundedly.
+const MAX_PAGES = 100;
+const MAX_MODELS = 10_000;
+
+const invalidUrl = () => modelListErrors.invalid_url("Model service base URL violates the endpoint policy", { key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" });
+const bareHostname = (endpoint: URL) => endpoint.hostname.startsWith("[") && endpoint.hostname.endsWith("]") ? endpoint.hostname.slice(1, -1) : endpoint.hostname;
+const hasModelProxy = () => ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"].some(name => Boolean(process.env[name]));
+
+/** Enforces HTTPS (or loopback HTTP for local models) and blocks private, link-local, metadata, ULA and local-only literals (C-04). */
+function assertModelListUrl(endpoint: URL, allowQuery = false): void {
+  if ((endpoint.protocol !== "https:" && !isLoopbackHttpUrl(endpoint)) || endpoint.username || endpoint.password || (!allowQuery && endpoint.search) || endpoint.hash) {
+    throw invalidUrl();
+  }
+  const host = bareHostname(endpoint);
+  if (isLoopbackHostname(host)) return;
+  if (isLocalOnlyHostname(host)) throw invalidUrl();
+  if (isIP(host) !== 0 && !isPublicAddress(host)) throw invalidUrl();
+}
+
+async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolveHost: ModelListResolveHost): Promise<void> {
+  // Built request URLs carry pagination/limit query params (`?limit=1000`, `?after=...`); base URLs forbid them in `modelListRequest`.
+  assertModelListUrl(endpoint, true);
+  const host = bareHostname(endpoint);
+  if (isIP(host) !== 0) return;
+  signal.throwIfAborted();
+  let addresses: readonly string[];
+  try { addresses = await resolveHost(host); }
+  catch (error) {
+    if (signal.aborted) throw signal.reason;
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    const reason = code === "ENOTFOUND" || code === "EAI_AGAIN" ? "dns" : "unreachable";
+    const key = reason === "dns" ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base"
+      : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network";
+    throw modelListErrors.unreachable(`Model list host resolution failed (${reason})`, { key }, { reason });
+  }
+  signal.throwIfAborted();
+  const loopbackHost = isLoopbackHostname(host);
+  const fakeIpProxy = !loopbackHost && hasModelProxy();
+  if (!addresses.length || addresses.some(address => isIP(address) === 0 || address.includes("%")
+    || (loopbackHost ? !isLoopbackHostname(address, { numeric: true }) : !isPublicAddress(address, { fakeIpProxy })))) {
+    throw invalidUrl();
+  }
+}
 
 /**
  * The request for one page of a format's list: Anthropic's `/v1/models` beside `/v1/messages`, OpenAI's `/models` beside
@@ -28,9 +75,7 @@ const MAX_BODY = 4 * 1024 * 1024;
 export function modelListRequest(baseUrl: string, format: ModelApiFormat, apiKey: string, after?: string): { url: URL; headers: Record<string, string> } {
   let endpoint: URL;
   try { endpoint = new URL(baseUrl); } catch { throw modelListErrors.invalid_url("Invalid model service base URL", { key: "workbench.model-provider-list.base-url-must-be-full-address" }); }
-  if ((endpoint.protocol !== "https:" && !isLoopbackHttpUrl(endpoint)) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-    throw modelListErrors.invalid_url("Model service base URL violates the endpoint policy", { key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" });
-  }
+  assertModelListUrl(endpoint);
   const base = endpoint.href.replace(/\/+$/u, "");
   // An empty key is a model reached without one (D-30): the request names none.
   if (format === "anthropic-messages") {
@@ -73,8 +118,13 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-/** One GET: no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
-export async function fetchModelList(request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<{ status: number; body: string }> {
+/** One GET: verifies endpoint and resolved addresses (C-04), no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
+export async function fetchModelList(
+  request: { url: URL; headers: Readonly<Record<string, string>> },
+  signal: AbortSignal,
+  resolveHost: ModelListResolveHost = resolveModelHostname,
+): Promise<{ status: number; body: string }> {
+  await assertModelListAddress(request.url, signal, resolveHost);
   let response: Response;
   try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal }); }
   catch (error) {
@@ -114,14 +164,22 @@ export async function fetchModelList(request: { url: URL; headers: Readonly<Reco
  */
 export async function listProviderModels(
   input: { base_url: string; api_format: ModelApiFormat; api_key: string },
-  options: { signal?: AbortSignal; send?: ModelListSend } = {},
+  options: { signal?: AbortSignal; send?: ModelListSend; resolveHost?: ModelListResolveHost } = {},
 ): Promise<ListedModel[]> {
-  const signal = options.signal ?? new AbortController().signal, send = options.send ?? fetchModelList;
+  const signal = options.signal ?? new AbortController().signal;
+  const send = options.send ?? ((request, abortSignal) => fetchModelList(request, abortSignal, options.resolveHost));
   const models = new Map<string, ListedModel>(), asked = new Set<string>();
   let after: string | undefined;
+  let pages = 0;
   do {
+    if (++pages > MAX_PAGES) throw modelListErrors.response_invalid("Model list exceeds the page count limit", { key: "workbench.model-provider-list.error.paging" }, { reason: "paging" });
     const page = readModelListPage(await askPage(send, modelListRequest(input.base_url, input.api_format, input.api_key, after), signal));
-    for (const model of page.models) if (!models.has(model.model_id)) models.set(model.model_id, model);
+    for (const model of page.models) {
+      if (!models.has(model.model_id)) {
+        if (models.size >= MAX_MODELS) throw modelListErrors.response_invalid("Model list exceeds the total model limit", { key: "workbench.model-provider-list.model-list-service-too-large-type-model-name" }, { reason: "too_large" });
+        models.set(model.model_id, model);
+      }
+    }
     // A cursor that comes back again would ask for the same page forever.
     if (page.after && asked.has(page.after)) throw modelListErrors.response_invalid("Model list cursor repeated", { key: "workbench.model-provider-list.error.paging" }, { reason: "paging" });
     after = page.after;

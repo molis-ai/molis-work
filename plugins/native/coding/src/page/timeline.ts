@@ -51,6 +51,7 @@ export interface TimelineActivity {
   target: string;
   state: string;
   output?: string;
+  compaction?: AgentToolActivity["compaction"];
   error_code?: AgentToolActivity["error_code"];
   command_end?: AgentToolActivity["command_end"];
   output_truncated?: boolean;
@@ -107,6 +108,25 @@ type CommandEnd = number | "cancelled" | "timed-out" | "signal" | "unknown";
 /** A wait the round sleeps in names its end as its object, said in this machine's time. */
 const sleepsUntil = (item: { readonly name: string; readonly target: string }) => item.name === "sleep-wait" && Number.isFinite(Date.parse(item.target)) ? item.target : "";
 const waitingUntil = (at: string) => uiText.text("coding.timeline.until", { time: dateArg(at, "time-with-seconds") });
+
+/** Compaction facts worded in the page's current language from `common.agent.compaction.*` (decision 97). */
+function compactionTarget(item: Pick<TimelineActivity, "name" | "target">): string {
+  return item.name === "compaction" ? item.target || uiText.text("common.agent.compaction.target") : item.target;
+}
+
+function compactionOutput(item: Pick<TimelineActivity, "name" | "output" | "compaction">): string {
+  if (item.name !== "compaction" || !item.compaction) return item.output ?? "";
+  const { outcome, replaced } = item.compaction;
+  if (outcome === "started") return uiText.text("common.agent.compaction.working");
+  if (outcome === "updated") {
+    return typeof replaced === "number" && Number.isSafeInteger(replaced)
+      ? uiText.text("common.agent.compaction.replaced", { count: replaced })
+      : uiText.text("common.agent.compaction.updated");
+  }
+  if (outcome === "skipped") return uiText.text("common.agent.compaction.skipped");
+  if (outcome === "cancelled") return uiText.text("common.agent.compaction.cancelled");
+  return uiText.text("common.agent.compaction.failed");
+}
 
 /**
  * A finished command's verified receipt end. Display output cannot prove an exit code (BL-222).
@@ -350,10 +370,10 @@ export function createCodingTimeline(
   };
   /** A step's one line (operation, object, result) and what came back behind it: the refusal in words over the raw output. */
   const drawRow = (item: TimelineActivity, run: TimelineRun, ended: boolean, waiting: boolean, items: TimelineActivity[]) => {
-    const kind = kindOf(item), result = outcome(item, ended, waiting, items);
+    const kind = kindOf(item), result = outcome(item, ended, waiting, items), target = compactionTarget(item);
     const until = sleepsUntil(item), what = until ? `<span class="coding-tool-preview" data-coding-wait-until="${escapeHtml(until)}">${escapeHtml(waitingUntil(until))}</span>`
-      : item.target ? `<code>${escapeHtml(item.target)}</code>` : "";
-    const output = (item.output ?? "").trim(), shown = output ? lines(output, 24) : null;
+      : target ? `<code>${escapeHtml(target)}</code>` : "";
+    const output = compactionOutput(item).trim(), shown = output ? lines(output, 24) : null;
     const hidden = (shown?.hidden ?? 0) + (item.output_hidden_lines ?? 0);
     const text = shown ? `${shown.text}${hidden ? `\n${uiText.text("coding.timeline.more-lines", { count: hidden })}` : ""}${item.output_truncated ? `\n${uiText.text("coding.timeline.truncated")}` : ""}` : "";
     const checked = checkOf(item, run.write_checks);
@@ -378,7 +398,7 @@ export function createCodingTimeline(
   const processLine = (items: TimelineActivity[], run: TimelineRun) => {
     const found = facts(items, run), only = items.length === 1 ? items[0]! : undefined;
     const mark = found.failed ? "failed" : found.unknown ? "verify" : isTerminalOrReconcilingAgentPhase(run.phase) ? "round-ended" : "idle";
-    if (only) return { ...found, mark, text: [kindOf(only).verb, sleepsUntil(only) ? "" : only.target].filter(Boolean).join(" ") };
+    if (only) return { ...found, mark, text: [kindOf(only).verb, sleepsUntil(only) ? "" : compactionTarget(only)].filter(Boolean).join(" ") };
     const counts = new Map<string, { kind: ReturnType<typeof kindOf>; targets: Set<string>; calls: number }>();
     for (const item of items) {
       const kind = kindOf(item), key = kind.key === "other" ? `other:${item.name}` : kind.key;
@@ -395,7 +415,7 @@ export function createCodingTimeline(
   const liveLine = (run: TimelineRun) => {
     const steps = run.activity.filter(item => item.name !== "reasoning"), started = steps.filter(item => item.state === "started"), step = started.filter(item => item.name !== "subagent").at(-1) ?? started.at(-1);
     const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined, kind = step ? kindOf(step) : draft && (KIND[draft.name] ?? named(draft.name));
-    const until = step ? sleepsUntil(step) : "", on = until ? waitingUntil(until) : step ? step.name === "subagent" ? "" : step.target : draft?.target;
+    const until = step ? sleepsUntil(step) : "", on = until ? waitingUntil(until) : step ? step.name === "subagent" ? "" : compactionTarget(step) : draft?.target;
     const text = !step && run.retry_wait ? uiText.text(RETRY[run.retry_wait.reason], { time: dateArg(run.retry_wait.until, "time-with-seconds") })
       : kind ? [kind.doing, on].filter(Boolean).join(" ") : uiText.text(LIVE_TEXT[run.phase] ?? LIVE_TEXT.running!);
     return { ...facts(steps, run), text };
@@ -431,7 +451,7 @@ export function createCodingTimeline(
     const ended = isTerminalOrReconcilingAgentPhase(run.phase), waiting = latest && run.phase === "awaiting-review";
     const detailData = dataOf(detail);
     if (!detailData.bound) { detailData.bound = "true"; remember(detail, detailData.codingActivity ?? ""); }
-    const signature = JSON.stringify([activeUiLocale(), run.phase, latest, run.command_preview?.bytes, between.map(item => item.sequence), items.map(item => [item.call_id, item.state, item.error_code, item.target, (item.output ?? "").length, item.output_hidden_lines ?? 0, item.command_end, checkOf(item, run.write_checks)])]);
+    const signature = JSON.stringify([activeUiLocale(), run.phase, latest, run.command_preview?.bytes, between.map(item => item.sequence), items.map(item => [item.call_id, item.state, item.error_code, item.target, item.compaction?.outcome, item.compaction?.replaced, (item.output ?? "").length, item.output_hidden_lines ?? 0, item.command_end, checkOf(item, run.write_checks)])]);
     if (detailData.signature === signature && between.every(item => item.node.isConnected)) return; detailData.signature = signature;
     const line = processLine(items, run);
     let summary = detail.querySelector(":scope > summary");
@@ -504,7 +524,7 @@ export function createCodingTimeline(
       footerData.state = ["awaiting-review", "awaiting-input", "paused"].includes(run.phase) ? "waiting" : "live";
       const line = liveLine(run);
       // Anything new from the round (a tool, a state change, more text) counts as hearing from it.
-      const progress = [run.activity.length, ...run.activity.map(item => `${item.state}:${(item.output ?? "").length}`), ...(run.turns ?? []).map(turn => turn.text.length)].join(",");
+      const progress = [run.activity.length, ...run.activity.map(item => `${item.state}:${item.compaction?.outcome ?? ""}:${(item.output ?? "").length}`), ...(run.turns ?? []).map(turn => turn.text.length)].join(",");
       if (footerData.progress !== progress) { footerData.progress = progress; footerData.heard = String(Date.now()); }
       // Only a round waiting on the model can go quiet; a running command or test is allowed to take its time.
       footerData.quietable = String(run.phase === "running" && !run.retry_wait && !run.activity.some(item => item.state === "started" && item.name !== "reasoning"));

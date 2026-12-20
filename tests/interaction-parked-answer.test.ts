@@ -262,7 +262,7 @@ test("AC-07 a next round that cannot start leaves the answer queued and says why
 
 test("AC-10, QA-001: on an English page the reason a next round could not start after the answer is English throughout", { timeout: 60_000 }, async t => {
   const fixture = await parkedWork(t, "refused-en");
-  t.mock.method(fixture.current().host, "start", async () => { throw new ActionError("agent.model_not_configured", "fixture: no model"); });
+  t.mock.method(fixture.current().host, "start", async () => { throw new ActionError("agent.model_not_configured", "fixture: no model", { text_key: "" }); });
   const view = await runWithLocale("en", () => fixture.answer());
   assert.equal(view.problem?.message, pageText("en")("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: pageText("en")("common.error.model-required") }));
   assert.doesNotMatch(view.problem?.message ?? "", /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
@@ -274,7 +274,7 @@ test("AC-07 a session still being recovered is read once and the next round trie
   const { host, adapter } = fixture.current(), start = host.start.bind(host), inspect = adapter.recovery!.inspect.bind(adapter.recovery);
   // What the adapter makes of the SDK's SESSION_RECOVERY_BUSY (agent-control-errors covers the mapping).
   // BL305-BUSY-03: the current Agent conflict still takes the same code-based read/one-retry path.
-  const busy = () => new ActionError("agent.session_busy", "这个会话正在恢复，请稍后再试", { kind: "conflict" });
+  const busy = () => new ActionError("agent.session_busy", "这个会话正在恢复，请稍后再试", { text_key: "", kind: "conflict" });
   let busyTimes = 1, starts = 0, inspected = 0;
   t.mock.method(host, "start", async (...args: Parameters<typeof host.start>) => { starts++; if (busyTimes-- > 0) throw busy(); return start(...args); });
   t.mock.method(adapter.recovery!, "inspect", async (...args: Parameters<typeof inspect>) => { inspected++; return inspect(...args); });
@@ -289,7 +289,7 @@ test("AC-07 busy twice, the answer stays queued: one look and one more start, th
   const fixture = await parkedWork(t, "busy-twice");
   const { host, adapter } = fixture.current(), inspect = adapter.recovery!.inspect.bind(adapter.recovery);
   let starts = 0, inspected = 0;
-  t.mock.method(host, "start", async () => { starts++; throw new ActionError("agent.session_busy", "这个会话正在恢复，请稍后再试"); });
+  t.mock.method(host, "start", async () => { starts++; throw new ActionError("agent.session_busy", "这个会话正在恢复，请稍后再试", { text_key: "" }); });
   t.mock.method(adapter.recovery!, "inspect", async (...args: Parameters<typeof inspect>) => { inspected++; return inspect(...args); });
   const view = await fixture.answer();
   assert.deepEqual({ starts, inspected }, { starts: 2, inspected: 1 });

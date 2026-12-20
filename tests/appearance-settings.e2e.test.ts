@@ -325,7 +325,7 @@ test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three
     assert.equal(await b.evaluate(pageSkin), standard);
     assert.equal(await b.evaluate(`${proof}.getClientRects().length > 0`), true, "the specimen is in the page at every width");
     assert.equal(await b.evaluate(`${canvas}.checkVisibility()`), false, "the sample form starts out of sight");
-    const tops = await b.evaluate<number[]>(`[...document.querySelectorAll('[data-look-card] button')].map(button => Math.round(button.getBoundingClientRect().top))`);
+    const tops: number[] = await b.evaluate<number[]>(`[...document.querySelectorAll('[data-look-card] button')].map(button => Math.round(button.getBoundingClientRect().top))`);
     assert.equal(tops.length, 4);
     assert.equal(new Set(tops).size, width === 390 ? 2 : 1, `skin rows at ${width}px in ${language}`);
     assert.equal(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
@@ -340,7 +340,7 @@ test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three
     assert.equal(await b.evaluate(`${canvas}.inert`), true);
     assert.equal(await b.evaluate(`getComputedStyle(${canvas}).getPropertyValue('--page').trim()
       === getComputedStyle(document.documentElement).getPropertyValue('--page').trim()`), true, "the specimen draws the look in use");
-    const clipped = await b.evaluate(`[...document.querySelectorAll('.appearance-document :is(.mw-settings-section__rows, .mw-toggle, .mw-look-proof__sheet, .mw-look-card__pick)')]
+    const clipped: string[] = await b.evaluate<string[]>(`[...document.querySelectorAll('.appearance-document :is(.mw-settings-section__rows, .mw-toggle, .mw-look-proof__sheet, .mw-look-card__pick)')]
       .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)`);
     assert.deepEqual(clipped, [], `no controls or sample cut off at ${width}px in ${language} / ${theme}`);
     await b.click(".mw-look-proof > summary");

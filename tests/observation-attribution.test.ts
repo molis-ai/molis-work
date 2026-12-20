@@ -40,7 +40,7 @@ test("63-1: two tool attempts and one delivery read as two attempts and one deli
   let published = 0;
   const late: Promise<unknown>[] = [];
   f.local.actionRegistry(f.project).registerProvider({ provider: { kind: "plugin", provider_id: owner, title: "Reports" }, definitions: [publish], handlers: [{ ...publish, async handle() {
-    if (++published === 1) throw new ActionError("actions.conflict", "The draft changed: private words");
+    if (++published === 1) throw new ActionError("actions.conflict", "The draft changed: private words", { text_key: "" });
     const delivered = { fact: `${owner}.delivery`, stage: "completed", outcome: "succeeded", work: { work_ref: "weekly-report" }, subjects: [{ kind: "report", id: "r1", version: 3 }] } as const;
     await observed.report(pluginCaller(owner, project), delivered);
     // The same receipt arrives again once the call is long over: it is the same delivery, and no longer part of that attempt.

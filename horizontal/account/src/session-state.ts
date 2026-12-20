@@ -1,7 +1,7 @@
 import type { AccountCallControl, AccountEnvironmentConfig, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { accountErrors } from "./errors.js";
 import { isRecord } from "./operations.js";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 import type { AccountSessionStorage, SavedAccount, SavedContents, SessionTokens } from "./session-types.js";
 
 const exact = (value: Record<string, unknown>, fields: string[]) => Object.keys(value).every(key => fields.includes(key));
@@ -66,7 +66,6 @@ export class AccountSessionState {
       try { raw = this.storage.read(); } catch { throw accountErrors.unavailable("Account session storage is unavailable", { key: "common.error.account-credential-store" }, { reason: "credential_store" }); }
       this.saved = raw === null ? { version: 1, binding: this.binding, epoch: 0, state: "EMPTY" } : parseSaved(this.config, this.binding, raw);
       this.epoch = this.saved.epoch; this.loaded = true;
-      if (this.saved.state === "REFRESHING") this.write({ state: "OFFLINE", user: this.saved.user });
     }
     return this.saved!;
   }

@@ -374,7 +374,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
     createSession: unused, start: unused, control: unused, observe() { throw new Error("Not used by this fixture"); },
     readSession: async (session: { runtime_id: string; session_id: string }) => {
       if (session.session_id === "s-broken") throw new Error("store unavailable");
-      if (session.session_id !== "s-worker") throw new ActionError("agent.session_unknown", "找不到这条会话");
+      if (session.session_id !== "s-worker") throw new ActionError("agent.session_unknown", "找不到这条会话", { text_key: "" });
       return { session, owner: { project_id: a.project_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", install_id: "installed", actor_id: LOCAL_PERSON_ACTOR_ID }, title: "Worker", runs: [{ session_id: "s-worker", run_id: "r-made" }] } as never;
     },
     read: async (run: unknown) => {
@@ -415,7 +415,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
 
   // EVD-14 & mid-flight revocation during async checkRun: abort or revoke after lookup writes nothing.
   const abortController = new AbortController();
-  onCheckRun = () => { abortController.abort(new ActionError("actions.cancelled", "已中止")); };
+  onCheckRun = () => { abortController.abort(new ActionError("actions.cancelled", "已中止", { text_key: "" })); };
   await assert.rejects(call(worker({ signal: abortController.signal }), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "ok", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-pass" }] }],
@@ -425,7 +425,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
   let revokedMidFlight = false;
   onCheckRun = () => { revokedMidFlight = true; };
   await assert.rejects(call(worker({
-    assert_authority_current: () => { if (revokedMidFlight) throw new ActionError("actions.forbidden", "权限已中途撤回"); },
+    assert_authority_current: () => { if (revokedMidFlight) throw new ActionError("actions.forbidden", "权限已中途撤回", { text_key: "" }); },
   }), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "ok", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-pass" }] }],

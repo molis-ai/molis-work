@@ -17,12 +17,10 @@ pub(crate) async fn handle(mut req: Request, env: Env) -> ApiResult<Response> {
         .ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
     admission::account(&env, &space_id(&auth.origin, &auth.application, &user.id)?).await?;
     let input: Value = serde_json::from_slice(&http::bounded_body(&mut req, 16_384).await?)?;
-    fields(&input, &["projectId", "reviewId", "version", "choice"])?;
-    require(
-        input.as_object().is_some_and(|row| row.len() == 4),
-        400,
-        "INVALID_FIELDS",
-    )?;
+    let expected = &["projectId", "reviewId", "version", "choice"];
+    fields(&input, expected)?;
+    // Tolerate ordinary forward-compatible keys while blocking credential and spoofing keys (3C #15).
+    crate::validation::reject_sensitive_fields(&input, expected)?;
     let project = string(&input, "projectId", 200)?;
     let review = string(&input, "reviewId", 2800)?;
     let version = string(&input, "version", 64)?;

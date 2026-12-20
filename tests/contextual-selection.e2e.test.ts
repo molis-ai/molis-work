@@ -78,7 +78,8 @@ test("selecting a real passage automatically highlights the choice from the regi
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${where}` }, sessionId));
     await frame.waitFor(`document.querySelector('.ProseMirror')?.textContent === ${JSON.stringify(text)}`);
     assert.equal(calls.length, i);
-    await frame.click("[data-pages-editor] .ProseMirror");
+    // The pointer rests on the passage: a bar that opens under it would hold its first draft for it.
+    await frame.click("[data-pages-editor] .ProseMirror > p");
     await frame.evaluate(`(() => {
       const editor = document.querySelector('.ProseMirror');
       editor.focus();

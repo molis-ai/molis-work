@@ -7,7 +7,7 @@ import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, orig
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, SUBJECT_REFERENCE_TYPE, SUBJECT_CONTEXT_TYPE, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { memoryObjectKey, objectTitles, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import { memoryObjectKey, objectTitles, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -1158,4 +1158,69 @@ test("memory page resolves every distinct object through its owner and only omit
   assert.equal(titles[memoryObjectKey(objects[0]!)]?.title, title);
   assert.equal(titles[memoryObjectKey(objects[1]!)], undefined);
   assert.deepEqual(reads, objects.map(object => object.id));
+});
+
+test("PR-07 / P0-13: runUpkeep propagates AbortSignal, stops subsequent projects, and writes zero observation rows after abort (C-09)", async t => {
+  const { existsSync } = await import("node:fs");
+  const { openExistingHomeBlockDatabase, homeSqlitePath } = await import("@molis-ai/molis-work-storage");
+  const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
+  const env = await memoryHome(t, clock);
+  const memory = await env.open();
+  await memory.write(person(null), { scope: "personal", text: "个人记忆一" });
+  await memory.write(person(null), { scope: "personal", text: "个人记忆二" });
+  await memory.write(person("project-a"), { scope: "project", text: "项目记忆一" });
+  await memory.write(person("project-a"), { scope: "project", text: "项目记忆二" });
+
+  const controller = new AbortController();
+  const seenSignals: Array<AbortSignal | undefined> = [];
+  let generateCalls = 0;
+  const host = {
+    projects: () => [],
+    homeActionClient: () => ({ discover: async () => [], invoke: async () => ({}) }),
+    actionClient: () => ({ discover: async () => [], invoke: async () => ({}) }),
+  } as unknown as MolisWorkLocalHost;
+
+  await assert.rejects(
+    runUpkeep(memory, {
+      homeDirectory: env.home,
+      localHost: host,
+      caller: { ...person(null), signal: controller.signal },
+      projects: ["project-a"],
+      signal: controller.signal,
+      generate: async (_prompt, options) => {
+        generateCalls += 1;
+        seenSignals.push(options?.signal);
+        controller.abort(new Error("caller cancelled"));
+        return {
+          state: "completed",
+          run_ref: { kind: "run", id: "tidy-aborted", revision: 1 },
+          configuredModel: "fake",
+          reportedModels: [],
+          usage: [],
+          attempts: [],
+          value: "not structured json",
+          structured: undefined,
+          kept: "structure_invalid",
+          validateResult: () => {},
+        };
+      },
+    }),
+    (error: unknown) => error instanceof Error && (/caller cancelled/i.test(error.message) || error.name === "AbortError" || (error as { code?: string }).code === "actions.cancelled"),
+  );
+
+  assert.equal(generateCalls, 1, "subsequent projects must not dispatch after abort");
+  assert.equal(seenSignals[0]?.aborted, true, "generate must receive the caller AbortSignal");
+  const observationFile = homeSqlitePath(env.home, "observation");
+  if (existsSync(observationFile)) {
+    const db = openExistingHomeBlockDatabase(env.home, { block: "observation", owner: "test", schema: "" }, { allowUnbound: true });
+    try {
+      const table = db?.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'observation_events'").get();
+      if (table) {
+        const count = (db!.prepare("SELECT COUNT(*) AS n FROM observation_events WHERE fact = 'agent.reply'").get() as { n: number }).n;
+        assert.equal(count, 0, "aborted upkeep must write zero agent.reply rows");
+      }
+    } finally {
+      db?.close();
+    }
+  }
 });

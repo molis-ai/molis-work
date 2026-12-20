@@ -137,7 +137,7 @@ test(`Session clear preserves ${failure} after acceptance and does not purge whi
   const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), base = await f.open(), who = await binding(f), abort = new AbortController(); let revoked = false;
   const saved = (await base.write({ ...who, operation_id: "control-seed" }, { scope: "personal", text: `Retained until original ${failure} control returns`, kind: "preference", classification: sessionClass })).memory!;
-  const service = new MemoryService({ ledger: f.ledger(), backend: f.raw(), beforeEffect() { if (revoked) throw new ActionError("actions.forbidden", "original management authority revoked"); } });
+  const service = new MemoryService({ ledger: f.ledger(), backend: f.raw(), beforeEffect() { if (revoked) throw new ActionError("actions.forbidden", "original management authority revoked", { text_key: "" }); } });
   const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting);
   const fault = t.mock.method(f.ledger().forgetting, "accept", (...args: Parameters<typeof accept>) => { const result = accept(...args);
     if (failure === "forbidden") revoked = true; else abort.abort(new Error("original request cancelled")); return result; });

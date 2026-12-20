@@ -38,7 +38,7 @@ test("AC-24 the candidate search is a read for people and their pages, never off
 test("QEA-13 reference reads preserve cancellation instead of calling it an unavailable object", async t => {
   const f = await fixture(t);
   const abort = new AbortController();
-  const reason = new ActionError("actions.cancelled", "selection ended");
+  const reason = new ActionError("actions.cancelled", "selection ended", { text_key: "" });
   const access = f.access({ ...person("a"), signal: abort.signal });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   const original = access.client.invoke.bind(access.client);

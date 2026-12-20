@@ -353,7 +353,7 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
     async identity() { if (outcome === "identity") throw new Error(detail); return "window"; },
     async scope() { if (outcome === "scope") throw new Error(detail); return "io.fixture.app"; },
     async observe() {
-      if (outcome === "denied") throw new ActionError("actions.forbidden", detail);
+      if (outcome === "denied") throw new ActionError("actions.forbidden", detail, { text_key: "" });
       if (outcome === "observation") throw new Error(detail);
       return new TextEncoder().encode(nodes.map(({ role, name }, i) => `[${i + 1}] ${role} ${JSON.stringify(name)}`).join("\n"));
     },

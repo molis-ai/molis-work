@@ -26,13 +26,13 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LocalActionGatewayClient } from "./action-gateway.js";
 import { authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import { callMcpV1Tool } from "./mcp-v1-tool.js";
-import { handleLocalMcpRequest, mcpRequestSignal, ensureMcpRequestResident, mcpResidentManagement } from "./mcp-request-lifetime.js";
+import { handleLocalMcpRequest, mcpFailureWords, mcpRequestSignal, ensureMcpRequestResident, mcpResidentManagement } from "./mcp-request-lifetime.js";
 import { assertMcpStartInput, mcpResidentUnavailable } from "./mcp-start-preflight.js";
 import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { frozenRuntimeHost, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { forwardMcpContext } from "./mcp-context-client.js";
-import { localizeWebErrorMessage, resolveActionErrorText } from "./ui-error-words.js";
+import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";
@@ -468,7 +468,7 @@ export class LocalMcpServer {
           : { tools };
       },
       callTool: (name, input, context) => this.callToolResult(name, input, context),
-      words: error => resolveActionErrorText(error, lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())),
+      words: error => mcpFailureWords(error, lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())),
     });
   }
 }

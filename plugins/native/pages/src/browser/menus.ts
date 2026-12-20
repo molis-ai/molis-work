@@ -39,30 +39,30 @@ export function closeMove(page: PagesPage) {
   const { moveMenu } = page;
   if (!moveMenu) return;
   const trigger = moveMenu.contains(document.activeElement)
-    ? page.rowsEl.querySelector<HTMLButtonElement>('[data-pages-move][aria-expanded="true"]')
+    ? page.el<HTMLButtonElement>('[data-pages-move][aria-expanded="true"], [data-pages-move-picked][aria-expanded="true"]')
     : null;
   moveMenu.hidden = true;
-  page.movingId = "";
-  page.els("[data-pages-move][aria-expanded=true]").forEach((node) => {
+  page.movingIds = [];
+  page.els("[data-pages-move][aria-expanded=true], [data-pages-move-picked][aria-expanded=true]").forEach((node) => {
     node.setAttribute("aria-expanded", "false");
   });
   trigger?.focus({ preventScroll: true });
 }
 
-/** The folder menu of one document, under the button that opened it. */
-export function openMove(page: PagesPage, trigger: HTMLElement, id: string, focusMenu: boolean) {
+/** The folder menu of one document or of all the picked ones, beside the button that opened it. */
+export function openMove(page: PagesPage, trigger: HTMLElement, ids: readonly string[], focusMenu: boolean) {
   const { moveMenu } = page;
   if (!moveMenu) return;
-  const record = page.records.find((item) => item.id === id);
-  if (!record) return;
-  page.movingId = id;
+  const records = page.records.filter((item) => ids.includes(item.id));
+  if (!records.length) return;
+  page.movingIds = ids;
   moveMenu.replaceChildren();
   const addItem = (folderId: string, label: string) => {
     const item = make("button", "mw-menu__item");
     item.type = "button";
     item.setAttribute("role", "menuitem");
     item.dataset.pagesMoveTo = folderId;
-    const on = (record.folder_id || "") === folderId;
+    const on = records.every((record) => (record.folder_id || "") === folderId);
     item.classList.toggle("is-current", on);
     item.setAttribute("aria-selected", String(on));
     item.textContent = label;
@@ -70,7 +70,7 @@ export function openMove(page: PagesPage, trigger: HTMLElement, id: string, focu
   };
   addItem("", uiText.text("pages.folder.unfiled"));
   page.folders.forEach((folder) => addItem(folder.id, folder.title || uiText.text("pages.folder.untitled")));
-  page.els("[data-pages-move]").forEach((node) => {
+  page.els("[data-pages-move], [data-pages-move-picked]").forEach((node) => {
     node.setAttribute("aria-expanded", node === trigger ? "true" : "false");
   });
   moveMenu.hidden = false;
@@ -82,7 +82,7 @@ export function openMove(page: PagesPage, trigger: HTMLElement, id: string, focu
   const top = below + height > window.innerHeight - 8 ? Math.max(8, box.top - height - 4) : below;
   moveMenu.style.left = left + "px";
   moveMenu.style.top = top + "px";
-  if (focusMenu) moveMenu.querySelector<HTMLButtonElement>(".is-current")?.focus({ preventScroll: true });
+  if (focusMenu) (moveMenu.querySelector<HTMLButtonElement>(".is-current") ?? moveMenu.querySelector<HTMLButtonElement>("button"))?.focus({ preventScroll: true });
 }
 
 const hasGoalSurface = (page: PagesPage) => (typeof page.host.surfaceFor === "function" ? Boolean(page.host.surfaceFor("goal")) : true);

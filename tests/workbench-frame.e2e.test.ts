@@ -79,6 +79,35 @@ test("the directory is closed until asked for, lists what is in front, and is re
   assert.equal(await b.evaluate("document.activeElement?.hasAttribute('data-directory-toggle')"), true);
 });
 
+test("Pages keeps the title, search and documents aligned with the input as the sheet changes", sandboxTimeout, async t => {
+  const b = await open(t, 1800, 960);
+  if (!b) return;
+  await b.plugin(PAGES);
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('[data-pages-rows]')?.textContent.includes('Entry guide')");
+  const aligned = async () => {
+    await b.settle();
+    const input = await b.box("[data-assistant-island] .mw-composer__box");
+    const frame = await b.box(`iframe[data-plugin-frame="${PAGES}"]`);
+    const rows = await pages.evaluate<Box[]>(`['.pages-stage-chrome', '.pages-search', '[data-pages-rows]'].map(selector =>
+      document.querySelector(selector).getBoundingClientRect().toJSON())`);
+    for (const row of rows) {
+      assert.ok(row.height > 0 && Math.abs(frame.left + row.left - input.left) <= 1 && Math.abs(frame.left + row.right - input.right) <= 1,
+        `page content ${frame.left + row.left}–${frame.left + row.right}, input ${input.left}–${input.right}`);
+    }
+    assert.ok(await pages.evaluate("document.querySelector('.plugin-stage-list').scrollWidth <= document.documentElement.clientWidth"));
+  };
+  await aligned();
+  await b.click("[data-directory-toggle]");
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+  await aligned();
+  await b.click("[data-directory-toggle]");
+  for (const width of [957, 390, 1800]) {
+    await b.setViewport(width, 850, width === 390);
+    await aligned();
+  }
+});
+
 test("settings line up with the assistant input and leave room for the directory and side tools", sandboxTimeout, async t => {
   const b = await open(t, 1800, 960);
   if (!b) return;

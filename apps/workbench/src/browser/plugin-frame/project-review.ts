@@ -1,10 +1,13 @@
 import type { UiProjectReviewResponse, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 type ReviewRequestUp = Extract<FrameUp, { type: "project-review-request" }>;
 type ReviewDecideUp = Extract<FrameUp, { type: "project-review-decide" }>;
 type ReviewMessage = ReviewRequestUp | ReviewDecideUp;
+
+const CHAINED_DECIDE_TTL_MS = 10_000;
 
 async function readResponse(response: Response): Promise<UiProjectReviewResponse> {
   const text = await response.text();
@@ -25,6 +28,7 @@ function isOwnAction(action: unknown, pluginId: string): action is { capability_
  * - Only runs while the frame is live, visible, actively focused (`document.activeElement === frame`), and backed by a fresh user activation.
  * - Restricts `action.provider_id` strictly to `pluginId` (never another plugin or platform provider).
  * - Holds the server-issued `reference` opaquely on the parent side; the child receives only a single-use opaque `reference_token`.
+ * - Chains at most one immediate `decide()` onto the `request()` gesture for the same `reference_token` while focused (S4-2-P1-02).
  * - Verifies `plugin-page-check` before submitting `/api/project-approvals/{request,decide}`.
  */
 export function pageProjectReview(
@@ -38,7 +42,17 @@ export function pageProjectReview(
   visible: () => boolean,
   consumeGesture: FrameGestureCheck = fallbackGestureCheck,
 ) {
-  const references = new Map<string, { reference: unknown }>();
+  const references = new Map<string, { reference: unknown; chainedExpiresAt: number }>();
+  const revokeChained = () => {
+    for (const entry of references.values()) entry.chainedExpiresAt = 0;
+  };
+  scope.whenVisible(() => () => revokeChained());
+  if (typeof window !== "undefined") scope.listen(window, "blur", revokeChained);
+  if (typeof document !== "undefined") {
+    scope.listen(document, "focusin", () => {
+      if (document.activeElement !== frame) revokeChained();
+    });
+  }
   scope.own(() => references.clear());
   const reply = (id: number, result: UiProjectReviewResponse) => {
     if (scope.alive) port.postMessage({ type: "project-review-result", id, result } satisfies FrameDown);
@@ -52,9 +66,32 @@ export function pageProjectReview(
   return async (message: ReviewMessage): Promise<void> => {
     const id = message.id;
     if (!Number.isSafeInteger(id) || id <= 0) return;
-    if (!isStillFocused() || !consumeGesture(message.credential, { requireFocus: true })) {
-      fail(id, "Forbidden", 403);
+    if (!isStillFocused()) {
+      revokeChained();
+      fail(id, uiText.text("common.error.forbidden"), 403);
       return;
+    }
+    const held = message.type === "project-review-decide" && typeof message.reference_token === "string"
+      ? references.get(message.reference_token)
+      : undefined;
+    if (message.type === "project-review-request") {
+      if (!consumeGesture(message.credential, { requireFocus: true })) {
+        fail(id, uiText.text("common.error.forbidden"), 403);
+        return;
+      }
+    } else if (message.credential !== undefined) {
+      if (held) held.chainedExpiresAt = 0;
+      if (!consumeGesture(message.credential, { requireFocus: true })) {
+        fail(id, uiText.text("common.error.forbidden"), 403);
+        return;
+      }
+    } else if (!held || held.chainedExpiresAt <= Date.now()) {
+      if (held) held.chainedExpiresAt = 0;
+      fail(id, uiText.text("common.error.forbidden"), 403);
+      return;
+    } else {
+      // Single-use continuation of the gesture that authorized `project-review-request`.
+      held.chainedExpiresAt = 0;
     }
     try {
       await molisWorkRequest(route("/api/host/plugin-page-check"), {
@@ -62,13 +99,14 @@ export function pageProjectReview(
       });
       scope.assertCurrent();
       if (!isStillFocused()) {
-        fail(id, "Forbidden", 403);
+        revokeChained();
+        fail(id, uiText.text("common.error.forbidden"), 403);
         return;
       }
       if (message.type === "project-review-request") {
         if (!isOwnAction(message.action, pluginId) || typeof message.request_id !== "string" || !message.request_id || message.request_id.length > 256
           || !message.draft || typeof message.draft !== "object" || Array.isArray(message.draft)) {
-          fail(id, "Invalid review request", 400);
+          fail(id, uiText.text("common.error.invalid"), 400);
           return;
         }
         const response = await molisWorkRequest<Response>(route("/api/project-approvals/request"), {
@@ -81,7 +119,10 @@ export function pageProjectReview(
         const parsed = await readResponse(response);
         if (parsed.ok && parsed.body && typeof parsed.body === "object" && "reference" in parsed.body) {
           const token = crypto.randomUUID();
-          references.set(token, { reference: (parsed.body as { reference: unknown }).reference });
+          references.set(token, {
+            reference: (parsed.body as { reference: unknown }).reference,
+            chainedExpiresAt: isStillFocused() ? Date.now() + CHAINED_DECIDE_TTL_MS : 0,
+          });
           if (references.size > 64) {
             const oldest = references.keys().next().value;
             if (oldest !== undefined) references.delete(oldest);
@@ -94,10 +135,9 @@ export function pageProjectReview(
         reply(id, parsed);
         return;
       }
-      const held = typeof message.reference_token === "string" ? references.get(message.reference_token) : undefined;
       if (!held || typeof message.choice_id !== "string" || !message.choice_id || message.choice_id.length > 100
         || typeof message.request_key !== "string" || !message.request_key || message.request_key.length > 256) {
-        fail(id, "Invalid review decision", 400);
+        fail(id, uiText.text("common.error.invalid"), 400);
         return;
       }
       const response = await molisWorkRequest<Response>(route("/api/project-approvals/decide"), {
@@ -113,7 +153,7 @@ export function pageProjectReview(
     } catch (error) {
       if (!scope.alive) return;
       const err = error as { message?: string; status?: number };
-      fail(id, err?.message || "Project review request failed", typeof err?.status === "number" ? err.status : 0);
+      fail(id, err?.message || uiText.text("common.error.invalid"), typeof err?.status === "number" ? err.status : 0);
     }
   };
 }

@@ -28,7 +28,8 @@ test("an external package supplies a rule target, observation coverage and a mem
   const root = join(h.home, "scene-test-runtime"), storageOwner = acquireStorageOwner(root);
   try {
     const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" },
-      permissions: testPermissionService(), boardPermission: sameProjectBoards, storageRoot: root, storageOwner, memory: policy });
+      permissions: testPermissionService(), boardPermission: sameProjectBoards, storageRoot: root, storageOwner, memory: policy,
+      modelConfiguration: async () => null });
     try {
       const backend = prologueMemoryBackend(async () => adapter.memory!);
       const asPerson = (current_scene: string) => backend.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project,

@@ -101,7 +101,7 @@ async function cancellableFeed(run: (fixture: {
   const calls: string[] = [];
   const judge = (name: string) => async (subject: { item_id?: string; entry_id?: string; id?: string }, caller?: { actor_id: string }) => {
     calls.push(`${name} ${subject.item_id ?? subject.entry_id ?? subject.id} ${caller?.actor_id}`);
-    if (caller?.actor_id === "gone") throw new ActionError("actions.cancelled", "调用已取消");
+    if (caller?.actor_id === "gone") throw new ActionError("actions.cancelled", "调用已取消", { text_key: "" });
   };
   try {
     const feed = createLocalFeedApplication(store.db, { captureJudgment: judge("capture"), homeJudgment: judge("home"), inboxJudgment: judge("inbox") });
@@ -207,7 +207,7 @@ async function committedPull(refuse: () => ActionError) {
 
 // RAC-1210 BL-801: a pull that committed and then failed in a judgment reports that failure; the guard must not read the pull's own source write as an edit.
 test("RAC-1210 a judgment that fails after the pull committed reports its own failure and keeps the committed rows", { timeout: 15_000 }, async () => {
-  const pull = await committedPull(() => new ActionError("actions.execution_failed", "判断失败"));
+  const pull = await committedPull(() => new ActionError("actions.execution_failed", "判断失败", { text_key: "" }));
   try {
     await assert.rejects(
       pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-failed" }),
@@ -219,7 +219,7 @@ test("RAC-1210 a judgment that fails after the pull committed reports its own fa
 
 // RAC-1211 BL-801: a pull that committed but failed in its judgments replays its terminal run under the same key instead of pulling again.
 test("RAC-1211 a pull whose judgment failed after the commit replays its terminal run under the same key", { timeout: 15_000 }, async () => {
-  const pull = await committedPull(() => new ActionError("actions.execution_failed", "判断失败"));
+  const pull = await committedPull(() => new ActionError("actions.execution_failed", "判断失败", { text_key: "" }));
   try {
     await assert.rejects(pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-replay" }), { code: "actions.execution_failed" });
     const replay = await pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-replay" });
@@ -230,7 +230,7 @@ test("RAC-1211 a pull whose judgment failed after the commit replays its termina
 
 // RAC-1213 BL-801: a caller cancelled while judging a committed pull gets the cancellation, and the commit is all that remains.
 test("RAC-1213 a cancellation during the judgment of a committed pull reports the cancellation and writes nothing further", { timeout: 15_000 }, async () => {
-  const pull = await committedPull(() => new ActionError("actions.cancelled", "调用已取消"));
+  const pull = await committedPull(() => new ActionError("actions.cancelled", "调用已取消", { text_key: "" }));
   try {
     await assert.rejects(
       pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-cancelled" }),

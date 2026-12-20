@@ -1,6 +1,7 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { Draft, Ppt, PptPage, Slide } from "./types.js";
 
 const uiText = globalThis.t;
@@ -19,17 +20,40 @@ const editedSlides = (before: readonly Slide[], after: readonly Slide[]) => {
  * the person changed after sending stays theirs; one they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Ppt, sent: Draft, now: Ppt, saved: Ppt): Ppt => {
+  // The Host keeps titles without their outer spaces; the space just typed before the next word stays in the field.
+  const mine = new Map(sent.slides.map(slide => [slide.id, slide]));
+  const kept = saved.slides.map(slide => {
+    const was = mine.get(slide.id);
+    return was && sameSlide(slide, { ...was, title: was.title.trim() }) ? { ...slide, title: was.title } : slide;
+  });
   const slides = itemsAfterSave(sent.slides, {
-    server: saved.slides, body: now.slides, readVersion: read.version,
+    server: kept, body: now.slides, readVersion: read.version,
     edited: new Set(editedSlides(sent.slides, now.slides)), same: sameSlide, bothChanged: "mine",
   }).map((slide, index) => ({ ...slide, order: index + 1 }));
   const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, now[field] !== sent[field] ? now[field] : saved[field]]));
-  return { ...saved, ...fields, slides };
+  return { ...saved, ...fields, ...(saved.title === sent.title.trim() ? { title: now.title } : {}), slides };
 };
 
 /** The open deck: opening and closing the editor, and saving what has been typed. */
 export function installEditor(page: PptPage): void {
   const { el, s } = page;
+  page.host.scope.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
+
+  page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
+
+  /** The save line of the deck now open. 「重试」 on it sends the same edits again. */
+  const watchSave = () => {
+    s.autosave?.dispose();
+    s.autosave = followSave(el.statusEl, {
+      words: { unsaved: uiText.text("ppt.save.unsaved"), saving: uiText.text("ppt.save.saving"), saved: uiText.text("ppt.save.saved"),
+        failed: uiText.text("ppt.save.failed"), retry: uiText.text("ppt.save.retry") },
+      save: () => store(),
+      retry: () => {
+        s.saveError = null;
+        void page.save().catch(page.showSaveFailure);
+      },
+    });
+  };
 
   page.fillEditor = (record) => {
     clearTimeout(s.saveTimer);
@@ -41,20 +65,21 @@ export function installEditor(page: PptPage): void {
     page.showNote("", false);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
-    const opening = el.workspace.hidden;
     el.bench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
-    if (opening) page.arrive(el.workspace);
+    watchSave();
     el.titleEl.textContent = record.title || uiText.text("ppt.deck.untitled");
     page.paintStatus(record);
     el.titleInput.value = record.title;
     el.descriptionInput.value = record.description || "";
+    window.molisFit?.(el.descriptionInput);
     page.setColor(el.colorPrimary, record.color_primary);
     page.setColor(el.colorBackground, record.color_background);
     page.setColor(el.colorText, record.color_text);
     page.fillSlideFields(page.currentSlide());
     page.renderSlideList(record);
     page.paintView(record);
+    page.showCurrentCard();
     page.markSelected(record.id);
     page.publishContext();
   };
@@ -68,6 +93,8 @@ export function installEditor(page: PptPage): void {
     s.editorSeq += 1;
     page.showNote("", false);
     s.selected = s.read = null;
+    s.autosave?.dispose();
+    s.autosave = null;
     s.slideKey = "";
     el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", true);
     el.bench.setAttribute("data-expanded", "false");
@@ -103,7 +130,7 @@ export function installEditor(page: PptPage): void {
         const before = page.liveRecord(), next = afterSave(read, draft, before, payload.presentation);
         // What the save kept from elsewhere reaches the fields the person is not typing in.
         if (next.title !== before.title) el.titleInput.value = next.title;
-        if (next.description !== before.description) el.descriptionInput.value = next.description;
+        if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
         page.setColor(el.colorPrimary, next.color_primary);
         page.setColor(el.colorBackground, next.color_background);
         page.setColor(el.colorText, next.color_text);
@@ -114,7 +141,7 @@ export function installEditor(page: PptPage): void {
         page.remember(next, false);
         const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
         if (listed(next) !== listed(before)) page.renderSlideList(next);
-        page.showNote("", false);
+        if (s.saveNote) page.showNote("", false);
       } catch (error) {
         if (!isAbort(error) && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
         throw error;
@@ -123,7 +150,8 @@ export function installEditor(page: PptPage): void {
     return seq === s.editorSeq ? s.selected : null;
   };
 
-  page.save = () => {
+  /** One save at a time: a press that needs the deck stored waits for the one already going out. */
+  const store = () => {
     clearTimeout(s.saveTimer);
     if (s.saveRun) return s.saveRun;
     const run = drain().finally(() => {
@@ -131,7 +159,14 @@ export function installEditor(page: PptPage): void {
       if (s.selected) page.paintStatus(s.selected);
     });
     s.saveRun = run;
-    if (s.selected) page.paintStatus(s.selected);
+    return run;
+  };
+
+  page.save = () => {
+    const waiting = page.unsaved();
+    const run = store();
+    // The save line follows this same save; with nothing to store it stays silent.
+    if (waiting) void s.autosave?.flush();
     return run;
   };
 
@@ -140,12 +175,13 @@ export function installEditor(page: PptPage): void {
     // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
     if (s.saveError) s.saveError = null;
     s.editRev += 1;
+    s.autosave?.markDirty();
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
       if (seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
-        if (seq === s.editorSeq) page.showFailure(error, uiText.text("ppt.save.failed"));
+        if (seq === s.editorSeq) page.showSaveFailure(error);
       });
     }, 400);
   };

@@ -1,4 +1,5 @@
 import type { InteractionRequest, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormRecord } from "../contract.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -17,7 +18,7 @@ interface DraftPorts {
   readonly prompt: HTMLTextAreaElement | HTMLInputElement;
   readonly button: HTMLButtonElement;
   readonly form: () => FormRecord | null;
-  readonly done: (record: FormRecord) => Promise<void>;
+  readonly done: (record: FormRecord, prompt: string) => Promise<void>;
   /** The editor's note line, for the draft's own words; `note("", false)` takes back only a note the draft put there. */
   readonly note: (text: string, isError: boolean) => void;
   /** A failure on the same line as the platform shows one, with the next step it names that `steps` can take. */
@@ -29,12 +30,14 @@ interface DraftPorts {
 /**
  * 「AI 生成题目」 in the Forms page (specs/ai-interaction-experience S1): sends the request; when the model first needs to know a
  * few things, draws the shared question card under the prompt and binds it with the shared client the workbench gives
- * every plugin page (`host.interaction`), then sends the answer to go on. The first question takes focus once the page is no
- * longer busy, which brings the card into view, and an earlier try's error is taken back (QA-002). Field problems come back
+ * every plugin page (`host.interaction`), then sends the answer to go on. The first question takes focus, which brings the card into
+ * view, and an earlier try's error is taken back (QA-002). Field problems come back
  * beside their fields, worded by the Host; the person's picks stay in the card, which is inert while a request is out.
  */
 export function formDraft({ host, request, ask, prompt, button, form, done, note, failure: showFailure, reread }: DraftPorts) {
   let bound: ReturnType<NonNullable<FormClientHost["interaction"]>> | null = null;
+  // The person can leave the form while the model writes. Questions it asks first then wait for them to come back to that form.
+  let waiting: { readonly id: string; readonly interaction: InteractionRequest } | null = null;
   // The same ask sent again (the same form, words and answers) is the same request: one key until questions come back, never twice.
   let asked: { readonly fingerprint: string; readonly key: string } | null = null;
   const close = () => { if (bound) bound.destroy(); bound = null; ask.replaceChildren(); ask.hidden = true; };
@@ -43,19 +46,26 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
     if (!record) return;
     button.disabled = ask.inert = true;
     const body = { prompt: prompt.value, ...extra }, fingerprint = JSON.stringify([record.id, body]);
+    const here = () => form()?.id === record.id;
+    const tell = (key: string) => host.showToast?.(uiText.text(key, { title: record.title || uiText.text("form.untitled") }));
     if (asked?.fingerprint !== fingerprint) asked = { fingerprint, key: crypto.randomUUID() };
     const sent = request<DraftAnswer>("POST", "/" + encodeURIComponent(record.id) + "/draft-questions", body, undefined, asked.key)
       .finally(() => { button.disabled = ask.inert = false; });
     try {
       const payload = await sent;
       asked = null;
-      if (payload.status === "needs_input") show(payload.interaction);
-      else {
-        close(); await done(payload.form);
+      if (payload.status === "needs_input") {
+        if (here()) show(payload.interaction);
+        else { waiting = { id: record.id, interaction: payload.interaction }; tell("form.ai.asks-elsewhere"); }
+      } else {
+        if (here()) close();
+        await done(payload.form, body.prompt);
         // A cut-short answer is kept as drafted; the platform's one sentence says so beside it (104-1b).
-        if (payload.truncated) note(uiText.text("common.model.answer-truncated"), false);
+        if (payload.truncated && here()) note(uiText.text("common.model.answer-truncated"), false);
       }
     } catch (failure) {
+      if (isAbort(failure)) return;
+      if (!here()) { tell("form.ai.failed-elsewhere"); return; }
       const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
       if (bound && errors) { bound.showErrors(errors, { focus: true }); note("", false); }
       else if (extra.interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);
@@ -78,5 +88,12 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
     bound = client;
     requestAnimationFrame(() => bound?.focusField("q0"));
   };
-  return { start: () => send({}), close };
+  /** The form now open: questions the model asked about it while the person was elsewhere are shown. */
+  const resume = () => {
+    if (!waiting || waiting.id !== form()?.id) return;
+    const { interaction } = waiting;
+    waiting = null;
+    show(interaction);
+  };
+  return { start: () => send({}), close, resume };
 }

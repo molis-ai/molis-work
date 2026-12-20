@@ -1,9 +1,8 @@
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AccountOperationInput } from "@molis-ai/molis-work-contracts/services/account";
-import { accountOperation } from "./operations.js";
+import { accountOperation, expandAccountSchema } from "./operations.js";
 import { accountErrors } from "./errors.js";
 import openapi from "./upstream/openapi.json" with { type: "json" };
-import schemas from "./upstream/schemas.json" with { type: "json" };
 
 /** Each management operation has one action and one frozen product route. No credential operations. */
 const declarations = [
@@ -34,27 +33,20 @@ const declarations = [
   ["listPlatformAudit", "account.platform-audit.list", "平台读取操作记录"],
 ] as const;
 
-function expand(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(expand);
-  if (!value || typeof value !== "object") return value;
-  const record = value as Record<string, unknown>;
-  if (typeof record.$ref === "string") return expand((schemas.$defs as Record<string, unknown>)[record.$ref.split('/').at(-1)!]);
-  return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, expand(entry)]));
-}
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
 export const accountManagementActions = declarations.map(([operation, capability_id, title]) => {
   const central = accountOperation(operation), declaration = central.declaration, properties: Record<string, unknown> = {}, required: string[] = [];
   for (const [location, key] of [["path", "params"], ["query", "query"]] as const) {
     const parameters = declaration.parameters.filter(p => p.in === location);
     if (parameters.length) {
-      properties[key] = object(Object.fromEntries(parameters.map(p => [p.name, expand(p.schema)])), parameters.filter(p => p.required).map(p => p.name));
+      properties[key] = object(Object.fromEntries(parameters.map(p => [p.name, expandAccountSchema(p.schema)])), parameters.filter(p => p.required).map(p => p.name));
       if (parameters.some(p => p.required)) required.push(key);
     }
   }
-  if (declaration.requestBody) { properties.body = expand(declaration.requestBody.content["application/json"].schema); required.push("body"); }
+  if (declaration.requestBody) { properties.body = expandAccountSchema(declaration.requestBody.content["application/json"].schema); required.push("body"); }
   const idempotency = declaration.parameters.find(p => p.name === "Idempotency-Key");
-  if (idempotency) { properties.idempotencyKey = expand(idempotency.schema); required.push("idempotencyKey"); }
-  const response = expand(declaration.responses["200"]!.content!["application/json"].schema) as { properties: { data: Record<string, unknown> } };
+  if (idempotency) { properties.idempotencyKey = { ...(expandAccountSchema(idempotency.schema) as Record<string, unknown>), pattern: "^[ -~]+$" }; required.push("idempotencyKey"); }
+  const response = expandAccountSchema(declaration.responses["200"]!.content!["application/json"].schema) as { properties: { data: Record<string, unknown> } };
   const read = central.method === "GET";
   const definition: ActionDefinition = { capability_id, operation: read ? "query" : "command", action: {
     scope: "home", audiences: ["user"], subject_kinds: [], scheduling: "concurrent", title,
@@ -67,13 +59,17 @@ export const accountManagementActions = declarations.map(([operation, capability
   return { operation, definition, path: product[0], method: central.method };
 });
 
+const compiledRoutes = accountManagementActions.map(route => {
+  const names: string[] = [];
+  const pattern = route.path.replace(/\{([^}]+)\}/gu, (_part, name: string) => { names.push(name); return "([^/]+)"; });
+  return { route, names, regex: new RegExp("^" + pattern + "$") };
+});
+
 /** Route selection cannot change the upstream operation, method, origin or caller identity. */
 export function matchAccountManagementRoute(method: string, url: URL): { action: ActionDefinition; input: AccountOperationInput; write: boolean; idempotency: boolean } | null {
-  for (const route of accountManagementActions) {
+  for (const { route, names, regex } of compiledRoutes) {
     if (route.method !== method) continue;
-    const names: string[] = [];
-    const pattern = route.path.replace(/\{([^}]+)\}/gu, (_part, name: string) => { names.push(name); return "([^/]+)"; });
-    const matched = new RegExp('^' + pattern + '$').exec(url.pathname);
+    const matched = regex.exec(url.pathname);
     if (!matched) continue;
     const params: Record<string, string> = {}, query: Record<string, string | number> = {};
     try { names.forEach((name, i) => { params[name] = decodeURIComponent(matched[i + 1]!); }); }

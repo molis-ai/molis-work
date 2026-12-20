@@ -171,7 +171,7 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
         if (withdrawn) grants.delete("model:invoke");
         return { text: "", value: { title: "演示", slides: [{ title: "新的一页", bullets: ["新要点"], notes: "" }] }, validateResult() {
           events.push("validateResult");
-          if (!grants.has("model:invoke")) throw pluginErrors.grant_denied("Plugin 没有 model:invoke grant");
+          if (!grants.has("model:invoke")) throw pluginErrors.grant_denied("Plugin 没有 model:invoke grant", { key: "" });
         } };
       } };
     const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, deployment: "local", grants: [...grants],

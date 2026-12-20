@@ -160,6 +160,26 @@ class ProjectStatement<Args extends unknown[], Row> implements SqliteStatement<A
 class ProjectConnection implements SqliteDatabase {
   private cacheSized = false;
   private savepoints = 0;
+  private afterCommitEffects: Array<() => void> = [];
+
+  queueAfterCommit(effect: () => void): boolean {
+    if (!this.inTransaction) return false;
+    this.afterCommitEffects.push(effect);
+    return true;
+  }
+
+  private flushAfterCommit(): void {
+    if (this.afterCommitEffects.length === 0) return;
+    const pending = this.afterCommitEffects;
+    this.afterCommitEffects = [];
+    for (const effect of pending) {
+      try {
+        effect();
+      } catch {
+        // Post-commit observers must never fail a committed write.
+      }
+    }
+  }
 
   constructor(private readonly database: DatabaseSync, readonly name: string, readonly readonly: boolean) {
     // Not in the Node 22 types the repository compiles against. Node has it from v24.12.0 and turns it on by default from v24.14.0,
@@ -204,7 +224,13 @@ class ProjectConnection implements SqliteDatabase {
 
   exec(sql: string): this {
     this.assertOpen();
+    const wasInTransaction = this.inTransaction;
     this.database.exec(sql);
+    if (wasInTransaction && !this.inTransaction) {
+      const trimmed = sql.trim();
+      if (/^(?:COMMIT|END)\b/iu.test(trimmed)) this.flushAfterCommit();
+      else this.afterCommitEffects = [];
+    }
     return this;
   }
 
@@ -218,6 +244,7 @@ class ProjectConnection implements SqliteDatabase {
   transaction<Args extends unknown[], Result>(run: (...args: Args) => Result) {
     const wrapped = (mode: string) => (...args: Args): Result => {
       const nested = this.inTransaction, name = `_tx_${this.savepoints + 1}`;
+      const effectsMark = this.afterCommitEffects.length;
       this.exec(nested ? `SAVEPOINT ${name}` : `BEGIN ${mode}`);
       this.savepoints += 1;
       try {
@@ -225,8 +252,11 @@ class ProjectConnection implements SqliteDatabase {
         // A `transaction(async …)` would commit at its first `await` and write the rest outside the transaction.
         if (result && typeof (result as { then?: unknown }).then === "function") throw new TypeError("Transaction function cannot return a promise");
         this.database.exec(nested ? `RELEASE ${name}` : "COMMIT");
+        if (!nested && !this.inTransaction) this.flushAfterCommit();
         return result;
       } catch (error) {
+        if (nested) this.afterCommitEffects.length = effectsMark;
+        else this.afterCommitEffects = [];
         // SQLite may have rolled back by itself (disk full, ON CONFLICT ROLLBACK); a second ROLLBACK would replace the error that says why.
         rollbackPreservingError(error, () => { if (this.inTransaction) this.database.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK"); });
         throw error;
@@ -258,6 +288,11 @@ class ProjectConnection implements SqliteDatabase {
     if (this.database.isOpen) this.database.close();
     return this;
   }
+}
+
+/** Defers `effect` until the active `ProjectConnection` transaction commits; returns `false` when not inside one. */
+export function deferSqliteAfterCommit(db: unknown, effect: () => void): boolean {
+  return db instanceof ProjectConnection ? db.queueAfterCommit(effect) : false;
 }
 
 /** Opens only the connection. Schema setup, WAL and foreign-key policy belong to the store using it. */

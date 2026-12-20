@@ -46,7 +46,7 @@ test("SYS-15-D1/N1: a normal Runtime plugin schedules its own reminder and publi
 
 for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: actual scheduled dependency ${outcome} keeps its outcome and never replays unknown work`, { timeout: 60_000 }, async t => {
   const f = await scheduleRuntimeFixture(t), at = new Date(Date.now() + 1000).toISOString();
-  f.execute(async () => { throw new ActionError(outcome === "unknown" ? "actions.outcome_unknown" : "actions.execution_failed", "External failure"); });
+  f.execute(async () => { throw new ActionError(outcome === "unknown" ? "actions.outcome_unknown" : "actions.execution_failed", "External failure", { text_key: "" }); });
   const created = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "run" }, inbox: true, repeat: "daily" });
   await f.tick(at);
   const db = f.scheduleDb(), run = getScheduledOperation(db, created.scheduleId)!;

@@ -8,7 +8,7 @@ import { homePrompts, LocalHost, LocalProjectDatabase, createPluginPlatform, ope
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
-import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -72,9 +72,9 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
     const subject = typeof asked.subject === "string" ? null : asked.subject;
     const reference = subject?.kind === "artifact" ? parseArtifactSubjectId(subject.id) : null;
     const record = reference && (artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) ?? processItems.query.getArtifactVersion(DEMO_PROJECT_ID, reference));
-    if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+    if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到", { text_key: "" });
     // A 成果's record holds no body (batch 111-3b): one the 成果库 keeps is read from this Home's store, as the knowledge service reads it.
-    const text = JSON.stringify(withBody(home, record as Parameters<typeof withBody>[1]).payload).slice(0, asked.max_chars ?? 6_000);
+    const text = JSON.stringify(withBody(home, record as ArtifactVersionRecord).payload).slice(0, asked.max_chars ?? 6_000);
     return { subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
       remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
   }

@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createFeedItemHandlers, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { feedContentReplicationDefinition, FeedModule, fromProjectConnection, type FeedAttentionPort } from "@molis-ai/molis-work-plugin-feed/store";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
@@ -29,9 +31,12 @@ before(() => {
     .find(binding => binding.capability_id === feedItemActions.undoIgnore.capability_id)!;
   const id = feedManifest.plugin_uuid;
   const declared = feedManifest.actions!.find(entry => entry.capability_id === feedItemActions.undoIgnore.capability_id)!;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{ id, actions: [{ ...declared, provider: { provider_id: id, plugin_id: id, kind: "plugin", title: feedManifest.name }, availability: { available: true } }],
-    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
-  const undo = (itemId: string) => boundActions.invoke({ capability_id: feedItemActions.undoIgnore.capability_id }, { item_id: itemId }) as Promise<{ item: { disposition: string } }>;
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: declared.action.permissions },
+    plugins: [{ id, actions: [{ ...declared, provider: { provider_id: id, plugin_id: id, kind: "plugin", title: feedManifest.name }, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const undo = (itemId: string) => boundActions.invoke(feedItemActions.undoIgnore, { item_id: itemId }) as Promise<{ item: { disposition: string } }>;
   shared = { feed, undo, store, directory };
 });
 after(() => {
@@ -189,11 +194,11 @@ test("恢复到 Feed still brings an ignored message back to Feed, and undo leav
 test("a copy of Feed's items says where an ignored item was only on an ignored item", () => {
   const definition = feedContentReplicationDefinition();
   const at = "2026-12-18T00:00:00.000Z";
-  const row = (extra: Record<string, unknown>) => ({ item_id: "i1", source_id: null, signal_id: null, signal_revision: null, kind: "update", title: "t", summary: "",
+  const row = (extra: ProjectReplicaRow): ProjectReplicaRow => ({ item_id: "i1", source_id: null, signal_id: null, signal_revision: null, kind: "update", title: "t", summary: "",
     body: null, source_kind: "workflow", source_label: "S", provider: "other", external_id: null, url: null, origin_status: "inbox", priority: "medium",
     tags_json: "[]", author: null, disposition: "archived", ignored_from: "saved", ignored_attention_json: "[]", read_at: null, revision: 1,
     source_created_at: null, source_updated_at: null, imported_at: at, updated_at: at, ...extra });
-  const rows = (item: Record<string, unknown>) => ({ feed_items: [item], feed_materials: [], feed_item_events: [] });
+  const rows = (item: ProjectReplicaRow) => ({ feed_items: [item], feed_materials: [], feed_item_events: [] });
   const kept = JSON.stringify([{ entry_id: "e1", reason: "manual", status: "in_progress", detail: {} }]);
   definition.validate(rows(row({ ignored_attention_json: kept })), "p");
   // A copy from a device that sent no such column: ignored with nowhere recorded, which comes back to Feed.

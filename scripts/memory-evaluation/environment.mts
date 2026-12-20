@@ -87,7 +87,7 @@ export async function memoryEvaluationEnvironment(model?: ModelPorts, options: {
           decide: (caller, request) => memory.promotion.decide(caller, request)  } },
       memoryUsage: receipt => memory.settleUses(receipt),
       modelConfiguration: async (...args) => setup ? originals!.model : await model?.modelConfiguration(...args) ?? null,
-      resolveCredential: ref => setup ? "source-setup-only" : model?.resolveCredential?.(ref) ?? null });
+      resolveCredential: (ref, channel, control) => setup ? "source-setup-only" : model?.resolveCredential?.(ref, channel, control) ?? null });
     host.register(adapter);
     const backend = observeBackend(prologueMemoryBackend(async () => adapter!.memory!), observations, () => listFault?.());
     memory = new MemoryService({ backend, ledger, timeZone: "Asia/Tokyo", now: () => new Date(clock), projectTitle: async id => id }); alive = true;

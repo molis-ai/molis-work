@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -9,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createFeedContentHandlers, feedManifest, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
+import { feedDirectoryListAction } from "../plugins/native/feed/dist/content-actions.js";
 import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";
 
 test("Feed lists the five newest active articles per source, in source order, and counts only offered rows", async t => {
@@ -35,9 +37,12 @@ test("Feed lists the five newest active articles per source, in source order, an
   const id = feedManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: feedManifest.name };
   const source = feedManifest.actions!.find(entry => isDirectoryListSource(entry.action))!;
   const handler = handlers.find(entry => entry.capability_id === source.capability_id)!;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
-    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
-  const list = (limit: number) => boundActions.invoke({ capability_id: "feed.directory.list" }, { limit });
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: source.action.permissions },
+    plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const list = (limit: number) => boundActions.invoke(feedDirectoryListAction, { limit });
   const first = { title: "Zulu", rows: [6, 5, 4, 3, 2].map(day => ({ id: ids.get(day), title: "News " + day })) };
   assert.deepEqual(await list(10), { sections: [first, { title: "Alpha", rows: [{ id: untitled, title: "Untitled message" }] }], more: 0 });
   assert.deepEqual(await list(5), { sections: [first], more: 1 });

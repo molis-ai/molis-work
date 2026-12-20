@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { PassThrough, Readable } from "node:stream";
 import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { AssistantService, AssistantStore, ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { streamChanges } from "../apps/local-host/dist/assistant/assistant-stream-changes.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -50,7 +50,7 @@ async function frames(response: Response) {
   assert.equal(response.headers.get("content-type")?.split(";")[0], "text/event-stream");
   assert.ok(response.body);
   const seen: AssistantStreamFrame[] = [];
-  const lines = createInterface({ input: Readable.fromWeb(response.body) });
+  const lines = createInterface({ input: Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>) });
   const output = new ReadableStream<AssistantStreamFrame>({ async start(queue) {
     for await (const line of lines) {
       if (!line || line.startsWith(":")) continue;
@@ -243,7 +243,7 @@ async function heldSnapshot(t: TestContext, failed: boolean) {
     const view = await original.apply(this, args);
     if (args[0] === result.work.work_id && !resumed) {
       captured.resolve(); await resume.promise;
-      if (failed) throw new ActionError("assistant.pending_request", "Check the receipt", { details: { work: view.work } });
+      if (failed) throw new ActionError("assistant.pending_request", "Check the receipt", { text_key: "", details: { work: view.work } });
     }
     return view;
   });
@@ -515,7 +515,7 @@ test("S-assistant-stream: deciding one of two pending reviews immediately update
     activity: [{ call_id: "c1", name: "change-capability", target: "a", state: "started", summary: "a", at: null, sequence: 1 }],
     awaiting_input: [],
     usage: { tokens: { input: 0, output: 0 } },
-    frozen: { title: "t", role_id: "assistant", directory: null, host_tools: [] },
+    frozen: { role_id: "assistant", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: undefined },
     started_at: new Date().toISOString(),
     ended_at: null,
   };
@@ -526,7 +526,7 @@ test("S-assistant-stream: deciding one of two pending reviews immediately update
   const diff = streamChanges({
     run: baseRun,
     project: run => ({
-      run_id: run.ref.run_id, text: "", materials: [], context: null, started_at: run.started_at, phase: run.phase,
+      run_id: run.ref.run_id, text: "", materials: [], context: null, started_at: run.started_at, ended_at: run.ended_at, phase: run.phase,
       turns: [], awaiting_input: [],
       activity: run.activity.map(item => ({
         call_id: item.call_id, verb: "change" as const, target: item.target, state: item.state, summary: item.summary,

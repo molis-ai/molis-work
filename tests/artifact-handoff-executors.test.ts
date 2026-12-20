@@ -70,8 +70,13 @@ function sampleVersion(): ArtifactVersionRecord {
       warnings: [],
     },
     metadata: { source: "file" },
+    trace: [],
+    producer_binding_signature: "artifacts",
+    owner_actor_id: "local-person",
     created_by: "local-person",
     created_at: "2026-12-14T00:00:00.000Z",
+    archived_at: null,
+    archived_by: null,
   };
 }
 
@@ -109,7 +114,7 @@ async function artifactDetailEdge(
         if (options.onStateCall) return (await options.onStateCall(providerId)) as Output;
         return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
       }
-      throw new ActionError("actions.missing", `Unexpected action ${definition.capability_id}`);
+      throw new ActionError("actions.missing", `Unexpected action ${definition.capability_id}`, { text_key: "" });
     },
   });
   const actions = Object.assign(base, { declaredMatching: async () => [] });
@@ -124,6 +129,7 @@ async function artifactDetailEdge(
         actions,
         homeDirectory: options.homeDirectory,
         offeredActions: () => actions,
+        openOriginal: async () => { throw new Error("unexpected openOriginal"); },
         inputTargetAvailable: async () => false,
         typeFor: () => undefined,
         readArtifactDisplay: async () => () => undefined,
@@ -314,7 +320,7 @@ test("BL-1034 observedOffers negative cache invalidates on model, directory, con
         if (blockState) await blockState.promise;
         throw new Error("model provider or workspace missing");
       }
-      throw new ActionError("actions.missing", `Unexpected action ${definition.capability_id}`);
+      throw new ActionError("actions.missing", `Unexpected action ${definition.capability_id}`, { text_key: "" });
     },
   });
 

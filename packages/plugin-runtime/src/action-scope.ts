@@ -359,7 +359,7 @@ export function assertPluginReadCurrent(instance: PluginInstance): void {
   if (scope && checked?.turn === turn && checked.generation === readCheckGeneration && inPluginInstance(scope, instance)) {
     scope.signal?.throwIfAborted(); return;
   }
-  assertCapturedPluginActionCurrent(scope, instance);
+  assertCapturedPluginActionCurrent(scope, instance, { includeHeldResults: false });
   if (scope) readCheckedIn.set(scope, { turn, generation: readCheckGeneration });
 }
 
@@ -387,13 +387,18 @@ export function currentTurn(): object {
  * A nested call retains the original invocation's authority; query-only narrowing travels separately to its dispatcher. The
  * provider outcomes this call uses are checked again here too (`holdPluginResult`), before anything based on them is committed.
  */
-export function assertCapturedPluginActionCurrent(scope: PluginInvocationScope | undefined, instance: PluginInstance): void {
+export function assertCapturedPluginActionCurrent(
+  scope: PluginInvocationScope | undefined,
+  instance: PluginInstance,
+  options?: { readonly includeHeldResults?: boolean },
+): void {
   if (!scope) return;
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "The write belongs to another plugin instance", { text_key: "common.error.forbidden" });
   scope.signal?.throwIfAborted();
   requireSynchronous(scope.caller.assert_authority_current?.(), "Final authority check must be synchronous");
   scope.signal?.throwIfAborted();
-  assertHeldPluginResults(heldKey(scope));
+  if (options?.includeHeldResults === false) assertPluginPermissionChecks(heldKey(scope));
+  else assertHeldPluginResults(heldKey(scope));
 }
 
 /**

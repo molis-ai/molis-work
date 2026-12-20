@@ -13,7 +13,6 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { offeredOriginalFile } from "./material-original-entry.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream, ownedRouteRefusal } from "./plugin-route-stream.js";
-import { hostErrors } from "./host-errors.js";
 import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { runningPluginText } from "./running-plugin-text.js";
 import { localizeActionErrorResponse, localizeWebErrorBody, resolveActionErrorText } from "./ui-error-words.js";
@@ -84,29 +83,6 @@ function takeNamedSkills(body: unknown, installId: string | null | undefined, co
   const own = refs.filter(ref => ref.install_id === installId);
   if (own.length) offerRoutedNamedSkills(control, own);
   return input;
-}
-
-/**
- * The Runtime matcher decodes every path segment before it decides, so a path with bad percent-encoding throws a URIError before it can
- * say whether it is one of the plugin's routes. This asks the same matcher and answers that case as the retired Host dispatcher did:
- * the segments are re-encoded literally and, when the path is then one of this plugin's declared routes, it is the caller's invalid
- * path (`host.request_path_invalid`, 400); any other shape is not this plugin's route and answers null. Only the matcher's own
- * URIError is taken; every other failure still propagates.
- */
-export function matchPluginRoute<Match extends { readonly plugin_id: string }>(
-  match: (method: string, pathname: string) => Match | null, pluginId: string, method: string, pathname: string,
-): Match | null {
-  try {
-    return match(method, pathname);
-  } catch (error) {
-    if (!(error instanceof URIError)) throw error;
-    const literal = pathname.split("/").map((part) => {
-      try { return encodeURIComponent(decodeURIComponent(part)); } catch { return encodeURIComponent(part); }
-    }).join("/");
-    const declared = match(method, literal);
-    if (declared && declared.plugin_id === pluginId) throw hostErrors.request_path_invalid("Malformed percent encoding in plugin route", { key: "common.error.invalid" });
-    return null;
-  }
 }
 
 /** The page needs the installation's state, never the diagnostic from the failed start. */
@@ -185,7 +161,7 @@ export async function dispatchRuntimePluginRoute(
     // The plugin whose route this is refuses in its own words: the reader is this installation's running activation, found from the route
     // the Host called, never from what the answer says (`withPluginRefusalWords`).
     words: () => runningPluginText(platform, { plugin_id: pluginId, ...(installId ? { install_id: installId } : {}) })?.reader },
-  pluginId, request, response, url, actorId, hooks, controls);
+  request, response, url, actorId, hooks, controls);
 }
 
 /** The installation whose declared route the Host answers: its router, its id, what it holds now and its own words. */
@@ -201,11 +177,11 @@ export interface RoutedInstallation {
  * One declared route of a running installation, answered: the body read within the route's limit, the Host's own envelopes taken off,
  * the plugin's answer sent as JSON, bytes or a stream of lines. Returns false for a path the installation did not declare.
  */
-export async function answerPluginRoute(target: RoutedInstallation, pluginId: string, request: IncomingMessage, response: ServerResponse,
+export async function answerPluginRoute(target: RoutedInstallation, request: IncomingMessage, response: ServerResponse,
   url: URL, actorId: string, hooks: RuntimePluginRouteHooks = {}, controls: RuntimePluginRouteControls = {}): Promise<boolean> {
   const { router } = target, installId = target.install_id;
-  // Bad percent-encoding in the path is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise not its route.
-  const match = matchPluginRoute((method, pathname) => router.match(method, pathname), pluginId, request.method ?? "GET", url.pathname);
+  // Bad percent-encoding in the path is answered by the Runtime matcher: 400 for this plugin's declared shape, otherwise not its route.
+  const match = router.match(request.method ?? "GET", url.pathname);
   if (!match) return false;
   // The Host's own entry may have put the person's chosen file on this request (material-original-entry.ts); only this request's
   // Host-made control carries it, and only to this installation's actions.

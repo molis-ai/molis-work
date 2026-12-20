@@ -3,7 +3,9 @@ import { ActionError, isResumeSummaryAction, type BoundActionClient, type Resume
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { requirePersonalConfirmation } from "./mcp-action-client.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
+import { mcpFailureWords } from "./mcp-request-lifetime.js";
+import { resolveConfiguredHome } from "./product-home.js";
+import { lastUsedLocale } from "./ui-locale-memory.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { createPresentationError } from "./mcp-v1-tool.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
@@ -23,12 +25,15 @@ export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions
         principal: { kind: "mcp_client", client_id: identity.client_id }, ...(identity.runtime_session_id ? { runtime_session_id: identity.runtime_session_id } : {}) });
     },
     presentResolution(resolution, runtime, call) {
-      const present = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal,
+      // Optional content a client cannot read says why in the Home's language, as every other MCP failure does.
+      const locale = lastUsedLocale(runtime.homeDirectory ?? resolveConfiguredHome());
+      const words = (error: unknown) => mcpFailureWords(error, locale);
+      const present = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal, words,
         readGuidance: async () => {
           const guidance = await (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}) as ProjectGuidanceView;
           return { guidance, runtime_prompt_prefix: projectGuidancePrompt(guidance.entries) };
         },
-        readResumeSections: async () => readResumeSections(await ports.contextActions(call)),
+        readResumeSections: async () => readResumeSections(await ports.contextActions(call), words),
       });
       return present(resolution, runtime);
     },
@@ -44,7 +49,7 @@ export function lookupContextTool(tools: ReturnType<typeof localMcpContextTools>
  * Every resume summary in the project's directory (batch 44 C7), one section a plugin: none is named here. One that cannot answer
  * shows its refusal in its own section and the others still answer.
  */
-async function readResumeSections(actions: BoundActionClient): Promise<McpResumeSection[]> {
+async function readResumeSections(actions: BoundActionClient, words: (error: unknown) => string): Promise<McpResumeSection[]> {
   const views = (await actions.discover()).filter(view => view.availability.available && isResumeSummaryAction(view.action));
   return Promise.all(views.map(async (view): Promise<McpResumeSection> => {
     const plugin = { plugin_id: view.provider.plugin_id ?? view.provider.provider_id, plugin: view.provider.title };
@@ -53,7 +58,7 @@ async function readResumeSections(actions: BoundActionClient): Promise<McpResume
       return { ...plugin, summary };
     } catch (error) {
       if (!(error instanceof ActionError) || ["actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;
-      return { ...plugin, error: { code: error.code, message: localizeWebErrorMessage(error) } };
+      return { ...plugin, error: { code: error.code, message: words(error) } };
     }
   }));
 }

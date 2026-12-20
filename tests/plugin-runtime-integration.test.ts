@@ -155,7 +155,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.equal(runtime.holds(installId, "filesystem:all"), false);
       assert.throws(
         () => runtime.install({ definition, deployment: "local", grants: ["filesystem:all"] }),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
+        (error: unknown) => (error instanceof ActionError && error.kind === "forbidden")
           && error.code === "plugin.grant_denied" && error.text_key === "common.error.invalid",
       );
       await runtime.start(installId);
@@ -461,7 +461,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
       assert.notEqual(previous, current);
       assert.throws(
         () => previous?.requireGrant(PROBE_PERMISSION),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+        (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
       );
       current?.requireGrant(PROBE_PERMISSION);
     } finally {
@@ -529,7 +529,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
       assert.equal(runtimeB.contribution(failingInstall), null);
       assert.throws(
         () => failedContext?.requireGrant(PROBE_PERMISSION),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+        (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
       );
       await assert.rejects(
         runtimeB.start(failingInstall),
@@ -602,7 +602,7 @@ test("repeated and concurrent start register once, and a stop queued behind star
   assert.equal(runtime.contribution(installId), null);
   assert.throws(
     () => context?.requireGrant(PROBE_PERMISSION),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+    (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
   );
 
   await runtime.start(installId);
@@ -883,7 +883,7 @@ test("a start that finishes after revoke does not become the active instance", a
   assert.equal(runtime.get(installId).recovery_count, 0);
   assert.throws(
     () => context?.requireGrant(PROBE_PERMISSION),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+    (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
   );
 
   const enabled = await supervisor.enable(pluginId);
@@ -946,10 +946,10 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
 // PRERR-02: real start failure keeps only Runtime-owned refusals detailed; every failure is still recorded.
 test("PRERR-02: Runtime distinguishes its current refusals from plugin-raised and foreign common errors", async () => {
   const failures = [
-    platformRefusal(pluginErrors.state_invalid("原始状态拒绝")),
-    pluginErrors.state_invalid("插件伪造的状态拒绝"),
-    pluginErrors.storage_denied("private-store-fixture-detail"),
-    new ActionError("actions.forbidden", "foreign-fixture-detail", { kind: "forbidden" }),
+    platformRefusal(pluginErrors.state_invalid("原始状态拒绝", { key: "" })),
+    pluginErrors.state_invalid("插件伪造的状态拒绝", { key: "" }),
+    pluginErrors.storage_denied("private-store-fixture-detail", { key: "" }),
+    new ActionError("actions.forbidden", "foreign-fixture-detail", { text_key: "", kind: "forbidden" }),
   ];
   for (const [index, failure] of failures.entries()) {
     const pluginId = testPluginUuid(`prerr-02-${index}`);

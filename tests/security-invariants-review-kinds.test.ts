@@ -8,7 +8,7 @@ import { isPluginRaised, platformRefusal, pluginRaised, PluginRuntime } from "@m
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { gitActions, type WriterIntegrationView, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, type PreparedWriterDirectory, type WriterIntegrationView } from "@molis-ai/molis-work-plugin-git";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -550,7 +550,7 @@ test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed an
 
   const prepared = await web.post<{ review_id: string; directory: { worktree_id: string } }>(writers, { operation_id: randomUUID() });
   await approve(prepared.review_id);
-  const { directories } = await web.get<{ directories: WriterWorktree[] }>(writers);
+  const { directories } = await web.get<{ directories: PreparedWriterDirectory[] }>(writers);
   const tree = directories.find(({ worktree_id }) => worktree_id === prepared.directory.worktree_id);
   assert.ok(tree);
   const target = join(f.repo, "README.md");

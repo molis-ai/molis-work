@@ -509,7 +509,7 @@ test("the same upgraded account requires the exact JSON POST but runs a fixed Gr
   const input = { term: "project" };
   const authority = resolveActionAccount(home, agent, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => authority.dispose?.());
-  assert.throws(() => authority.open!({ ...agent, assert_authority_current: authority.assertCurrent }), { code: "service.review_required" });
+  assert.throws(() => authority.open!({ ...agent, beforeEffect: async () => {}, assert_authority_current: authority.assertCurrent }), { code: "service.review_required" });
   const direct = resolveActionAccount(home, person, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => direct.dispose?.());
   const port = direct.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: direct.assertCurrent });

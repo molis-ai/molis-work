@@ -1,7 +1,8 @@
 import { loadGoals, closeCreate, closeMore, closeMove } from "./menus.js";
-import { reportFocus } from "./context.js";
+import { moveAll } from "./batch.js";
+import { pickedRecords, reportFocus } from "./context.js";
 import { bindClick } from "./click.js";
-import { movePage, queueSave } from "./document.js";
+import { queueSave } from "./document.js";
 import { bindListKeyboard, listFailed, renderList } from "./list.js";
 import { noteFailure } from "./notes.js";
 import type { PagesPage } from "./page.js";
@@ -47,7 +48,7 @@ function bindDrag(page: PagesPage) {
   const { bench } = page;
   const foldOf = (event: Event) => (event.target as HTMLElement).closest<HTMLElement>("[data-pages-drop=folder]");
   bench.addEventListener("dragstart", (event) => {
-    if ((event.target as HTMLElement).closest(".pages-row-act, .pages-folder-actions, .creative-artifact-act")) {
+    if ((event.target as HTMLElement).closest(".pages-row-act, .pages-folder-actions")) {
       event.preventDefault();
       return;
     }
@@ -80,7 +81,9 @@ function bindDrag(page: PagesPage) {
     stop(event);
     page.suppressFoldToggleUntil = Date.now() + 400;
     const id = event.dataTransfer.getData("text/plain");
-    void movePage(page, id, fold.dataset.folderId || "").catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
+    // A picked document takes the others with it.
+    const ids = page.picked.has(id) ? pickedRecords(page).map((record) => record.id) : [id];
+    void moveAll(page, ids, fold.dataset.folderId || "").catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
   });
   bench.addEventListener("dragend", () => {
     clearDrop(page);
@@ -132,7 +135,7 @@ export function bindEvents(page: PagesPage) {
   bindMenus(page);
   void loadList(page).catch((error) => {
     if (page.lifetime?.signal?.aborted) return;
-    noteFailure(page, error, uiText.text("pages.error.request"));
+    if (!page.workspace.hidden) noteFailure(page, error, uiText.text("pages.error.request"));
     listFailed(page, error, () => loadList(page));
   });
   void loadGoals(page, () => reportFocus(page));

@@ -36,7 +36,7 @@ test("runtime stop reasons keep their distinct next steps in each page language"
 test("usage counts finished Assistant receipts by local end date and by delegating work", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const actor = "web-user", priorDay = "2026-12-10T07:59:00.000Z", today = "2026-12-10T08:01:00.000Z";
-  const receipts = new Map<string, Pick<AgentRunView, "phase" | "usage" | "ended_at">>();
+  const receipts = new Map<string, Pick<AgentRunView, "phase"> & Partial<Pick<AgentRunView, "usage" | "ended_at">>>();
   const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
   const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host as never,
     authority: async () => { throw new Error("usage is a read"); }, timeZone: "America/Los_Angeles" }, actor, () => new Date(today));
@@ -53,8 +53,8 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const coverage = { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } as const;
   const reported = { tokens: { input: 120, output: 0 }, coverage };
   const independent = { tokens: { input: 73, output: 9 }, coverage };
-  const partial = { tokens: { input: 17, output: 5, cached_input: 9 }, coverage: { ...coverage, input: "partial", cached_input: "reported" } } as const;
-  function round(workId: string, run_id: string, receipt: Pick<AgentRunView, "phase" | "usage" | "ended_at">, executor?: "plugin") {
+  const partial = { tokens: { input: 17, output: 5, cached_input: 9 }, coverage: { ...coverage, input: "partial" as const, cached_input: "reported" as const } };
+  function round(workId: string, run_id: string, receipt: Pick<AgentRunView, "phase"> & Partial<Pick<AgentRunView, "usage" | "ended_at">>, executor?: "plugin") {
     store.addRound(workId, { run_id, text: run_id, materials: [], context: null, started_at: priorDay, executor });
     receipts.set(run_id, receipt);
   }

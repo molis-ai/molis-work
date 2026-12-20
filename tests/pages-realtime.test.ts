@@ -290,9 +290,10 @@ test("Pages reloads unconfirmed operations by id but takes only surviving human 
   registerHomeTables(TEAM_PAGE_DRAFT_TABLES);
   ensureStorageSpace(home,teamStorageSpace("https://auth.test","work","t"));
   const owner = {actor_id:LOCAL_PERSON_ACTOR_ID,plugin_id:"external",install_id:"install",project_id:"p",realtime:true};
-  const draft = (change?: RealtimeDraftChange) => JSON.parse(String(teamPageDraft(home,owner,{
-    key:"doc",room:true,...(change ? {value:JSON.stringify(change)} : {}),
-  }).value ?? "[]"));
+  const draft = (change?: RealtimeDraftChange) => {
+    const result = teamPageDraft(home, owner, { key: "doc", room: true, ...(change ? { value: JSON.stringify(change) } : {}) });
+    return JSON.parse(String("value" in result ? result.value ?? "[]" : "[]"));
+  };
   const recovery = () => readSqliteStore(homeSqlitePath(home,"home"),db=>recoverPageDrafts(db).map(d=>d.text).sort());
   const base = page(["a","同段"]);
   const seed: RealtimeEvent = {type:"op",seq:1,id:"seed",participant:alice,value:{seed:base.toJSON(),title:"公共标题"}};

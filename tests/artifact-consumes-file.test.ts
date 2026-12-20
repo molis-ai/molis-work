@@ -53,7 +53,7 @@ test("RAC-418: the Manifest check refuses a file declaration that cannot work", 
   };
   parsePluginManifest(withFile({ extensions: [".md"], stored_text: true }));
   for (const bad of [{ extensions: [] }, { extensions: ["md"] }, { extensions: [".MD"] }, { extensions: [".md", ".md"] }, { extensions: [".md"], stored_text: "yes" }, { extensions: [".md"], mime: "x" }, "md", null]) {
-    assert.throws(() => parsePluginManifest(withFile(bad)), Error, JSON.stringify(bad));
+    assert.throws(() => parsePluginManifest(withFile(bad)), { code: "plugin.declaration_invalid" }, JSON.stringify(bad));
   }
   // A 成果 type no longer says who continues from it or which files: a type that still does is refused and told where it goes now.
   for (const field of ["file", "continue"] as const) for (const side of ["consumes", "produces"] as const) {

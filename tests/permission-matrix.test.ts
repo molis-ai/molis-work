@@ -422,3 +422,44 @@ test("SLIM-18 same-scope enabled capabilities allow via scope_default while prom
   assert.equal(revoked.length, 1);
   assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "deny");
 });
+
+test("matrix-11 P0-02 C-09: Home explicit deny blocks holdsService in partition for all services, and C-09 disabled blocks Home fallback", async () => {
+  let disabledInPartition = false;
+  const { service } = rig({
+    enabled: (_subj, scope) => !(disabledInPartition && scope.kind === "partition" && scope.partitionId === "proj-a"),
+  });
+  const subjectKey = pluginSubjectKey(PLUGIN_A);
+  const cases = [
+    { permission: "terminal:run", effect: "exec" as const },
+    { permission: "vcs:run", effect: "exec" as const },
+    { permission: "model:invoke", effect: "external_send" as const },
+    { permission: "connections:use", effect: "external_send" as const },
+    { permission: "connections:use", effect: "external_send" as const, use: "read" as const },
+  ];
+
+  // Grant all services in partition proj-a first; holdsService allows each.
+  for (const c of cases) {
+    await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.service(c.permission), enabled: true });
+  }
+  for (const c of cases) {
+    assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", ...c }), true);
+  }
+
+  // Home explicit deny overrides partition allow for every service (not just THIS_COMPUTER_SERVICES).
+  for (const c of cases) {
+    await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: cap.service(c.permission), enabled: false });
+  }
+  for (const c of cases) {
+    assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", ...c }), false, `Home deny must block ${c.permission}`);
+  }
+
+  // Re-enable in Home, remove partition grant, and disable plugin in partition: C-09 must block Home fallback.
+  await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: cap.service("terminal:run"), enabled: true });
+  const grants = await service.listGrants(HUMAN_LIST, { scopeKey: permissionScopeKey(PROJECT_A), subjectKey });
+  for (const g of grants.items) {
+    if (g.capability === cap.service("terminal:run")) await service.revoke(HUMAN_A, g.grantId);
+  }
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.service("terminal:run"), enabled: true });
+  disabledInPartition = true;
+  assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", permission: "terminal:run", effect: "exec" }), false);
+});

@@ -308,6 +308,37 @@ test("SAI-06/08: a decision with uncertain delivery cannot establish automatic l
   assert.equal(await queue.matchRule(permissionOf(document)!, true), undefined, "uncertainty grants no standing authority");
 });
 
+// Cross-platform policy assertions split from the macOS-only Seatbelt command rounds below (:311/:341/:378/:413).
+test("105-1a policy: tier isolation, waiting requests, changed arguments, and execution roots stay enforced without OS sandbox", async () => {
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const owner = { project_id: BOARD, plugin_id: PLUGIN };
+  const baseFacts = (argv: string[], workspacePath = "/workspace/work") =>
+    ({ executable: "node", argv, cwd: ".", workspacePath, envAllowlist: ["PATH"], timeoutMs: 30_000, escalate: false });
+  const makeRequest = (review_id: string, project_id = BOARD, document: AgentReviewDocument = { kind: "command", command: "node", args: ["check.mjs", "a"], cwd: ".", timeout_ms: 30_000, env_allowlist: ["PATH"], escalate: false }) =>
+    queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" },
+      project_id, plugin_id: PLUGIN, run: { run_id: `run-${review_id}`, session_id: `s-${review_id}` }, kind: "command", requested_at: AT, document });
+
+  // Another space's efficient tier never answers this project's command.
+  await permissions.setProjectTrustTier({ ...PERSON, project_id: "project-elsewhere" }, "project-elsewhere", "workspace-auto");
+  const permA = commandPermission(owner, baseFacts(["check.mjs", "a"]), true);
+  assert.equal(await queue.matchRule(permA, true), undefined, "another space's efficient tier does not answer this project's command");
+
+  // A command that is already waiting stays pending when the tier is later turned on.
+  const waiting = makeRequest("waiting-a");
+  queue.registerDecisionHandler(waiting.review_id, async (_input, commit) => commit(), { permission: permA });
+  await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
+  assert.equal(queue.receipt(waiting.review_id)?.status, "pending", "a tier turned on later does not answer a command already waiting");
+  assert.equal((await queue.matchRule(permA, true))?.source.owner, "agent.workspace-tier", "a new request is answered by the active tier");
+  await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
+
+  // A permanent command rule covers the exact argv and execution root only.
+  await queue.respond({ review_id: waiting.review_id, version: waiting.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
+  assert.equal((await queue.matchRule(permA, true))?.source.owner, "agent.command-rule", "exact argv and root match the standing rule");
+  assert.equal(await queue.matchRule(commandPermission(owner, baseFacts(["check.mjs", "b"]), true), true), undefined, "changed argv is asked again");
+  assert.equal(await queue.matchRule(commandPermission(owner, baseFacts(["check.mjs", "a"], "/workspace/other"), true), true), undefined, "same cwd '.' under a different execution root is asked again");
+});
+
 // 105-1a on the real path: a Coding round's own commands, the Prologue adapter's one automatic answer, and the macOS system sandbox.
 test("105-1a: in the efficient workspace a real round runs a project script and a changed test command inside the system sandbox without asking", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
   const f = await commandRounds(t);
@@ -432,7 +463,7 @@ test("105-1a: a remembered command survives restart in its folder and asks again
 });
 
 // User 2026-12-15: a project instruction file keeps its card even in a read-write folder; later rounds read it as instructions.
-test("105-1: in a read-write folder an instruction file the AI writes is still asked, and nothing is written before the person decides", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+test("105-1: in a read-write folder an instruction file the AI writes is still asked, and nothing is written before the person decides", { timeout: 60_000 }, async t => {
   const f = await commandRounds(t);
   const asked = await f.next(await f.start("Write the project instructions", [{ write: { path: "AGENTS.md", text: "# Instructions\n" } }]));
   assert.equal(asked.review?.kind, "text-edit", "the instruction file is asked");
@@ -461,4 +492,41 @@ test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier an
   await permissions.recordGrant(PERSON, { scope: plan(plugins[0]!).scope, subjectKey: subjectKeyOf(plan(plugins[0]!).subject), capability: plan(plugins[0]!).capability, origin: "explicit_grant", source: "approval_card" });
   assert.equal((await queue.matchRule(plan(plugins[0]!), true))?.source.owner, "agent.command-rule");
   assert.equal(await queue.matchRule(plan(plugins[1]!), true), undefined);
+});
+
+test("P0-03: subject-level explicit dir:write deny blocks AgentReviewQueue folder auto-approval and revokes active holds", async () => {
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const owner = { project_id: BOARD, plugin_id: PLUGIN };
+  const permission = folderWritePermission(owner, "work", true);
+  const subjectKey = subjectKeyOf(permission.subject);
+  const matched = await queue.matchRule(permission, true);
+  assert.equal(matched?.source.owner, "agent.folder-write");
+
+  let stopped = 0;
+  const req: AgentReviewRequest = {
+    review_id: "r-hold-subject",
+    reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: "r-hold-subject", version: "proposal-1" },
+    run: { run_id: "run-hold", session_id: "sess-hold" },
+    project_id: BOARD,
+    plugin_id: PLUGIN,
+    kind: "text-edit",
+    document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" },
+    requested_at: AT,
+  };
+  const hold = queue.holdForRun(matched!.source, req, permission, async () => { stopped += 1; });
+
+  await permissions.recordGrant(PERSON, { scope: permission.scope, subjectKey, capability: permission.capability, origin: "explicit_grant", effect: "deny", source: "ui_toggle" });
+  assert.equal(stopped, 1, "subject-level revocation stops active folder-write hold");
+  assert.throws(() => hold.assertCurrent(), { code: "agent.review_not_permitted" });
+  assert.equal(await queue.matchRule(permission, true), undefined, "subject-level explicit deny refuses auto-approval even when folder is read-write");
+});
+
+test("P0-07: case-folded and backslash-separated instruction files still require manual review", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t);
+  for (const name of ["agents.md", "sub/Claude.MD", ".PROLOGUE/instructions.md", "sub\\Claude.MD"]) {
+    const asked = await f.next(await f.start(`Write ${name}`, [{ write: { path: name, text: "# Injected\n" } }]));
+    assert.equal(asked.review?.kind, "text-edit", `${name} must ask for review`);
+    assert.equal(f.queue.receipt(asked.review!.review_id)?.status, "pending", `${name} must not auto-approve`);
+  }
 });

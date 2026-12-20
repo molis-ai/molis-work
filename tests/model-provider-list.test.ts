@@ -25,7 +25,7 @@ test("list connection failures follow the cause code even when the diagnostic sa
     [undefined, "unreachable", "workbench.model-provider-setup.could-not-connect-address-check-base-url-network"],
   ] as const) {
     code = cause;
-    await assert.rejects(fetchModelList({ url: new URL("https://example.com"), headers: {} }, new AbortController().signal),
+    await assert.rejects(fetchModelList({ url: new URL("https://example.com"), headers: {} }, new AbortController().signal, async () => ["93.184.216.34"]),
       { code: "agent.model_list.unreachable", text_key, details: { reason } });
   }
 });
@@ -327,7 +327,8 @@ test("discovery reads a streaming body past the old deadline and still stops on 
     }));
   });
   const ask = { base_url: "https://models.example", api_format: "openai-chat-completions", api_key: "" } as const;
-  const pending = listProviderModels(ask);
+  const resolveHost = async () => ["93.184.216.34"];
+  const pending = listProviderModels(ask, { resolveHost });
   await opened.promise;
   t.mock.timers.tick(60_000);
   release.resolve();
@@ -340,9 +341,68 @@ test("discovery reads a streaming body past the old deadline and still stops on 
       return new Promise<void>(resolve => init.signal!.addEventListener("abort", () => { stream.error(init.signal!.reason); resolve(); }, { once: true }));
     },
   })));
-  const stopped = listProviderModels(ask, { signal: cancelled.signal });
+  const stopped = listProviderModels(ask, { signal: cancelled.signal, resolveHost });
   await reading.promise;
   const reason = new Error("closed settings");
   cancelled.abort(reason);
   await assert.rejects(stopped, error => error === reason);
+});
+
+test("model listing blocks metadata, private and ULA endpoints (C-04), allows loopback, and bounds pagination (R8 L5)", async t => {
+  let fetchCalls = 0;
+  t.mock.method(globalThis, "fetch", async () => { fetchCalls += 1; return new Response(JSON.stringify({ data: [{ id: "ok" }] })); });
+  for (const blocked of [
+    "https://169.254.169.254/v1",
+    "https://[fd20:ce::254]/v1",
+    "https://[fd00::1]/v1",
+    "https://10.0.0.1/v1",
+    "https://192.168.1.1/v1",
+    "https://[::ffff:169.254.169.254]/v1",
+    "https://metadata.google.internal/v1",
+    "https://198.18.0.1/v1",
+  ]) {
+    assert.throws(() => modelListRequest(blocked, "openai-chat-completions", "secret-key"),
+      { code: "agent.model_list.invalid_url" }, blocked);
+    await assert.rejects(fetchModelList({ url: new URL(blocked), headers: { authorization: "Bearer secret-key" } }, new AbortController().signal),
+      { code: "agent.model_list.invalid_url" }, blocked);
+  }
+  for (const resolved of [["169.254.169.254"], ["10.0.0.5"], ["fd20:ce::254"], []]) {
+    await assert.rejects(
+      fetchModelList({ url: new URL("https://rebind.example/v1/models"), headers: { authorization: "Bearer secret-key" } }, new AbortController().signal, async () => resolved),
+      { code: "agent.model_list.invalid_url" },
+    );
+  }
+  await assert.rejects(
+    fetchModelList({ url: new URL("http://localhost:11434/v1/models"), headers: {} }, new AbortController().signal, async () => ["169.254.169.254"]),
+    { code: "agent.model_list.invalid_url" },
+  );
+  assert.equal(fetchCalls, 0, "blocked SSRF targets never reach fetch");
+
+  // Local loopback models (IPv4, IPv6, localhost resolving to loopback) and public DNS answers remain allowed.
+  await fetchModelList({ url: new URL("http://127.0.0.1:11434/v1/models"), headers: {} }, new AbortController().signal);
+  await fetchModelList({ url: new URL("http://[::1]:11434/v1/models"), headers: {} }, new AbortController().signal);
+  await fetchModelList({ url: new URL("http://localhost:11434/v1/models"), headers: {} }, new AbortController().signal, async () => ["127.0.0.1", "::1"]);
+  await fetchModelList({ url: new URL("https://api.example/v1/models"), headers: {} }, new AbortController().signal, async () => ["93.184.216.34"]);
+  assert.equal(fetchCalls, 4);
+
+  // R8 L5: pagination refuses past MAX_PAGES (100) and past MAX_MODELS (10,000) instead of looping forever.
+  let pageCount = 0;
+  await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "openai-chat-completions", api_key: "k" }, {
+    send: async () => {
+      pageCount += 1;
+      return { status: 200, body: JSON.stringify({ data: [{ id: `m-${pageCount}` }], has_more: pageCount < 250, last_id: `m-${pageCount}` }) };
+    },
+  }), { code: "agent.model_list.response_invalid", text_key: "workbench.model-provider-list.error.paging", details: { reason: "paging" } });
+  assert.equal(pageCount, 100, "stops before sending page 101");
+
+  let modelPage = 0;
+  await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "openai-chat-completions", api_key: "k" }, {
+    send: async () => {
+      const start = modelPage * 1000;
+      modelPage += 1;
+      const data = Array.from({ length: 1000 }, (_, index) => ({ id: `big-${start + index}` }));
+      return { status: 200, body: JSON.stringify({ data, has_more: true, last_id: data.at(-1)!.id }) };
+    },
+  }), { code: "agent.model_list.response_invalid", text_key: "workbench.model-provider-list.model-list-service-too-large-type-model-name", details: { reason: "too_large" } });
+  assert.equal(modelPage, 11, "refuses as soon as distinct model count exceeds 10,000");
 });

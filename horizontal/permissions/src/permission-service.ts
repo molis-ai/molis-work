@@ -582,7 +582,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       const ask = (scope: PermissionScope) => check({ scope, subject: { kind: "plugin", pluginUuid: plugin_uuid }, caller: { principal, project_id: space }, capability, effect: asked });
       const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
       if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
-      return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
+      if (decision.verdict === "deny" && (decision.reasonKey === "permissions.deny.explicit" || decision.floorId === "C-09")) return false;
+      return ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant,
     recordActionGrant: async (caller, input) => {

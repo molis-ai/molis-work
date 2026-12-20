@@ -48,10 +48,17 @@ test("RAC-1627: a workflow hand-off's long headline is the document's whole titl
   });
 });
 
-test("RAC-1688: a document created from Markdown takes its whole leading heading as its title", async () => {
+test("RAC-1688: a document created from Markdown takes its whole leading heading as its title and preserves it in the body (Dec 91)", async () => {
   await fixture(async ({ bound }) => {
     const { document } = await bound.invoke(actions.create, { markdown: "# " + longTitle + "\n\n正文" });
     assert.equal(document.title, longTitle);
+    const first = document.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> } | undefined;
+    const second = document.body.content?.[1] as { type?: string; content?: Array<{ text?: string }> } | undefined;
+    assert.equal(first?.type, "heading");
+    assert.equal(first?.attrs?.level, 1);
+    assert.equal(first?.content?.[0]?.text, longTitle);
+    assert.equal(second?.type, "paragraph");
+    assert.equal(second?.content?.[0]?.text, "正文");
   });
 });
 

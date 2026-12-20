@@ -190,7 +190,7 @@ export class DatasetStore {
   /** A CSV delivery with a stable source updates its bound table in the current project. */
   receiveCsv(requestId: string, title: string, csv: string, sourceKey?: string): DatasetRecord {
     return this.once("receive:" + requestId, () => {
-      const table = sourceKey && csv.trimStart().startsWith("{") ? parseFormTable(csv) : null;
+      const table = sourceKey && csv.trimStart().startsWith("{") ? parseKeyedTable(csv) : null;
       const parsed = table ?? parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("The incoming CSV has no header", { key: "dataset.error.csv-header-required" });
       if (!sourceKey) {
@@ -342,16 +342,16 @@ export class DatasetStore {
 }
 
 
-/** Typed Form conversion preserves the question as asked, including two distinct questions with identical labels. */
-function parseFormTable(body: string) {
+/** Keyed table conversion preserves column identity independently of display labels, including duplicate headings. */
+function parseKeyedTable(body: string) {
   let table: { format?: unknown; keys?: unknown; header?: unknown; rows?: unknown };
-  try { table = JSON.parse(body); } catch { throw datasetErrors.invalid("Could not parse the form response table", { key: "common.error.invalid" }); }
+  try { table = JSON.parse(body); } catch { throw datasetErrors.invalid("Could not parse the keyed response table", { key: "common.error.invalid" }); }
   const { format, keys, header, rows } = table;
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(cell => typeof cell === "string");
-  if (format !== "form-results" || !strings(keys) || keys[0] !== "request_id" || new Set(keys).size !== keys.length
+  if (format !== "molis.keyed-table.v1" || !strings(keys) || keys[0] !== "request_id" || new Set(keys).size !== keys.length
     || !strings(header) || keys.length !== header.length || !Array.isArray(rows)
-    || !rows.every(row => strings(row) && row.length === keys.length)) throw datasetErrors.invalid("Invalid form response table structure", { key: "common.error.invalid" });
-  return rowsFromTable(header, rows, keys.map(key => "form-" + createHash("sha256").update(key).digest("hex")));
+    || !rows.every(row => strings(row) && row.length === keys.length)) throw datasetErrors.invalid("Invalid keyed response table structure", { key: "common.error.invalid" });
+  return rowsFromTable(header, rows, keys.map(key => "key-" + createHash("sha256").update(key).digest("hex")));
 }
 
 function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns: DatasetColumn[]; rows: DatasetRow[] }, keyed: boolean) {

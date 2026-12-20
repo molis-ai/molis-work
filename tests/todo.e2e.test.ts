@@ -126,12 +126,17 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   // Batch: two todos pushed back a day, then undone together.
   await click(`${rowOf("今天整理会议纪要")} [data-todo-pick]`);
   await click(`${rowOf("今天交周报")} [data-todo-pick]`);
+  const beforeShift = byTitle("今天交周报")!.planned_date;
+  assert.ok(beforeShift, "seeded today todo has a planned_date");
+  const expectedShiftDate = new Date(`${beforeShift}T00:00:00Z`);
+  expectedShiftDate.setUTCDate(expectedShiftDate.getUTCDate() + 1);
+  const expectedShift = expectedShiftDate.toISOString().slice(0, 10);
   await waitFor("!document.querySelector('[data-todo-batch]').hidden && document.querySelector('[data-todo-batch-count]').textContent === '已选 2 件'");
   await screenshot("batch");
   await click("[data-todo-batch-action=shift]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已把 2 件推后一天'");
   const shifted = byTitle("今天交周报")!.planned_date;
-  assert.ok(shifted && shifted > byTitle("今天交周报")!.created_at.slice(0, 10) === false || shifted !== null);
+  assert.equal(shifted, expectedShift, "batch shift moves planned_date forward by exactly one calendar day");
   assert.equal(await evaluate("document.querySelector('[data-todo-batch]').hidden"), true);
   await click("[data-todo-undo]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");

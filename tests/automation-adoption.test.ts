@@ -379,7 +379,7 @@ test("SCAF-02 SCAF-03 an interrupted adoption leaves an undo receipt which a fre
     fault = () => {
       if (!skills().some(row => row.state === "auto")) return;
       reached = true;
-      throw new ActionError(code, "Fixture stopped the original call after its skill write");
+      throw new ActionError(code, "Fixture stopped the original call after its skill write", { text_key: "" });
     };
     try {
       // The refusal keeps the fault's code; its words are the Workbench dictionary's, since the skill write could not be restored while the fault lasted.
@@ -415,7 +415,7 @@ test("SCAF-02 AUT-06 a downstream preparation failure after a skill write restor
     if (!skills().some(row => row.state === "auto")) return;
     reached = true;
     failPrepare = undefined;
-    throw new ActionError("actions.service_unavailable", "Fixture preparation failed after skill commit");
+    throw new ActionError("actions.service_unavailable", "Fixture preparation failed after skill commit", { text_key: "" });
   };
   try { assert.equal((await sample.run()).status, "failed"); }
   finally { failPrepare = undefined; }

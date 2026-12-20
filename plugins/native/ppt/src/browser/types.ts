@@ -1,6 +1,7 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { Directory } from "./directory.js";
-import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { PptRecord, PptSlide } from "../contract.js";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -36,6 +37,7 @@ export interface Elements {
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
+  readonly slideCount: HTMLElement | null;
   readonly titleInput: HTMLInputElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly colorPrimary: HTMLElement;
@@ -82,7 +84,10 @@ export interface PptState {
   saveError: unknown;
   /** Deck id observed removed from this partition while a save of it was still in flight. */
   removedId: string | null;
-  busy: boolean;
+  /** The save line beside the title (`followSave`), for the open deck. */
+  autosave: AutosaveController | null;
+  /** The note on show says why a save failed: the next save that lands takes it back. */
+  saveNote: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;
   editorSeq: number;
@@ -100,22 +105,24 @@ export interface PptPage {
   readonly readText: Translate;
   readonly el: Elements;
   readonly s: PptState;
+  readonly work: PageWork;
   readonly request: PptRequest;
   /** The deck routes under this plugin. */
   readonly api: string;
   showFailure(error: unknown, fallback?: string): void;
+  showSaveFailure(error: unknown): void;
   showNote(text: string, isError?: boolean): void;
-  arrive<T extends HTMLElement | null | undefined>(node: T): T;
+  /** What was just added washes once, so the eye finds it. */
+  land(node: Element | null | undefined): void;
   /** Tells the placement bar what happened and where the result is. */
   placed(detail: Record<string, unknown>): void;
-  /** The shared confirmation box; with `run` the request goes out inside it and a refusal is said there. */
+  /** The shared confirmation box, always about losing something; with `run` the request goes out inside it and a refusal is said there. */
   ask(message: string, okLabel: string, run?: () => Promise<unknown>): Promise<boolean>;
   /** The deck in the editor; it is a mistake to ask for it when none is open. */
   open(): Ppt;
   // Installed by the status part.
   publishContext(): void;
   paintStatus(record: Ppt): void;
-  setBusy(value: boolean): void;
   // Installed by the slides part.
   currentSlide(): Slide | undefined;
   slidesFromEditor(): Slide[];
@@ -123,6 +130,8 @@ export interface PptPage {
   liveRecord(): Ppt;
   draftFromDom(): Draft;
   paintView(record: Ppt): void;
+  /** Brings the chosen slide into view in the preview, which scrolls by itself. */
+  showCurrentCard(): void;
   renderSlideList(record: Ppt): void;
   syncSlideLabel(): void;
   fillSlideFields(slide: Slide | undefined): void;
@@ -136,6 +145,7 @@ export interface PptPage {
   // Installed by the editor part.
   fillEditor(record: Ppt): void;
   closeEditor(): void;
+  unsaved(): boolean;
   save(): Promise<Ppt | null>;
   queueSave(): void;
   // Installed by the outline part.

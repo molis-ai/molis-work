@@ -179,6 +179,12 @@ export class WebSessions {
     const context = requestSessions.get(request);
     if (context?.owner === this && context.session) this.remove(context.session);
   }
+  nativeCallerSignal(control: string): AbortSignal {
+    const scope = webPageScope(control);
+    let caller = this.nativeCallers.get(scope);
+    if (!caller) this.nativeCallers.set(scope, caller = new AbortController());
+    return caller.signal;
+  }
   revokeScope(control: string): void {
     const scope = webPageScope(control);
     const caller = this.nativeCallers.get(scope);
@@ -244,7 +250,8 @@ export function webSocketAuthority(request: IncomingMessage, control: string, pr
       } };
   }
   if (request.headers.cookie?.includes(COOKIE_PREFIX) || request.headers["sec-fetch-site"] !== undefined || !controlTokenMatches(control, proof)) return null;
-  return { valid: () => true };
+  const signal = context?.nativeCaller ?? (context?.expected === control ? context.owner.nativeCallerSignal(control) : undefined);
+  return signal ? { valid: () => !signal.aborted, signal } : { valid: () => true };
 }
 
 export function webPageToken(request: IncomingMessage): string { return requestSessions.get(request)?.owner.pageToken(request) ?? ""; }

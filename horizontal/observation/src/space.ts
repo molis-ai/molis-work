@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { DatabaseSync } from "node:sqlite";
 import {
   OBSERVATION_RECORD_KINDS,
@@ -105,7 +106,7 @@ export function computeObservationSpace(db: DatabaseSync, flowOwners?: ReadonlyS
   const total_bytes = by_kind.reduce((sum, item) => sum + item.bytes, 0);
   const by_project = [...projectTotals.entries()]
     .map(([project_id, stat]) => ({ project_id, bytes: stat.bytes, count: stat.count }))
-    .sort((a, b) => b.bytes - a.bytes || a.project_id.localeCompare(b.project_id));
+    .sort((a, b) => b.bytes - a.bytes || compareCodeUnits(a.project_id, b.project_id));
 
   const reminder_bytes = stored.space_reminder_bytes;
   const reminder_status: ObservationSpaceView["reminder_status"] = reminder_bytes === null

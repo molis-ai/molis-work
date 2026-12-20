@@ -95,10 +95,13 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       return artifact;
     },
     produced(value) {
-      // As `read` does, the process items are asked first: the 成果库 asks its owners about a UUID it does not know.
+      requirePermission("artifact:read");
+      // As `read` does, the process items are asked first, without reconciling owner-kept indexes before authority checks.
       const reference = referenceInput(value);
       if (process.query.getArtifactVersion(project_id, reference)) return false;
-      const pinned = api.query.getArtifactVersion(project_id, reference);
+      const pinned = api.query.peekArtifactVersion
+        ? api.query.peekArtifactVersion(project_id, reference)
+        : api.query.getArtifactVersion(project_id, reference);
       return pinned !== null && ownsRecord(pinned, manifest, null);
     },
     // The content of a version the plugin may read (`read`: a type it consumes), or of one it produced itself in this project (`readOwn`: a version

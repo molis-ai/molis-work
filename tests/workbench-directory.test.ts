@@ -134,21 +134,22 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   };
   const makeDirEl = (extra: Partial<DirEl> = {}): DirEl => {
     const styleMap = new Map<string, string>();
-    const el = Object.assign(new EventTarget(), {
+    const attrs: Record<string, string> = {};
+    const el: DirEl = Object.assign(new EventTarget(), {
+      attrs,
       dataset: {} as Record<string, string>,
-      attrs: {} as Record<string, string>,
       style: { setProperty: (k: string, v: string) => styleMap.set(k, v), getPropertyValue: (k: string) => styleMap.get(k) ?? "" },
       classList: { contains: () => false },
       hidden: false, inert: false, title: "", ariaLabel: "", scrollTop: 0, innerHTML: "",
-      toggleAttribute(name: string, force?: boolean) {
-        const on = force ?? !Object.hasOwn(el.attrs, name);
-        if (on) el.attrs[name] = "";
-        else delete el.attrs[name];
+      toggleAttribute(name: string, force?: boolean): boolean {
+        const on = force ?? !Object.hasOwn(attrs, name);
+        if (on) attrs[name] = "";
+        else delete attrs[name];
         return on;
       },
-      hasAttribute(name: string) { return Object.hasOwn(el.attrs, name); },
-      removeAttribute(name: string) { delete el.attrs[name]; },
-      setAttribute(name: string, value: string) { el.attrs[name] = value; },
+      hasAttribute(name: string) { return Object.hasOwn(attrs, name); },
+      removeAttribute(name: string) { delete attrs[name]; },
+      setAttribute(name: string, value: string) { attrs[name] = value; },
       closest: () => null,
       contains: () => false,
       querySelector: () => null,

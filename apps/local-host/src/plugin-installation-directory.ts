@@ -4,11 +4,10 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, readInstall
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
-import { pluginInstalledProjects } from "./plugin-installed-projects.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { preinstalledEntryOf } from "./preinstalled-packages.js";
 
-/** What the Runtime's repository can answer for the scope it is in; `projects()` is added where the Host knows the Home. */
+/** What the Runtime's repository can answer for the scope it is in. */
 export type InstallationDirectoryClient = Pick<PluginInstallationClient, "list" | "get">;
 type ManifestReader = (pluginId: string) => PluginManifest | undefined;
 const readers = new WeakMap<object, Set<ManifestReader>>();
@@ -76,12 +75,8 @@ export async function installedPluginManifestFor<Reference>(install_id: string, 
     && installedManifestMatches(record, manifest) ? manifest : null;
 }
 
-/**
- * `homeDirectory` is given to a Home activation only (`projectId` null): it is what `projects()` reads, the projects of that Home in which
- * this plugin (`manifest.plugin_uuid`, never an argument) is installed or kept. A project activation is refused that call.
- */
-export function pluginInstallationsFor(manifest: PluginManifest, context: PluginStartContext, projectId: string | null,
-  source: InstallationDirectoryClient | undefined, assertActive: () => void, homeDirectory?: string): PluginInstallationClient | undefined {
+export function pluginInstallationsFor(context: PluginStartContext, projectId: string | null,
+  source: InstallationDirectoryClient | undefined, assertActive: () => void): PluginInstallationClient | undefined {
   if (!source) return undefined;
   const check = () => {
     assertActive(); context.requireGrant(PLUGINS_READ_PERMISSION);
@@ -93,10 +88,5 @@ export function pluginInstallationsFor(manifest: PluginManifest, context: Plugin
   return Object.freeze({
     list: () => { check(); return source.list(); },
     get: (id: string) => { check(); return source.get(id); },
-    projects: () => {
-      check();
-      if (projectId !== null || homeDirectory === undefined) throw new ActionError("actions.forbidden", "Only the Home instance can list the plugin's projects", { text_key: "common.error.forbidden" });
-      return pluginInstalledProjects(homeDirectory, manifest.plugin_uuid);
-    },
   });
 }

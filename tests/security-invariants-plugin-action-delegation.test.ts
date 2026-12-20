@@ -384,7 +384,7 @@ test("W5-01-DELEGATE-05 S-43 the target's audience is checked against workflow o
 function mcpShaped(base: ActionCallContext, granted: () => readonly ActionReference[]): ActionCallContext {
   const assertGranted = (reference?: ActionReference) => {
     if (reference && !granted().some(item => item.capability_id === reference.capability_id)) {
-      throw new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销或发生变化，请重新检查对外接入设置");
+      throw new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销或发生变化，请重新检查对外接入设置", { text_key: "" });
     }
   };
   return { ...base, actor_id: "mcp:client", audience: "mcp", get allowed_actions() { return granted().map(item => ({ ...item })); },
@@ -448,7 +448,7 @@ for (const [mutation, expected] of [["source-stop", { code: "actions.forbidden" 
     let remove = s.offer([OPEN]), active = true;
     const abort = new AbortController();
     const pending = s.run({ op: "invoke", reference: ref(OPEN) }, { ...s.caller, signal: abort.signal,
-      assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked"); } });
+      assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked", { text_key: "" }); } });
     const rejected = assert.rejects(pending, expected);
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed delegated wait"); })]);
@@ -793,7 +793,7 @@ test("W5-01-DELEGATE-09 S-43 check asks the original caller's own checks of the 
   // Both callers list the target; what refuses it is each caller's own check, made after the list (the action switched off, the grant withdrawn).
   const listed = [{ capability_id: s.probe.action.capability_id, provider_id: s.probe.id }, ref(OPEN)].map(item => ({ ...item }));
   const off = new Set([OPEN.capability_id]);
-  const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销"); };
+  const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销", { text_key: "" }); };
   const assistant: ActionCallContext = { ...s.caller, actor_id: "assistant:round", audience: "agent", allowed_actions: listed,
     validate_authority: async reference => refuse(reference, "assistant.action_revoked") };
   const mcp: ActionCallContext = { ...s.caller, actor_id: "mcp:client", audience: "mcp", allowed_actions: listed,

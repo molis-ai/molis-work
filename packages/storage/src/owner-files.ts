@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { realPathThroughExisting } from "./real-paths.js";
+import { realPathThroughExisting } from "./path-containment.js";
 
 /**
  * One owner's files in a partition (or in the Home, for the Home Runtime): `<root>/plugin-files/<owner>/`, the one path rule for them, beside

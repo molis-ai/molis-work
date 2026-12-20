@@ -382,7 +382,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   const refusal = await refused.json() as { code: string };
   // The route's call is checked against what the installation holds now, as the permission service answers it (perm-11b): the write is
   // refused by Todo's own activation check (`plugin.grant_denied`) before anything reaches Todo's action.
-  assert.deepEqual([refused.status, refusal.code], [400, "plugin.grant_denied"]);
+  assert.deepEqual([refused.status, refusal.code], [403, "plugin.grant_denied"]);
   assert.equal(await listed(), before, "reading still works, and nothing was written");
   await assert.rejects(async () => granted.validate_authority!({ ...create, provider_id: offered.provider_id }), { code: "actions.forbidden" });
   const revoked = await localWebActionContext(host, space.reference, owner);
@@ -516,7 +516,7 @@ test("S-51 a bound client passes its call's control on: a control refusing at be
   const { host, personal } = await serveHomeRuntime(t);
   const space = await personal([builtinPluginUuid("todo")]);
   const [create, list] = ["todo.items.create", "todo.items.list"].map(id => todoManifest.actions!.find(definition => definition.capability_id === id)!) as [ActionDefinition, ActionDefinition];
-  const client = bindLocalWebActions(host, space.reference, ["todo:read", "todo:write"]), gone = () => new ActionError("actions.cancelled", "这次跟进已经不算数");
+  const client = bindLocalWebActions(host, space.reference, ["todo:read", "todo:write"]), gone = () => new ActionError("actions.cancelled", "这次跟进已经不算数", { text_key: "" });
   const total = async () => (await client.invoke(list, {}) as { counts: { all: number } }).counts.all, before = await total();
   await assert.rejects(client.invoke(create, { title: "control 在 beforeEffect 拒绝" }, { beforeEffect: async () => { throw gone(); } }), { code: "actions.cancelled" });
   await assert.rejects(client.invoke(create, { title: "control 在最后一次检查拒绝" }, { beforeEffect: async () => {}, assert_authority_current: () => { throw gone(); } }), { code: "actions.cancelled" });
@@ -623,7 +623,7 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   assert.deepEqual(sourceCallers[0]!.allowed_actions?.map(ref => `${ref.capability_id}`), [`${source.capability_id}`]);
   assert.equal(sourceCallers[0]!.allowed_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
-  const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
+  const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed", { text_key: "" }); };
   const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current };
   const other = await project("Other metadata target");
   for (const [provider_id, reference, scope, capability_id] of [["unknown-shared-permission", one.reference, "home", "stage-unknown.host"], ["system.functions", other.reference, "project", "stage-other-project.host"]] as const) {

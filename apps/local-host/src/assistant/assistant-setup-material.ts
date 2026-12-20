@@ -18,5 +18,5 @@ export function assistantSetupMaterial(home: string, work: StoredWork, offered: 
   });
   if (!requests.length) return undefined;
   return { material_id: "connector-setups",
-    title: "本会话未完成的服务接入（当前状态）", text: JSON.stringify({ previous_wait_withdrawn: previousWaitWithdrawn, requests }) };
+    title: "Unfinished connector setups in this session (current state)", text: JSON.stringify({ previous_wait_withdrawn: previousWaitWithdrawn, requests }) };
 }

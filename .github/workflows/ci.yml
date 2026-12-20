@@ -221,6 +221,10 @@ jobs:
         if: ${{ needs.build.result == 'success' }}
         run: pnpm exec tsc --noEmit -p tsconfig.json
 
+      - name: Typecheck tests
+        if: ${{ needs.build.result == 'success' }}
+        run: pnpm typecheck:tests
+
       # What the built product does: store baselines, release assets, the installer's dependencies, the one-page workbench, 成果
       # declarations and the secret scan's rules. A test that scans source text or counts occurrences is not run here; its rule is
       # a norm (docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md §5).

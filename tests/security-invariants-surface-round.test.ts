@@ -88,7 +88,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
         closing.set(ref.id, work); return work;
       },
     },
-    effects: { remember() {}, forget: () => 0, releaseRun: () => 0 },
+    effects: { remember() {}, forget: () => 0 },
   };
   const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref));
   t.after(() => host.close());
@@ -391,7 +391,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Original request",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
-  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
     read: async () => pending,
     async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary_text: ["Original request"], fields: [] }; },
     async reference() { await hold("reference"); return { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "original", version: "version" }; },
@@ -413,7 +413,7 @@ test("Decision 70: an open approval pending waits without wall-clock expiry refu
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), now });
   const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Wait for person",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
-  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
     read: async () => pending,
     document: async () => ({ kind: "tool-operation", tool: "surface-act", summary_text: ["Wait for person"], fields: [] }),
     reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
@@ -633,7 +633,8 @@ test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves 
   );
   assert.equal(sendCard.document.kind, "tool-operation");
   assert.equal(sendCard.document.round_allow, undefined, "irreversible Japanese send cannot offer round_allow");
-  assert.match(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
+  assert.match(JSON.stringify(sendCard.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+  assert.doesNotMatch(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
   assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived"], "reversible actions ran automatically via UPS grant before 送信 paused");
   await f.queue.respond({ review_id: sendCard.review_id, version: sendCard.reference.version, decision: "approve", actor_id: "person" });
 
@@ -644,7 +645,8 @@ test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves 
   );
   assert.equal(uncertainCard.document.kind, "tool-operation");
   assert.equal(uncertainCard.document.round_allow, undefined);
-  assert.match(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
+  assert.match(JSON.stringify(uncertainCard.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+  assert.doesNotMatch(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
   await f.queue.respond({ review_id: uncertainCard.review_id, version: uncertainCard.reference.version, decision: "reject", actor_id: "person" });
 
   await f.finished(run.ref);
@@ -675,7 +677,12 @@ for (const irreversible of [false, true]) test(`APR-13: a desktop node approval 
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "desktop selector review did not appear");
   assert.ok(JSON.stringify(review.document).includes(selector)); assert.deepEqual(selected, []);
-  if (irreversible) { assert.match(JSON.stringify(review.document), /IRREVERSIBLE/u); assert.ok(review.document.kind === "tool-operation"); assert.equal(review.document.round_allow, undefined); }
+  if (irreversible) {
+    assert.match(JSON.stringify(review.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+    assert.doesNotMatch(JSON.stringify(review.document), /IRREVERSIBLE/u);
+    assert.ok(review.document.kind === "tool-operation");
+    assert.equal(review.document.round_allow, undefined);
+  }
   await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
   await f.finished(run.ref); assert.deepEqual(selected, [selector]);
 });

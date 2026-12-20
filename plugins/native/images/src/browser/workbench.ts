@@ -2,6 +2,12 @@ import { icon, mountPluginStage, renderChoice, renderCollapsible, renderPreActio
 
 const uiText = globalThis.t;
 
+/** One optional parameter: the values the picked model takes as choices (drawn by connections.ts), or words of the person's own. */
+const parameterField = (name: "size" | "ratio", labelKey: string, placeholderKey: string): string => `
+              <div class="images-field" data-images-${name}-field hidden><span id="images-${name}-label">${uiText(labelKey)}</span>
+                <div class="mw-choice-group images-choices" role="radiogroup" aria-labelledby="images-${name}-label" data-images-${name}-options hidden></div>
+                <input class="mw-input" data-images-${name} autocomplete="off" aria-labelledby="images-${name}-label" placeholder="${uiText(placeholderKey)}"><small data-images-${name}-help>${uiText("images.compose.size-help")}</small></div>`;
+
 export function mountImagesWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
     label: uiText.text("images.page.title"), dataset: "images",
@@ -11,24 +17,26 @@ export function mountImagesWorkbench(root: HTMLElement): void {
           <button class="mw-btn mw-btn--ghost tree-create" type="button" data-images-new>${icon("plus")}<span>${uiText("images.compose.new")}</span></button>
           <button class="mw-btn mw-btn--ghost" type="button" data-images-refresh>${icon("refresh")}<span>${uiText("images.history.refresh")}</span></button>
         </header>
-        <div class="mw-empty" data-images-history-empty><span class="mw-empty__mark">${icon("image")}</span><strong>${uiText("images.history.empty")}</strong><p>${uiText("images.history.empty-help")}</p><p data-placement-target></p></div>
-        <div class="images-connection-empty" data-images-directory-connection-empty hidden><p>${uiText("images.service.connect-help")}</p><button class="mw-btn mw-btn--primary" type="button" data-images-connections>${uiText("images.service.connect")}</button></div>
+        <div class="mw-empty" data-images-history-empty hidden><span class="mw-empty__mark">${icon("image")}</span><strong>${uiText("images.history.empty")}</strong><p>${uiText("images.history.empty-help")}</p><p data-placement-target></p></div>
+        <div class="mw-empty" data-images-directory-connection-empty hidden><span class="mw-empty__mark">${icon("link")}</span><strong>${uiText("images.service.connect-title")}</strong><p>${uiText("images.service.connect-help")}</p><p data-placement-target></p><button class="mw-btn mw-btn--primary" type="button" data-images-connections>${uiText("images.service.connect")}</button></div>
+        <div class="images-history-failed" role="alert" data-images-history-failed hidden><span class="mw-empty__mark">${icon("circle-alert")}</span><p class="images-note" data-images-list-note hidden></p></div>
         <div data-images-rows></div>
         <button type="button" class="mw-btn mw-btn--ghost" data-images-older hidden>${uiText("images.history.older")}</button>
-        <p class="images-note" role="status" data-images-list-note hidden></p>
       </div>
       <div class="plugin-stage-workspace" data-images-workspace hidden>
         <header class="plugin-stage-detail-bar">
           <button class="plugin-stage-back" type="button" data-images-back aria-label="${uiText("images.history.back")}" title="${uiText("images.history.back")}">${icon("chevron-right")}</button>
-          <h1 data-images-title>${uiText("images.compose.new")}</h1>
-          <span data-placement-slot data-placement-saved="off"></span>
-          <button class="mw-btn mw-btn--ghost" type="button" data-images-refresh>${uiText("images.history.refresh")}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-images-connections>${uiText("images.service.manage")}</button>
+          <div class="plugin-stage-about">
+            <h1 data-images-title>${uiText("images.compose.new")}</h1>
+            <span data-placement-slot data-placement-saved="off"></span>
+          </div>
+          <button class="mw-btn mw-btn--secondary" type="button" data-images-connections>${uiText("images.service.manage")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-images-refresh aria-label="${uiText("images.history.refresh")}" title="${uiText("images.history.refresh")}">${icon("refresh")}</button>
         </header>
+        <p class="images-note images-status-note" role="status" aria-live="polite" data-images-note hidden></p>
         <div class="images-workspace-body">
           <form class="images-compose" data-images-compose>
-            <div class="images-intro"><h2>${uiText("images.compose.title")}</h2><p>${uiText("images.compose.help")}</p></div>
-            <div class="images-connection-empty" data-images-connection-empty hidden><p>${uiText("images.service.connect-help")}</p><button class="mw-btn mw-btn--primary" type="button" data-images-connections>${uiText("images.service.connect")}</button></div>
+            <div class="images-connection-empty" data-images-connection-empty hidden><strong>${uiText("images.service.connect-title")}</strong><p>${uiText("images.service.connect-help")}</p><button class="mw-btn mw-btn--primary" type="button" data-images-connections>${uiText("images.service.connect")}</button></div>
             <p class="images-note is-error" data-images-service-unavailable role="status" hidden></p>
             <div data-images-connected hidden>
               <label class="images-field-label">${uiText("images.service.model")}</label>
@@ -37,11 +45,10 @@ export function mountImagesWorkbench(root: HTMLElement): void {
                 <div class="images-service-options" role="group" aria-label="${uiText("images.service.model")}" data-images-service-options></div>
               </details>
             </div>
-            <label class="images-field"><span>${uiText("images.compose.prompt")}</span><textarea class="mw-textarea images-prompt" data-images-prompt rows="7" required placeholder="${uiText("images.compose.example")}"></textarea></label>
+            <label class="images-field"><span>${uiText("images.compose.prompt")}</span><textarea class="mw-textarea images-prompt" data-images-prompt data-fit rows="7" required placeholder="${uiText("images.compose.example")}"></textarea></label>
             <div class="images-parameters">
-              <label class="images-field" data-images-size-field><span>${uiText("images.compose.size")}</span><input class="mw-input" data-images-size list="images-size-options" autocomplete="off" placeholder="${uiText("images.compose.size-placeholder")}"><small data-images-size-help>${uiText("images.compose.size-help")}</small></label>
-              <label class="images-field" data-images-ratio-field hidden><span>${uiText("images.compose.ratio")}</span><input class="mw-input" data-images-ratio list="images-ratio-options" autocomplete="off" placeholder="${uiText("images.compose.ratio-placeholder")}"><small data-images-ratio-help></small></label>
-              <datalist id="images-size-options" data-images-size-options></datalist><datalist id="images-ratio-options" data-images-ratio-options></datalist>
+              ${parameterField("size", "images.compose.size", "images.compose.size-placeholder")}
+              ${parameterField("ratio", "images.compose.ratio", "images.compose.ratio-placeholder")}
             </div>
             ${renderPreActionFacts({
               heading: uiText.text("images.compose.before-action"),
@@ -53,7 +60,6 @@ export function mountImagesWorkbench(root: HTMLElement): void {
             <p class="images-note" data-images-project-note hidden>${uiText("images.compose.project")}</p>
           </form>
           <section class="images-result" aria-label="${uiText("images.result.title")}" data-images-result hidden></section>
-          <p class="images-note" role="status" aria-live="polite" data-images-note hidden></p>
         </div>
       </div>
       <dialog class="mw-dialog images-connections-dialog" data-images-dialog aria-label="${uiText("images.service.title")}">

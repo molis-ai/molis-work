@@ -322,6 +322,7 @@ test("promotion walks the keys of the item's revision past every Goal that can n
 test("Feed unavailable goal promotion uses actions.plugin_unavailable without connector reconnect recovery", async () => {
   const goals = feedGoalsThroughDirectory({
     discover: async () => [],
+    discoverOne: async () => undefined,
     invoke: async () => assert.fail("must not invoke when no provider is available"),
     check: async () => assert.fail("must not check"),
   });

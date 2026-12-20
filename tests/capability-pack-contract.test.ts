@@ -240,8 +240,8 @@ test("CPK-13: an instruction prompt may name the role it works for; only the id'
 });
 
 test("the new refusals are declared once, by their owners, with their kinds", () => {
-  const raised = [kitErrors.report_invalid("x"), promptErrors.instruction_role_unknown("x", undefined, { owner_id: "o", prompt_id: "p", role_id: "r" }),
-    promptErrors.overrides_preview_unknown("x"), promptErrors.overrides_row_not_applicable("x")];
+  const raised = [kitErrors.report_invalid("x", { key: "" }), promptErrors.instruction_role_unknown("x", { key: "" }, { owner_id: "o", prompt_id: "p", role_id: "r" }),
+    promptErrors.overrides_preview_unknown("x", { key: "" }), promptErrors.overrides_row_not_applicable("x", { key: "" })];
   assert.deepEqual(raised.map(error => [error.code, error.kind]), [
     ["kit.report_invalid", "invalid"], ["prompts.instruction_role_unknown", "invalid"],
     ["prompts.overrides_preview_unknown", "not_found"], ["prompts.overrides_row_not_applicable", "conflict"],

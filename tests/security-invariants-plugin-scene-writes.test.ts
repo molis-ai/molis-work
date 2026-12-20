@@ -166,7 +166,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
 function caller() {
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [A_WRITE, L_WRITE], assert_authority_current: () => { if (refusal) throw refusal; } };
-  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); } };
+  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } };
 }
 
 async function runScene(env: Awaited<ReturnType<typeof platform>>, probe: ReturnType<typeof sceneProbe>, step: Step, text: string, who = caller()) {

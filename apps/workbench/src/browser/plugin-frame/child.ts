@@ -128,7 +128,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       let parsed: URL;
       try { parsed = new URL(href, config.origin); } catch { return; }
       const download = link.hasAttribute("download");
-      const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
+      if ((download || parsed.origin !== config.origin) && !event.isTrusted) return;
+      const credential = event.isTrusted ? credentials.take() : undefined;
       send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
     });
     send({ type: "ready" });
@@ -326,6 +327,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   scope.own(() => { waiting = null; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
+    if (message.type === "page-column") {
+      document.documentElement.style.setProperty("--mw-page-insets", message.insets);
+      return;
+    }
     if (waiting && !(message.type === "focus" || message.type === "environment" || message.type.startsWith("interaction-credential")
       || (message.type === "state" && message.visible))) deliver();
     if (message.type === "refresh") { const { trigger, target } = message; refresh.receive({ trigger, ...(target ? { target } : {}) }); }
@@ -408,7 +413,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     let parsed: URL;
     try { parsed = new URL(href, config.origin); } catch { return; }
     const download = link.hasAttribute("download");
-    const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
+    if ((download || parsed.origin !== config.origin) && !event.isTrusted) return;
+    const credential = event.isTrusted ? credentials.take() : undefined;
     send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
   });
   if (!config.module) await new Promise<void>((resolve, reject) => {

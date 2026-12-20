@@ -100,7 +100,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.equal(text("task"), "Summarise the release notes");
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
   assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
-  assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: resolvedPrompt("reader.base", "Read carefully; answer in one line.").hash }]);
+  assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", hash: resolvedPrompt("reader.base", "Read carefully; answer in one line.").hash }]);
   assert.deepEqual(started.conditions.skills, [{ id: `${plugin}/release-notes` }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
   assert.equal(text("prompt:reader.base", find("agent.instructions")), "Read carefully; answer in one line.");
@@ -251,7 +251,7 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     role_id: "reader", task: "Coordinate two levels",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [agentPrompt("p", "Read.")] },
-  } as AgentStartRequest, { call_id: "call-nested-1" });
+  } as unknown as AgentStartRequest, { call_id: "call-nested-1" });
   assert.ok(onModelRequest);
 
   const grandchildBody = JSON.stringify({ model: "fixture", messages: [{ role: "user", content: "GRANDCHILD_TASK_BODY" }] });

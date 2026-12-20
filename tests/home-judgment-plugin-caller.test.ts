@@ -141,8 +141,8 @@ test("RAC-1015: the trigger passes over the codes that say the item or the rule 
     await feedHomeJudgmentTrigger({ projectId: "p", directory: () => directory as never })({ kind: "inbox_entry", id: "e", project_id: "p" });
   };
   for (const code of ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"]) {
-    await run(new ActionError(code, "moved"), true);
+    await run(new ActionError(code, "moved", { text_key: "" }), true);
   }
-  await assert.rejects(run(new ActionError("home.failed", "broken"), true), { code: "home.failed" });
-  await run(new ActionError("home.failed", "broken"), false);
+  await assert.rejects(run(new ActionError("home.failed", "broken", { text_key: "" }), true), { code: "home.failed" });
+  await run(new ActionError("home.failed", "broken", { text_key: "" }), false);
 });

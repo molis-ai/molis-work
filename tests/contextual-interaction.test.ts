@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { runInNewContext } from "node:vm";
 import type { MakeToolbar, ToolbarView } from "../apps/workbench/src/browser/contextual/view.ts";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
@@ -879,8 +878,6 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
 // User text is passed to memory whole. Bounded signal labels end on a whole character.
 const PAIR = "\u{1F600}"; // U+1F600: two UTF-16 units (a high and a low half), one character
 const fill = (count: number) => "a".repeat(count);
-const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/; // a half with no other half beside it
-const seen = (text: string, expected: string) => ({ units: text.length, same: text === expected, lone: LONE.test(text) });
 
 test("RAC-2165 decision 91: memory.recall receives the heading and complete selection, including text past the former limit", async () => {
   const memory = provider("system.memory", "记忆");

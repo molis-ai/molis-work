@@ -5,17 +5,7 @@ import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
-import {
-  agentToolActivityKind,
-  applyRunEvent,
-  applyToolFailures,
-  emptyPrologueStreamState,
-  type ToolFailureRecords,
-  type PrologueApprovalBridge,
-  type PrologueEvent,
-  type PrologueRunPort,
-  type PrologueRuntimePort,
-} from "@molis-ai/molis-work-service-agent-host/testing";
+import { agentToolActivityKind, applyRunEvent, applyToolFailures, emptyPrologueStreamState, type ToolFailureRecords, type PrologueEvent, type PrologueRunPort } from "@molis-ai/molis-work-service-agent-host/testing";
 import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
@@ -392,9 +382,10 @@ function createProcessDom() {
         this.isConnected = false;
       },
       setAttribute(name, value) { this.attrs.set(name, value); },
-      toggleAttribute(name, force = !this.attrs.has(name)) {
-        if (force) this.attrs.set(name, ""); else this.attrs.delete(name);
-        return force;
+      toggleAttribute(name, force) {
+        const next = force ?? !this.attrs.has(name);
+        if (next) this.attrs.set(name, ""); else this.attrs.delete(name);
+        return next;
       },
       getAttribute(name) { return this.attrs.get(name) ?? null; },
       contains(other) { return other === this || this.children.some(c => c.contains(other)); },

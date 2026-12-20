@@ -39,13 +39,33 @@ const historyRow = (page: ImagesPage, job: ImageJob): HTMLButtonElement => {
   return node;
 };
 
+/** A reading of the history or the services that failed, said where the list is; without one, that line goes. */
+export function listFailure(page: ImagesPage, failure?: { readonly error: unknown; readonly fallback: string; retry(): void }): void {
+  const note = "[data-images-list-note]", box = page.field("history-failed");
+  if (failure) page.showFailure(failure.error, failure.fallback, note, { retry: failure.retry });
+  else page.say("", false, note);
+  box.hidden = page.field("list-note").hidden;
+  // With pictures above it, it is one line; alone, it is what the page says.
+  box.className = `images-history-failed${page.s.jobs.length ? "" : " mw-empty mw-empty--error"}`;
+  paintEmpty(page);
+}
+
+/** What an empty list says: connect a service first, or that nothing was generated yet. Nothing until the history and the services are read. */
+export function paintEmpty(page: ImagesPage): void {
+  const { s } = page;
+  const empty = s.olderPage === null && !s.jobs.length && page.field("history-failed").hidden;
+  const none = s.services === "read" && !s.conns.length;
+  page.field("directory-connection-empty").hidden = !empty || !none;
+  page.field("history-empty").hidden = !empty || none || !s.services;
+}
+
 export function paintList(page: ImagesPage): void {
   const { s } = page;
   page.field("older").hidden = !s.olderPage;
   const rows = page.field("rows");
   const list = rows.closest<HTMLElement>("[data-images=directory]");
   const top = list?.scrollTop ?? 0;
-  page.field("history-empty").hidden = s.jobs.length > 0 || !!s.olderPage;
+  paintEmpty(page);
   const existing = new Map(Array.from(rows.querySelectorAll<HTMLButtonElement>("[data-images-job]"), node => [node.dataset.imagesJob, node] as const));
   for (const [index, job] of s.jobs.entries()) {
     const signature = JSON.stringify([job.prompt, job.status, job.created_at, job.images[0]?.id]);

@@ -25,7 +25,7 @@ import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput } from "./prologue-recovery.js";
 import type { RunDeps } from "./prologue-run-deps.js";
 import { startPrologueRun } from "./prologue-run.js";
-import type { PrologueEffects } from "./prologue-effects.js";
+import { assertJudgedRuntimeHost, type PrologueEffects } from "./prologue-effects.js";
 import { runLineage } from "./prologue-subagents.js";
 import { surfaceRules, type PrologueSurfaces } from "./prologue-surfaces.js";
 import { agentExecutionRules } from "./prologue-execution-rules.js";
@@ -66,12 +66,13 @@ export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
  * write is judged in `runtimeHost`'s storage (S-18), so a Runtime on the bare host would let it through. That storage carries a
  * mark only `prologueEffects` sets, so wiring the bare host, or a host whose storage was swapped for the bare one, does not
- * compile. The mark catches a wrong wiring, not a deliberate one: a copy that keeps the mark (`Object.assign`, a storage rebuilt
- * from pieces) still type-checks.
+ * compile. At runtime, `assertJudgedRuntimeHost` also checks identity in `prologueEffects`'s `WeakSet`, so a copy that keeps
+ * the mark (`Object.assign`, spread) is rejected synchronously too.
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
   checkGoal: ReturnType<typeof goalVerifier>, repeatNotice = true) {
+  assertJudgedRuntimeHost(effects?.runtimeHost);
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
     app: options.app,
@@ -567,9 +568,22 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       const session = item.origin.session;
       if (!session && item.kind !== "run" && !item.origin.run) continue; // Manual Git operations are guarded by the existing review queue.
       if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
-      const saved = session && await index.read(session);
+      let saved = session && await index.read(session);
+      if (!saved && session) {
+        // Read-only children in the main folder intentionally have no SessionIndex (prologue-run.ts:508-509);
+        // trace back to their owning parent session via runtime.subagents.list() so project B cannot block project A (P1-14).
+        const seen = new Set<string>([session]);
+        let cursor: string | undefined = session;
+        while (cursor && !saved) {
+          const child = runtime.subagents.list().find(one => one.session.id === cursor);
+          if (!child || seen.has(child.parentSession.id)) break;
+          cursor = child.parentSession.id;
+          seen.add(cursor);
+          saved = await index.read(cursor);
+        }
+      }
       if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
-      const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
+      const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run || saved!.ref.id !== session);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
         || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }

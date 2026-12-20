@@ -24,7 +24,7 @@ import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 const P = DEMO_PROJECT_ID, AT = "2026-10-21T00:00:00Z";
 /** The refusal a revoked call gets from its own `beforeEffect()`. */
-const revoked: CodingBeforeEffect = async () => { throw new ActionError("actions.forbidden", "the original call was revoked"); };
+const revoked: CodingBeforeEffect = async () => { throw new ActionError("actions.forbidden", "the original call was revoked", { text_key: "" }); };
 type PlanDraft = Parameters<CodingSessionStore["savePlan"]>[4];
 const draft = (revision: number, title = "计划"): PlanDraft => ({
   revision, content: { title, steps: [{ title: "读", acceptance: "读完" }], blockers: "", change_reason: "" },
@@ -140,7 +140,7 @@ function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
 function callControl() {
   const controller = new AbortController();
   let valid = true;
-  const current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked"); };
+  const current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked", { text_key: "" }); };
   return { execution: { signal: controller.signal, beforeEffect: async () => { current(); }, assert_authority_current: current },
     stop: (how: "cancel" | "revoke") => { if (how === "cancel") controller.abort(); else valid = false; } };
 }
@@ -255,7 +255,7 @@ test("RAC-189 Coding message cancel and background stop keep the request fence t
   for (const [path, method] of [["messages/m1/cancel", "cancel"], ["background/t1/stop", "stop"]]) {
     seen.length = 0;
     let checks = 0;
-    const refused = await dispatch(path!, async () => { if (++checks > 1) throw new ActionError("actions.forbidden", "request withdrawn after entry"); });
+    const refused = await dispatch(path!, async () => { if (++checks > 1) throw new ActionError("actions.forbidden", "request withdrawn after entry", { text_key: "" }); });
     assert.equal(refused?.status, 403, JSON.stringify(refused));
     assert.equal((refused?.body as { code?: string }).code, "actions.forbidden");
     assert.ok(checks > 1, "the request was checked again after entering the route");
@@ -265,7 +265,7 @@ test("RAC-189 Coding message cancel and background stop keep the request fence t
     assert.deepEqual(seen, [method], "the real Host handler reaches the Runtime for a current request");
     seen.length = 0;
     const aborted = new AbortController(); checks = 0;
-    const cancelled = await dispatch(path!, async () => { if (++checks > 1) aborted.abort(new ActionError("actions.forbidden", "request aborted")); }, aborted.signal);
+    const cancelled = await dispatch(path!, async () => { if (++checks > 1) aborted.abort(new ActionError("actions.forbidden", "request aborted", { text_key: "" })); }, aborted.signal);
     assert.equal(cancelled?.status, 403, JSON.stringify(cancelled));
     assert.equal((cancelled?.body as { code?: string }).code, "actions.forbidden");
     assert.deepEqual(seen, [], "request cancellation still reaches the action's effect boundary");

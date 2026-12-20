@@ -36,7 +36,7 @@ for (const failure of ["actions.configuration_changed", "actions.forbidden"]) {
       // Transaction preparation marks the action checked. Earlier model dispatch and delivery checks leave it unset.
       if (changed || !f.requests.length || !currentPluginAction()?.checked?.passed) return;
       changed = true;
-      if (failure === "actions.forbidden") throw new ActionError("actions.forbidden", "The submitting caller lost write access");
+      if (failure === "actions.forbidden") throw new ActionError("actions.forbidden", "The submitting caller lost write access", { text_key: "" });
       withConnectorConnections(f.home, store => {
         const connection = store.list("model-api")[0]!;
         store.setEnabled(connection.connection_id, false);

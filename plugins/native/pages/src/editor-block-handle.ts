@@ -93,7 +93,7 @@ export function createBlockHandle(view: EditorView, translate: Translate | undef
   const cancelDrag = () => drag.stop(false);
   on(handle, "lostpointercapture", cancelDrag);
   on(window, "blur", cancelDrag);
-  on(window, "resize", cancelDrag);
+  on(window, "resize", () => { cancelDrag(); position.follow(); });
   on(hostEl, "mousemove", onMove);
   on(handle, "mousemove", onMove);
   on(hostEl, "mouseleave", onLeave);

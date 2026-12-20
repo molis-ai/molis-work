@@ -415,3 +415,34 @@ test("project-runtime treats ENOENT during concurrent project deletion the same 
   assert.equal(response.status, 404);
   assert.equal((await response.json() as { code?: string }).code, "catalog.project_not_found");
 });
+
+test("PR-08 / P2-08: project rename returns 400 on malformed percent-encoding instead of 500", async t => {
+  const { post } = await fixture(t);
+  const response = await post("/api/settings/projects/%zz/rename", { display_name: "新名称" });
+  assert.equal(response.status, 400);
+  assert.equal(((await response.json()) as { code?: string }).code, "host.request_path_invalid");
+});
+
+test("PR-08 / P0-14: ProjectDeletionService.deleteProject re-checks beforeEffect after async releaseProject", async t => {
+  const { ProjectDeletionService } = await import("../apps/local-host/dist/project-deletion-service.js");
+  const { homeDirectory, withCatalog, project, localHost } = await fixture(t);
+  let revoked = false;
+  const origClose = localHost.closeProject.bind(localHost);
+  const service = new ProjectDeletionService(withCatalog, {
+    isPanelAlive: () => false,
+    isProjectBusy: () => false,
+    releaseProject: async dbPath => {
+      await origClose(dbPath);
+      revoked = true;
+    },
+  });
+  await assert.rejects(
+    service.deleteProject(
+      homeDirectory,
+      { project_id: project.project_id, actor_id: "test-user", delete_confirmed: true, idempotency_key: "revoked-mid-release", output_files: "keep" },
+      () => { if (revoked) throw new Error("REVOKED_DURING_RELEASE"); },
+    ),
+    /REVOKED_DURING_RELEASE/,
+  );
+  assert.equal(existsSync(project.database_path), true, "catalog delete must not run after revocation during releaseProject");
+});

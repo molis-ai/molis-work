@@ -118,7 +118,7 @@ test("a plugin query does not discover every action on each read; a command conf
   }, () => caller);
   const context: PluginStartContext = { install_id: "fixture", installation_generation: "1", provider_id: "fixture", plugin_id: "8b508f3e-cf1f-49d6-b999-dd5309faa691", deployment: "local", grants: [], actor_id: caller.actor_id,
     services: { actions: { ...actions, availability: () => ({ available: true }), invokeQuery: async () => { throw new Error("No query delegation expected"); } },
-      artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, publish: () => { throw new Error("No Artifact writes expected"); }, head: () => null, readOwn: () => null, listConsumable: () => [] },
+      artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, content: async () => null, listConsumable: () => [] },
       ui: { register: () => { throw new Error("No UI expected"); }, unregister: () => {}, invalidate: () => {} } },
     requireGrant: () => { throw new Error("No grant is declared"); } };
   const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", operation: "query", action: { title: "Read", description: "Read a value", kind: "query", effect: "read", audiences: ["user"], ...shape } };

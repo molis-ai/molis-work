@@ -57,6 +57,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   // The destination shows the person's project name verbatim, including the demo project's Chinese name.
   if (locale === "en") await browser.web.post(`/api/settings/projects/${projectId}/rename`, { display_name: "Image studio" });
   const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
+  // Before the page first opens: its module is cached for good at its keyed address, so a later observation would never be loaded.
+  browser.observePageClient(imagesManifest.plugin_uuid, "window.imageDrafts = host.drafts;");
   const baseUrl = `${provider.origin}/v1`;
   const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
   const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
@@ -194,7 +196,6 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await reopen(label);
       assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
       if (kind === "image_job") {
-        browser.observePageClient(imagesManifest.plugin_uuid, "window.imageDrafts = host.drafts;");
         await navigate(() => command("Page.reload", {}, sessionId));
         await clientReady();
         await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
@@ -287,4 +288,86 @@ test("the image service picker fills its form from model-provider templates in J
   }
   await click('[data-images-preset="custom"]');
   assert.equal(await evaluate("document.querySelector('[data-images-connection-model]').value"), "");
+});
+
+test("91B-3 Images: connecting comes first when there is no service, a failed reading never says there are no pictures, sizes are picked, and a picture opens larger", { timeout: 100_000 }, async t => {
+  const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
+  t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
+  const sizes: unknown[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const provider = await httpsImageProvider(t, async (req, res) => {
+    let body = ""; for await (const chunk of req) body += chunk;
+    sizes.push(JSON.parse(body).size);
+    await held;
+    res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  const plugin = builtinPluginUuid("images");
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, homeDirectory, origin, projectId, sessionId, navigate } = browser;
+  const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, plugin);
+  const open = () => navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${plugin}`)}` }, sessionId));
+  const api = async (path: string, body: unknown) => evaluate<any>(`(async () => (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${plugin}${path}`)}, { method: "POST", headers: molisWorkControlHeaders(), body: ${JSON.stringify(JSON.stringify(body))} })).json())()`);
+  const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).checkVisibility()`;
+  await browser.setViewport(1440, 900);
+  await open();
+
+  // Nothing to generate with yet: connecting is what the page says, where it is seen without scrolling.
+  const connect = "[data-images-directory-connection-empty] [data-images-connections]";
+  await waitFor(seen(connect));
+  assert.equal(await evaluate(seen("[data-images-history-empty]")), false);
+  assert.ok(await evaluate(`document.querySelector(${JSON.stringify(connect)}).getBoundingClientRect().bottom < innerHeight`));
+
+  const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "Studio key", token: "fixture-only-image-key" }));
+  const { connection: studio } = await api("/connections", { name: "Studio", api_format: "openai-images", base_url: `${provider.origin}/v1`, model: "fixture" });
+  pinImageAccountByCard(homeDirectory, studio, auth.connection_id);
+  const { connection: known } = await api("/connections", { name: "Known", api_format: "openai-images", base_url: "https://api.openai.com/v1", model: "gpt-image-1.5" });
+  await open();
+  await waitFor(seen("[data-images-history-empty]"));
+
+  // The history cannot be read: the page says so and offers to try again, and does not claim there are no pictures.
+  await evaluate(`(() => { const original = window.molisWorkRequest; window.failHistory = true;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (window.failHistory && new URL(url, 'http://plugin.invalid').pathname.endsWith('/jobs') && (init?.method ?? 'GET') === 'GET') throw Object.assign(new Error('fixture history failed'), { code: 'actions.unavailable', status: 503, recovery: 'retry' });
+      return original(url, init);
+    }, original); })()`);
+  await click("[data-images=directory] [data-images-refresh]");
+  await waitFor(seen("[data-images-history-failed]"));
+  assert.equal(await evaluate(seen("[data-images-history-empty]")), false);
+  await evaluate("window.failHistory = false");
+  await click("[data-images-history-failed] [data-molis-failure-step]");
+  await waitFor(seen("[data-images-history-empty]"));
+  assert.equal(await evaluate(seen("[data-images-history-failed]")), false);
+
+  // UXP-27: a known model's sizes are there to pick; one's own words, and a service of one's own, keep the field.
+  await click("[data-images-new]");
+  await frameCommand("Input.insertText", { text: "A desk at dawn" });
+  const pick = (value: string) => `[data-images-pick-size="${value}"]`;
+  const size = () => evaluate<unknown[]>("(input => [input.value, input.checkVisibility()])(document.querySelector('[data-images-size]'))");
+  await click("[data-images-service-menu] summary"); await click(`[data-images-use-connection="${known.id}"]`);
+  await waitFor(seen(pick("1536x1024")));
+  assert.deepEqual(await size(), ["", false]);
+  await click(pick("1536x1024"));
+  assert.equal(await evaluate("document.querySelector('[data-images-size-options] [aria-checked=true]').textContent.trim()"), "1536 × 1024");
+  assert.deepEqual(await size(), ["1536x1024", false]);
+  await click(pick("own"));
+  assert.deepEqual(await size(), ["1536x1024", true], "one's own words start from what was picked");
+  await click("[data-images-service-menu] summary"); await click(`[data-images-use-connection="${studio.id}"]`);
+  await waitFor("!document.querySelector('[data-images-size-options]').checkVisibility()");
+  assert.deepEqual(await size(), ["1536x1024", true]);
+
+  // The wait stands where the picture will be; the picture then opens larger and gives the focus back.
+  await click("[data-images-generate]");
+  await waitFor(seen(".images-status-panel[data-status=running]"));
+  release();
+  await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0", 12_000);
+  assert.deepEqual(sizes, ["1536x1024"]);
+  await click("[data-images-enlarge]");
+  await waitFor("document.querySelector('dialog.mw-picture[open] img')?.naturalWidth > 0", 8_000);
+  assert.ok(await evaluate<number>("document.querySelector('dialog.mw-picture').getBoundingClientRect().width") > 800);
+  for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  await waitFor("!document.querySelector('dialog.mw-picture')");
+  assert.equal(await evaluate("document.activeElement.matches('[data-images-enlarge]')"), true);
 });

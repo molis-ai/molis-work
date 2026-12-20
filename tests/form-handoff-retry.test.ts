@@ -84,7 +84,7 @@ for (const [scenario, description] of [
     try {
       await Promise.race([entered.promise, waiter.then(() => assert.fail("the waiter returned before the first answer"))]);
       answering = true;
-      if (scenario === "cancel") first.abort(new ActionError("actions.cancelled", "Cancelled before delivery"));
+      if (scenario === "cancel") first.abort(new ActionError("actions.cancelled", "Cancelled before delivery", { text_key: "" }));
       respond.resolve();
       if (scenario === "cancel") await assert.rejects(initial, { code: "actions.cancelled" });
       else if (scenario === "provider") await assert.rejects(initial, { code: "plugin.model_failed" });

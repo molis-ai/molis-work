@@ -114,9 +114,11 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       }
       const refusal = error instanceof ActionError && Object.hasOwn(connectorErrors, error.code) && !error.code.startsWith("connector.mcp.")
         ? connectorErrors["connector.mcp.provider"]("MCP connection failed", { key: "workbench.connectors.error.mcp-failed" }) : error;
-      respondLocalWebRefusal({ respond: (_status, body) => {
-        const code = body.code === "actions.reauthorize" ? "connector.mcp.authorization" : body.code;
-        writeLocalJson(response, code === "connector.mcp.authorization" ? 401 : 400, { error: body.error, code, text_key: body.text_key, text_args: body.text_args, recovery: body.recovery });
+      // A refusal keeps its own status, code and details (a changed MCP server or grant group is 409 `actions.provider_changed`, RB-P1-06);
+      // only an authorization the page must redo answers 401 under the one code it reads.
+      respondLocalWebRefusal({ respond: (status, body) => {
+        const authorization = body.code === "actions.reauthorize" || body.code === "connector.mcp.authorization";
+        writeLocalJson(response, authorization ? 401 : status, authorization ? { ...body, code: "connector.mcp.authorization" } : body);
       } }, refusal);
     }
     return true;

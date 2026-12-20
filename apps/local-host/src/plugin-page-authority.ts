@@ -5,7 +5,7 @@ import { refreshCapability } from "./plugin-refresh.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "./web-sessions.js";
-import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
+import { PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { realpathSync } from "node:fs";
@@ -475,8 +475,8 @@ export class PluginPageAuthority {
     const invalidate = operation === "invalidate" && request.method === "POST";
     if (pathname === "/api/events" || (pathname.endsWith("/invalidate") && pathname.startsWith("/api/plugins/") && !invalidate)) throw refused();
     // A toolbar callback never uses a route (the gate below lets it only its own owner choices), so its path is not matched. For any other
-    // request, bad percent-encoding is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
-    const route = contextual === undefined && isApi ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
+    // request, bad percent-encoding is answered by the Runtime matcher: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
+    const route = contextual === undefined && isApi ? page.match(request.method ?? "GET", pathname) : null;
     const directory = request.method === "POST" && pathname === "/api/host/directory-grants";
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;

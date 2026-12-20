@@ -10,7 +10,7 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
@@ -898,6 +898,14 @@ async function mountDatasetClient(
     pluginRoute: (path: string) => prefix + path,
     route: (path: string) => path,
     readRefusal: () => null,
+    showToast: () => undefined,
+    // The platform's box, without its looks: the answer is how it closes, after the work that goes with OK.
+    confirmBox: (dialog: DatasetDomNode, ok: DatasetDomNode, run?: () => Promise<unknown>) => new Promise<boolean>(resolve => {
+      const closed = async () => { dialog.removeEventListener("close", closed); const yes = dialog.returnValue === (ok.getAttribute("value") ?? "ok"); if (yes) await run?.(); resolve(yes); };
+      dialog.returnValue = "cancel";
+      dialog.addEventListener("close", closed);
+      dialog.showModal();
+    }),
     download: () => undefined,
     onRefresh: () => () => undefined,
     mountPluginClient: () => ({
@@ -965,7 +973,7 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
   assert.equal(titleInput.value, "表 B");
 });
 
-test("W2-18-DATASET-01/02: file import barrier rejects competing selection, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
+test("W2-18-DATASET-01/02: a file import finishes before the next press, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
   const csv = "名称,说明\n导入行,来自真实文件";
   const importCalls: Array<{ path: string; csv: string }> = [];
   let holdImportResponse = false;
@@ -1021,7 +1029,7 @@ test("W2-18-DATASET-01/02: file import barrier rejects competing selection, resp
   assert.equal(descInput.value, "保留我的说明");
   assert.equal(importCalls.length, 0);
 
-  // 3. During file read: busy barrier blocks switching to B, external concurrent write lands on A, and confirmed whole-table import replaces A while B stays untouched.
+  // 3. During file read: the table takes no typing and leaving waits its turn, an external concurrent write lands on A, and the confirmed whole-table import replaces A while B stays untouched.
   const readEntered = Promise.withResolvers<void>();
   const releaseRead = Promise.withResolvers<void>();
   t.after(() => releaseRead.resolve());
@@ -1030,8 +1038,9 @@ test("W2-18-DATASET-01/02: file import barrier rejects competing selection, resp
   await f.wait(() => confirmBox.open, "confirm opens for held read");
   confirmBox.close("ok");
   await readEntered.promise;
-  assert.equal(workspace.inert, true, "editor is inert while confirmed file import is in progress");
-  // Attempting to switch to B while busy is ignored.
+  assert.deepEqual(f.bench.querySelectorAll("[data-dataset-kept]").map(box => box.inert), [true, true], "what the import replaces takes no typing meanwhile");
+  assert.ok(!workspace.inert, "the rest of the page stays usable");
+  // Going back waits for the import instead of being lost.
   f.bench.querySelector("[data-dataset-back]")!.click();
   assert.equal(workspace.hidden, false);
   assert.equal(titleInput.value, "表 A");
@@ -1040,6 +1049,7 @@ test("W2-18-DATASET-01/02: file import barrier rejects competing selection, resp
   try { external.importCsv(f.a.id, "名称\n其他客户端内容"); } finally { external.close(); }
   releaseRead.resolve();
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && importInput.value === "", "import completes after external write");
+  assert.equal(workspace.hidden, true, "the list opens once the import is in");
   assert.deepEqual(values(f.a.id), [["导入行", "来自真实文件"]], "explicit whole-table import replaces the latest table");
   assert.equal(f.readStored(f.a.id).description, "保留我的说明", "unsaved description saved before import stays intact");
   assert.deepEqual(f.readStored(f.b.id), f.b, "sibling table B stays untouched");
@@ -1047,6 +1057,8 @@ test("W2-18-DATASET-01/02: file import barrier rejects competing selection, resp
   assert.ok(new URL(importCalls[0]!.path, "http://localhost").pathname.endsWith(`/datasets/${f.a.id}/import-csv`));
 
   // 4. Placement move during held import response does not reopen the closed editor.
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && !workspace.hidden, "open A again");
   holdImportResponse = true;
   importResponseHeld = Promise.withResolvers<void>();
   releaseImportResponse = Promise.withResolvers<void>();
@@ -1061,4 +1073,46 @@ test("W2-18-DATASET-01/02: file import barrier rejects competing selection, resp
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "held response finishes");
   assert.equal(workspace.hidden, true, "editor invalidation during import response must not reopen stale table");
   assert.deepEqual(f.readStored(f.b.id), f.b);
+});
+
+test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside write before adding a column", async t => {
+  const home = await mkdtemp(join(tmpdir(), "dataset-pr41-"));
+  const store = openDatasetStore(home, "p1");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const read = <T>(fn: (s: typeof store) => T) => fn(store);
+  const write = async <T>(_caller: unknown, fn: (s: typeof store) => T): Promise<T> => fn(store);
+  const { dataset } = { dataset: store.create({ title: "T" }) };
+  const initialColumns = dataset.columns.length;
+  let validated = 0;
+  let stale = true;
+  const handlers = createDatasetActionHandlers({
+    read,
+    write,
+    modelAvailability: () => ({ available: true }),
+    complete: async () => ({
+      value: { name: "NewCol" },
+      text: "",
+      validateResult: () => {
+        validated += 1;
+        if (stale) throw new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
+      },
+    }),
+  });
+  const generateAi = handlers.find(h => h.capability_id === actions.generateAi.capability_id)!;
+  await assert.rejects(
+    async () => generateAi.handle(
+      { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
+      { id: dataset.id, prompt: "col" },
+    ),
+    { code: "actions.configuration_changed" },
+  );
+  assert.equal(validated, 1);
+  assert.equal(store.get(dataset.id)!.columns.length, initialColumns);
+  stale = false;
+  await generateAi.handle(
+    { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
+    { id: dataset.id, prompt: "col" },
+  );
+  assert.equal(validated, 2);
+  assert.equal(store.get(dataset.id)!.columns.length, initialColumns + 1);
 });

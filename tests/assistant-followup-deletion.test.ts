@@ -182,7 +182,7 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
   t.mock.method(host, "start", async (...args: Parameters<typeof start>) => { const handle = await start(...args); accepted = true; return handle; });
   await assert.rejects(service.send({ text: "Start once", request_id: "D0199-post-start" }, {
     project_ref: { project_id: "project", storage_key: "memory:post-start" },
-    beforeStart: async () => { if (accepted) { refused++; throw new ActionError("actions.forbidden", "post-start authority refused"); } },
+    beforeStart: async () => { if (accepted) { refused++; throw new ActionError("actions.forbidden", "post-start authority refused", { text_key: "" }); } },
   }), { code: "assistant.pending_request", text_key: "workbench.assistant.error.pending-request" });
   assert.equal(accepted, true);
   assert.equal(refused, 1);

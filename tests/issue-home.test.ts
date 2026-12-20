@@ -70,7 +70,7 @@ test("ISSUE-09 image type, payload and count limits reject the whole write and p
     Array.from({length:7},()=>picture),
   ];
   for (const images of invalid) {
-    await assert.rejects(store.update({id:saved.id,expected_version:1,title:"must not persist",images},caller),{code:"actions.input_invalid"});
+    await assert.rejects(store.update({id:saved.id,title:"must not persist",images},caller),{code:"actions.input_invalid"});
     assert.deepEqual(store.read(saved.id),saved);
   }
   const large = Buffer.alloc(2*1024*1024); Buffer.from(picture.data_url.split(",")[1]!,"base64").copy(large);

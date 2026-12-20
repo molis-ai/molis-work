@@ -9,7 +9,7 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -21,6 +21,7 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   const endpoint = await loopbackModel(t, async () => cogniaModelResponse("本轮完成。"));
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["coding"], prepareHome: home => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], endpoint) });
   if (!b) return;
+  assert.ok(b.localHost);
   const project = b.projectId!, sessions = codingSessions(b.homeDirectory, project);
   const service = ensureSystemAgentService(b.localHost, b.homeDirectory); await service.ready;
   const adapter = service.agentHost.adapter("prologue");
@@ -67,11 +68,12 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null);
   if (!b) return;
+  assert.ok(b.localHost);
   const project = b.projectId!;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project,
     principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const client = b.localHost.actionClient({ project_id: project, storage_key: b.databasePath });
-  const saved = await client.invoke(caller, memoryActions.write, { scope: "project", text: "项目总结先列结论" });
+  const saved = await client.invoke(caller, memoryActions.write, { scope: "project", text: "项目总结先列结论" }) as MemoryWriteResult;
   assert.ok(saved.memory);
   const entered = Promise.withResolvers<void>(), first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
   let gate = first;

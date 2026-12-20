@@ -124,12 +124,14 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST}[data-assistant-max] :is([data-plugin-stage], [data-side-panel], .side-panel-divider) { visibility: hidden; }
   /* The conversation column's one line (helm.html .lv-t): the state mark, whose words these are, then what it is and where it is
      kept in a smaller hand; its three 28px keys stand at the top right, 8px in. */
-  ${ASSIST} .assistant-head { position: relative; flex: none; display: flex; align-items: center; gap: 7px; height: 50px; min-width: 0; padding: 0 10px 0 20px; white-space: nowrap; }
-  ${ASSIST} .assistant-head-mark { flex: none; display: inline-grid; place-items: center; color: var(--muted); }
+  ${ASSIST} .assistant-head { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: 50px; min-width: 0; padding: 0 10px 0 22px; white-space: nowrap; }
+  /* The head and activity rows share a leading column. Centre the glyph itself, including smaller status rings. */
+  ${ASSIST} :is(.assistant-head-mark, .assistant-state-ring) { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; }
+  ${ASSIST} .assistant-head-mark { color: var(--muted); }
   ${ASSIST} .assistant-head-mark:empty { display: none; }
   ${ASSIST} .assistant-head-mark svg { width: 14px; height: 14px; }
   ${ASSIST} .assistant-head-title { flex: 0 1 auto; min-width: 0; max-width: 62%; margin: 0; overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-  ${ASSIST} .assistant-head-note { flex: 0 1000 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  ${ASSIST} .assistant-head-note { flex: 0 1000 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
   ${ASSIST} .assistant-head-actions { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
   ${ASSIST} .assistant-head .dock-window-action { position: relative; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
   ${ASSIST} .assistant-head .dock-window-action[hidden] { display: none; }
@@ -309,7 +311,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-glyph.is-done { background: color-mix(in srgb, var(--tone-done) 14%, transparent); color: var(--tone-done); }
   ${ASSIST} .assistant-glyph.is-suggest { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
   ${ASSIST} .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked, #c53030) 12%, transparent); color: var(--tone-blocked, #c53030); }
-  ${ASSIST} .assistant-state-ring { display: inline-flex; width: 20px; height: 20px; flex: none; }
   /* Block headings carry a glyph and a badge; the one that waits on you does not fold. */
   ${ASSIST} .assistant-block-head .assistant-glyph-icon { color: var(--muted); }
   ${ASSIST} .assistant-block-head.is-fixed { cursor: default; }
@@ -516,7 +517,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* Each step of the process with the glyph of what it did; one still running turns. */
   ${ASSIST} .assistant-activity { display: flex; align-items: center; gap: 6px; }
   ${ASSIST} .assistant-activity .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  ${ASSIST} .assistant-activity .assistant-state-ring { width: 20px; height: 20px; }
   ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="unknown"] { color: var(--tone-attention, #b7791f); }
   /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
   ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy, .assistant-reply-more):active:not(:disabled) { transform: scale(.94); }

@@ -19,9 +19,10 @@ test("Cognia shows the original selection error and marks an unsupported citatio
     if (options?.structured?.name === "cognia_pick") return invalid;
     assert.equal(options?.structured?.name, "cognia_answer");
     return JSON.stringify(answer);
-  }, undefined, undefined, { projectPlugins: ["cognia"] });
-  if (!browser) return;
+  }, undefined, undefined, { projectPlugins: ["cognia"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, web, navigate, command, sessionId } = browser;
+  assert.ok(projectId);
   const path = `/projects/${projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const { material } = await web.post<{ material: Material }>(path + "/materials", { title: "Original", body: "A source." });
   const { click, evaluate, waitFor, frameCommand } = await pluginFrameBrowser(t, browser, COGNIA_PLUGIN_ID);
@@ -91,10 +92,12 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
   let picks = 0;
   const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
     projectPlugins: ["cognia"],
+    requireChrome: true,
     chooseDirectory: async () => { picks++; return { status: "picked", path: root }; },
   });
-  assert.ok(browser);
+  assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, web, navigate, command, sessionId } = browser;
+  assert.ok(projectId);
   await browser.setViewport(1440, 900);
   const open = (plugin: boolean) => navigate(() => command("Page.navigate", {
     url: origin + "/projects/" + projectId + "/" + (plugin ? "?openPlugin=" + COGNIA_PLUGIN_ID : ""),

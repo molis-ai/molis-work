@@ -62,7 +62,7 @@ test("diagnostics loads on expansion and shows the selected skill and role IDs a
             ref: { source: { kind: "plugin", plugin_id: "notes" }, install_id: "local", skill_id: "summarize" } } },
           { kind: "method", title: "校对", explicit: true, method: { kind: "role", plugin_id: "notes", role_id: "proofreader" } },
         ],
-        failures: [{ tool: "notes", state: "failed", summary: "read failed", detail: "missing notebook" }],
+        failures: [{ tool: "notes", target: "notes", state: "failed", summary: "read failed", detail: "missing notebook" }],
       }] };
     },
   };

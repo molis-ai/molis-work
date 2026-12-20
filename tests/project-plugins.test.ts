@@ -171,7 +171,7 @@ test("Removing a project plugin leaves companions, removing a dependency takes d
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
     const events = db.prepare("SELECT type FROM project_events WHERE project_id = ? AND json_extract(payload_json, '$.plugin_id') = ?");
-    assert.deepEqual(events.all(project.project_id, builtinPluginUuid("todo")).map(row => row.type).sort(), ["project.plugin_added", "project.plugin_removed"]);
+    assert.deepEqual((events.all(project.project_id, builtinPluginUuid("todo")) as Array<{ type: string }>).map(row => row.type).sort(), ["project.plugin_added", "project.plugin_removed"]);
     assert.deepEqual(events.all(project.project_id, "shelf"), []);
     assert.deepEqual(events.all(project.project_id, "characters"), []);
   } finally { db.close(); }

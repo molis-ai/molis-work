@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginDefinition, PluginInputsClient, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -113,7 +113,7 @@ function assertRead(clients: Map<string, PluginInputsClient>, reference: Artifac
     assert.equal(record?.version_uuid, reference.version_uuid);
     if (record && "origin" in record) {
       assert.deepEqual([record.content_kind, record.payload], ["reference", null]);
-      assert.deepEqual(withBody(home, record as Parameters<typeof withBody>[1]).payload, snapshot(text));
+      assert.deepEqual(withBody(home, record as ArtifactVersionRecord).payload, snapshot(text));
     } else assert.deepEqual(record?.payload, snapshot(text));
   }
 }
@@ -225,7 +225,7 @@ for (const selected of [
       assert.deepEqual(inputs.reference(selected.port), reference);
       const record = inputs.read(selected.port)!;
       assert.deepEqual([record.version_uuid, record.content_kind, record.payload], [reference.version_uuid, "reference", null]);
-      assert.deepEqual(withBody(directory, record as Parameters<typeof withBody>[1]).payload, selected.payload);
+      assert.deepEqual(withBody(directory, record as ArtifactVersionRecord).payload, selected.payload);
       const view = await readDiff(project);
       assert.equal(view.phase, "ready"); assert.equal(view.group, selected.group); assert.equal(view.partial, false);
       assert.deepEqual(view.rows.map(row => ({ kind: row.kind, text: row.text, ending: row.ending })), [

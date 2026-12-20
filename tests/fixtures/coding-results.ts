@@ -97,15 +97,15 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
   const own = <T extends FixedVersionRecord>(pluginId: string, records: ReadonlyMap<string, T>, line: ArtifactReference | Pick<FixedVersionRecord, "artifact_id" | "version">): T | null => {
     const record = "version_uuid" in line ? records.get(line.version_uuid) : [...records.values()].find(row => row.artifact_id === line.artifact_id && row.version === line.version);
     // As `ownsRecord`: the producer is the plugin, and the binding the platform stamped is that plugin's UUID (decision 70).
-    if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
+    if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的", { text_key: "" });
     return record ?? null;
   };
   const usable = <T extends FixedVersionRecord>(record: T | undefined): T | null => {
     if (!record) return null;
-    if (!consumes.has(record.artifact_type_id)) throw new ActionError("artifacts.plugin_incompatible", "插件没有声明消费这个类型");
+    if (!consumes.has(record.artifact_type_id)) throw new ActionError("artifacts.plugin_incompatible", "插件没有声明消费这个类型", { text_key: "" });
     // As the real service: the reason travels in `details`, so a plugin can say it in its own words.
-    if (record.lifecycle_state !== "active") throw new ActionError("artifacts.plugin_incompatible", "原成果已归档", { details: { reason: "artifact_archived" } });
-    if (record.availability !== "available") throw new ActionError("artifacts.plugin_incompatible", "原成果已失效", { details: { reason: "artifact_unavailable" } });
+    if (record.lifecycle_state !== "active") throw new ActionError("artifacts.plugin_incompatible", "原成果已归档", { text_key: "", details: { reason: "artifact_archived" } });
+    if (record.availability !== "available") throw new ActionError("artifacts.plugin_incompatible", "原成果已失效", { text_key: "", details: { reason: "artifact_unavailable" } });
     return record;
   };
   const listed = (record: FixedVersionRecord, kind: "artifact" | "process_item") => ({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version, kind,
@@ -135,7 +135,7 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
         get: uuid => { const record = keptBy(artifacts.get(uuid)); return record ? view(record) : null; },
         list: (kind, id) => [...artifacts.values()].flatMap(record => { const kept = keptBy(record); return kept ? [view(kept)] : []; })
           .filter(version => version.object_kind === kind && version.object_id === id).sort((a, b) => b.ordinal - a.ordinal),
-        readJson: async uuid => { const record = keptBy(artifacts.get(uuid)); if (!record) throw new ActionError("actions.not_found", "没有这一版"); return record.payload; },
+        readJson: async uuid => { const record = keptBy(artifacts.get(uuid)); if (!record) throw new ActionError("actions.not_found", "没有这一版", { text_key: "" }); return record.payload; },
       };
     },
     processItems: pluginId => ({
@@ -191,7 +191,7 @@ export async function startShelf(platform: FakePlatform) {
       check: async () => {},
       invoke: async <Output>(reference: { capability_id: string; provider_id?: string }, input: unknown) => {
         asked.push(`${reference.capability_id}`);
-        if (reference.capability_id !== coding.capability_id) throw new ActionError("actions.forbidden", "未知能力");
+        if (reference.capability_id !== coding.capability_id) throw new ActionError("actions.forbidden", "未知能力", { text_key: "" });
         const answer: unknown = await coding.handle(callerFor(), input);
         return answer as Output;
       },

@@ -540,7 +540,6 @@
   "tests/goal-events.test.ts": 19,
   "tests/goal-input-bindings.test.ts": 1,
   "tests/goal-management-identity.test.ts": 45,
-  "tests/goal-momentum-prototype.test.ts": 1,
   "tests/goal-momentum.test.ts": 1,
   "tests/goal-pin-authority.test.ts": 54,
   "tests/goal-progress-plugin-identity.test.ts": 21,

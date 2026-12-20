@@ -47,6 +47,8 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       const scope = currentPluginInvocation();
       check(scope);
       const target = validateTarget(input);
+      if (scope && "definition" in scope) await scope.caller.beforeEffect();
+      check(scope);
       const queued = db.transaction(() => {
         check(scope);
         const result = new PluginNotificationQueue(db).enqueue({ project_id: projectId, sender_plugin_id: manifest.plugin_uuid,

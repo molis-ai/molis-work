@@ -44,6 +44,8 @@ export interface RunDeps {
   readonly delegations: WorkDelegationStore;
   /** A round's large tool outputs go back to the pool a while after the round ends. */
   readonly roundResources: RoundResourceExpiry;
+  /** Tracks ephemeral compaction model runs so `assertDirectoriesIdle` never flags them as ownerless writes (P1-14). */
+  readonly trackTextRun?: import("./prologue-inference.js").TrackTextRun;
   /** The runtime's own repeat notices, as the person's switch stood when the Home started the runtime; absent: the runtime's default (on). */
   readonly repeatNotice?: boolean;
 }

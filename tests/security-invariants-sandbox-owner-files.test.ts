@@ -291,7 +291,7 @@ test("S-64 RAC-355 a call that is cancelled, or that the person's invocation no 
     let seen = 0;
     armed = false;
     await r.refused(`revoked at check ${refuseAt}`, "actions.forbidden", steps, { before: () => { armed = true; },
-      assertAuthority: () => { if (armed && ++seen >= refuseAt) throw new ActionError("actions.forbidden", "revoked"); } });
+      assertAuthority: () => { if (armed && ++seen >= refuseAt) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); } });
     assert.deepEqual(r.tree(), refuseAt === checks ? ["documents/", "documents/a/"] : [], `revoked at check ${refuseAt}`);
   }
   // Cancelled while the writer is open, after the first step: the second step writes nothing. The cancel comes at the first check that
@@ -327,7 +327,7 @@ test("S-64 RAC-356 each installation has its own folder, and a platform with no 
   t.after(async () => { await project.close(); rmSync(home, { recursive: true, force: true }); });
   const { install } = project.platform.runtime.install({ definition: probe.definition, deployment: "local", grants: probe.permissions });
   await assert.rejects(project.platform.runtime.start(install.install_id), { code: "plugin.declaration_invalid" });
-  assert.equal(project.platform.runtime.get(install.install_id).last_error_code, pluginErrors.declaration_invalid("x").code);
+  assert.equal(project.platform.runtime.get(install.install_id).last_error_code, pluginErrors.declaration_invalid("x", { key: "" }).code);
   assert.equal(probe.contexts.length, 0, "its code never ran");
 });
 
@@ -375,7 +375,7 @@ test("S-64 RAC-357 an uninstall that keeps nothing removes the plugin's folder i
   writeFileSync(join(outside, r.install.plugin_id, "keep.txt"), "not the plugin's");
   mkdirSync(linked);
   symlinkSync(outside, join(linked, "plugin-files"));
-  await assert.rejects(r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false }), { code: pluginErrors.declaration_invalid("x").code });
+  await assert.rejects(r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false }), { code: pluginErrors.declaration_invalid("x", { key: "" }).code });
   assert.equal(r.project.runtime.get(r.install.install_id).holds_owner_files, true, "a folder still there keeps the installation its owner");
   assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
   rmSync(linked, { recursive: true });
@@ -398,7 +398,7 @@ test("S-64 RAC-357 the cleanup never follows a link out of the Home: a folder th
   await r.project.runtime.stop(r.install.install_id);
   rmSync(holder, { recursive: true, force: true });
   symlinkSync(outside, holder);
-  await assert.rejects(r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false }), { code: pluginErrors.declaration_invalid("x").code });
+  await assert.rejects(r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false }), { code: pluginErrors.declaration_invalid("x", { key: "" }).code });
   assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
 });
 
@@ -428,7 +428,7 @@ for (const scope of ["project"] as const) test(`S-64 RAC-357-U1 ${scope}: a refu
   writeFileSync(external, "outside must survive");
   renameSync(holder, backup);
   symlinkSync(outside, holder);
-  const refused = (error: unknown) => error instanceof ActionError && error.code === pluginErrors.declaration_invalid("x").code;
+  const refused = (error: unknown) => error instanceof ActionError && error.code === pluginErrors.declaration_invalid("x", { key: "" }).code;
   await assert.rejects(runtime.uninstall(r.install.install_id, { retain_private_data: false }), refused);
   const saved = runtime.get(r.install.install_id);
   assert.equal(saved.state, "uninstalled");
@@ -447,7 +447,7 @@ for (const scope of ["project"] as const) test(`S-64 RAC-357-U1 ${scope}: a refu
   const assertPeers = (parent: string) => {
     for (const peer of peers) {
       assert.deepEqual(runtime.get(peer.record.install_id), peer.record);
-      assert.throws(() => runtime.register({ ...peer.definition }), { code: pluginErrors.definition_conflict("x").code });
+      assert.throws(() => runtime.register({ ...peer.definition }), { code: pluginErrors.definition_conflict("x", { key: "" }).code });
       assert.equal(readFileSync(join(parent, peer.record.plugin_id, "marker.txt"), "utf8"), peer.record.install_id);
     }
   };

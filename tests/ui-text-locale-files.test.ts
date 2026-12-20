@@ -151,17 +151,6 @@ function writeProject(directory: string, manifest: PluginManifest, files: Record
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(directory, name), text);
 }
 
-/**
- * `readKeptPackage` words a refused locale set as the developer diagnostic "Invalid locale files" (its cause is not carried over), so the refusal is told by its code
- * and key; which file or key was wrong is asserted on the SDK's own check of the same files (`localeCause`), the check that refusal runs.
- */
-const invalidLocales = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && error.message === "Invalid locale files";
-const localeCause = (payload: ReturnType<typeof payloadOf>): string => {
-  const read = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
-  try { validateAuthorLocales(payload.manifest as PluginManifest, name => read.get(name) ?? null); } catch (error) { return error instanceof Error ? error.message : String(error); }
-  return "";
-};
-
 const outputOf = () => { const lines: string[] = []; return { lines, stdout: (line: string) => lines.push(line), stderr: (line: string) => lines.push(line) }; };
 
 test("FSS-53 pack brings the declared language files without the author listing them, and parsePluginPackage holds it to them", withProject(async (directory) => {

@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createJellyActionHandlers, jellyManifest as manifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { openJellyStore } from "./fixtures/plugin-home-stores.js";
@@ -16,10 +17,13 @@ test("the directory shows only notes by last edit with the same Markdown title a
     return db.write(run);
   } }, { invalidate() {} });
   const id = manifest.plugin_uuid;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
     id, actions: manifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "jelly", provider_id: id }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
-  }] });
+  }],
+  });
   const old = "2026-09-10T12:00:00Z", recent = "2026-09-11T12:00:00Z";
   db.write(store => {
     const note = { day: null, revision: 1, created_at: old, other_title: null, body_marks: [] };

@@ -23,7 +23,7 @@ function pptSwatches(name: string, colors: readonly (readonly [color: string, na
   const role = uiText.text(labelKey), label = uiText(labelKey);
   const chips = colors.map(([color, key]) => {
     const accessibleName = uiText("ppt.color.swatch", { role, color: PPT_COLOR_NAMES[key]() });
-    return `<button class="ppt-swatch" type="button" role="radio" data-ppt-swatch="${color}" style="background:${color}" aria-label="${accessibleName}"></button>`;
+    return `<button class="ppt-swatch" type="button" role="radio" data-ppt-swatch="${color}" style="--swatch:${color}" aria-label="${accessibleName}" title="${accessibleName}">${icon("check")}</button>`;
   }).join("");
   return `<div class="ppt-color-field"><span>${label}</span><div class="ppt-swatches" data-ppt-color-${name} role="radiogroup" aria-label="${label}">${chips}</div></div>`;
 }
@@ -37,7 +37,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
       <header class="plugin-stage-chrome ppt-stage-chrome">
         <button class="mw-btn mw-btn--ghost tree-create" type="button" data-ppt-new>${icon("plus")}<span>${uiText("ppt.action.new")}</span></button>
       </header>
-      <div class="mw-empty" data-ppt-empty>
+      <div class="mw-empty" data-ppt-empty hidden>
         <span class="mw-empty__mark">${icon("presentation")}</span>
         <strong>${uiText("ppt.empty.title")}</strong>
         <p>${uiText("ppt.empty.hint")}</p>
@@ -53,32 +53,32 @@ export function mountPptWorkbench(root: HTMLElement): void {
         <button class="plugin-stage-back" type="button" data-ppt-back aria-label="${uiText("ppt.editor.back")}" title="${uiText("ppt.editor.back")}">${icon("chevron-right")}</button>
         <div class="plugin-stage-about">
           <h1 data-ppt-editor-title>${uiText("ppt.page.title")}</h1>
-          <span data-ppt-editor-status></span>
+          <span data-ppt-editor-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
-        <button class="mw-btn mw-btn--primary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("arrow")}<span>${uiText("ppt.present.action")}</span></button>
-        <details class="plugin-stage-more ppt-export-menu">
+        <button class="mw-btn mw-btn--primary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("play")}<span>${uiText("ppt.present.action")}</span></button>
+        <details class="plugin-stage-more ppt-export-menu" name="ppt-bar-menu">
           <summary class="mw-btn mw-btn--secondary">${icon("download")}<span>${uiText("ppt.export.menu")}</span></summary>
           <div class="plugin-stage-more-actions">
-        <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="pptx">${uiText("ppt.export.pptx")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="pdf">${uiText("ppt.export.pdf")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="json">${uiText("ppt.export.json")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="pptx">${uiText("ppt.export.pptx")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="pdf">${uiText("ppt.export.pdf")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="json">${uiText("ppt.export.json")}</button>
           </div>
         </details>
-        <button class="mw-btn mw-btn--ghost" type="button" data-ppt-artifact="" data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${uiText("ppt.fixed.save")}</button>
-        <details class="plugin-stage-more">
-          <summary class="mw-btn mw-btn--ghost" aria-label="${uiText("ppt.more.aria")}">${icon("more")}<span>${uiText("ppt.more.label")}</span></summary>
+        <details class="plugin-stage-more" name="ppt-bar-menu">
+          <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("ppt.more.aria")}" title="${uiText("ppt.more.aria")}">${icon("more")}</summary>
           <div class="plugin-stage-more-actions">
-        <button class="mw-btn mw-btn--ghost" type="button" data-ppt-reload>${uiText("ppt.action.reload")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-ppt-delete data-stage-danger>${uiText("ppt.action.delete")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-artifact data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${uiText("ppt.fixed.save")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-reload>${uiText("ppt.action.reload")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-delete data-stage-danger>${uiText("ppt.action.delete")}</button>
           </div>
         </details>
       </div>
-      <p class="ppt-note" data-ppt-note role="status" aria-live="polite" hidden></p>
+      <p class="ppt-note ppt-status-note" data-ppt-note role="status" aria-live="polite" hidden></p>
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
         <div class="ppt-meta">
-          <label class="ppt-field">${uiText("ppt.field.title")}<input class="mw-input" data-ppt-title autocomplete="off"></label>
-          <label class="ppt-field">${uiText("ppt.field.description")}<textarea rows="2" class="mw-input" data-ppt-description autocomplete="off" placeholder="${uiText("ppt.field.optional")}"></textarea></label>
+          <input class="mw-input ppt-title" data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}">
+          <textarea class="mw-input ppt-description" rows="1" data-fit data-ppt-description autocomplete="off" aria-label="${uiText("ppt.field.description")}" placeholder="${uiText("ppt.field.description-placeholder")}"></textarea>
           <div class="ppt-colors">
             ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, "ppt.color.primary")}
             ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, "ppt.color.background")}
@@ -87,17 +87,17 @@ export function mountPptWorkbench(root: HTMLElement): void {
         </div>
         <div class="ppt-split">
           <div class="ppt-slides">
-            <div class="ppt-slides-head">
-              <strong>${uiText("ppt.slides.heading")}</strong>
-              <button class="mw-btn mw-btn--secondary" type="button" data-ppt-add-slide>${uiText("ppt.slides.add")}</button>
-              <button class="mw-btn mw-btn--ghost" type="button" data-ppt-outline-open title="${uiText("ppt.outline.hint")}">${icon("sparkles")}<span>${uiText("ppt.outline.open")}</span></button>
-            </div>
+            <div class="ppt-slides-head"><strong>${uiText("ppt.slides.heading")}</strong><span data-ppt-slide-count></span></div>
             <div data-ppt-slide-list></div>
-            <div class="ppt-slide-editor">
-              <label class="ppt-field">${uiText("ppt.slide.title")}<input class="mw-input" data-ppt-slide-title autocomplete="off"></label>
-              <label class="ppt-field">${uiText("ppt.slide.bullets")}<textarea class="mw-textarea" data-ppt-slide-bullets data-fit rows="6" placeholder="${uiText("ppt.slide.bullets-placeholder")}"></textarea></label>
-              <label class="ppt-field">${uiText("ppt.slide.notes")}<textarea class="mw-textarea" data-ppt-slide-notes data-fit rows="2" placeholder="${uiText("ppt.slide.notes-placeholder")}"></textarea></label>
+            <div class="ppt-slides-actions">
+              <button class="mw-btn mw-btn--secondary" type="button" data-ppt-add-slide>${icon("plus")}<span>${uiText("ppt.slides.add")}</span></button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-ppt-outline-open title="${uiText("ppt.outline.hint")}">${icon("sparkles")}<span>${uiText("ppt.outline.open")}</span></button>
             </div>
+          </div>
+          <div class="ppt-slide-editor">
+            <label class="ppt-field">${uiText("ppt.slide.title")}<input class="mw-input" data-ppt-slide-title autocomplete="off"></label>
+            <label class="ppt-field">${uiText("ppt.slide.bullets")}<textarea class="mw-textarea" data-ppt-slide-bullets data-fit rows="6" placeholder="${uiText("ppt.slide.bullets-placeholder")}"></textarea></label>
+            <label class="ppt-field">${uiText("ppt.slide.notes")}<textarea class="mw-textarea" data-ppt-slide-notes data-fit rows="2" placeholder="${uiText("ppt.slide.notes-placeholder")}"></textarea></label>
           </div>
           <div class="ppt-preview" data-ppt-preview></div>
         </div>
@@ -133,7 +133,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
         <p data-confirm-text></p>
         <div class="creative-confirm-actions">
           <button class="mw-btn mw-btn--ghost" value="cancel">${uiText("ppt.dialog.cancel")}</button>
-          <button class="mw-btn mw-btn--primary" value="ok" data-confirm-ok>${uiText("ppt.action.delete")}</button>
+          <button class="mw-btn mw-btn--danger" value="ok" data-confirm-ok>${uiText("ppt.action.delete")}</button>
         </div>
       </form>
     </dialog>

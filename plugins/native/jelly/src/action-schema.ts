@@ -27,7 +27,7 @@ export const series = object({ ...entryFields, weekdays, until: nullable(date),
   completions: { type: "object", additionalProperties: text } });
 export const occurrence = object({ ...entryFields, completed_at: nullable(text), series_id: nullable(id), original_date: nullable(date) });
 export const note = object({ id, title: text, body: text, day: nullable(date), revision, created_at: text, updated_at: text, other_title: nullable(text), body_marks: marks });
-export const noteSummary = object({ id, title: text, day: nullable(date), revision, updated_at: text, excerpt: text });
+export const noteSummary = object({ id, name: text, title: text, day: nullable(date), revision, updated_at: text, excerpt: text });
 /** Rows taken back by `jelly.restore`, as the command that removed or moved them returned them. */
 const rowGroups = { categories: array(category), items: array(item), series: array(series), notes: array(note) };
 export const rows = object(rowGroups, []);

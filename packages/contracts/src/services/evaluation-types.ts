@@ -212,7 +212,8 @@ export interface EvaluationConditionBaseline {
   readonly platform_version?: string;
   readonly model?: { readonly provider: string; readonly model_id: string; readonly api_format?: ModelApiFormat };
   readonly skills?: readonly { readonly id: string }[];
-  readonly plugins?: Readonly<Record<string, string>>;
+  /** Plugins have no versions (decision 70): identified by UUID alone. */
+  readonly plugins?: readonly string[];
 }
 
 export interface EvaluationSampleWindow {

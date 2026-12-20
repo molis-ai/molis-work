@@ -346,7 +346,7 @@ test("S-30 only the chosen port runs an attachment once, never after disposal", 
   offer();
   const choice = a.out[0]?.choice;
   assert.ok(choice);
-  assert.deepEqual(b.out, []);
+  assert.deepEqual([...b.out], []);
   const call = { type: "context-call", id: 1, choice, operation: "run" };
   await b.receive(call);
   await a.receive({ ...call, choice: "unknown" });

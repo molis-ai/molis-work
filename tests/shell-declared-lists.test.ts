@@ -95,7 +95,7 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   const coding = drawPluginText(codingManifest, () => renderCodingSettings({ settings: display }));
   // The actual loading sentence ends with an ellipsis. Verify the whole sentence and the Host's lookup results.
   const loading = words.pack("zh")?.messages["coding.settings.mcp.loading"];
-  assert.ok(loading && coding.includes(loading));
+  assert.ok(typeof loading === "string" && coding.includes(loading));
   assert.deepEqual(hostTextProblems().filter(problem => !problemsBefore.has(problem)), [], "Shelf and Coding rendered all their words");
   assert.ok(coding.includes("运行时 r-read"));
   assert.match(coding, /data-coding-settings/);

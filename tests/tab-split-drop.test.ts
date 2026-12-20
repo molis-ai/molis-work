@@ -17,7 +17,6 @@ import {
   TAB_SPLIT_EDGE_X,
   TAB_SASH_GUTTER,
   TAB_SPLIT_EDGE_X_CSS,
-  TAB_SPLIT_EDGE_Y,
   TAB_SPLIT_RATIO,
 } from "../apps/workbench/src/tab-split-drop.js";
 import { COSS_CONTROL_STYLES } from "@molis-ai/molis-work-design-system";
@@ -42,10 +41,10 @@ test("split ratio clamp is shared by preview layout and sash resizing", () => {
 
 test("split preview uses the same half-pane ratio as the real split", () => {
   assert.equal(TAB_SPLIT_RATIO, 0.5);
-  const ops = createTabWorkspaceOps();
+  const ops = createTabWorkspaceOps({});
   const state = ops.create();
   ops.splitPane(state, state.focusedPaneId, "right", "copy");
-  assert.equal(state.layout.tree.ratio, TAB_SPLIT_RATIO);
+  assert.equal((state.layout as { tree?: { ratio: number } }).tree?.ratio, TAB_SPLIT_RATIO);
   assert.match(TAB_WORKSPACE_STYLES, /\[data-split-drop-preview\]::after \{ content: ""; position: fixed/);
   // The shared 130ms step on --ease-quint (four durations, two curves), with the product's one fade (DESIGN「Motion」).
   assert.match(TAB_WORKSPACE_STYLES, /animation: craft-fade-in var\(--dur-hover\) var\(--ease-quint\)/);

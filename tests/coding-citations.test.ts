@@ -116,7 +116,7 @@ test("CUI-11: a cited pick is read again the way the Host read it: a folder list
   const lines = { subject: { kind: "workspace_file", id: "ws:a.ts" }, pin: { mode: "current", read_revision: "sha-a" }, range: { line: 3, length: 2 } };
   answer = () => ({ state: "changed" });
   const changed = await readCitedSource(context as never, lines as never, "sha-a");
-  answer = () => { throw new ActionError("actions.subject_changed", "Lines left the file", { kind: "conflict" }); };
+  answer = () => { throw new ActionError("actions.subject_changed", "Lines left the file", { text_key: "", kind: "conflict" }); };
   const gone = await readCitedSource(context as never, lines as never, "sha-a");
   assert.ok("problem" in changed && changed.problem);
   assert.deepEqual(gone, changed, "lines no longer in the changed file are that file changed, not a refusal");

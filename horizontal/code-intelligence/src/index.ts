@@ -1,5 +1,5 @@
 export { BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, languageServerSettings, serverFor,
-  type CodeIntelligence, type SymbolCall } from "./code-intelligence.js";
+  type CodeIntelligence, type ProtectedPath, type SymbolCall } from "./code-intelligence.js";
 export { documentSymbols } from "./document-symbols.js";
 export { connectLanguageServer, type LanguageServerSpec } from "./lsp-client.js";
 export { codeIntelligenceReadiness, installedLanguageServer, type FindProgram } from "./readiness.js";

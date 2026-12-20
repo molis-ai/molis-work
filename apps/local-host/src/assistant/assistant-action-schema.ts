@@ -10,7 +10,7 @@ const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength }
 export const relatedInput = { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] } as const;
 export type RelatedInput = InferActionInput<typeof relatedInput>;
 
-export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "插件", pattern: UUID_PATTERN }, role_id: { type: "string", title: "角色", minLength: 1, maxLength: 71 } } } as const;
+export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "Plugin", pattern: UUID_PATTERN }, role_id: { type: "string", title: "Role", minLength: 1, maxLength: 71 } } } as const;
 export type RoleInput = InferActionInput<typeof roleInput>;
 
 /** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
@@ -18,12 +18,12 @@ const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T,
   $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
 const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"], ["plugin", "a plugin is no longer included with the app"]] as const;
 export const addRuleInput = { type: "object", required: ["kind", "label"], properties: {
-  kind: { type: "string", title: "规则类型", oneOf: [option("quiet", "在某些页面不提醒"), option("pause", "暂停提醒到某时")], description: "quiet mutes selected pages. pause mutes until the specified time." },
-  surfaces: { type: "array", title: "在哪些页面", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
+  kind: { type: "string", title: "Rule type", oneOf: [option("quiet", "Mute on selected pages"), option("pause", "Pause reminders until a time")], description: "quiet mutes selected pages. pause mutes until the specified time." },
+  surfaces: { type: "array", title: "Pages", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
     description: "Page IDs. Use home for project home and the sidebar surface ID for an installed plugin. Unknown pages are refused with the current list." },
-  except: { type: "array", title: "仍然提醒的情况", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
-  until: { type: "string", format: "date-time", title: "到什么时候", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
-  label: { type: "string", title: "规则说法", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
+  except: { type: "array", title: "Exceptions", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
+  until: { type: "string", format: "date-time", title: "Until", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
+  label: { type: "string", title: "Rule wording", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
 }, anyOf: [{ properties: { kind: { const: "quiet" } } }, { required: ["until"] }] } as const;
 
 /**
@@ -37,10 +37,10 @@ export const saveRuleInput = { type: "object", required: ["rule"], properties: {
 } } as const;
 
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
-  text: { type: "string", title: "到时要做的事", pattern: "\\S" },
-  at: { type: "string", format: "date-time", title: "第一次的时间", description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
-  repeat: { type: "string", title: "重复", oneOf: [option("none", "一次"), option("daily", "每天"), option("weekly", "每周")], description: "none runs once. daily and weekly repeat at the same time." },
-  label: { type: "string", title: "定时说法", pattern: "\\S" },
+  text: { type: "string", title: "Task to run", pattern: "\\S" },
+  at: { type: "string", format: "date-time", title: "First run time", description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
+  repeat: { type: "string", title: "Repeat", oneOf: [option("none", "Once"), option("daily", "Daily"), option("weekly", "Weekly")], description: "none runs once. daily and weekly repeat at the same time." },
+  label: { type: "string", title: "Schedule wording", pattern: "\\S" },
 } } as const;
 export type AddFollowUpInput = InferActionInput<typeof addFollowUpInput>;
 

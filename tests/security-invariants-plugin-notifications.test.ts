@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -166,4 +167,74 @@ test("SYS-15-N2: turned off by the person, unauthorized, query and serial notifi
   await assert.rejects(a.invoke(send, {}, "query"), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(send, {}, "serial"), { code: "actions.forbidden" });
   assert.deepEqual(f.queued(), []);
+});
+
+test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and queues nothing when revoked", async t => {
+  const { pluginNotificationsFor } = await import("../apps/local-host/dist/plugin-notification-service.js");
+  const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
+  const directory = mkdtempSync(join(tmpdir(), "plugin-notifications-pr09-"));
+  const file = partitionDatabasePath(directory, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(directory);
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const id = testPluginUuid("pr09-notifier");
+  const manifest = {
+    plugin_uuid: id, name: "pr09-notifier", publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+    permissions: [{ permission: "notifications:write", reason: "notify" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  };
+  const context = {
+    install_id: "pr09-install", plugin_id: id, installation_generation: "1",
+    grants: ["notifications:write"], requireGrant: () => {},
+  } as never;
+  const record = { install_id: "pr09-install", plugin_id: id, installation_generation: "1", state: "running" } as never;
+  const client = pluginNotificationsFor(manifest, context, store.db, DEMO_PROJECT_ID, () => {}, () => record)!;
+
+  let beforeEffectCalls = 0;
+  const definition: ActionDefinition = {
+    capability_id: "pr09-notifier.deliver", operation: "command",
+    action: {
+      title: "Deliver", description: "Deliver", kind: "operation", effect: "local_write",
+      scope: "project", audiences: ["user"], permissions: ["notifications:write"], scheduling: "concurrent",
+      subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
+    },
+  };
+  const caller = {
+    actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["notifications:write"],
+    signal: new AbortController().signal,
+    beforeEffect: async () => {
+      beforeEffectCalls += 1;
+      await new Promise<void>(resolve => queueMicrotask(resolve));
+      throw new Error("REVOKED_BEFORE_NOTIFY");
+    },
+  };
+  await assert.rejects(
+    runInPluginAction({ install_id: "pr09-install", installation_generation: "1", definition, caller }, () => client.send(notice)),
+    /REVOKED_BEFORE_NOTIFY/,
+  );
+  assert.equal(beforeEffectCalls, 1);
+  assert.deepEqual(new PluginNotificationQueue(store.db).pending(DEMO_PROJECT_ID), []);
+});
+
+test("P1-09 notifications.send awaits caller.beforeEffect before writing or flushing", async t => {
+  const f = fixture(t), a = await f.start("notifier");
+  const events: string[] = [];
+  await assert.rejects(
+    a.invoke(async () => {
+      await a.notifications!.send(notice);
+    }, {
+      validate_authority: async () => {
+        events.push("beforeEffect");
+        throw new ActionError("actions.forbidden", "revoked during beforeEffect", { text_key: "common.error.forbidden" });
+      },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.deepEqual(events, ["beforeEffect"], "send() must await beforeEffect()");
+  assert.deepEqual(f.queued(), [], "refused beforeEffect() writes zero notifications");
 });

@@ -434,7 +434,7 @@ export function createAssistant(host: Host) {
   });
   const sender = createSend({
     inPartition, drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped,
-    tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, renderer, poll,
+    tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll,
   });
   const composer = createComposer({
     api,

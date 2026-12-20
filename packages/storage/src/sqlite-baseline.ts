@@ -1,15 +1,17 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { sqliteCreations } from "./sqlite-statement-shape.js";
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
+import { canonicalHomePath } from "./path-containment.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
+import { assertNotSymbolicLink, SQLITE_SIDECAR_SUFFIXES, statExistingSafeSqliteFile } from "./safe-sqlite.js";
 import { resetSecretStoreCache } from "./adapters/file-secret-store.js";
 import { ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace } from "./space.js";
 import { rollbackPreservingError } from "./transaction-errors.js";
-import { homeKey } from "./real-paths.js";
 
 /** What a baseline needs from a connection: `node:sqlite` itself and the project connection both fit. */
 export interface SqliteBaselineDatabase {
@@ -129,14 +131,22 @@ const SQLITE_HEADER_MAGIC = Buffer.from("SQLite format 3\0", "ascii");
 
 /** A cleanly closed WAL store would gain `-wal`/`-shm` sidecars if opened normally and refused; pre-check it with `immutable=1`. */
 function isClosedWalStore(path: string): boolean {
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) assertNotSymbolicLink(path + suffix);
   if (["-wal", "-shm", "-journal"].some(suffix => existsSync(path + suffix))) return false;
   let fd: number | undefined;
   try {
-    fd = openSync(path, "r");
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    if (!fstatSync(fd).isFile()) {
+      throw new ActionError("actions.forbidden", "Storage target is not a regular file", { kind: "forbidden", text_key: "common.error.forbidden" });
+    }
     const header = Buffer.alloc(20);
     const bytes = readSync(fd, header, 0, 20, 0);
     return bytes === 20 && header.subarray(0, 16).equals(SQLITE_HEADER_MAGIC) && (header[18] === 2 || header[19] === 2);
-  } catch {
+  } catch (error) {
+    if (error instanceof ActionError) throw error;
+    if ((error as NodeJS.ErrnoException | null)?.code === "ELOOP") {
+      throw new ActionError("actions.forbidden", "Storage file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
+    }
     return false;
   } finally {
     if (fd !== undefined) closeSync(fd);
@@ -159,8 +169,7 @@ export function assertExistingHomeSpacePreflight(path: string, home?: string, al
 /** Opens an existing Home SQLite store read-only (`C-11` checked); returns `undefined` if missing or empty without creating files. */
 export function openExistingBaselineHomeSqlite(home: string, storeName: string, _baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
   const path = homeSqlitePath(home, storeName);
-  const stat = statSync(path, { throwIfNoEntry: false });
-  if (!stat || stat.size === 0) return undefined;
+  if (!statExistingSafeSqliteFile(home, path)) return undefined;
   const allowUnbound = options?.allowUnbound === true;
   assertExistingHomeSpacePreflight(path, home, allowUnbound);
   const db = new DatabaseSync(path, { readOnly: true });
@@ -209,7 +218,7 @@ export function describeSqliteSchema(db: SqliteBaselineDatabase): SqliteSchemaSh
       .map(column => ({ name: column.name, type: column.type.toUpperCase(), notnull: Boolean(column.notnull), default: column.dflt_value, pk: column.pk }));
     const foreignKeys = (db.prepare(`PRAGMA foreign_key_list(${quoted})`).all() as Array<{ table: string; from: string; to: string | null; on_delete: string; on_update: string }>)
       .map(key => ({ table: key.table, from: key.from, to: key.to, on_delete: key.on_delete, on_update: key.on_update }))
-      .sort((left, right) => `${left.table}.${left.from}`.localeCompare(`${right.table}.${right.from}`));
+      .sort((left, right) => compareCodeUnits(`${left.table}.${left.from}`, `${right.table}.${right.from}`));
     const indexes = (db.prepare(`PRAGMA index_list(${quoted})`).all() as Array<{ name: string; unique: number; origin: string }>)
       .map(index => {
         const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(index.name) as { sql: string | null } | undefined)?.sql ?? null;
@@ -217,7 +226,7 @@ export function describeSqliteSchema(db: SqliteBaselineDatabase): SqliteSchemaSh
         const indexColumns = (db.prepare(`PRAGMA index_info("${index.name.replace(/"/g, '""')}")`).all() as Array<{ name: string | null }>).map(column => column.name ?? "<expr>");
         return { name: index.origin === "c" ? index.name : `auto:${index.origin}:${indexColumns.join(",")}`, unique: Boolean(index.unique), columns: indexColumns, where };
       })
-      .sort((left, right) => left.name.localeCompare(right.name));
+      .sort((left, right) => compareCodeUnits(left.name, right.name));
     shape.tables[table.name] = { columns, checks: checkClauses(table.sql ?? ""), foreign_keys: foreignKeys, indexes };
   }
   return shape;
@@ -302,7 +311,7 @@ function ensurePrepared(slots: HeldSlots, kind: "ro" | "rw", entry: Held, prepar
   catch (error) { dropSlot(slots, kind); throw error; }
 }
 function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: DatabaseSync, prepare?: (db: DatabaseSync) => void, baseline?: SqliteBaseline): Held {
-  const homeRoot = homeKey(home), rawRoot = resolve(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), rawRoot = resolve(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const opened = identity(file);
   if (!opened) throw new Error("SQLite store disappeared while it was opened; retry");
   const cur = versions(db), space = spaceFileIdentity(homeRoot);
@@ -320,7 +329,7 @@ function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: Da
 }
 
 export function heldHomeSqlite(home: string, storeName: string, baseline: SqliteBaseline, prepare?: (db: DatabaseSync) => void): DatabaseSync {
-  const homeRoot = homeKey(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const reused = stillHeldEntry(file, homeRoot, "rw");
   if (reused) {
     if (!reused.baselines.has(baseline)) {
@@ -341,7 +350,7 @@ export function heldHomeSqlite(home: string, storeName: string, baseline: Sqlite
  */
 export function readHomeSqliteSnapshot<T>(home: string, storeName: string, baseline: SqliteBaseline,
   read: (db: DatabaseSync, stamp: string) => T, { allowUnbound }: { allowUnbound: boolean }): T | undefined {
-  const homeRoot = homeKey(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const slots = held.get(file), entry = slots?.ro;
   if (slots && entry && sameFile(file, homeRoot, entry) && !entry.db.isTransaction) {
     const seen = versions(entry.db);
@@ -369,7 +378,7 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
   options: { prepare?: (db: DatabaseSync) => void; existingOnly: true; allowUnbound?: boolean }): T | undefined;
 export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline: SqliteBaseline, work: (db: DatabaseSync, stamp: string) => T,
   { prepare, existingOnly = false, allowUnbound = false }: { prepare?: (db: DatabaseSync) => void; existingOnly?: boolean; allowUnbound?: boolean }): T | undefined {
-  const homeRoot = homeKey(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const slots = held.get(file);
   if (existingOnly) {
     const stat = statSync(file, { throwIfNoEntry: false });
@@ -445,7 +454,7 @@ export function onHeldHomeSqliteReleased(listener: (covers: ReleasedHomes) => vo
 export function releaseHeldHomeSqlite(home: string): void {
   closeHomeLibraryPools(home);
   resetSecretStoreCache();
-  const roots = new Set([resolve(home), homeKey(home)]);
+  const roots = new Set([resolve(home), canonicalHomePath(home)]);
   const prefixes = [...roots].map(root => root + sep);
   const inside = (path: string) => roots.has(path) || prefixes.some(prefix => path.startsWith(prefix));
   for (const [file, slots] of held) {
@@ -455,7 +464,7 @@ export function releaseHeldHomeSqlite(home: string): void {
     closeHeld(slots.ro);
     closeHeld(slots.rw);
   }
-  const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(homeKey(directory));
+  const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(canonicalHomePath(directory));
   for (const listener of [...releaseListeners]) {
     try { listener(covers); } catch (error) {
       process.emitWarning(`a listener of releaseHeldHomeSqlite failed: ${error instanceof Error ? error.message : String(error)}`, { code: RELEASE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });

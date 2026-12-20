@@ -228,7 +228,7 @@ test("PG094-09: the Host serves Goals' declared routes by method and path; a bad
     const beforeBad = app.goalEvents.listEvents(BOARD, created.goal.goal_id, { limit: 100 });
     const badEncoding = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/%E0%A4%A/event-state`, { headers });
     assert.equal(badEncoding.status, 400);
-    assert.equal((await badEncoding.json() as { code?: string }).code, "host.request_path_invalid");
+    assert.equal((await badEncoding.json() as { code?: string }).code, "actions.input_invalid");
     assert.deepEqual(app.goalEvents.listEvents(BOARD, created.goal.goal_id, { limit: 100 }), beforeBad, "the handler did not run for the malformed path");
 
     // Expected change: the read is declared GET only, so a POST finds no route (it used to answer 400 for the body's fields).
@@ -237,20 +237,20 @@ test("PG094-09: the Host serves Goals' declared routes by method and path; a bad
     await posted.body?.cancel();
 
     // An undeclared shape with a bad encoding is not this plugin's route: it falls through to the Host's own answer, not a 400 here and
-    // never a 500 (the Runtime matcher's URIError is taken by the same declared-shape rule).
+    // never a 500 (the Runtime matcher answers bad encoding by the same declared-shape rule).
     const undeclared = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/not-declared/%E0%A4%A`, { headers });
     assert.notEqual(undeclared.status, 400, await undeclared.clone().text());
     assert.notEqual(undeclared.status, 500, await undeclared.clone().text());
-    assert.doesNotMatch(await undeclared.text(), /host\.request_path_invalid/);
+    assert.doesNotMatch(await undeclared.text(), /actions\.input_invalid/);
 
     // A path outside the plugin prefix is not Goals' to refuse.
     const elsewhere = await fetchProject(`${origin}/api/not-goals/%E0%A4%A`, { headers });
-    assert.doesNotMatch(await elsewhere.text(), /host\.request_path_invalid/);
+    assert.doesNotMatch(await elsewhere.text(), /actions\.input_invalid/);
 
     // A project that is not there is the project chain's own refusal, before any plugin-shape answer: not this 400.
     const unreachable = await fetch(`${origin}/projects/not-a-project/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/%E0%A4%A/event-state`, { headers });
     assert.notEqual(unreachable.status, 400);
-    assert.doesNotMatch(await unreachable.text(), /host\.request_path_invalid/);
+    assert.doesNotMatch(await unreachable.text(), /actions\.input_invalid/);
   } finally {
     store.close();
   }

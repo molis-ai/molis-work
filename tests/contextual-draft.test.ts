@@ -407,3 +407,32 @@ test("SLIM-20-L1 RAC-2169 an attach carries the whole selection to the destinati
     assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } });
   } finally { server.close(); }
 });
+
+test("PR-07 / P0-10: draftData redacts secrets before cutting neighbourhood bounds (C-02)", async () => {
+  const cases = [
+    { name: "url", secret: "https://alice:SuperSecretPass123456@example.com/private/path" },
+    { name: "jwt", secret: ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"].join(".") },
+    { name: "ghp", secret: ["ghp", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcd"].join("_") },
+    { name: "akia", secret: ["AKIA", "IOSFODNN7EXAMPLE"].join("") },
+  ];
+  for (const { name, secret } of cases) {
+    const { generate, calls } = fake(() => ({ title: "ok" }));
+    const before = `${"a".repeat(284)} ${secret} tail`;
+    const title = `${"b".repeat(187)} ${secret} tail`;
+    const heading = `${"c".repeat(107)} ${secret} tail`;
+    const draft = await draftIntake({
+      target: target(),
+      request_id: `r-p0-10-${name}`,
+      material: material({
+        text: "正文",
+        source: { kind: "pages_document", title, heading_path: [heading], before },
+      }),
+    }, ports(generate), live);
+    const data = parseFencedMaterials<{ source: { title: string; heading_path: string[]; before: string } }>(calls[0]!.prompt);
+    const prefix = secret.slice(0, 12);
+    assert.ok(!data.source.before.includes(prefix), `${name}: before leaked raw prefix`);
+    assert.ok(!data.source.title.includes(prefix), `${name}: title leaked raw prefix`);
+    assert.ok(!data.source.heading_path[0]!.includes(prefix), `${name}: heading_path leaked raw prefix`);
+    assert.ok(draft.notes.length > 0, `${name}: redaction notes should be recorded`);
+  }
+});

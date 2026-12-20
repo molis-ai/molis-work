@@ -14,7 +14,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService, type RestoredArtifactVersion } from "@molis-ai/molis-work-app-local-host";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -230,7 +230,7 @@ test("D0002-07 S-81 a restored version keeps its producer and its body never lan
   const inline = { ...base, version_uuid: json.version_uuid, content: { kind: "inline" as const, payload: { title: "笔记", for: "json" } } };
   const elsewhere = { ...base, content: { ...base.content, content_ref: libraryBodyUuid("another-project", base.version_uuid) } };
   for (const [what, row] of [["owner-kept", ownerKept], ["inline", inline], ["another project's body", elsewhere]] as const) {
-    assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [row]), { code: "actions.input_invalid", text_key: "workbench.work-assets.error.invalid" }, what);
+    assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [row as unknown as RestoredArtifactVersion]), { code: "actions.input_invalid", text_key: "workbench.work-assets.error.invalid" }, what);
   }
   assert.deepEqual(r.state(), before);
 });

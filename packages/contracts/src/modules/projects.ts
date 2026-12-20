@@ -11,10 +11,10 @@ import {
 
 export { directoryReadOnly, projectDirectoryErrors } from "./projects-errors.js";
 
-// Keep the Catalog's current transport classification; project absence is a 404.
+// A project, plugin or folder membership that is not there is a 404; other refusals are the caller's mistake (400).
 const projectErrors = defineErrorCodes("catalog", {
   invalid_name: "invalid",
-  plugin_not_found: "invalid",
+  plugin_not_found: "not_found",
   project_not_found: "not_found",
   project_storage_invalid: "invalid",
   /** `personal` is the reserved personal-space partition (S-personal-partition-reserved): no entry may create, take, rename, recycle or delete it. */
@@ -22,7 +22,7 @@ const projectErrors = defineErrorCodes("catalog", {
 });
 const workspaceErrors = defineErrorCodes("catalog.context", {
   user_confirmation_required: "invalid",
-  workspace_membership_not_found: "invalid",
+  workspace_membership_not_found: "not_found",
   workspace_required: "invalid",
 });
 

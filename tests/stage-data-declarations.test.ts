@@ -322,7 +322,7 @@ test("RAC-2508 finite automatic surfaces use only descriptors, skip already draw
   const contribution = { descriptor: { contribution_id: "surface-owner", kind: "embedded" as const, label: "Surface owner", slots: [], surfaces: [
     ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
     { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, get render(): never { assert.fail("a surface must not be drawn on the host"); } } as const;
+  ] }, get render(): never { return assert.fail("a surface must not be drawn on the host"); } } as const;
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
   const result = renderStagePage(selected, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench" });
   assert.deepEqual(result.surfaces.map(row => row.surface), ["workbench", "source-workbench"]);

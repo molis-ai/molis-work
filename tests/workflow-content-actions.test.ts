@@ -52,7 +52,7 @@ async function fixture(run: (f: {
         list: (request, context) => workflowStartPage(db.prepare("SELECT id, title FROM drafts WHERE project = ? ORDER BY id").all(context.project_id).map(row => ({ item_id: String(row.id), title: String(row.title), caption: "草稿", at: null })), request, 2, context),
         read: ({ item_id }, context) => {
           const item = db.prepare("SELECT title, body FROM drafts WHERE id = ? AND project = ?").get(item_id, context.project_id);
-          if (!item) throw new ActionError("actions.missing", "草稿不存在");
+          if (!item) throw new ActionError("actions.missing", "草稿不存在", { text_key: "" });
           return { ...item } as unknown as WorkflowPayload;
         },
         create: ({ title }, context) => create(title, "", context.project_id),
@@ -263,7 +263,7 @@ test("W5-01-WORKFLOWS-08 a model answer is recorded only while its original call
   const value = { title: "# 标题：" + "😀".repeat(20_000), body: "模型整理的正文" };
   const options: WorkflowsPortOptions = { textModel: { available: true }, complete: async () => {
     answers++;
-    return { text: "原始响应", value, validateResult() { if (!current.value) throw new ActionError("actions.cancelled", "原调用已经结束"); } };
+    return { text: "原始响应", value, validateResult() { if (!current.value) throw new ActionError("actions.cancelled", "原调用已经结束", { text_key: "" }); } };
   } };
   await fixture(async ({ actions, store, db }) => {
     const flow = (await actions.invoke(w.create, { title: "模型交接", chain: { stations: [{ plugin: "unknown-drafts" }, { plugin: "unknown-drafts" }],

@@ -106,7 +106,7 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
   const context: PluginStartContext = {
     plugin_id: CODING_PLUGIN_ID,
     provider_id: "coding-provider",
-    deployment: "project",
+    deployment: "local",
     install_id: "coding-test-install",
     installation_generation: "1",
     project_id: "proj-1",
@@ -233,8 +233,8 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
   const c3 = filesRoute.handle({
     method: "GET", pathname: `/sessions/${sessionId}/files`, params: { sessionId }, query: { workspace_id: "ws-1" }, body: {}, actor_id: "user-1",
     execution: {
-      beforeEffect: async () => { if (!caller3Allowed) throw new ActionError("actions.forbidden", "revoked"); },
-      assert_authority_current: () => { if (!caller3Allowed) throw new ActionError("actions.forbidden", "revoked"); },
+      beforeEffect: async () => { if (!caller3Allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
+      assert_authority_current: () => { if (!caller3Allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
     },
   } as never);
   // Wait for c2 and c3 to finish their pre-coalescer projectFolders read and join the in-flight scan.
@@ -259,7 +259,7 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
       beforeEffect: async () => {
         beforeWriteCalls += 1;
         // Call 1: route-entry POST/PUT guard, Call 2: inside setGoal transaction; Call 3: post-setGoal before storage.delete.
-        if (beforeWriteCalls >= 3) throw new ActionError("actions.forbidden", "revoked after setGoal");
+        if (beforeWriteCalls >= 3) throw new ActionError("actions.forbidden", "revoked after setGoal", { text_key: "" });
       },
       assert_authority_current: () => {},
     },
@@ -284,7 +284,7 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
       beforeEffect: async () => {
         delegateBeforeCalls += 1;
         // Let runtimeSession(target) finish (2nd create-session), then revoke right before sendPeopleMessage.
-        if (createSessionCalls >= 2) throw new ActionError("actions.forbidden", "revoked before dispatch");
+        if (createSessionCalls >= 2) throw new ActionError("actions.forbidden", "revoked before dispatch", { text_key: "" });
       },
       assert_authority_current: () => {},
     },
@@ -669,11 +669,11 @@ test("Workflows P0-10: undoStep coalescer survives leader abort when a surviving
     steps: [
       instance.steps[0]!,
       {
-        station_index: 1,
-        plugin: "pages",
+        ...instance.steps[1]!,
+        status: "done",
         item: { plugin: "pages", item_id: "doc-1", title: "T" },
         undo: { reference: undoRef, input: { id: 1 } },
-        entered_at: "2026-12-13T00:00:01.000Z",
+        arrived_at: "2026-12-13T00:00:01.000Z",
       },
     ],
   });
@@ -797,8 +797,8 @@ test("Workflows P1-03: undoStep activeUndoCaller fails over to surviving peer on
     audience: "user" as const,
     principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: ["workflows:read", "workflows:write"],
-    beforeEffect: async () => { if (!isAllowed()) throw new ActionError("actions.forbidden", "revoked"); },
-    assert_authority_current: () => { if (!isAllowed()) throw new ActionError("actions.forbidden", "revoked"); },
+    beforeEffect: async () => { if (!isAllowed()) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
+    assert_authority_current: () => { if (!isAllowed()) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
   });
 
   // Case 1: leader loses authority (non-abort) while peer remains authorized -> peer completes and writes undone_at.
@@ -850,7 +850,7 @@ test("Coding P0-10: coding.state keeps single-flight serialization when queued '
   const context: PluginStartContext = {
     plugin_id: CODING_PLUGIN_ID,
     provider_id: "coding-provider",
-    deployment: "project",
+    deployment: "local",
     install_id: "coding-state-install",
     installation_generation: "1",
     project_id: "proj-state",

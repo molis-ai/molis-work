@@ -253,6 +253,7 @@ export type FrameDown =
   | { type: "embedded"; id: number; error?: string }
   | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
+  | { type: "page-column"; insets: string }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }

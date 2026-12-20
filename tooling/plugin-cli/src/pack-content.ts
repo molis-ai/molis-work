@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { pluginErrors, type PluginPackagePayload, type PluginManifest, type PluginLocalesDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
@@ -64,7 +64,24 @@ export async function contentDraftFromFolder(directory: string, options: PackCon
   return (await prepareContentDraft(directory, options, 'pack')).draft;
 }
 
+/** Verifies `<projectDirectory>/<name>` is a real directory inside `realpath(projectDirectory)` and refuses symlinks. */
+export async function assertSkillsDirectory(projectDirectory: string, name = 'skills'): Promise<string> {
+  const projectRoot = await realpath(projectDirectory);
+  const candidate = join(projectRoot, name);
+  const stat = await lstat(candidate);
+  if (stat.isSymbolicLink()) throw symlink(name);
+  if (!stat.isDirectory()) throw pluginErrors.package_invalid('Skill pack entry is not a directory', { key: 'workbench.plugin-cli.error.regular-file', args: { file: name } });
+  const target = relative(projectRoot, await realpath(candidate));
+  if (isAbsolute(target) || target === '..' || target.startsWith(`..${sep}`)) {
+    throw pluginErrors.package_invalid('Skill pack directory resolves outside the project', { key: 'workbench.plugin-cli.error.outside-project', args: { file: name } });
+  }
+  return candidate;
+}
+
 export async function prepareContentDraft(directory: string, options: PackContentOptions, mode: 'pack' | 'install') {
+  const entryStat = await lstat(directory);
+  if (entryStat.isSymbolicLink()) throw symlink(directory);
+  if (!entryStat.isDirectory()) throw pluginErrors.package_invalid('Skill pack entry is not a directory', { key: 'workbench.plugin-cli.error.regular-file', args: { file: directory } });
   const root = await realpath(directory), budget = { files: 0, bytes: 0 }, skills = [];
   for (const name of (await readdir(root)).sort()) {
     const path = join(root, name), stat = await lstat(path);

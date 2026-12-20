@@ -886,6 +886,29 @@ test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list or in 
   assert.ok((env.PATH ?? "").split(":").includes("./node_modules/.bin"), "the login PATH is the person's, as they set it");
 });
 
+test("P1-05 C-06 win32 PTY PATH splits/joins with semicolon, omits Unix paths, and merges Path/PATH case-insensitively", () => {
+  const env = buildPtyEnvironment(
+    {},
+    { Path: "C:\\Windows\\System32;C:\\Tools", PATH: "c:\\tools;C:\\Extra" },
+    { platform: "win32" },
+  );
+  assert.equal(env.Path, undefined, "Path and PATH merge into a single canonical PATH key");
+  const entries = (env.PATH ?? "").split(";");
+  assert.ok(entries.includes("C:\\Windows\\System32"), "drive-letter colon is preserved on win32");
+  assert.ok(entries.includes("C:\\Tools"));
+  assert.ok(entries.includes("C:\\Extra"));
+  assert.equal(entries.filter(item => item.toLowerCase() === "c:\\tools").length, 1, "duplicate directories deduplicate case-insensitively on win32");
+  assert.ok(!entries.some(item => item.startsWith("/usr/") || item.startsWith("/bin") || item.startsWith("/opt/homebrew")), "Unix paths are omitted on win32");
+
+  const overlaid = buildPtyEnvironment(
+    { Path: "C:\\Bin;.;relative;C:\\More" },
+    { PATH: "C:\\Windows\\System32" },
+    { platform: "win32" },
+  );
+  assert.equal(overlaid.Path, undefined);
+  assert.equal(overlaid.PATH, "C:\\Bin;C:\\More", "overlay keeps only absolute win32 entries (C-06)");
+});
+
 test("RAC-2569 S-103 a terminal's record is its installation's, project's and person's: nobody else lists or closes it; one in the owner files is the project's too", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchowners"), other = launchProbe("launchownersother"), files = launchProbe("launchownersfiles", { ownerFiles: true });
   const f = await open(t, [probe, other, files]), project = await f.project("记录归属");
@@ -1096,7 +1119,7 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
     if (held) { held.entered.resolve(); await held.release.promise; if (held.error) throw held.error; }
     return f.withCatalog(options, read);
   });
-  const sentinel = new ActionError("actions.conflict", "controlled catalog refusal", { kind: "conflict" });
+  const sentinel = new ActionError("actions.conflict", "controlled catalog refusal", { text_key: "", kind: "conflict" });
   let observed: unknown;
   const rejected = await run(f, probe, "project", "query", async own => {
     fault = sentinel;

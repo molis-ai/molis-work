@@ -17,10 +17,10 @@ const refsOf = (value: readonly string[], what: string): string[] => {
  * partition and installation the Host started the instance for, plus the key the plugin names; the plugin never names the partition or
  * the installation, so it reaches only its own holds.
  *
- * A hold may come from any of the instance's own work (an action, a kept job). Giving holds back deletes bodies, so a release or a reclaim
- * runs only inside the plugin's own running action that declares `evidence:collect`, never read-only, never another instance's, and the
- * instance must hold the permission on every call. Collection itself is the ledger's decision: a body any partition or installation still
- * holds is kept.
+ * A hold may come from an action, a scene callback, a kept job, or outside an action scope (such as `start` or a timer) while the
+ * instance is active and holds `evidence:collect`. Giving holds back deletes bodies, so a release or a reclaim runs only inside the
+ * plugin's own running action that declares `evidence:collect`, never read-only, never another instance's, and the instance must hold
+ * the permission on every call. Collection itself is the ledger's decision: a body any partition or installation still holds is kept.
  *
  * Every write to the ledger waits for the calling action's `beforeEffect` right before it, so a call cancelled, revoked or stopped while it
  * worked records nothing; a scene callback writes only after its own `beforeEffect` returned, and a kept job on its captured authority.

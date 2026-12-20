@@ -18,6 +18,8 @@ import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-h
 import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
 import { hostOwnClient } from "./fixtures/principals.js";
+/** The kind each Runtime refusal carries (P1-20): a denied grant is forbidden, a definition clash a conflict, the rest invalid. */
+const runtimeRefusalKind = (code: string) => code === "plugin.grant_denied" ? "forbidden" : code === "plugin.definition_conflict" ? "conflict" : "invalid";
 
 function localSourceFixture(): PluginDefinition {
   const manifest = parsePluginManifest(declarationManifest({
@@ -100,7 +102,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       const count = Number(services.storage!.get("visits") ?? "0") + 1;
       const descriptor = { contribution_id: "example.notes", kind: "primary-page" as const,
         label: "Notes", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] };
-      const page = { descriptor, get render(): never { assert.fail("the host must not access a plugin renderer"); } };
+      const page = { descriptor, get render(): never { return assert.fail("the host must not access a plugin renderer"); } };
       services.ui.register(page);
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
@@ -141,7 +143,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(old.artifacts!.read({ version_uuid: firstVersion! }), undefined, "nor after the recovery started another activation");
 
     failStop = true;
-    await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     assert.equal(runtime.get(installId).state, "crashed");
     assert.equal(runtime.contribution(installId), null);
     assert.deepEqual(ui.list(), []);
@@ -157,7 +159,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     failStart = true;
     failStop = false;
     runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(permission => permission.permission) });
-    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     assert.deepEqual(ui.list(), []);
     assert.deepEqual(pluginActions(store, DEMO_PROJECT_ID).registry.registry.descriptors(), [], "failed startup must release SDK actions");
     assert.equal(runtime.get(installId).state, "crashed");
@@ -234,7 +236,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.state_invalid", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
     await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), { code: "plugin.quarantined", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
-    assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     failStart = false;
     await runtime.recover(installed.install_id, { release_quarantine: true });
     assert.equal(runtime.get(installed.install_id).state, "running");
@@ -278,7 +280,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
   const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
   const reference = { capability_id: ownerAction.capability_id, provider_id: installed.plugin_id };
-  const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
+  const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current", { text_key: "" }); } };
   try {
     await runtime.start(installed.install_id);
     const publicRows = await actions.client.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
@@ -291,7 +293,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     const stopGate = Promise.withResolvers<void>(); release = stopGate.promise; entered = Promise.withResolvers<void>();
     const old = executor.invokeOwnedAction(expected, reference, {}, control); await entered.promise;
     await runtime.stop(installed.install_id); await runtime.start(installed.install_id); stopGate.resolve();
-    await assert.rejects(old, error => error instanceof ActionError);
+    await assert.rejects(old, { code: "actions.plugin_unavailable" });
     assert.equal(writes, 1, "new activation cannot revive an old pending invocation");
     await assert.rejects(executor.invokeOwnedAction({ ...expected, installation_generation: "different-installation" }, reference, {}, control), { code: "actions.provider_stopped" });
     await assert.rejects(executor.invokeOwnedAction({ ...expected, plugin_id: "another-owner" }, reference, {}, control), { code: "actions.provider_stopped" });

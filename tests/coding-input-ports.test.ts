@@ -78,7 +78,7 @@ test("W5-01-CODING-24 Coding reads the model list and each model's availability 
   const installed = s.platform.runtime.list().find(record => record.plugin_id === CODING_PLUGIN_ID) ?? assert.fail("Coding is installed");
   assert.equal(installed.grants.includes("model:read"), true);
   // The preinstalled package holds every permission its Manifest declares (install means grant), model:invoke too, which Coding declares for the platform's
-  // draft action alone (CODING-23); what keeps complete() out of its reach is the action gate below, not the missing grant.
+  // draft action alone (W5-01-CODING-23); what keeps complete() out of its reach is the action gate below, not the missing grant.
   assert.equal(installed.grants.includes("model:invoke"), true, "the Host build holds its declared optional model:invoke");
   const client = model ?? assert.fail("Coding was given services.model");
   assert.deepEqual(client.choices().map(({ provider_id, model_id }) => ({ provider_id, model_id })), [{ provider_id: "fixture", model_id: "fixture" }]);
@@ -144,7 +144,7 @@ test("W5-01-CODING-27 a Goal the directory does not list (archived or discarded)
     handlers: [{ ...relaxed, handle: (_caller, input) => {
       const { goal_id } = input as { goal_id: string };
       reads.push(goal_id);
-      if (goal_id !== "archived") throw new ActionError("goals.not_found", "没有这个目标");
+      if (goal_id !== "archived") throw new ActionError("goals.not_found", "没有这个目标", { text_key: "" });
       return { goal: { goal_id, title: "已归档的目标" } };
     } }] });
   await s.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "old", title: "旧会话", runtime_id: "prologue", goal_id: "archived", at });

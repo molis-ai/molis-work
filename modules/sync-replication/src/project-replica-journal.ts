@@ -60,7 +60,8 @@ export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: stri
       if(!types.length)return;
       const name = kind+'_journal_sync';
 
-      const filter = types.map(pattern => `NEW.type LIKE '${pattern.replaceAll("'", "''")}'`).join(' OR ');
+      for (const pattern of types) if (!VALID_JOURNAL_PATTERN.test(pattern)) invalid();
+      const filter = types.map(pattern => `NEW.type LIKE '${pattern}'`).join(' OR ');
       installReplicaTrigger(db, name, `CREATE TRIGGER ${name} AFTER INSERT ON events WHEN NEW.type<>'board.created' AND (${filter}) BEGIN ${mark(`json_array(NEW.project_id,'${kind}',NEW.project_id)`)} END`);
     },
     apply(value: unknown) {
@@ -98,7 +99,11 @@ function parseList(value: unknown, columns: readonly string[], projectId: string
     return row as ProjectReplicaRow;
   });
 }
-function like(value: string, pattern: string): boolean { return new RegExp('^' + pattern.replaceAll('.', '\\.').replaceAll('%', '.*') + '$').test(value); }
+const VALID_JOURNAL_PATTERN = /^(?:[0-9a-f-]+:)?[a-z][a-z0-9_.]*%?$/u;
+function like(value: string, pattern: string): boolean {
+  if (!VALID_JOURNAL_PATTERN.test(pattern)) return false;
+  return pattern.endsWith('%') ? value.startsWith(pattern.slice(0, -1)) : value === pattern;
+}
 function invalid(): never { throw replicaError('replica_journal_invalid'); }
 function portableJournalRow(row:Record<string,unknown>):ProjectReplicaRow {
  if(Object.values(row).some(value=>value!==null&&typeof value!=='string'&&typeof value!=='number'))invalid();

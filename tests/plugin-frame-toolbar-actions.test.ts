@@ -7,7 +7,6 @@ import { childReviews } from "../apps/workbench/src/browser/plugin-frame/review-
 import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/materials-picker.js";
 import type { FrameDown, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
-const PLUGIN_UUID = "9a4b7c1d-2e3f-4a5b-8c6d-1e2f3a4b5c6d";
 const CLEAN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M3 12 L21 12" stroke="#1a2b3c" stroke-width="2" fill="none"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>`;
 
 class FakeEventTarget {
@@ -172,7 +171,6 @@ test("S11 plugin-frame bridge: pageToolbarActions renders header buttons with <i
       port: fakePort,
       scope: parentScope,
       pack: {
-        plugin_id: PLUGIN_UUID,
         toolbarActions: [
           { id: "toggle-grid", label_text: "Toggle Grid", icon_svg_data_uri: gridUri, event: "sheet:toggle-grid" },
           { id: "run-export", label_text: "Export", icon: "download", action_id: "sheet.export" },

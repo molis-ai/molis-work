@@ -4,8 +4,9 @@
  */
 export const WORK_BRIEF_STYLES = `
 [data-work-brief=workbench] [hidden]{display:none!important}
-.wb{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px 72px;background:var(--paper);color:var(--ink)}
+.wb{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 72px;padding-inline:var(--mw-page-insets,20px);background:var(--paper);color:var(--ink)}
 .wb-frame{min-width:0;max-width:960px;margin-inline:auto}
+.wb .wb-frame :is(.mw-frame__header,.mw-frame__panel){padding-inline:0}
 .wb-frame .mw-frame__panel{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:28px}
 .wb-frame .mw-items{width:100%;grid-template-columns:minmax(0,1fr);align-content:start}
 .wb-frame .mw-empty{justify-items:center;text-align:center}
@@ -66,7 +67,7 @@ export const WORK_BRIEF_STYLES = `
 
 /* The pane's own width (the frame's body is the plugin-stage container), not the window's. */
 @container plugin-stage (max-width:640px){
-.wb{padding:12px 12px 72px}
+.wb{padding-block:12px 72px;padding-inline:var(--mw-page-insets,12px)}
 .wb-conflict__pair{grid-template-columns:1fr}
 .wb-head-actions{justify-content:flex-start}
 .wb-frame .mw-frame__header{flex-wrap:wrap}

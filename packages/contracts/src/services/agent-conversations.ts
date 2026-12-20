@@ -1,7 +1,7 @@
 import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentConversationBoardView } from "./agent-host-conversation-board.js";
-import type { AgentRunRef, AgentSessionRef } from "./agent-host.js";
+import type { AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
 
 /**
  * What a conversation keeps besides its rounds, the same for every Agent: the goal it works towards, whether it asks before each next
@@ -57,7 +57,7 @@ export interface AgentConversationCapability {
    * The same conversation goes on in a fresh session: its board, open goal, step pause and waiting inputs move there, and the session it
    * leaves is archived. Asked again, it answers the same session.
    */
-  continue(session: AgentSessionRef): Promise<AgentSessionRef>;
+  continue(session: AgentSessionRef, writes?: readonly AgentHandoffWrite[]): Promise<AgentSessionRef>;
   /**
    * A new conversation branches off this one, seeing its finished rounds up to `run_id` (all of them without it). It starts with a board,
    * goal and step pause of its own; this one goes on unchanged.

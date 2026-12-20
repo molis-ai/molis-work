@@ -90,6 +90,16 @@ export function carrierIssues(name, rootRead = read) {
     .map(([file, field]) => `${file} ${field} differs from the developer profile (checking ${name})`);
 }
 
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+const hasStandaloneMatch = (lineText, value) => {
+  const escaped = escapeRegExp(value);
+  // Secret prefixes ending in `_` match prefixed names; full identifiers require both word boundaries so test-kit packages do not match.
+  const pattern = value.endsWith("_")
+    ? `(?<![A-Za-z0-9_-])${escaped}`
+    : `(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`;
+  return new RegExp(pattern, "u").test(lineText);
+};
+
 export function misplacedValues(repository = root) {
   const configuration = JSON.parse(readFileSync(new URL(configurationFile, repository), "utf8"));
   const { application, connectorApplications, macOS } = configuration;
@@ -104,18 +114,37 @@ export function misplacedValues(repository = root) {
     ]),
   ].filter(Boolean));
   const references = Object.values(macOS.secretRefs);
+  const quotedTargets = [
+    `"${application.identifier}"`, `'${application.identifier}'`,
+    ...references.flatMap(value => [`secrets.${value}`, `secrets['${value}']`]),
+  ];
+  const boundaryTargets = [...values];
   const search = spawnSync("git", [
-    "grep", "-n", "-F", "--untracked", ...[...values].flatMap(value => ["-e", value]),
-    "-e", `"${application.identifier}"`, "-e", `'${application.identifier}'`,
-    ...references.flatMap(value => ["-e", `secrets.${value}`, "-e", `secrets['${value}']`]),
+    "grep", "-n", "-F", "--untracked", ...boundaryTargets.flatMap(value => ["-e", value]),
+    ...quotedTargets.flatMap(value => ["-e", value]),
     "--", "apps/local-host", "apps/desktop", "scripts", "tooling", macOSWorkflow,
     ":(exclude)scripts/account-environments.mjs", `:(exclude)${configurationFile}`, `:(exclude)${tauriFile}`, `:(exclude)${tauriMacOSFile}`,
+    // Synthetic load-test harness uses local loopback auth origin directly.
+    ":(exclude)scripts/bench-personal-sync/**",
     ":(exclude)**/*.md", ":(exclude)**/*.test.*", ":(exclude)**/test/**", ":(exclude)**/test.mjs",
   ], { cwd: fileURLToPath(repository), encoding: "utf8" });
   if (search.status !== 0 && search.status !== 1) throw new Error("Unable to check release configuration literals");
-  return search.stdout.trim().split("\n").filter(Boolean).map(line => {
-    const match = /^([^:]+:\d+):/u.exec(line);
-    return `${match?.[1] ?? "Unknown source"} contains a release configuration value`;
+  return search.stdout.trim().split("\n").filter(Boolean).flatMap(line => {
+    const match = /^([^:]+:\d+):(.*)$/u.exec(line);
+    if (!match) return ["Unknown source contains a release configuration value"];
+    const [, location, text] = match;
+    const file = location.slice(0, location.lastIndexOf(":"));
+    // C-07 self-protection check in computer helper intentionally verifies our own macOS bundle identifier.
+    if (file === "apps/local-host/native/computer/Sources/Input.swift"
+      && text.includes(`"${application.identifier}"`)
+      && text.includes(`"${application.identifier}."`)) {
+      return [];
+    }
+    const matchedQuoted = quotedTargets.some(target => text.includes(target));
+    const matchedValue = boundaryTargets.some(value => value.includes("/") || value.includes(":") || value.includes(".")
+      ? text.includes(value) && (value !== application.identifier || matchedQuoted)
+      : hasStandaloneMatch(text, value));
+    return matchedQuoted || matchedValue ? [`${location} contains a release configuration value`] : [];
   });
 }
 
@@ -126,10 +155,14 @@ function run(args) {
   }
   const profile = releaseProfile(name);
   switch (command) {
-    case "--check":
-      for (const field of missingProfileValues(name, profile)) process.stdout.write(`${name}: missing ${field}\n`);
-      for (const issue of [...carrierIssues(name), ...misplacedValues()]) process.stdout.write(`${issue}\n`);
+    case "--check": {
+      const missing = missingProfileValues(name, profile);
+      const issues = [...carrierIssues(name), ...misplacedValues()];
+      for (const field of missing) process.stdout.write(`${name}: missing ${field}\n`);
+      for (const issue of issues) process.stdout.write(`${issue}\n`);
+      if (missing.length || issues.length) process.exitCode = 1;
       return;
+    }
     case "--tauri": process.stdout.write(JSON.stringify(tauriSettings(profile))); return;
     case "--node": process.stdout.write(nodeVersion()); return;
     case "--app-name": process.stdout.write(tauriSettings(profile).productName); return;

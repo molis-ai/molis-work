@@ -24,7 +24,7 @@ test("recall, formation and tidy use submitted answers and keep invalid replies 
   const endpoint = await loopbackModel(t, () => response(), "/v1");
   const generate = hostTextGeneration({ homeDirectory: env.home, resolveInference: async () => env.adapter().inference,
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: endpoint, MOLIS_WORK_TEXT_MODEL: "fixture" } })!;
-  let result: Awaited<ReturnType<HostTextGeneration>>;
+  let result!: Awaited<ReturnType<HostTextGeneration>>;
   const track: HostTextGeneration = async (prompt, options) => result = await generate(prompt, options);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "ui", person: true, purpose: "management" } as const;
   const quote = "以后周报都先列风险。";

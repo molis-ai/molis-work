@@ -167,7 +167,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   let holdRound3: Promise<void> | null = null;
   let releaseRound3 = () => {};
   const agentTurnBodies: string[] = [];
-  const received: { phase: number; raw: string; purpose: "unclassified" | "turn" | "organize" | "review" | "other" }[] = [];
+  const received: { phase: number; raw: string; purpose: "unclassified" | "turn" | "organize" | "review" | "title" | "other" }[] = [];
   const withCatalog = home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog;
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];

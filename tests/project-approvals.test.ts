@@ -70,7 +70,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   const sender = projectApprovalReplica(from, "p1", "same-space", () => undefined);
   let revoke = false;
   const receiver = projectApprovalReplica(to, "p1", "same-space", () => {
-    if (revoke) throw new ActionError("actions.forbidden", "sync selection revoked");
+    if (revoke) throw new ActionError("actions.forbidden", "sync selection revoked", { text_key: "" });
   });
   const source = projectReviewDecisions(from, "p1"), copy = projectReviewDecisions(to, "p1");
   const originalRecord = from.transaction(() => source.commit(request, person, frozen, coverage, at, current.assertCurrent).record).immediate();
@@ -87,10 +87,12 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), true);
   await rules.change({ kind: "withdraw", id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
   const second = sender.next()!;
+  const cursor = receiver.cursor();
   revoke = true;
+  assert.throws(() => receiver.cursor(), { code: "actions.forbidden" });
   assert.throws(() => receiver.receive({ ...second, revision: 2 }), { code: "actions.forbidden" });
-  assert.equal(receiver.cursor(), 1);
   revoke = false;
+  assert.equal(receiver.cursor(), cursor);
   receiver.receive({ ...second, revision: 2 });
   assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), false);
   assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.change_reason, "ended");
@@ -116,7 +118,7 @@ test("APR-18/19: a decision joins the business write, rolls back on a late refus
   assert.throws(() => db.transaction(() => {
     p1.commit(request, person, frozen, coverage, at, current.assertCurrent);
     db.prepare("INSERT INTO fixture_notes VALUES (?, ?)").run("n1", frozen.title);
-    throw new ActionError("actions.expired", "entry revoked before commit");
+    throw new ActionError("actions.expired", "entry revoked before commit", { text_key: "" });
   }).immediate(), { code: "actions.expired" });
   assert.deepEqual(note(), []);
   assert.deepEqual(count(), { n: 0 });
@@ -203,7 +205,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
     definitions: [reader.definition, declared.definition], handlers: [reader.handler, declared.handler] });
   const input = { title: "reviewed version" };
   const proof = { actor_id: caller.actor_id, project_id: "p1", entry: person.source.entry, action, input,
-    assertCurrent() { if (!active) throw new ActionError("actions.expired", "expired original request"); } };
+    assertCurrent() { if (!active) throw new ActionError("actions.expired", "expired original request", { text_key: "" }); } };
   await assert.rejects(service.invoke({ ...caller, user_action: { ...person.source.entry } }, action, input), { code: "actions.forbidden" });
   await assert.rejects(service.invoke({ ...caller, audience: "agent", principal: { kind: "assistant" } }, action, input), { code: "actions.forbidden" });
   await assert.rejects(withTrustedDecision(proof, () => service.invoke(caller, action, { title: "different input" })), { code: "actions.forbidden" });
@@ -941,7 +943,7 @@ test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复�
   assert.deepEqual(service.check(ask(p1, heir, predCap, "read")), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.predecessor_not_held" }, "plugin:read-predecessor:* never copied and never falls through to scope_default (C-10)");
   assert.equal(service.check(ask(p1, heir, deniedCap, "external_send")).verdict, "deny", "source explicit deny still carried over");
   assert.equal(service.check(ask(p1, heir, declaredCap, "external_send")).verdict, "deny", "existing target deny is never lifted by copied allow");
-  const heirRows = (await service.listGrants(me(), { scopeKey: permissionScopeKey(p1), subjectKey: toKey }, { page_size: 20 })).items
+  const heirRows = (await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(p1), subjectKey: toKey }, { page_size: 20 })).items
     .map(row => `${row.capability}:${row.effect}`);
   assert.equal(heirRows.includes(`${declaredCap}:allow`), false, "no stray allow row stored alongside existing target deny (C-09)");
 });
@@ -1377,7 +1379,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
     // C-05: no AI, plugin or MCP caller records an allow; the permission service refuses before writing.
     for (const principal of [{ kind: "assistant" }, { kind: "plugin", plugin_uuid: shelf }, { kind: "mcp_client", client_id: "outside" }] as const) {
       await assert.rejects(service.recordActionGrant({ principal, project_id: null }, { scope: homeScope, subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17", capability: capability.service("materials:fetch"), source: "install_consent" }),
-        (error: ActionError) => error instanceof ActionError, `${principal.kind} cannot record`);
+        (error: ActionError) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "permissions.forbidden" || error.code.endsWith("forbidden") || error.code.endsWith("denied")), `${principal.kind} cannot record`);
     }
     assert.deepEqual((await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17" }, { page_size: 10 })).items, [], "nothing was written");
 
@@ -1389,7 +1391,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
     // C-09: the person turns the local-page fetch off. Using it is refused and nothing more is fetched.
     await service.patchToggle(person, { scope: homeScope, subjectKey, capability: capability.service("materials:fetch_local"), enabled: false });
     assert.equal((await held()).find(row => row.capability === capability.service("materials:fetch_local"))?.effect, "deny");
-    await assert.rejects(capture(), (error: ActionError) => error instanceof ActionError, "turned off: refused");
+    await assert.rejects(capture(), (error: ActionError) => error instanceof ActionError && (error.code === "actions.plugin_permission" || error.code === "actions.forbidden" || error.code === "plugin.grant_denied"), "turned off: refused");
     assert.equal(fetched, before, "refused before anything is fetched");
     // A Home that starts again does not record it back on: only items with no record are written.
     await host.close();

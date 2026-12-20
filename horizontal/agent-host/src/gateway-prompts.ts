@@ -150,7 +150,7 @@ export const GATEWAY_GUIDES = {
     replaces: internalPrompt("system:agent-host", "tool.remember.replaces",
       "Existing memory id to supersede, from list-memories or memory Context (Context scope user maps to personal)."),
     expires: internalPrompt("system:agent-host", "tool.remember.expires",
-      "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = Sunday 23:59:59, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term."),
+      "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = the last day of the week at 23:59:59 according to the locale's week start, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term."),
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",

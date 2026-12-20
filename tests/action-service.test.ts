@@ -457,7 +457,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
         const write = options?.expected_revision === null
           ? db.prepare("INSERT INTO config VALUES ('real-slot', ?, ?) ON CONFLICT(id) DO NOTHING").run(revision, JSON.stringify(value))
           : db.prepare("UPDATE config SET revision = ?, binding = ? WHERE id = 'real-slot' AND revision = ?").run(revision, JSON.stringify(value), options?.expected_revision ?? current()?.revision ?? "");
-        if (write.changes !== 1) throw new ActionError("fixture.conflict", "原配置已变化");
+        if (write.changes !== 1) throw new ActionError("fixture.conflict", "原配置已变化", { text_key: "" });
       }, consume: (_caller, _input, result) => result,
     }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
@@ -506,7 +506,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     } }), { code: "actions.provider_changed" });
     assert.equal(current()?.revision, "concurrent-edit", "same identity reloaded during authorization cannot change the original config");
     await assert.rejects(service.bind(context, { ...current()!, enabled: false }, { provider_id: target.provider_id, expected_revision: "concurrent-edit",
-      before_write: () => { throw new ActionError("actions.forbidden", "management grant revoked"); } }), { code: "actions.forbidden" });
+      before_write: () => { throw new ActionError("actions.forbidden", "management grant revoked", { text_key: "" }); } }), { code: "actions.forbidden" });
     assert.equal(current()?.enabled, true, "disable also rechecks its originating management grant");
     await service.bind(context, { ...current()!, enabled: false }, { provider_id: target.provider_id, expected_revision: "concurrent-edit" });
     assert.equal(current()?.enabled, false);
@@ -709,7 +709,7 @@ test("F-cf-01 query delivery tail rechecks validate_authority and blocks result 
     ...context,
     validate_authority: () => {
       authorityChecks += 1;
-      if (!allowed) throw new ActionError("actions.forbidden", "revoked mid-flight");
+      if (!allowed) throw new ActionError("actions.forbidden", "revoked mid-flight", { text_key: "" });
     },
   }, secretQuery, {});
   await started.promise;
@@ -792,9 +792,9 @@ test("kernel fix C2 a call refused by its authority check reports the input with
   const told: unknown[] = [];
   const service = new ActionService(undefined, { observed: (_call, _action, observation) => { told.push(observation.input); } });
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
-  const refusing: ActionCallContext = { ...context, validate_authority: async () => { throw new ActionError("actions.forbidden", "授权已撤销"); } };
+  const refusing: ActionCallContext = { ...context, validate_authority: async () => { throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); } };
   await assert.rejects(service.invoke(refusing, judgment, { text: "broken", secret: "never recorded" }), { code: "actions.forbidden" });
-  assert.throws(() => service.invokeSync({ ...context, validate_authority: () => { throw new ActionError("actions.forbidden", "授权已撤销"); } },
+  assert.throws(() => service.invokeSync({ ...context, validate_authority: () => { throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); } },
     judgment, { text: "broken", secret: "never recorded" }), { code: "actions.forbidden" });
   assert.deepEqual(told, [{ text: "broken" }, { text: "broken" }]);
 });
@@ -807,7 +807,7 @@ test("kernel fix C3 a judgment that fails in a scene with no failure consumer is
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => {
     // The judgment's failure also changes the binding; with nothing to consume the failure, no recheck runs to report that instead.
     bindings.set(binding.binding_id, { ...stored, enabled: false });
-    throw new ActionError("fixture.judgment_failed", "判断失败");
+    throw new ActionError("fixture.judgment_failed", "判断失败", { text_key: "" });
   } }], scenes: [scene], scene_handlers: [consumer(bindings, () => { consumed = true; })] });
   await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "broken" }), { code: "fixture.judgment_failed" });
   assert.equal(consumed, false);
@@ -851,7 +851,7 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   service.registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions, handlers: definitions.map(definition => ({ ...definition,
     handle: (_context: unknown, input: unknown) => {
       const given = input as Record<string, unknown>, version = given.expected_version ?? given.expected_revision;
-      if (version !== undefined && version !== current) throw new ActionError("fixture.conflict", "已在别处修改，请重新读取");
+      if (version !== undefined && version !== current) throw new ActionError("fixture.conflict", "已在别处修改，请重新读取", { text_key: "" });
       saved.push(String(given.value)); current++;
       return { saved: true };
     } })) });
@@ -1101,9 +1101,9 @@ test("W1-f an ambiguity names only the candidates the caller may see, never a hi
   };
   const seenBy = async (caller: ActionCallContext) => {
     let seen: string[] = [];
-    await assert.rejects(service.invoke(caller, unnamed, {}), (error: ActionError) => { seen = candidatesOf(error); return true; });
+    await assert.rejects(service.invoke(caller, unnamed, {}), (error: ActionError) => { seen = candidatesOf(error); return error.code === "actions.provider_ambiguous"; });
     let lookedUp: string[] = [];
-    assert.throws(() => service.discoverOne(caller, unnamed), (error: ActionError) => { lookedUp = candidatesOf(error); return true; });
+    assert.throws(() => service.discoverOne(caller, unnamed), (error: ActionError) => { lookedUp = candidatesOf(error); return error.code === "actions.provider_ambiguous"; });
     assert.deepEqual(lookedUp, seen, "the directory lookup names the same candidates as a call");
     return seen;
   };
@@ -1131,7 +1131,7 @@ test("W1-f several providers the caller may see none of give the same code, mess
   const answer = (error: ActionError) => ({ code: error.code, text_key: error.text_key, message: error.message, details: error.details });
   const answers = async (caller: ActionCallContext, reference: typeof shared) => {
     let invoked: unknown, lookedUp: unknown;
-    await assert.rejects(service.invoke(caller, reference, {}), (error: ActionError) => { invoked = answer(error); return true; });
+    await assert.rejects(service.invoke(caller, reference, {}), (error: ActionError) => { invoked = answer(error); return error.code === "actions.missing"; });
     // A lookup of a dependency answers nothing, or refuses, exactly as it does for an identity that exists nowhere.
     try { lookedUp = service.discoverOne(caller, reference) ?? "nothing"; } catch (error) { lookedUp = answer(error as ActionError); }
     return { invoked, lookedUp };
@@ -1382,7 +1382,7 @@ test("P0-05 C-09: ActionService.invoke re-verifies assertCurrentAuthority and pl
   const pending = service.invoke({
     ...context,
     assert_authority_current: () => {
-      if (!permitted) throw new ActionError("actions.forbidden", "revoked during availabilityAsync");
+      if (!permitted) throw new ActionError("actions.forbidden", "revoked during availabilityAsync", { text_key: "" });
     },
   }, action, {});
   await entered.promise;
@@ -1467,4 +1467,72 @@ test("P1-25 C-02: ActionService failure settlement redacts secrets BEFORE 200-ch
       assert.match(outcome.message, /\[REDACTED/u);
     }
   }
+});
+
+test("P0-04: ActionService.scenePermitted checks pluginPermits for delegated/enclosing calls and fails closed without it", () => {
+  const scene = {
+    scene_id: "fixture.scene",
+    version: 1,
+    title: "Fixture scene",
+    description: "Checks delegated scene permission",
+    trigger: "manual" as const,
+    scope: "project" as const,
+    subject_kinds: [],
+    input_schema: { type: "object" },
+    result_schema: { type: "boolean" },
+    event_schema: { type: "object" },
+    permissions: ["fixture:write"],
+    configuration_permissions: ["fixture:write"],
+  };
+  const register = (service: ActionService) => service.registerProvider({
+    provider: { provider_id: "scene-owner", kind: "system", title: "Scene owner" },
+    definitions: [],
+    handlers: [],
+    scenes: [scene],
+    scene_handlers: [{
+      ...scene,
+      bindings: () => [],
+      targets: () => [],
+      prepare: () => ({ input: {} }),
+      availability: () => ({ available: true }),
+      configuration_availability: () => ({ available: true }),
+      bind: () => undefined,
+      consume: () => undefined,
+    }],
+  });
+
+  // 1. User audience carrying delegated_by + enclosing_plugins MUST consult pluginPermits.
+  let permitsCalled = 0;
+  let allow = false;
+  const withPort = new ActionService(undefined, {
+    pluginPermits: () => { permitsCalled += 1; return allow; },
+  });
+  register(withPort);
+  const delegatedCaller: ActionCallContext = {
+    actor_id: "web-user",
+    project_id: "p1",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    delegated_by: "some.plugin",
+    enclosing_plugins: ["00000000-0000-4000-8000-000000000099"],
+    permissions: ["fixture:write"],
+  };
+  assert.equal(withPort.discoverScenes(delegatedCaller).length, 0);
+  assert.ok(permitsCalled > 0, "delegated/enclosing caller must consult pluginPermits");
+
+  allow = true;
+  assert.equal(withPort.discoverScenes(delegatedCaller).length, 1);
+
+  // 2. Missing pluginPermits fails closed for both plugin principal and delegated callers.
+  const withoutPort = new ActionService();
+  register(withoutPort);
+  const pluginCaller: ActionCallContext = {
+    actor_id: "plugin",
+    project_id: "p1",
+    audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000099" },
+    permissions: ["fixture:write"],
+  };
+  assert.equal(withoutPort.discoverScenes(pluginCaller).length, 0);
+  assert.equal(withoutPort.discoverScenes(delegatedCaller).length, 0);
 });

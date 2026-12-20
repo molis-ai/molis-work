@@ -109,7 +109,7 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
       list: (relative) => base.list(relative),
       write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => {
         writeCalls += 1;
-        if (!authorized) return Promise.reject(new ActionError("actions.forbidden", "ungranted ownerFiles.write"));
+        if (!authorized) return Promise.reject(new ActionError("actions.forbidden", "ungranted ownerFiles.write", { text_key: "" }));
         return base.write(run);
       },
     };

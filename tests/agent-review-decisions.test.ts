@@ -220,7 +220,7 @@ test("APR-13 a pending without a deadline is shown with no expiry, stays open as
     const approval = { beforeEffect: async () => {}, assertCurrent() {} };
     const document = { kind: "text-edit" as const, target_path: "a", exists: true, before_text: "before", after_text: "after" };
     const bridge = new PrologueApprovalBridge({ queue, pendings: { reference: async () => reference, approvalAuthority: async () => approval, read: async () => pending, document: async () => document,
-      canAnswer: () => true, answer: async () => { answers++; return { authorized: true }; } }, now: () => now });
+      canAnswer: () => true, answer: async () => { answers++; return { authorized: true }; } } });
     try {
       const review = bridge.mirror({ pending, owner: { project_id: "p", plugin_id: "plugin" }, run: { session_id: "s", run_id: "r" }, kind: "text-edit", document, reference, approval });
       assert.equal(Object.hasOwn(review, "expires_at"), false);

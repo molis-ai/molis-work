@@ -35,7 +35,7 @@ interface Ops {
 
 // Call the exact rules shipped in the public browser program, including its grouped-ops composition.
 // The shipped composition, withLayout (07-S2: 独看, moves between the main area and the side) outermost.
-const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps(), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
+const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
 const valid = (value: unknown): boolean => compiled.isCurrentTabWorkspace(value);
 const roundTrip = (state: State): State => JSON.parse(JSON.stringify(state));
 
@@ -527,7 +527,7 @@ test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserv
     document: doc,
   };
   Object.assign(win, { window: win });
-  const ops = compiled.withSidePane(compiled.createTabWorkspaceOps());
+  const ops = compiled.withSidePane(compiled.createTabWorkspaceOps({}));
   const state = ops.create();
   const { createSidePane } = browserModule("shell/side-panel", win);
   const pane = createSidePane({ ops, getState: () => state, place: () => ({ url: "/", title: null }) });

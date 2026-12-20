@@ -1246,7 +1246,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     // Stopping A afterwards must genuinely execute A's stop() hook and close its resources (not skipped by shutdownStops).
     await instanceA.stop();
     assert.deepEqual(stopped, [b, a], "A's stop hook genuinely ran after B had already stopped");
-    await assert.rejects(actionsA.client.invoke(callerFor(a), ref, { id: "a-after-stop" }), (error: unknown) => error instanceof ActionError);
+    await assert.rejects(actionsA.client.invoke(callerFor(a), ref, { id: "a-after-stop" }), { code: "actions.missing" });
 
     // Direct check on createPluginPlatform: invokeOwnedAction in A stays alive after B stops, and B's DB still has only its own row.
     const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
@@ -1326,12 +1326,12 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     rmSync(holderA, { recursive: true, force: true });
     symlinkSync(holderB, holderA);
 
-    await assert.rejects(projA.platform.runtime.start(recA.install_id), (error: unknown) => error instanceof ActionError);
+    await assert.rejects(projA.platform.runtime.start(recA.install_id), { code: "plugin.executor_failed" });
     assert.equal(projA.platform.runtime.get(recA.install_id).last_error_code, "actions.forbidden", "sandboxOwnerFilesFor refuses symlink into partition B before mkdirSync/open");
 
     await assert.rejects(
       projA.platform.runtime.uninstall(recA.install_id, { retain_private_data: false }),
-      { code: pluginErrors.declaration_invalid("x").code },
+      { code: pluginErrors.declaration_invalid("x", { key: "" }).code },
       "removing the uninstalled plugin's files (removePluginOwnerFiles) refuses to follow partition A's symlink into partition B",
     );
     assert.equal(readFileSync(fileB, "utf8"), "from-B", "partition B's owner files are completely untouched");
@@ -1814,3 +1814,59 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   await assert.rejects(pendingAcquire, unavailable);
   assert.equal(startingAssembly.hasActiveOrStarting(PLUGIN, a.project_id), false);
 });
+
+test("PR-09 / P0-17: query-only or aborted plugin calls cannot mutate due entries or person settings", async () => withPartitions(async (home, a) => {
+  const { pluginDueFor, pluginPersonSettingsFor } = await import("../apps/local-host/dist/plugin-partition-services.js");
+  const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
+  const { createActionDefinition } = await import("@molis-ai/molis-work-plugin-sdk");
+  const installId = "pr09-install";
+  const instance = { install_id: installId, installation_generation: "1" };
+  const scope = partitionPluginScope(home, a, PLUGIN, installId);
+  const manifest: PluginManifest = {
+    plugin_uuid: PLUGIN, name: "pr09-probe", publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    person_settings: { keys: [{ key: "mode", kind: "preference", portable: true }] },
+  };
+  const lifetime = new AbortController();
+  const due = pluginDueFor(home, scope, manifest, instance, () => {})!;
+  const settings = pluginPersonSettingsFor(home, manifest, instance, () => {}, lifetime.signal)!;
+  const queryDef = createActionDefinition("pr09.read", "query", {
+    title: "read", description: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" },
+  });
+  const cmdDef = createActionDefinition("pr09.write", "local_write", {
+    title: "write", description: "write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" },
+  });
+  const baseCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [],
+    beforeEffect: async () => {},
+  };
+  const aborted = new AbortController();
+  aborted.abort();
+
+  for (const [label, def, signal] of [
+    ["query", queryDef, new AbortController().signal],
+    ["aborted command", cmdDef, aborted.signal],
+  ] as const) {
+    const callScope = { ...instance, definition: def, caller: { ...baseCaller, signal } as never };
+    const isRefused = (error: unknown) => {
+      const code = (error as { code?: string }).code;
+      return (error instanceof Error && error.name === "AbortError") || code === "actions.forbidden" || code === "actions.cancelled";
+    };
+    assert.throws(() => runInPluginAction(callScope, () => due.register({ entry_key: "k1", due_at: "2026-12-31T00:00:00.000Z" })), isRefused, `due.register ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => due.cancel("k1")), isRefused, `due.cancel ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => settings.set("mode", "dark")), isRefused, `settings.set ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => settings.setMany([{ key: "mode", value: "dark" }])), isRefused, `settings.setMany ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => settings.remove("mode")), isRefused, `settings.remove ${label}`);
+  }
+  const registry = openDueRegistry(home);
+  try {
+    assert.equal(registry.entries({ partition_id: a, install_id: installId, source: "plugin" }, installId).items.length, 0);
+  } finally {
+    registry.close();
+  }
+  lifetime.abort();
+}));

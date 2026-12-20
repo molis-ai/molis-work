@@ -1,6 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { STABLE_KEY } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { collectRaiserNames } from "./raise-messages.js";
 import type { TranslationFileScan, TranslationSnapshot } from "./types.js";
 
 type Wrappers = Map<string, Set<number>>;
@@ -338,10 +339,15 @@ function raisedWords(call: ts.Node, argument: ts.Expression, raisers?: ReadonlyS
   return ts.isIdentifier(call.expression.expression) && raisers.has(call.expression.expression.text);
 }
 
-/** The names bound to `defineErrorCodes(...)` in these sources. Read from the code's own text: a binding, not a person's words. */
+/** The names bound to `defineErrorCodes(...)` in these sources, extracted via the TypeScript AST (handles type annotations, casts, and renamed imports). */
 export function raiserNames(texts: Iterable<string>): Set<string> {
   const names = new Set<string>();
-  for (const text of texts) for (const match of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*defineErrorCodes\s*\(/gu)) names.add(match[1]!);
+  for (const text of texts) {
+    if (!text.includes("defineErrorCodes")) continue;
+    for (const name of collectRaiserNames(ts.createSourceFile("source.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX))) {
+      names.add(name);
+    }
+  }
   return names;
 }
 

@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
@@ -77,7 +78,15 @@ const isDirectory = async (path: string) => (await lstat(path).catch(() => null)
 /** A source directory as a package: a plugin with `manifest.json`, or a Skill pack with `pack-content.json` and `skills/`. */
 async function bundleDirectory(directory: string, mode: "pack" | "install", report: (notes: readonly ManifestAdvisory[]) => void) {
   if (await lstat(join(directory, PLUGIN_PACKAGE_FILES.manifest)).catch(() => null)) return preparePluginProject(directory, mode, report);
-  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return prepareContentProject(directory, mode);
+  const packDescriptor = await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null);
+  if (packDescriptor) {
+    if (packDescriptor.isSymbolicLink() || !packDescriptor.isFile()) {
+      throw pluginErrors.package_invalid("Skill pack descriptor must be a regular file", {
+        key: "workbench.plugin-cli.error.regular-file", args: { file: BUNDLED_PACK_OPTIONS_FILE },
+      });
+    }
+    return prepareContentProject(directory, mode);
+  }
   throw cliErrors.command_failed("No plugin or skill pack descriptor found", {
     key: "workbench.plugin-cli.error.project-missing", args: { directory, pluginFile: PLUGIN_PACKAGE_FILES.manifest, skillFile: BUNDLED_PACK_OPTIONS_FILE },
   });

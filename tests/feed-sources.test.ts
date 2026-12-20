@@ -155,7 +155,7 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
     failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
-      kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+      kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const syncWeb = () => service.sync(web.source_id, { idempotencyKey: "same-web-pull" });
     await assert.rejects(syncWeb(), { code: "material.source.unavailable", text_key: "common.error.socks-proxy" });

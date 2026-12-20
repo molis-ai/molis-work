@@ -3,6 +3,7 @@ import { installCommands } from "./commands.js";
 import { installCompose } from "./compose.js";
 import { installConnections, loadConnections, syncSaving } from "./connections.js";
 import { ensureContext, loadJobs } from "./jobs.js";
+import { listFailure } from "./list.js";
 import { createPage } from "./page.js";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
@@ -17,10 +18,13 @@ async function refreshPage(page: ImagesPage, { target, signal }: RefreshEvent): 
   const subjects = target?.subjects;
   const ids = subjects?.filter(subject => subject.kind === "image_job").map(subject => subject.id);
   const services = !subjects || subjects.some(subject => subject.kind === "person_setting" || subject.kind === "image_connection");
-  await Promise.all([
+  // Both are read whatever becomes of the other, so one failure never leaves the other half of the page unread.
+  const reads = await Promise.allSettled([
     services ? loadConnections(page, signal) : undefined,
     !ids || ids.length ? loadJobs(page, signal, { ids }) : undefined,
   ]);
+  const failed = reads.find(read => read.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 /** The Images page: drafts live in the browser; jobs and credentials belong to the local host. */
@@ -48,7 +52,9 @@ export function mountImages(host: ImagesHost): void {
       if (signal.aborted) return;
       page.say("");
       void refreshPage(page, { trigger: "manual", signal }).catch(error => {
-        if (!signal.aborted) page.showFailure(error, uiText.text("images.error.request"), undefined, { retry });
+        if (signal.aborted) return;
+        const fallback = uiText.text("images.error.request");
+        if (page.field("workspace").hidden) listFailure(page, { error, fallback, retry }); else page.showFailure(error, fallback, undefined, { retry });
       });
     };
     retry();

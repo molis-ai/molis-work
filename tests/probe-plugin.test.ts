@@ -50,7 +50,7 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     disable: 200, disabled: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [], state: "installed", type: null },
     display_off: { title: "探针笔记", plugin: "Probe notes" },
     reenable: 200, reenabled: { notes: kept, state: "running" },
-    readOnly: { route: 200, notes: kept, write: 400, code: "plugin.grant_denied" },
+    readOnly: { route: 200, notes: kept, write: 403, code: "plugin.grant_denied" },
     writable: { route: 200, notes: [...kept, "allowed again"] },
     revoked: { start: "plugin.grant_denied", route: 503, actions: [] }, restored: 200,
     before: { route: 403, code: "actions.plugin_disabled", actions: [], methods }, export_enabled: unavailable("not_content_package"), uninstall_offered: true,

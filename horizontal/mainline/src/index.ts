@@ -165,8 +165,13 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
     try {
       const rows = await rowsFrom(caller, client, view, views);
       if (!rows) return issue("actions.output_invalid");
+      let reviewIssue: MainlineIssue | undefined;
       const projected = reviews && rows.some(row => row.held_reviews)
-        ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(() => undefined)
+        ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(error => {
+            caller.signal?.throwIfAborted();
+            reviewIssue = { source, title: view.action.title, code: codeOf(error) };
+            return undefined;
+          })
         : undefined;
       caller.signal?.throwIfAborted();
       const tasks = rows.map(({ held_reviews, ...row }) => {
@@ -174,7 +179,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
         const held = new Set(held_reviews.ids);
         return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.get(row.id) ?? []] };
       });
-      return { tasks, issues: [] };
+      return { tasks, issues: reviewIssue ? [reviewIssue] : [] };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return issue(codeOf(error));

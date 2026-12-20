@@ -11,4 +11,4 @@ For each directory group where a plausible candidate project exists:
 - reason states the clue in one short sentence (at most 120 characters) in the person's language;
 - evidence lists 1 to 3 brief clues ({ kind: "directory" | "title" | "message", text }).
 
-Omit any group you cannot match with confidence instead of guessing. Return one JSON object, no code fence or commentary: {"items":[{"group":number,"project":number|null,"alternatives":[number],"reason":string,"evidence":[{"kind":"directory"|"title"|"message","text":string}]}]}; if none, {"items":[]}.
+Omit any group you cannot match with confidence instead of guessing. Submit the result using the structured answer tool with {"items":[{"group":number,"project":number|null,"alternatives":[number],"reason":string,"evidence":[{"kind":"directory"|"title"|"message","text":string}]}]}; if none, {"items":[]}.

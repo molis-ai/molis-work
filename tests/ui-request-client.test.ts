@@ -446,21 +446,22 @@ test("104-2 show() offers the one next step the failure names: the platform's se
   view.install(document);
   const box = new FakeNode();
   const failing = (recovery: string | null, callId: string | null = null) => Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId, body: null, recovery });
+  const actions = () => box.children[0]!.children.filter(child => child.attributes.size > 0);
   view.show(box, failing("open_model_settings", CALL_ID));
-  assert.deepEqual(box.children.filter(child => child.attributes.size > 0).map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href"), child.getAttribute("data-molis-call-id")]),
+  assert.deepEqual(actions().map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href"), child.getAttribute("data-molis-call-id")]),
     [["open_model_settings", ACTION_RECOVERY_SETTINGS.open_model_settings, null], [null, null, CALL_ID]], "the settings link, then the diagnostic ID");
-  assert.equal(box.children[0]!.textContent, fill("common.recovery.open-model-settings"));
+  assert.equal(actions()[0]!.textContent, fill("common.recovery.open-model-settings"));
   assert.equal(box.textContent, `没能完成 ${fill("common.recovery.open-model-settings")} 诊断编号 ${CALL_ID.slice(0, 8)}`, "a word space parts each part from the next");
   view.show(box, failing("reconnect"));
-  assert.equal(box.children[0]!.getAttribute("href"), ACTION_RECOVERY_SETTINGS.reconnect);
-  assert.equal(box.children[0]!.getAttribute("type"), null, "a link, not a button");
+  assert.equal(actions()[0]!.getAttribute("href"), ACTION_RECOVERY_SETTINGS.reconnect);
+  assert.equal(actions()[0]!.getAttribute("type"), null, "a link, not a button");
   // A page's own step appears only when the failure names it and the page gives it, and a click runs exactly that.
   const ran: string[] = [];
   const steps = { retry: () => ran.push("retry"), retry_save: () => ran.push("retry_save"), check_result: () => ran.push("check_result") };
   view.show(box, failing("retry_save"), undefined, steps);
-  assert.equal(box.children[0]!.getAttribute("data-molis-failure-step"), "retry_save");
-  assert.equal(box.children[0]!.getAttribute("type"), "button");
-  document.click({ target: box.children[0] });
+  assert.equal(actions()[0]!.getAttribute("data-molis-failure-step"), "retry_save");
+  assert.equal(actions()[0]!.getAttribute("type"), "button");
+  document.click({ target: actions()[0] });
   assert.deepEqual(ran, ["retry_save"]);
   view.show(box, failing("check_result"), undefined, { retry: () => ran.push("retry") });
   assert.equal(box.children.length, 0, "an unknown outcome never gets the page's retry: only checking the result, which this page did not give");

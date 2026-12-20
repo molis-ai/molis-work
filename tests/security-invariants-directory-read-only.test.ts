@@ -1,5 +1,4 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
-import { pageText } from "./fixtures/page-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -120,7 +119,6 @@ test("S-directory-read-only SSC-15 a review prepared in a read-write folder is r
   const receipt = await inAssistantPage("zh", () => h.reviews.respond({ review_id: staged.review_id, version: reviewed.reference.version, decision: "approve", actor_id: "web-user" }));
   assert.equal(receipt.status, "approved");
   assert.equal(receipt.effect_settled, false, "the approved staging did not run");
-  const zh = pageText("zh");
   assert.deepEqual([receipt.effect_error?.text, receipt.effect_error?.reason], [{ owner: "workbench", key: "workbench.prologue.error.not-run-reason" }, { owner: "workbench", key: "workbench.projects.error.directory-read-only" }]);
   assert.equal(h.git("input", "show", ":README.md"), "fixture\n", "nothing is staged");
 });
@@ -176,7 +174,7 @@ async function openAgentHost(t: TestContext) {
   const runtime: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    async createSession(input) { sessions.push((input as Record<string, unknown>).directory); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
+    async createSession(input) { sessions.push(Reflect.get(input, "directory")); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
     async readSession(session) { return { session, owner: owner!, title: "Fixture", runs: [], latest_run: null }; },
     async start(request) { starts.push(structuredClone(request)); throw new Error("the fixture records the round and runs nothing"); },
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },

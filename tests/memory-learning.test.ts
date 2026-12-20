@@ -139,7 +139,7 @@ test("the drawing-out sends one registered instruction and the person's original
   const reply = (structured: unknown): HostTextGeneration => async (prompt, options) => {
     sent.push({ prompt, options }); await options?.beforeDispatch?.();
     return { value: "{}", ...(structured === undefined ? { kept: "structure_invalid" as const } : { structured: typeof structured === "function" ? structured(prompt) : structured }), run_ref: { kind: "run", id: "r", revision: 1 } as never,
-      state: "completed", configuredModel: "m", reportedModels: [], usage: [], validateResult() {} };
+      state: "completed", configuredModel: "m", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   };
   const text = "以后周报都把风险放最前面";
   const request = { caller: inWork("work-1", "周报 9/23"), said: [text], sources: [sources.add("instruction-original", text)] };
@@ -336,7 +336,7 @@ async function queuedLearning(t: test.TestContext) {
     const allSources = parseFencedMaterials<{ sources: Array<{ id: string; text: string }> }>(prompt);
     return { value: "{}", structured: { drafts: [{ slot_id: newProjectConvention(prompt), text: "以后周报都把风险放最前面", suggested_basis: "explicit", evidence: completeEvidence
       ? allSources.sources.map(source => ({ source_id: source.id, quote: source.text })) : [{ source_id: "s0", quote: "以后周报都把风险放最前面" }] }] }, run_ref: { kind: "run", id: "fixture", revision: 1 } as never,
-      state: "completed" as const, configuredModel: "fixture", reportedModels: [], usage: [], validateResult: () => undefined };
+      state: "completed" as const, configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult: () => undefined };
   };
   const attach = () => adapter.schedule!.handle("memory.learn", async task => {
     try {
@@ -354,7 +354,7 @@ async function queuedLearning(t: test.TestContext) {
     const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "周报" });
     const work = originals.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" }, origin: null });
     originals.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
-    const original_input = { input_id: crypto.randomUUID(), text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
+    const original_input = { input_id: crypto.randomUUID() as string, text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
     const handle = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
       role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
         memory: (await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });

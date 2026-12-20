@@ -49,9 +49,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     let failResponse = true;
     const handlers = createMcpRuntimeContextHandlers({
       connection,
-      createError: (code, message) => new ActionError(code, message),
+      createError: (code, message) => new ActionError(code, message, { text_key: "" }),
       requireHost: () => host,
       actorFor: () => "runtime:codex:host-session",
+      authorizeBinding: () => {},
       deleteProject: async () => { throw new Error("this test does not delete"); },
       catalogs: { withCatalog: (home, operation) => withCatalog({ homeDirectory: home }, catalog => {
         scoped = catalog;
@@ -101,7 +102,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     const presentResolution = createMcpContextPresenter({
       homeHostUrl,
       connection,
-      createError: (code, message, details) => new ActionError(code, message, { details }),
+      createError: (code, message, details) => new ActionError(code, message, { text_key: "", details }),
       readGuidance: async () => {
         calls.push("guidance");
         const guidance = await actions.invoke(projectGuidanceActions.read, {}) as { entries: Parameters<typeof projectGuidancePrompt>[0] };
@@ -118,8 +119,9 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     });
     const actual = createMcpRuntimeContextHandlers({
       connection, requireHost: () => host, presentResolution,
-      createError: (code, message, details) => new ActionError(code, message, { details }),
+      createError: (code, message, details) => new ActionError(code, message, { text_key: "", details }),
       actorFor: () => "runtime:context-entry",
+      authorizeBinding: () => {},
       deleteProject: async () => { throw new Error("unused"); },
       catalogs: { withCatalog: (home, operation) => withCatalog({ homeDirectory: home }, operation) },
     });

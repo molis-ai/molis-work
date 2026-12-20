@@ -1,3 +1,4 @@
+import { parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type {
   EvaluationEvidencePointer,
   EvaluationFunnelCounts,
@@ -111,10 +112,19 @@ export function deriveRunCoverageUnknowns(
   }
   const since = sample.query.since ?? sample.window?.since;
   const until = sample.query.until ?? sample.window?.until;
-  const untilMs = until && /^\d{4}-\d{2}-\d{2}$/u.test(until) ? Date.parse(until + "T23:59:59.999Z") : Date.parse(until ?? evaluatedAt);
+  const parseBoundary = (raw: string | undefined, endOfDay: boolean): number => {
+    if (raw === undefined) return Date.parse(evaluatedAt);
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
+      const iso = parseLocalDayBoundary(trimmed, endOfDay);
+      return iso === null ? Number.NaN : Date.parse(iso);
+    }
+    return Date.parse(trimmed);
+  };
+  const untilMs = parseBoundary(until, true);
   const pausedAt = coverage.recording.paused_at;
   if (coverage.recording.state === "paused" && (!pausedAt || Date.parse(pausedAt) <= untilMs)
-      && (!since || Date.parse(since) <= Date.parse(evaluatedAt))) {
+      && (!since || parseBoundary(since, false) <= Date.parse(evaluatedAt))) {
     reasons.add("coverage_gap_paused");
     limitations.push("工作记录当前处于暂停状态");
   }

@@ -11,12 +11,13 @@ const chrome = sharedGoalChrome();
  * The shipped plugins' project on a board made without a Host: the sample Goals, which the default seed makes by starting a Host of
  * its own, are not part of what a draft does (that seed alone took about a third of each test on the slow CI runner).
  */
-const openDrafts = (t: Parameters<typeof openGoalBrowser>[0]) => openGoalBrowser(t, true, seedBoard, undefined, undefined, undefined, { chrome });
+const openDrafts = (t: Parameters<typeof openGoalBrowser>[0]) => openGoalBrowser(t, true, seedBoard, undefined, undefined, undefined, { chrome, requireChrome: true });
 
 test("SYS-15-D1 opaque page drafts persist through reload, reject invalid writes and stay private to each plugin", { timeout: 60_000 }, async t => {
   // The page is loaded four times over: a project with the two plugins it opens, as the person added them, keeps each load to what
   // those two need (with every shipped plugin, the four loads ran past the limit on the slow CI runner).
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ["cognia", "todo"] });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-drafts E2E");
   const cognia = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   const todo = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   // Observe the public host passed to the actual plugin client. Both pages use the real draft broker.

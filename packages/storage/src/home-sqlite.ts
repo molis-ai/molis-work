@@ -1,7 +1,9 @@
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
-import { chmodSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, constants, fstatSync, openSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertSafeSqlitePath, narrowSqliteSidecarsOwnerOnly, prepareOwnerOnlySqliteFile } from "./safe-sqlite.js";
 import { ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace } from './space.js';
 
 /** The store's library file: `<home>/<store>/<store>.db`. */
@@ -35,7 +37,8 @@ export function openHomeSqliteDatabase(
   options: HomeSqliteOpenOptions = {},
 ): DatabaseSync {
   const dbPath = homeSqlitePath(homeDirectory, storeName);
-  mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
+  assertSafeSqlitePath(homeDirectory, dbPath, { createDirectory: true });
+  prepareOwnerOnlySqliteFile(dbPath);
   const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? SQLITE_BUSY_TIMEOUT_MS));
   const db = new DatabaseSync(dbPath);
   try {
@@ -61,11 +64,8 @@ export function openHomeSqliteDatabase(
   } catch (error) {
     db.close();
     throw error;
-  }
-  try {
-    chmodSync(dbPath, 0o600);
-  } catch {
-    // Mode is best-effort on this volume.
+  } finally {
+    narrowSqliteSidecarsOwnerOnly(dbPath);
   }
   return db;
 }
@@ -85,5 +85,22 @@ export function openHomeSqliteFile(path: string, options: { readOnly?: boolean; 
 
 /** A second connection for query services. SQLite itself rejects writes and does not create missing files. */
 export function openReadOnlyHomeSqlite(homeDirectory: string, storeName: string): DatabaseSync {
-  return new DatabaseSync(homeSqlitePath(homeDirectory, storeName), { readOnly: true });
+  const dbPath = homeSqlitePath(homeDirectory, storeName);
+  assertSafeSqlitePath(homeDirectory, dbPath);
+  let fd: number | undefined;
+  try {
+    fd = openSync(dbPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) {
+      throw new ActionError("actions.forbidden", "Storage target is not a regular file", { kind: "forbidden", text_key: "common.error.forbidden" });
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ELOOP") {
+      throw new ActionError("actions.forbidden", "Storage file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
+    }
+    if (code !== "ENOENT") throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  return new DatabaseSync(dbPath, { readOnly: true });
 }

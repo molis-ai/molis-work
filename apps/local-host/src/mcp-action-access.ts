@@ -24,9 +24,11 @@ function accessState(view: ActionView, decision: PermissionDecision, accepted: A
   if (openByDefault(view)) return { status: "public", can_enable: false, can_revoke: false };
   if (decision.verdict === "allow") {
     const refusal = accepted && !accepted.availability.available ? accepted.availability : undefined;
-    const unavailable = !refusal?.text_key ? refusal?.reason
-      : (view.provider.kind === "system" ? resolveActionErrorText(refusal, locale)
-        : pluginRefusalWords(refusal, reader(view.provider.plugin_id ?? view.provider.provider_id), locale)) ?? readErrorWord("common.error.unavailable", locale);
+    // A refusal reads in the words it names; one that names none (or none this reader may say) reads as the shared sentence, never its
+    // `reason`, which is the owner's English for developers (decision 97).
+    const named = !refusal?.text_key ? null : view.provider.kind === "system" ? resolveActionErrorText(refusal, locale)
+      : pluginRefusalWords(refusal, reader(view.provider.plugin_id ?? view.provider.provider_id), locale);
+    const unavailable = refusal ? named ?? readErrorWord("common.error.unavailable", locale) : undefined;
     // An action the person allowed one by one is theirs to take back; one the space's default lets through can be turned off on its own.
     const status = decision.via === "persistent_grant" || decision.via === "action_as_grant" ? "enabled" : "public";
     return unavailable ? { status: "unavailable", reason: unavailable, can_enable: false, can_revoke: true } : { status, can_enable: false, can_revoke: true };

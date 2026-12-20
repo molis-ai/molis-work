@@ -224,14 +224,19 @@ function hostNodeBinDirectory(): string | undefined {
   return directory;
 }
 
-function userToolchainPath(): string {
+function searchPathDelimiter(platform: NodeJS.Platform = process.platform): string {
+  return platform === process.platform ? LOCAL_SEARCH_PATH_SYNTAX.delimiter : platform === "win32" ? ";" : ":";
+}
+
+function userToolchainPath(platform: NodeJS.Platform = process.platform): string {
   return mergePath(
+    searchPathDelimiter(platform),
+    platform === "win32",
     path.join(os.homedir(), ".local", "bin"),
     path.join(os.homedir(), ".grok", "bin"),
     nvmBinDirectory(),
     hostNodeBinDirectory(),
-    "/opt/homebrew/bin",
-    "/opt/homebrew/sbin",
+    ...(platform === "win32" ? [] : ["/opt/homebrew/bin", "/opt/homebrew/sbin"]),
     path.join(os.homedir(), ".cargo", "bin"),
   );
 }
@@ -248,18 +253,20 @@ function currentTmpdir(): string | undefined {
   return value;
 }
 
-function mergePath(...parts: Array<string | undefined>): string {
+function mergePath(delimiter: string, caseInsensitive: boolean, ...parts: Array<string | undefined>): string {
   const seen = new Set<string>();
   const merged: string[] = [];
   for (const part of parts) {
     if (!part) continue;
-    for (const directory of part.split(":")) {
-      if (!directory || seen.has(directory)) continue;
-      seen.add(directory);
+    for (const directory of part.split(delimiter)) {
+      if (!directory) continue;
+      const key = caseInsensitive ? directory.toLowerCase() : directory;
+      if (seen.has(key)) continue;
+      seen.add(key);
       merged.push(directory);
     }
   }
-  return merged.join(":");
+  return merged.join(delimiter);
 }
 
 /**
@@ -304,9 +311,22 @@ export function hostSearchPathNow(hostPath: string = process.env.PATH ?? ""): st
  * table (the person's development variables of spec line 51 excepted) and Molis Work's own variables, and the caller's `overlay`, which
  * goes through the whole clean table and C-06's list (a plugin or the assistant cannot hand a terminal a variable that runs code at start).
  */
-export function buildPtyEnvironment(overlay: Record<string, string> = {}, login: Record<string, string> = loginShellEnvironment()): Record<string, string> {
+export function buildPtyEnvironment(
+  overlay: Record<string, string> = {},
+  login: Record<string, string> = loginShellEnvironment(),
+  options?: { readonly platform?: NodeJS.Platform },
+): Record<string, string> {
+  const platform = options?.platform ?? process.platform;
+  const isWindows = platform === "win32";
+  const delimiter = searchPathDelimiter(platform);
+  const syntax = platform === process.platform ? LOCAL_SEARCH_PATH_SYNTAX : { delimiter };
   const env: Record<string, string> = {};
+  const loginPaths: string[] = [];
   for (const [key, value] of Object.entries(login)) {
+    if (key.toUpperCase() === "PATH") {
+      loginPaths.push(value);
+      continue;
+    }
     // A terminal's Molis Work variables come only from its caller's overlay: those the person's login shell configuration exports
     // (a `MOLIS_WORK_ENCRYPTION_KEY`, a secret backend, test switches) are not carried in (S-103).
     if (!key.startsWith("MOLIS_WORK_") && (isPersonsDevelopmentKey(key) || !isTerminalExcludedKey(key))) env[key] = value;
@@ -315,7 +335,7 @@ export function buildPtyEnvironment(overlay: Record<string, string> = {}, login:
   env.USER ||= os.userInfo().username;
   env.LOGNAME ||= env.USER;
   env.SHELL ||= resolveLoginShell();
-  env.PATH = mergePath(userToolchainPath(), login.PATH, UNIX_PATH);
+  env.PATH = mergePath(delimiter, isWindows, userToolchainPath(platform), ...loginPaths, isWindows ? undefined : UNIX_PATH);
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
   const sshAuthSock = currentSshAuthSock();
@@ -329,7 +349,7 @@ export function buildPtyEnvironment(overlay: Record<string, string> = {}, login:
   for (const [key, value] of Object.entries(overlay)) {
     if (isStartupCodeVariable(key) || isTerminalExcludedKey(key)) continue;
     // A caller's search path keeps only absolute entries, as the login one is merged above (C-06).
-    if (key.toUpperCase() === "PATH") env.PATH = absoluteSearchPath(value, LOCAL_SEARCH_PATH_SYNTAX);
+    if (key.toUpperCase() === "PATH") env.PATH = absoluteSearchPath(value, syntax);
     else env[key] = value;
   }
   return env;

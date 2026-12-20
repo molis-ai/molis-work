@@ -506,6 +506,55 @@ test('team Memory refreshes a write once and hides malformed gateway responses',
   assert.deepEqual(rejected,[undefined,'initial',undefined]);
 });
 
+test('team Memory preserves prefix/path/JSON/whitespace text and strips ordinary unknown fields while blocking sensitive refs', async t => {
+  useCloud(t);
+  const {authority} = authorityFixture();
+  const home = await realpath(await mkdtemp(join(tmpdir(),'team-memory-tolerant-')));
+  ensureStorageSpace(home, accountSpace(authority.lease,authority.teamId));
+  t.after(async()=>{releaseHeldHomeSqlite(home);await rm(home,{recursive:true,force:true});});
+  const server = createServer((req,res) => {
+    void handleTeamMemoryHttp(req,res,new URL(req.url ?? '/','http://localhost'),{...authority,home});
+  }).listen(0,'127.0.0.1');
+  t.after(() => server.close());
+  await once(server,'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const forwarded: Record<string, unknown>[] = [];
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url: URL | string, init: RequestInit) => {
+    if (new URL(url).origin !== 'https://sync.invalid') return realFetch(url,init);
+    forwarded.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return Response.json({id:'b'.repeat(64)});
+  });
+  const post = (body: Record<string, unknown>) => fetch('http://127.0.0.1:' + address.port + '/api/team-memory/publish',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({teamId:'team',confirmed:true,...body}),
+  });
+  for (const [id, text, extra] of [
+    ['prefix','system.personalMemory:private',{}],
+    ['path','/Users/alice/notes.md',{}],
+    ['json',JSON.stringify({appearance:{value:'private'}}),{}],
+    ['space','  Keep spaces  ',{futureFlag:'v2'}],
+  ] as const) {
+    const res = await post({clientId:'ok-' + id,text,...extra});
+    assert.equal(res.status,200);
+    assert.deepEqual(forwarded.at(-1),{teamId:'team',clientId:'ok-' + id,confirmed:true,text});
+  }
+  const before = forwarded.length;
+  for (const bad of [
+    {clientId:'unconfirmed',text:'ok',confirmed:false},
+    {clientId:'blank',text:'   '},
+    {clientId:'huge',text:'x'.repeat(16_001)},
+    {clientId:'ref',text:'ok',personal_memory:'mem-1'},
+    {clientId:'secret',text:'ok',nested:{client_secret:'s'}},
+    {clientId:'spoof',text:'ok',userId:'victim'},
+  ]) {
+    const res = await post(bad);
+    assert.equal(res.status,400);
+    assert.equal((await res.json()).text_key,'common.error.invalid');
+  }
+  assert.equal(forwarded.length,before);
+});
+
 test('team status handles non-JSON refusals and preserves explicit revocation', async t => {
   useCloud(t);
   const {authority} = authorityFixture();

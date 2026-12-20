@@ -115,12 +115,36 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
       let after = committed.after;
       const access = accessToStore(asked, committed.before, committed.after);
       if (access) {
-        const home = catalogOwner()?.home;
-        if (!home) throw actionErrorFromAvailability(catalogUnavailable);
-        await writeDirectoryAccess(home, caller, projectId, access.workspace_id, access.access);
+        const hadIds = new Set(committed.before.directories.map(item => item.workspace_id));
+        const newlyAddedReadOnlyId = asked.kind === "add" && access.access === "read" && !hadIds.has(access.workspace_id)
+          ? access.workspace_id
+          : undefined;
+        try {
+          caller.signal?.throwIfAborted();
+          await caller.beforeEffect();
+          caller.signal?.throwIfAborted();
+          const home = catalogOwner()?.home;
+          if (!home) throw actionErrorFromAvailability(catalogUnavailable);
+          await writeDirectoryAccess(home, caller, projectId, access.workspace_id, access.access);
+        } catch (error) {
+          if (newlyAddedReadOnlyId) {
+            try {
+              await withCatalog(caller, catalog => catalog.changeDirectories({
+                project_id: projectId,
+                actor_id: caller.actor_id,
+                change: { kind: "remove", workspace_id: newlyAddedReadOnlyId },
+              }));
+            } catch {
+              // Preserve the original failure when compensating the newly added read-only row.
+            }
+          }
+          throw error;
+        }
         after = await withCatalog(caller, catalog => catalog.projectDirectories(projectId));
       }
-      for (const workspaceId of touched(committed.before, after)) await announce(workspaceId);
+      if (!caller.signal?.aborted) {
+        for (const workspaceId of touched(committed.before, after)) await announce(workspaceId);
+      }
       return after;
     }, { availability: needsCatalog });
   const target = (input: DirectoryTarget): DirectoryTarget => "workspace_id" in input ? { workspace_id: input.workspace_id }

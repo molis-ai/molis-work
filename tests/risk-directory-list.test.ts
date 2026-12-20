@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createRiskPlugin, riskActions as actions } from "@molis-ai/molis-work-plugin-risk";
 import { createRiskActionHandlers } from "../plugins/native/risk/dist/actions.js";
@@ -16,10 +17,13 @@ test("the directory includes accepted and mitigating risks in list order without
   const unused = (): never => { throw new Error("A directory read needs only the risk library"); };
   const handlers = createRiskActionHandlers({ read: run => run(new RiskStore(client)), write: unused, readSubject: unused, schedule: unused, now: unused });
   const id = manifest.plugin_uuid;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
     id, actions: manifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "risk", provider_id: id }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
-  }] });
+  }],
+  });
   await client.transaction(async () => {}, tx => {
     const store = new RiskStore(tx);
     const add = (id: string, title: string) => store.create(tx, {

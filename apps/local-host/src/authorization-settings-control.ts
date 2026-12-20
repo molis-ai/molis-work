@@ -3,20 +3,40 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { requestAbortSignal } from "./web-http.js";
 
 /** Captures the local management request before its body or any owner is read. */
-export function webEffectControl(request: IncomingMessage, response: ServerResponse, host: MolisWorkLocalHost, accountCurrent?: () => void) {
+export function webEffectControl(
+  request: IncomingMessage,
+  response: ServerResponse,
+  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  accountCurrent?: () => void,
+) {
   const sessionCurrent = captureWebSessionAuthority();
+  const disconnected = requestAbortSignal(
+    request,
+    response,
+    new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" }),
+  );
   const assertCurrent = () => {
-    if (response.destroyed || request.aborted) throw new ActionError("actions.cancelled", "Permission request disconnected", { text_key: "common.error.cancelled" });
     sessionCurrent();
     requireSynchronous(accountCurrent?.());
-    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+    if (host && host.lifecycle() !== "running") {
+      throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+    }
+    if (disconnected.signal.aborted || response.destroyed || request.aborted) {
+      throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
+    }
   };
-  return { assertCurrent, beforeEffect: assertCurrent };
+  return { signal: disconnected.signal, assertCurrent, beforeEffect: assertCurrent, dispose: disconnected.dispose };
 }
 
-export function authorizationSettingsControl(request: IncomingMessage, response: ServerResponse, host: MolisWorkLocalHost, accountCurrent?: () => void) {
+export function authorizationSettingsControl(
+  request: IncomingMessage,
+  response: ServerResponse,
+  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  accountCurrent?: () => void,
+) {
   const requestControl = webEffectControl(request, response, host, accountCurrent);
   const assertCurrent = () => {
     requestControl.assertCurrent();
@@ -24,5 +44,5 @@ export function authorizationSettingsControl(request: IncomingMessage, response:
       throw new ActionError("actions.forbidden", "Management entry required for permissions", { text_key: "workbench.authorization.error.personal" });
     }
   };
-  return { assertCurrent, beforeEffect: assertCurrent };
+  return { signal: requestControl.signal, assertCurrent, beforeEffect: assertCurrent, dispose: requestControl.dispose };
 }

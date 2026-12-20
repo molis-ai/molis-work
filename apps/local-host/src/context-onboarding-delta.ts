@@ -226,7 +226,7 @@ export function deduplicateSelectedReferences(selectedSources: readonly ContextS
   return unique;
 }
 
-/** Prepares stripped/raw material in memory without disk or store writes so cancelled callers leave zero trace (`S-onboarding-secret-hold`). */
+/** Prepares stripped material in memory without disk or store writes so cancelled callers leave zero trace (`S-onboarding-secret-hold`). */
 export async function prepareHeldSecretDecision(
   home: string,
   journey: Readonly<ContextJourney>,
@@ -255,7 +255,7 @@ export async function stageHeldSecretDecision(
   return stagePreparedHeldSecretReference(home, journeyId, prepared, assertCurrent);
 }
 
-/** Commits a user's `strip` | `raw` | `exclude` choice to a held secret material (`C2`, `S-onboarding-secret-hold`). */
+/** Commits a user's `strip` | `exclude` choice to a held secret material (`C2`, `S-onboarding-secret-hold`). */
 export function commitHeldSecretDecision(
   journey: ContextJourney,
   secretKey: string,

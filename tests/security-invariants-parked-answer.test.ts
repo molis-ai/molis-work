@@ -86,7 +86,7 @@ const under = (fixture: Awaited<ReturnType<typeof parked>>, fence: { beforeEffec
 
 test("S-33 a round authorized when it asked, revoked after the restart, takes no answer and writes nothing", { timeout: 60_000 }, async t => {
   const fixture = await parked(t);
-  const revoked = () => { throw new ActionError("actions.forbidden", "授权已撤回"); };
+  const revoked = () => { throw new ActionError("actions.forbidden", "授权已撤回", { text_key: "" }); };
   await refusedWithNothingWritten(fixture, () => under(fixture, { beforeEffect: async () => {}, assert_current: revoked }),
     error => error instanceof ActionError && error.code === "actions.forbidden");
   await under(fixture, { beforeEffect: async () => {}, assert_current: () => {} });
@@ -97,7 +97,7 @@ test("S-33 a revocation that lands while the answer's own checks wait is refused
   const fixture = await parked(t);
   // Every wait before the write (the gateway's own recheck) lets the revocation in; the last, synchronous check sees it.
   let current = true;
-  await refusedWithNothingWritten(fixture, () => under(fixture, { beforeEffect: async () => { current = false; }, assert_current: () => { if (!current) throw new ActionError("actions.forbidden", "授权已撤回"); } }),
+  await refusedWithNothingWritten(fixture, () => under(fixture, { beforeEffect: async () => { current = false; }, assert_current: () => { if (!current) throw new ActionError("actions.forbidden", "授权已撤回", { text_key: "" }); } }),
     error => error instanceof ActionError && error.code === "actions.forbidden");
 });
 
@@ -110,7 +110,7 @@ test("S-33 a plugin switched off, or a caller in another project, is refused bef
   const control = handlers.get(agentHostCapabilities.controlRun.capability_id)!;
   const invocation = (plugin: typeof owner & { project_id: string | null }, active: () => void) => ({ consumer: "plugin" as const,
     plugin: { ...plugin, assertActive: active, declaration: { manifest: {} as never } }, assertAuthorityCurrent: active, async beforeEffect() {} });
-  const off = () => { throw new ActionError("actions.plugin_disabled", "插件已停用"); };
+  const off = () => { throw new ActionError("actions.plugin_disabled", "插件已停用", { text_key: "" }); };
   await refusedWithNothingWritten(fixture, () => control({}, [fixture.session, fixture.run, fixture.answer([{ question: 0, value: 45 }, { question: 1, value: null }])], invocation(owner, off)),
     error => error instanceof ActionError && error.code === "actions.plugin_disabled");
   await refusedWithNothingWritten(fixture, () => control({}, [fixture.session, fixture.run, fixture.answer([{ question: 0, value: 45 }, { question: 1, value: null }])], invocation({ ...owner, project_id: "elsewhere" }, () => {})),

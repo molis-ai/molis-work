@@ -145,7 +145,7 @@ test("B112-07 the subtitle step preserves withdrawal and cancellation, and missi
     const stop = new AbortController();
     await assert.rejects(readMaterialSource(url, { signal: stop.signal,
       beforeEffect() {
-        if (requests === 2 && mode === "revoked") throw new ActionError("actions.forbidden", "withdrawn");
+        if (requests === 2 && mode === "revoked") throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" });
         if (requests === 2 && mode === "cancelled") stop.abort();
       },
       async fetch(target) {
@@ -216,7 +216,7 @@ test("cancelled source never starts fetching", async () => {
 });
 
 test("RAC-27 source authority is checked before the first fetch, every later fetch and system DNS fallback", async () => {
-  const refusal = new ActionError("actions.forbidden", "authority withdrawn"); let fetches = 0;
+  const refusal = new ActionError("actions.forbidden", "authority withdrawn", { text_key: "" }); let fetches = 0;
   const beforeEffect = () => { throw refusal; };
   await assert.rejects(readMaterialSource("https://example.com", { beforeEffect,
     async fetch() { fetches++; throw new Error("must not fetch"); } }), error => error === refusal);
@@ -404,9 +404,9 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
     imageList: [{ urlDefault: "https://sns-webpic-qc.xhscdn.com/pic1.jpg" }],
   });
   for (const refusalError of [
-    new ActionError("material.source.private_address", "不允许访问内网地址"),
-    new ActionError("actions.forbidden", "调用已撤权"),
-    new ActionError("material.cancelled", "已取消提取"),
+    new ActionError("material.source.private_address", "不允许访问内网地址", { text_key: "" }),
+    new ActionError("actions.forbidden", "调用已撤权", { text_key: "" }),
+    new ActionError("material.cancelled", "已取消提取", { text_key: "" }),
   ]) {
     await assert.rejects(
       readMaterialSource(xhsUrl, {
@@ -422,7 +422,7 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
   }
   const biliUrl = "https://www.bilibili.com/video/BVexample";
   const biliHtml = '<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123,"title":"视频标题"}}</script>';
-  const ssrfError = new ActionError("material.source.private_address", "不允许访问内网地址");
+  const ssrfError = new ActionError("material.source.private_address", "不允许访问内网地址", { text_key: "" });
   await assert.rejects(
     readMaterialSource(biliUrl, {
       async fetch(target) {
@@ -438,7 +438,7 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
 
 test("F-hc-10: Bilibili and Xiaohongshu source readers rethrow authority, cancellation and policy refusals without degrading", async () => {
   const controlErrors = (): Array<{ label: string; error: Error }> => [
-    { label: "actions.forbidden", error: new ActionError("actions.forbidden", "authority withdrawn") },
+    { label: "actions.forbidden", error: new ActionError("actions.forbidden", "authority withdrawn", { text_key: "" }) },
     { label: "private_address", error: Object.assign(new Error("private address"), { code: "material.source.private_address" }) },
     { label: "domain_not_allowed", error: Object.assign(new Error("domain denied"), { code: "material.source.domain_not_allowed" }) },
     { label: "AbortError", error: Object.assign(new Error("aborted"), { name: "AbortError" }) },
@@ -645,7 +645,7 @@ test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sendi
   try {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(readMaterialSource("https://docs.example.test/guide"), {
-      name: "ActionError", code: "material.source.unavailable", kind: "invalid",
+      name: "ActionError", code: "material.source.unavailable", kind: "unavailable",
       details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     assert.equal(send.mock.callCount(), 0);

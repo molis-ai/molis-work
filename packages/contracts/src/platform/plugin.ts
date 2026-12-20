@@ -376,7 +376,7 @@ export { pluginErrors, type PluginDeclarationProblem } from "./plugin-errors.js"
 export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-agents.js";
 export type { PluginReadGroupDeclaration } from "./plugin-read-groups.js";
 
-export type { PluginInstallationClient, PluginInstallationProjects, PluginInstallationView } from "./plugin-installations.js";
+export type { PluginInstallationClient, PluginInstallationView } from "./plugin-installations.js";
 
 export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotificationDeliveryReceipt, PluginNotificationInput, PluginNotificationReceipt } from "./plugin-notifications.js";
 export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "./plugin-notifications.js";

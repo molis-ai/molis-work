@@ -282,7 +282,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       assertStartIdentity(input.definition, this.options.owners, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       assertPresentationAdmitted(target, this.options.assertPresentation);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
-      if (input.grants === undefined && current.grants.some(permission => !declaredPermissions.has(permission))) {
+      if (input.grants !== undefined && current.grants.some(permission => declaredPermissions.has(permission) && !input.grants!.includes(permission))) {
         throw pluginErrors.grant_denied("Upgrade would drop existing grants", { key: "workbench.plugin-runtime.error.upgrade-permissions" });
       }
       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
@@ -441,12 +441,21 @@ export class PluginRuntime implements PluginRuntimeApi {
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition), control?.openingPartition));
       if (handle) {
         startedContext = this.liveContext(installId);
+        if (this.contexts.get(installId)?.revoked() === true) {
+          throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
+        }
         if (beforeEffect) await beforeEffect();
         assertCurrent?.();
         // Redemption owns cleanup if it rejects the contribution.
         startedContext = null;
         await this.redeem(definition, current, handle.contribution, handle.actor_id, onCleanup);
         startedContext = this.liveContext(installId);
+        if (this.contexts.get(installId)?.revoked() === true) {
+          throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
+        }
+      }
+      if (this.contexts.get(installId)?.revoked() === true) {
+        throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
       }
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
@@ -461,9 +470,9 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.revokeContext(installId);
       // Let the activation go before anything is written: a write that fails must not leave it running.
       await stopActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor);
+      if (cancelled) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
-      if (cancelled) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
       const updated = {
         ...current,
         state: "crashed" as const,
@@ -577,8 +586,15 @@ export class PluginRuntime implements PluginRuntimeApi {
       }
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) {
+        startedContext = this.liveContext(installId);
+        if (this.contexts.get(installId)?.revoked() === true) {
+          throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
+        }
         await this.redeem(definition, current, handle.contribution, handle.actor_id);
         startedContext = this.liveContext(installId);
+      }
+      if (this.contexts.get(installId)?.revoked() === true) {
+        throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
       }
       const updated = startedInstall(current, this.now(), 0);
       this.publish(stage, definition, updated, handle?.contribution);

@@ -429,10 +429,10 @@ test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves n
   await assert.rejects(
     store.runJob({ recipe: "summarize", item_id: doc.item_id }, {
       beforeEffect: async () => {
-        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage", { text_key: "" });
       },
       assertCurrent: () => {
-        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage", { text_key: "" });
       },
     }),
     { code: "actions.forbidden" },
@@ -454,11 +454,86 @@ test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves n
   const runningJob = (await store2.snapshot()).running_jobs[0]!;
   await assert.rejects(
     store2.cancelJob(runningJob.job_id, {
-      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel"); },
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel", { text_key: "" }); },
     }),
     { code: "actions.forbidden" },
   );
   assert.equal((await store2.snapshot()).running_jobs[0]?.status, "running", "revoked cancel must leave job running");
   release.resolve();
   assert.equal((await running).job.status, "succeeded");
+});
+
+test("PR-26 / P0-30 C-03: shelf.items.admit text preserves sensitive flag and flags credential titles; admitFolder marks nested .gnupg sensitive", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-pr26-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const store = openTestShelfStore(home);
+  const service = new ActionService();
+  t.after(service.registerProvider(shelfStoreProvider(() => store)));
+  const person: ActionCallContext = {
+    actor_id: "owner", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS,
+  };
+  const client = bindActionClient(service, () => person);
+
+  const byFlag = (await client.invoke(a.admit, { text: "TOKEN=abc", title: "notes", sensitive: true })).item;
+  assert.equal(byFlag.sensitive, true);
+  assert.equal(byFlag.preview_text, null);
+
+  const byTitle = (await client.invoke(a.admit, { text: "TOKEN=def", title: ".env" })).item;
+  assert.equal(byTitle.sensitive, true);
+  assert.equal(byTitle.preview_text, null);
+
+  const folder = await store.admitFolder({
+    name: "backup-bundle",
+    entries: [{ relative: "backup/.gnupg/secring.gpg", bytes: Buffer.from("secret-ring") }],
+  });
+  assert.equal(folder.sensitive, true);
+  assert.equal(folder.preview_text, null);
+});
+
+test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and authorize before touching tracked jobs", async t => {
+  const { shelfManifest, createShelfRouteHandlers, ShelfRouteJobRegistry } = await import("@molis-ai/molis-work-module-shelf/surface");
+  const readRoute = shelfManifest.routes?.find(route => route.route_id === "shelf.job.read");
+  const cancelRoute = shelfManifest.routes?.find(route => route.route_id === "shelf.job.cancel");
+  assert.equal(readRoute?.permission, "shelf:read");
+  assert.equal(cancelRoute?.permission, "shelf:write");
+
+  const jobs = new ShelfRouteJobRegistry();
+  t.after(() => jobs.close());
+  const started = jobs.start(() => new Promise(() => {}));
+  let allow = false;
+  const invoked: string[] = [];
+  const handlers = createShelfRouteHandlers({
+    jobs,
+    actions: {
+      discoverOne: async () => undefined,
+      discover: async () => [],
+      invoke: async (definition) => {
+        invoked.push(definition.capability_id);
+        if (!allow) throw new ActionError("actions.forbidden", "permission denied", { text_key: "common.error.forbidden" });
+        if (definition.capability_id === a.snapshot.capability_id) {
+          return { materials: [], results: [], running_jobs: [], clipboard: [], settings: {} } as never;
+        }
+        throw new ActionError("shelf.item_not_found", "job missing", { text_key: "common.error.not-found" });
+      },
+    },
+  });
+
+  await assert.rejects(
+    async () => handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } }),
+    { code: "actions.forbidden" },
+  );
+  await assert.rejects(
+    async () => handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(jobs.read(started.job_id)?.status, "running", "denied cancel must leave tracked job running");
+  assert.deepEqual(invoked, [a.snapshot.capability_id, a.cancelJob.capability_id]);
+
+  allow = true;
+  const readOk = await handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } });
+  assert.equal(readOk.status, 200);
+  const cancelOk = await handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } });
+  assert.equal(cancelOk.status, 200);
+  assert.equal(jobs.read(started.job_id)?.status, "cancelled");
 });

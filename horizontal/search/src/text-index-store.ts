@@ -181,7 +181,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
   // a continuation seeks the ordering index and reads document bodies only as it advances. No cursor pins a DB handle.
   db.exec(`CREATE TEMP TABLE search_order (
     series INTEGER NOT NULL, rank REAL NOT NULL, stamp REAL NOT NULL, title TEXT NOT NULL, doc_id INTEGER NOT NULL,
-    source_key TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, revision TEXT NOT NULL,
+    source_key TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, revision TEXT NOT NULL, content_policy TEXT NOT NULL,
     PRIMARY KEY (series, rank, stamp, title, doc_id)
   ) WITHOUT ROWID`);
   const orders = new Map<string, number>();
@@ -281,7 +281,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
             SELECT ?6, bm25(search_fts, 8.0, 1.0) - 6 * (instr(d.folded_title, ?1) > 0)
               - 2 * (instr(d.folded_title, ?1) = 1)
               - 2 * EXISTS (SELECT 1 FROM json_each(?2) WHERE instr(d.folded_title, value) > 0),
-              -coalesce(julianday(d.updated_at), 0), d.title, d.doc_id, d.source_key, d.kind, d.object_id, d.revision
+              -coalesce(julianday(d.updated_at), 0), d.title, d.doc_id, d.source_key, d.kind, d.object_id, d.revision, d.content_policy
             FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
             WHERE search_fts MATCH ?3 AND EXISTS (SELECT 1 FROM json_each(?4) a
               WHERE d.source_key = json_extract(a.value, '$.source_key') AND (d.content_policy IN ('summary', 'pending')
@@ -295,8 +295,12 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       const rows = prepareFtsStatement(db, `SELECT d.doc_id, d.source_key, d.kind, d.object_id, d.project_id, d.revision, d.title, d.summary,
         d.content, d.content_policy, d.content_truncated, d.updated_at, d.open_json, o.rank, o.stamp FROM temp.search_order o
         CROSS JOIN search_documents d ON d.doc_id = o.doc_id AND d.source_key = o.source_key AND d.kind = o.kind
-          AND d.object_id = o.object_id AND d.revision = o.revision
-        WHERE o.series = ? ${after ? `AND (${position}) > (?, ?, ?, ?)` : ""} ORDER BY ${position}`).iterate(series, ...(after ?? []));
+          AND d.object_id = o.object_id AND d.revision = o.revision AND d.content_policy = o.content_policy
+        WHERE o.series = ?
+          AND EXISTS (SELECT 1 FROM json_each(?) a
+            WHERE d.source_key = json_extract(a.value, '$.source_key') AND (d.content_policy IN ('summary', 'pending')
+              OR d.kind IN (SELECT value FROM json_each(a.value, '$.readable_kinds'))))
+          ${after ? `AND (${position}) > (?, ?, ?, ?)` : ""} ORDER BY ${position}`).iterate(series, scope, ...(after ?? []));
       const matches: SearchIndexMatch[] = [];
       let last: Position | undefined;
       for (const row of rows) {

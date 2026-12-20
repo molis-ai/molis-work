@@ -263,7 +263,6 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-composer small { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
 .coding-composer-footnote { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .coding-composer-footnote kbd { font-size:11px; flex:none; }
-.coding-composer .coding-model-setup { justify-content:flex-start; padding:0; height:auto; min-height:20px; font-size:12px; }
 .coding-status { padding:4px 32px; min-height:0; }
 .coding-status:empty { display:none; }
 .coding-dialogue > .coding-status { width:min(100%, var(--coding-reading)); margin-inline:auto; padding-inline:0; }
@@ -408,7 +407,7 @@ ${CODING_FOOTNOTE_STYLES}
 /* A new session opens like a blank page: the question, the composer, and a few ways in. */
 .coding-dialogue > .coding-turns[data-coding-welcoming] { display:flex; flex-direction:column; }
 .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:clamp(24px, 18vh, 180px); }
-.coding-turns[data-coding-welcoming] ~ .coding-status:empty { display:none; }
+.coding-turns[data-coding-welcoming] ~ :is(.coding-status:empty,.coding-jump) { display:none; }
 .coding-welcome { width:min(100%, var(--coding-reading)); margin:auto auto 0; padding:0 0 16px; text-align:left; animation:craft-rise var(--dur-move) var(--ease-quint); }
 .coding-welcome h2 { margin:8px 0; font-size:24px; font-weight:500; letter-spacing:-.01em; color:var(--ink); }
 .coding-welcome > p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
@@ -421,7 +420,15 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-starter svg { width:16px; height:16px; color:var(--muted); }
 .coding-starter strong { font-weight:500; font-size:13px; }
 .coding-starter small { font-size:11px; color:var(--faint); }
-@container molis-coding (max-width:640px) { .coding-starters { grid-template-columns:minmax(0,1fr); } .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:12px; } }
+@container molis-coding (max-width:640px) {
+  .coding-turns .coding-welcome .coding-welcome-kicker { box-sizing:border-box; max-width:100%; }
+  .coding-welcome-kicker svg { flex:none; }
+  .coding-welcome-kicker span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .coding-starters { grid-template-columns:minmax(0,1fr); }
+  .coding-starter { padding-block:8px; }
+  /* Leave the fixed help key its 44px hit area and bottom inset, also when the resume prompt is present. */
+  .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:46px; }
+}
 
 .coding-start { display:grid; place-items:center; min-height:0; height:100%; padding:24px; }
 .coding-start-hero { display:grid; justify-items:center; gap:12px; max-width:420px; text-align:center; animation:craft-rise var(--dur-move) var(--ease-quint); }

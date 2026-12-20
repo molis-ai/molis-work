@@ -77,7 +77,10 @@ test("a hold or a failing decision never creates formal memory", async t => {
   await assert.rejects(f.promote(candidate), { code: "MEMORY_PROMOTION_HELD" });
   assert.deepEqual(await f.published(), []);
   f.behavior.decide = async () => { throw new Error("private policy body"); };
-  await assert.rejects(f.promote(candidate), error => { assert.doesNotMatch(String(error), /private policy body/); return true; });
+  await assert.rejects(f.promote(candidate), error => {
+    assert.doesNotMatch(String(error), /private policy body/);
+    return error instanceof Error && /MEMORY_|promotion|policy|failed|denied/i.test(String((error as { code?: string }).code ?? error.message));
+  });
   await f.reopen(); assert.deepEqual(await f.published(), []);
 });
 

@@ -9,12 +9,13 @@ type SdkSession = NonNullable<Awaited<ReturnType<Runtime["sessions"]["open"]>>>;
  */
 export async function readSdkRunEvents(
   session: Pick<SdkSession, "terminalRuns" | "replay" | "readRunProgress">,
-  runId: string,
+  run: string | ExactRef<"run">,
   terminalRuns?: readonly ExactRef<"run">[],
 ): Promise<Awaited<ReturnType<SdkSession["replay"]>>> {
+  const runId = typeof run === "string" ? run : run.id;
   const terminals = terminalRuns ?? await session.terminalRuns();
-  const terminal = terminals.find(run => run.id === runId);
-  const ref: ExactRef<"run"> = terminal ?? { kind: "run", id: runId, revision: 1 };
+  const terminal = terminals.find(entry => entry.id === runId);
+  const ref: ExactRef<"run"> = terminal ?? (typeof run === "string" ? { kind: "run", id: runId, revision: 1 } : run);
   if (terminal) return session.replay(terminal);
   try {
     return await session.readRunProgress(ref);

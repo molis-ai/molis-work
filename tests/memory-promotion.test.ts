@@ -37,7 +37,7 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0], now?: () => D
     extraction.set([proposed]);
     const result = await memory.learnFromWork(caller(operation), { said: originals.map(source => source.text), sources: originals });
     if (result.recording_error || !["completed", "skipped"].includes(result.formation.outcome))
-      throw new ActionError(result.recording_error?.code ?? result.formation.code ?? "memory.conflict", "Source-bound learning did not complete", { details: { formation: result.formation } });
+      throw new ActionError(result.recording_error?.code ?? result.formation.code ?? "memory.conflict", "Source-bound learning did not complete", { text_key: "", details: { formation: result.formation } });
     return result.learned;
   };
   return { ...env, sources, extraction, capability: env.memory, memory: () => memory, learn, reopen: async () => { await env.close(); memory = await env.open(); return memory; } };

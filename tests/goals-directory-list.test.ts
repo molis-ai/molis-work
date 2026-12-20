@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -36,9 +38,12 @@ test("Goals visits current work in tree order and keeps unfinished children of c
   const id = goalsManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: goalsManifest.name };
   const source = goalsManifest.actions!.find(entry => isDirectoryListSource(entry.action))!;
   const handler = handlers.find(entry => entry.capability_id === source.capability_id)!;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
-    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
-  const list = (limit: number) => boundActions.invoke({ capability_id: "goals.directory.list" }, { limit });
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: source.action.permissions },
+    plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const list = (limit: number) => boundActions.invoke(source as ActionDefinition<{ limit: number }, unknown>, { limit });
   assert.deepEqual(await list(10), { sections: [{ rows: [
     { id: "start", title: "Plan start", kind: "goal" }, { id: "run", title: "Plan run", kind: "goal", state: "running" },
     { id: "step", title: "Plan step", kind: "goal" }, { id: "decide", title: "Plan decide", kind: "goal", state: "waiting" },

@@ -399,7 +399,7 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const seen = (await actions.discover(caller({ audience }))).filter(view => view.capability_id.startsWith("plugins.install."));
       assert.deepEqual(seen, [], `${audience} does not see them`);
-      await assert.rejects(preview(caller({ audience })), error => error instanceof ActionError, `${audience} cannot call them`);
+      await assert.rejects(preview(caller({ audience })), refused("actions.forbidden"), `${audience} cannot call them`);
     }
     await assert.rejects(preview(caller()), refused("actions.forbidden"), "the entry gave no user action");
     h.nothingWritten();
@@ -427,7 +427,7 @@ test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at t
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
     const call = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: home() });
     const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
-    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), error => error instanceof ActionError, `${audience} cannot preview a Home package`);
+    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), refused("actions.forbidden"), `${audience} cannot preview a Home package`);
     await assert.rejects(call(caller()), refused("actions.forbidden"), "a user call without the entry's user action");
     h.nothingWritten();
   } finally { await h.done(); }
@@ -950,4 +950,75 @@ test("SEC: on unsupported platforms a code package is refused with extension_hos
   } finally { Object.defineProperty(process, "platform", platform); }
   assert.deepEqual(await h.plugins(), [], "no installation is kept");
   assert.equal(await h.operation("notes.list"), undefined, "no action of the package is offered");
+});
+
+test("P1-13 confirm requires consent when installed only in another project and aborts consent recording if predecessor inheritance fails", async t => {
+  const h = await harness();
+  t.after(h.done);
+  const bundle = codeBundle(packageAuthor());
+  const pkg = parsePluginPackage(bundle);
+  const kept = readCodePackage(pkg.payload);
+  const digest = pluginPackageDigest(pkg.payload);
+  const projectARecord = { ...installRecord(kept.manifest), package_digest: digest };
+
+  // 1. Installed in another project (`already_installed: true`), absent from this project (`already_installed_here: false`).
+  let installInProjectCalled = 0;
+  let consentRecorded = 0;
+  const crossStore = new PluginPackageStore(h.home);
+  const savedRelease = crossStore.save(bundle, kept);
+  crossStore.record = () => ({ ...projectARecord, package_digest: savedRelease.digest });
+  const previewService = new PluginInstallService({
+    ledger: h.ledger,
+    packages: crossStore,
+    now: () => AT,
+    recordInstallConsent: async () => { consentRecorded += 1; },
+    installInProject: async () => { installInProjectCalled += 1; },
+    installed: async projectId => projectId === "project-a" ? [{ record: projectARecord, manifest: undefined }] : [],
+    control: async () => ({ state: "disabled" }),
+  });
+  const preview = await previewService.preview({ bundle }, { project_id: "project-b", actor_id: LOCAL_PERSON_ACTOR_ID });
+  assert.equal(preview.already_installed, true);
+  assert.equal(preview.already_installed_here, false);
+  await assert.rejects(
+    previewService.confirm({ preview_id: preview.preview_id, consent: false }, { project_id: "project-b", actor_id: LOCAL_PERSON_ACTOR_ID }),
+    { code: "plugin.consent_required" },
+  );
+  assert.equal(installInProjectCalled, 0, "consent: false must not install into another project");
+  assert.equal(consentRecorded, 0);
+
+  // 2. Failing inheritPredecessorGrants must reject and never proceed to recordInstallConsent.
+  const inheritHome = await mkdtemp(join(tmpdir(), "molis-work-inherit-"));
+  t.after(() => rm(inheritHome, { recursive: true, force: true }));
+  const predId = "11111111-2222-4333-8444-555555555555";
+  const succBundle = codeBundle(packageAuthor(), (_files, manifest) => ({
+    ...manifest,
+    plugin_uuid: "22222222-3333-4444-8555-666666666666",
+    supersedes: predId,
+  }));
+  const succStore = new PluginPackageStore(inheritHome);
+  let inheritConsents = 0;
+  const inheritService = new PluginInstallService({
+    ledger: h.ledger,
+    packages: succStore,
+    now: () => AT,
+    recordInstallConsent: async () => { inheritConsents += 1; },
+    inheritPredecessorGrants: async () => { throw new ActionError("actions.execution_failed", "inherit failed", { text_key: "common.error.internal" }); },
+    installInProject: async () => {},
+    installed: async () => [],
+    control: async () => ({ state: "disabled" }),
+  });
+  const succPreview = await inheritService.preview({ bundle: succBundle }, who);
+  const fakeCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: who.project_id,
+    audience: "user",
+    permissions: [],
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
+  } as unknown as ActionExecutionContext;
+  await assert.rejects(
+    inheritService.confirm({ preview_id: succPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, fakeCaller),
+    { code: "actions.execution_failed", message: "inherit failed" },
+  );
+  assert.equal(inheritConsents, 0, "recordInstallConsent must not run when predecessor inheritance fails");
 });

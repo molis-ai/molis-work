@@ -71,11 +71,10 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     assert.equal(agentSwitch.status, 400, "the built-in Agent has no switch");
     assert.equal((await agentSwitch.json() as { code?: string }).code, "mcp.grant_invalid");
     const openDefault = initial.entries.find(row => row.status === "public" && !row.can_enable && !row.can_revoke);
-    if (openDefault) {
-      const refusedOpen = await send({ client_id: input.client_id, project_id: input.project_id, capability_id: openDefault.capability_id, provider_id: openDefault.provider_id, enabled: false });
-      assert.equal(refusedOpen.status, 400, "permission-free reversible system actions cannot be toggled off per external client (User 12-06 §5.6)");
-      assert.equal((await refusedOpen.json() as { code?: string }).code, "mcp.grant_invalid");
-    }
+    assert.ok(openDefault, "expected at least one permission-free reversible system action entry");
+    const refusedOpen = await send({ client_id: input.client_id, project_id: input.project_id, capability_id: openDefault.capability_id, provider_id: openDefault.provider_id, enabled: false });
+    assert.equal(refusedOpen.status, 400, "permission-free reversible system actions cannot be toggled off per external client (User 12-06 §5.6)");
+    assert.equal((await refusedOpen.json() as { code?: string }).code, "mcp.grant_invalid");
     assert.deepEqual(await clientGrants(host, input.client_id), [], "nothing refused was stored");
 
     const switched = await turn(input.client_id, true); assert.equal(switched.status, 200, await switched.clone().text());
@@ -90,7 +89,8 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     assert.deepEqual([entry(enabled).status, entry(enabled).can_revoke], ["public", true], "an ordinary write passes on the space's default once the client is on");
     connected = false;
     assert.equal(entry(await read()).status, "unavailable");
-    assert.equal(entry(await read()).reason, "服务未连接");
+    assert.equal(entry(await read()).reason, pageText("zh")("common.error.unavailable"),
+      "a refusal that names no words reads as the shared sentence, never the owner's developer reason");
     connected = true;
     const page = await fetch(`${origin}/settings/runtimes?client=${input.client_id}&project=${input.project_id}`);
     assert.equal(page.status, 200);
@@ -276,7 +276,7 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
     assert.equal(initialEntry.status, "ungranted");
     assert.equal((await fetch(`${origin}/api/settings/mcp/actions?client_id=runtime:external&project_id=no-such-project`)).status, 200);
     // A whole read that says the service is unavailable answers 503 with its code and the shared words for its kind.
-    replaceInspect(async () => { throw new ActionError("actions.unavailable", "插件停用了"); });
+    replaceInspect(async () => { throw new ActionError("actions.unavailable", "插件停用了", { text_key: "" }); });
     const unavailable = await read();
     assert.equal(unavailable.status, 503, await unavailable.clone().text());
     const unavailableBody = await unavailable.json() as { code?: string; error?: string };

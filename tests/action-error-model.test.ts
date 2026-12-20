@@ -81,29 +81,29 @@ const POOL_FULL_LOOKALIKES = [
 test("every kind answers one status, and no two kinds share one", () => {
   assert.equal(new Set(Object.values(STATUS)).size, Object.keys(STATUS).length);
   for (const [kind, status] of Object.entries(STATUS)) {
-    assert.equal(actionHttpStatus(new ActionError("owner.reason", "m", { kind: kind as ActionErrorKind })), status, kind);
+    assert.equal(actionHttpStatus(new ActionError("owner.reason", "m", { text_key: "", kind: kind as ActionErrorKind })), status, kind);
   }
 });
 
 test("ActionError carries an optional kind, details and cause, and an error without them has no such fields", () => {
   const cause = new Error("底层原因");
-  const full = new ActionError("todo.conflict", "冲突", { kind: "conflict", details: { current_revision: 3 }, cause });
+  const full = new ActionError("todo.conflict", "冲突", { text_key: "", kind: "conflict", details: { current_revision: 3 }, cause });
   assert.deepEqual([full.name, full.code, full.message, full.kind, full.details, full.cause], ["ActionError", "todo.conflict", "冲突", "conflict", { current_revision: 3 }, cause]);
-  const plain = new ActionError("actions.missing", "找不到");
+  const plain = new ActionError("actions.missing", "找不到", { text_key: "" });
   assert.equal(plain instanceof Error, true);
   for (const field of ["kind", "details", "cause"]) assert.equal(Object.hasOwn(plain, field), false, field);
 });
 
 test("the kind comes from the error itself, then from the platform table, and a coded error nobody classified is a caller mistake", () => {
-  assert.equal(actionErrorKind(new ActionError("todo.anything", "m", { kind: "conflict" })), "conflict");
-  assert.equal(actionErrorKind(new ActionError("actions.plugin_disabled", "m")), "forbidden", "plugin_disabled is forbidden (the roadmap's status)");
-  assert.equal(actionErrorKind(new ActionError("actions.missing", "m")), "not_found");
-  assert.equal(actionErrorKind(new ActionError("actions.connection_required", "m")), "unavailable");
-  assert.equal(actionErrorKind(new ActionError("actions.scope_mismatch", "m")), "forbidden");
-  assert.equal(actionErrorKind(new ActionError("actions.cancelled", "m")), "cancelled");
-  assert.equal(actionErrorKind(new ActionError("someone.unclassified", "m")), "invalid");
+  assert.equal(actionErrorKind(new ActionError("todo.anything", "m", { text_key: "", kind: "conflict" })), "conflict");
+  assert.equal(actionErrorKind(new ActionError("actions.plugin_disabled", "m", { text_key: "" })), "forbidden", "plugin_disabled is forbidden (the roadmap's status)");
+  assert.equal(actionErrorKind(new ActionError("actions.missing", "m", { text_key: "" })), "not_found");
+  assert.equal(actionErrorKind(new ActionError("actions.connection_required", "m", { text_key: "" })), "unavailable");
+  assert.equal(actionErrorKind(new ActionError("actions.scope_mismatch", "m", { text_key: "" })), "forbidden");
+  assert.equal(actionErrorKind(new ActionError("actions.cancelled", "m", { text_key: "" })), "cancelled");
+  assert.equal(actionErrorKind(new ActionError("someone.unclassified", "m", { text_key: "" })), "invalid");
   // An own kind wins over the table; a kind that is not one of the eleven is ignored.
-  assert.equal(actionErrorKind(new ActionError("actions.missing", "m", { kind: "conflict" })), "conflict");
+  assert.equal(actionErrorKind(new ActionError("actions.missing", "m", { text_key: "", kind: "conflict" })), "conflict");
   assert.equal(actionErrorKind({ code: "owner.reason", message: "m", kind: "teapot" }), "invalid");
 });
 
@@ -122,16 +122,16 @@ test("an error with no code of ours is an internal failure, and so is anything t
     assert.deepEqual(actionErrorResponse(foreign), hidden, foreignCode);
   }
   // A foreign code with a kind of its own is still not a code of ours: status, code, message and details agree on one generic internal answer.
-  assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
+  assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { text_key: "", kind: "not_found", details: { path: "/x/y" } })),
     hidden);
   assert.deepEqual(actionErrorResponse("boom"), hidden);
   assert.deepEqual(actionErrorResponse(null), hidden);
 });
 
 test("the body is { error, code, details? } for an ActionError and for a coded error another realm's class made", () => {
-  assert.deepEqual(actionErrorResponse(new ActionError("todo.conflict", "已在别处修改", { kind: "conflict", details: { current_revision: 4 } })),
+  assert.deepEqual(actionErrorResponse(new ActionError("todo.conflict", "已在别处修改", { text_key: "", kind: "conflict", details: { current_revision: 4 } })),
     { status: 409, body: { error: "已在别处修改", code: "todo.conflict", details: { current_revision: 4 } } });
-  assert.deepEqual(actionErrorResponse(new ActionError("actions.forbidden", "不可以")), { status: 403, body: { error: "不可以", code: "actions.forbidden" } });
+  assert.deepEqual(actionErrorResponse(new ActionError("actions.forbidden", "不可以", { text_key: "" })), { status: 403, body: { error: "不可以", code: "actions.forbidden" } });
   // The Runtime bundles and the Studio iframe can hold their own copy of the class: read by shape, never by instanceof.
   class OtherRealmActionError extends Error {
     readonly name = "ActionError";
@@ -147,7 +147,7 @@ test("the body is { error, code, details? } for an ActionError and for a coded e
 test("translate applies to the message only", () => {
   const seen: string[] = [];
   const translate = (message: string) => { seen.push(message); return `EN:${message}`; };
-  const response = actionErrorResponse(new ActionError("todo.invalid", "日期不对", { details: { field: "due_date" } }), { translate });
+  const response = actionErrorResponse(new ActionError("todo.invalid", "日期不对", { text_key: "", details: { field: "due_date" } }), { translate });
   assert.deepEqual(response, { status: 400, body: { error: "EN:日期不对", code: "todo.invalid", details: { field: "due_date" } } });
   assert.deepEqual(seen, ["日期不对"]);
   const generic = actionErrorBody(null).error;
@@ -159,7 +159,7 @@ test("translate applies to the message only", () => {
 
 test("a response round-trips into the same code, kind and details", () => {
   for (const [kind, status] of Object.entries(STATUS)) {
-    const original = new ActionError("owner.reason", "说明", { kind: kind as ActionErrorKind, details: { n: 1 } });
+    const original = new ActionError("owner.reason", "说明", { text_key: "", kind: kind as ActionErrorKind, details: { n: 1 } });
     const response = actionErrorResponse(original);
     assert.equal(response.status, status);
     const rebuilt = actionErrorFromResponse(response.status, response.body);
@@ -191,14 +191,14 @@ test("104-2 a failure's next step comes from its owner and survives the body, th
   const pages = defineErrorCodes("pages", { save_failed: "internal", gone: "not_found" }, { save_failed: "retry_save" });
   assert.equal(pages.save_failed("Save failed", { key: "common.error.internal" }).recovery, "retry_save");
   assert.equal(Object.hasOwn(pages.gone("Gone", { key: "common.error.not-found" }), "recovery"), false, "no step unless one is named");
-  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed").recovery, "check_result");
-  assert.equal(new ActionError("actions.connection_required", "Connect first").recovery, "reconnect");
+  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed", { text_key: "" }).recovery, "check_result");
+  assert.equal(new ActionError("actions.connection_required", "Connect first", { text_key: "" }).recovery, "reconnect");
   // No usable text model is the platform's own refusal: any owner raises it with the shared words, and it offers the model settings.
   assert.equal(new ActionError("actions.model_required", "No text model", { text_key: "common.error.model-required" }).recovery, "open_model_settings");
   assert.equal(pluginMayNameTextKey("common.error.model-required"), true);
-  assert.equal(actionHttpStatus(new ActionError("actions.model_required", "No text model")), 503);
-  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed", { recovery: "retry_save" }).recovery, "retry_save");
-  for (const failure of [pages.save_failed("Save failed"), new ActionError("actions.outcome_unknown", "Not confirmed")]) {
+  assert.equal(actionHttpStatus(new ActionError("actions.model_required", "No text model", { text_key: "" })), 503);
+  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed", { text_key: "", recovery: "retry_save" }).recovery, "retry_save");
+  for (const failure of [pages.save_failed("Save failed", { key: "" }), new ActionError("actions.outcome_unknown", "Not confirmed", { text_key: "" })]) {
     const response = actionErrorResponse(failure);
     assert.equal(response.body.recovery, failure.recovery);
     assert.equal(actionErrorFromResponse(response.status, response.body).recovery, failure.recovery);
@@ -234,15 +234,15 @@ test("the table puts the platform codes where the roadmap and the old mappers pu
 
 test("defineErrorCodes declares an owner's codes once, each raising an ActionError with that code and kind", () => {
   const errors = defineErrorCodes("notes", { not_found: "not_found", stale: "conflict" });
-  const missing = errors.not_found("找不到这条笔记");
+  const missing = errors.not_found("找不到这条笔记", { key: "" });
   assert.ok(missing instanceof ActionError);
   assert.deepEqual([missing.code, missing.message, missing.kind, missing.details], ["notes.not_found", "找不到这条笔记", "not_found", undefined]);
-  assert.deepEqual(errors.stale("过期了", undefined, { current_revision: 2 }).details, { current_revision: 2 });
-  assert.equal(actionHttpStatus(errors.stale("过期了")), 409);
+  assert.deepEqual(errors.stale("过期了", { key: "" }, { current_revision: 2 }).details, { current_revision: 2 });
+  assert.equal(actionHttpStatus(errors.stale("过期了", { key: "" })), 409);
   // A second segment after the owner is allowed (`goals.event.version_conflict`); every code has the shape the platform checks.
   const grouped = defineErrorCodes("notes.export", { too_big: "too_large" });
-  assert.equal(grouped.too_big("太大").code, "notes.export.too_big");
-  for (const code of [missing.code, errors.stale("x").code, grouped.too_big("x").code]) assert.match(code, ACTION_ERROR_CODE);
+  assert.equal(grouped.too_big("太大", { key: "" }).code, "notes.export.too_big");
+  for (const code of [missing.code, errors.stale("x", { key: "" }).code, grouped.too_big("x", { key: "" }).code]) assert.match(code, ACTION_ERROR_CODE);
   assert.equal(ACTION_ERROR_CODE.test("Todo.not_found"), false);
   assert.equal(ACTION_ERROR_CODE.test("not_found"), false);
   assert.equal(ACTION_ERROR_CODE.test("todo."), false);
@@ -263,8 +263,8 @@ test("defineErrorCodes refuses a prefix that is not an owner's name, a reason th
 
 test("Todo declares its codes with defineErrorCodes: every one is todo.<reason> and has the kind its old status stood for", () => {
   const raised = {
-    not_found: todoErrors.not_found("m"), conflict: todoErrors.conflict("m"), forbidden: todoErrors.forbidden("m"),
-    invalid: todoErrors.invalid("m"), model_invalid: todoErrors.model_invalid("m"),
+    not_found: todoErrors.not_found("m", { key: "" }), conflict: todoErrors.conflict("m", { key: "" }), forbidden: todoErrors.forbidden("m", { key: "" }),
+    invalid: todoErrors.invalid("m", { key: "" }), model_invalid: todoErrors.model_invalid("m", { key: "" }),
   };
   assert.deepEqual(Object.fromEntries(Object.entries(raised).map(([reason, error]) => [reason, [error.code, actionHttpStatus(error)]])), {
     not_found: ["todo.not_found", 404], conflict: ["todo.conflict", 409], forbidden: ["todo.forbidden", 403],
@@ -330,16 +330,16 @@ test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 
 // (`actionHttpStatus`), so the platform's codes answer what the platform table says everywhere, and an owner's codes keep their statuses.
 test("a Runtime route answers a failure with the status of its kind: the platform codes follow the table, an owner's keep their statuses", { timeout: 60_000 }, async t => {
   const cases: Array<[string, unknown, number, string]> = [
-    ["the plugin is not enabled here", new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403, "actions.plugin_disabled"],
-    ["the action is gone", new ActionError("actions.missing", "原动作尚未注册"), 404, "actions.missing"],
-    ["another project", new ActionError("actions.scope_mismatch", "调用者与项目不一致"), 403, "actions.scope_mismatch"],
-    ["not allowed", new ActionError("actions.forbidden", "没有权限"), 403, "actions.forbidden"],
-    ["no model configured", new ActionError("actions.connection_required", "请先配置可用的文字模型"), 503, "actions.connection_required"],
-    ["bad input", new ActionError("actions.input_invalid", "输入不合规"), 400, "actions.input_invalid"],
-    ["todo.not_found", todoErrors.not_found("找不到这件待办"), 404, "todo.not_found"],
-    ["todo.conflict", todoErrors.conflict("已在别处修改，请重新读取后再改"), 409, "todo.conflict"],
-    ["todo.forbidden", todoErrors.forbidden("重要标记只能由你自己设置"), 403, "todo.forbidden"],
-    ["todo.invalid", todoErrors.invalid("请写下要做什么"), 400, "todo.invalid"],
+    ["the plugin is not enabled here", new ActionError("actions.plugin_disabled", "此项目未启用该插件", { text_key: "" }), 403, "actions.plugin_disabled"],
+    ["the action is gone", new ActionError("actions.missing", "原动作尚未注册", { text_key: "" }), 404, "actions.missing"],
+    ["another project", new ActionError("actions.scope_mismatch", "调用者与项目不一致", { text_key: "" }), 403, "actions.scope_mismatch"],
+    ["not allowed", new ActionError("actions.forbidden", "没有权限", { text_key: "" }), 403, "actions.forbidden"],
+    ["no model configured", new ActionError("actions.connection_required", "请先配置可用的文字模型", { text_key: "" }), 503, "actions.connection_required"],
+    ["bad input", new ActionError("actions.input_invalid", "输入不合规", { text_key: "" }), 400, "actions.input_invalid"],
+    ["todo.not_found", todoErrors.not_found("找不到这件待办", { key: "" }), 404, "todo.not_found"],
+    ["todo.conflict", todoErrors.conflict("已在别处修改，请重新读取后再改", { key: "" }), 409, "todo.conflict"],
+    ["todo.forbidden", todoErrors.forbidden("重要标记只能由你自己设置", { key: "" }), 403, "todo.forbidden"],
+    ["todo.invalid", todoErrors.invalid("请写下要做什么", { key: "" }), 400, "todo.invalid"],
     ["a failure with no code is not the caller's mistake", new Error("boom"), 500, "actions.execution_failed"],
     ["a system error code is not passed on as the answer's code", Object.assign(new Error("ENOENT: no such file, open /x/y"), { code: "ENOENT" }), 500, "actions.execution_failed"],
     ["nor is a database driver's", Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR" }), 500, "actions.execution_failed"],
@@ -711,7 +711,7 @@ test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {
   const cases: Record<string, (response: import("node:http").ServerResponse, request: import("node:http").IncomingMessage) => void> = {
     "/bilibili-subtitles": (response, request) => sendUnhandledWebError(response, new ActionError("material.source.subtitles_missing", "", { text_key: "common.error.subtitles-missing" }), request),
-    "/account-expired": (response, request) => sendUnhandledWebError(response, new ActionError("account.login_required", "Account session has expired", { kind: "forbidden", details: { step: "me" } }), request),
+    "/account-expired": (response, request) => sendUnhandledWebError(response, new ActionError("account.login_required", "Account session has expired", { text_key: "", kind: "forbidden", details: { step: "me" } }), request),
     "/leak-model": (response) => sendLocalWebJson(response, 500, { error: "MODEL_HTTP_ERROR: 503 Service Unavailable", code: "actions.execution_failed", details: { trace: "t-1" } }),
     "/leak-sync": (response) => sendLocalWebJson(response, 429, { error: "SYNC_RATE_LIMITED: retry after 60s", code: "actions.rate_limited", details: { trace: "t-1" } }),
     "/leak-ajv": (response) => sendLocalWebJson(response, 400, { error: "输入不符合能力合同：/title must NOT have fewer than 1 characters", code: "actions.input_invalid", details: { trace: "t-1" } }),
@@ -752,6 +752,14 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
         assert.deepEqual(answer.body.details, { trace: "t-1" });
         assert.doesNotMatch(String(answer.body.error), /MODEL_HTTP_ERROR|SYNC_RATE_LIMITED|\/title|\/Users\/|ENOENT|fetch failed/u, `${locale}: ${path}`);
       }
+    }
+
+    // RB-P1-05: a delivery that may already have taken effect says to check the result, never "try again in a moment".
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const answer = await server.post(`/leak-fetch?locale=${locale}`, "{}");
+      assert.equal(answer.body.code, "actions.delivery_unknown");
+      assert.equal(answer.body.error, pageText(locale)("common.error.outcome-unknown"), locale);
+      assert.notEqual(answer.body.error, pageText(locale)("common.error.upstream"), locale);
     }
 
     // 104-2 (decision 97): a body that names no words reads as its code's sentence in every language, even one written in the
@@ -923,7 +931,7 @@ test("RAC-2920 material size refusals tell the person how to continue in the req
     ["agent.material_capacity_full", [/等其他工作完成/u, /other work finishes/u, /他の作業が終わって/u]],
   ] as const;
   for (const [code, words] of cases) for (const [i, locale] of (["zh", "en", "ja"] as const).entries()) {
-    const { status, body } = hostErrorResponse(t, new ActionError(code, "Internal resource intake refusal", { kind: "too_large" }), locale);
+    const { status, body } = hostErrorResponse(t, new ActionError(code, "Internal resource intake refusal", { text_key: "", kind: "too_large" }), locale);
     assert.equal(status, 413); assert.equal(body.code, code);
     assert.match(body.error, words[i]!);
   }
@@ -1074,7 +1082,7 @@ test("F-hc2-27 104-2 an English diagnostic never reaches the person: the Host ed
 });
 
 test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the Host error edge while keeping plain errors minimal", async () => {
-  const plain = new ActionError("actions.missing", "找不到");
+  const plain = new ActionError("actions.missing", "找不到", { text_key: "" });
   for (const field of ["kind", "details", "text_key", "text_args", "cause"]) {
     assert.equal(Object.hasOwn(plain, field), false, field);
   }
@@ -1538,7 +1546,6 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
     audience: "user",
     principal: { kind: "human", entry: "workbench" },
     permissions: [],
-    retainAuthority: () => Object.assign(async () => {}, { assertCurrent() {} }),
   };
 
   // 1. Non-routed plugin control still vouches Host refusals across invoke, directory.invoke, and dependencies.invoke.

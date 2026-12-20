@@ -10,7 +10,6 @@ import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@moli
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { heldInstalls, type HeldInstall } from "./plugin-holders.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 
 // What an uninstalled plugin left behind (#2656 security review): its agreements stay with its UUID through an uninstall (decision 70), so a
@@ -53,11 +52,11 @@ function pluginTitle(home: string, uuid: string, held: readonly HeldInstall[]): 
   return last?.manifest ? pluginNameWords(last.manifest, directoryWordResolver(installationText(last.record, home))).name : uuid;
 }
 
-/** Every UUID installed nowhere in the Home (and not a shipped plugin or platform part) that still holds an agreement. A Home that cannot be read throws. */
+/** Every UUID installed nowhere in the Home (and not a platform part) that still holds an agreement, including uninstalled preinstalled plugins (Dec 95). A Home that cannot be read throws. */
 async function leftAgreements(home: string, caller: ActionCallContext, only?: string): Promise<LeftAgreements[]> {
   const held = heldInstalls(home);
   const installed = new Set(held.filter(entry => entry.record.state !== "uninstalled").map(entry => entry.record.plugin_id));
-  const gone = (uuid: string) => !uuid.startsWith("system.") && !installed.has(uuid) && !builtinPluginByManifestId(uuid) && (only === undefined || uuid === only);
+  const gone = (uuid: string) => !uuid.startsWith("system.") && !installed.has(uuid) && (only === undefined || uuid === only);
   const byPlugin = new Map<string, { consents: PluginConsentRecord[]; grants: PermissionGrantRecord[] }>();
   const of = (uuid: string) => byPlugin.get(uuid) ?? byPlugin.set(uuid, { consents: [], grants: [] }).get(uuid)!;
   for (const grant of await pluginGrants(homePermissionServiceNow(home), caller, only)) {

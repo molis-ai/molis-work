@@ -97,7 +97,7 @@ const PLATFORM_STATUS: Readonly<Record<string, number>> = {
 test("a platform code answers the same status, error and recovery at all six document plugins", () => {
   for (const owner of OWNERS) {
     for (const [code, status] of Object.entries(PLATFORM_STATUS)) {
-      const answer = actionErrorResponse(new ActionError(code, "测试消息"));
+      const answer = actionErrorResponse(new ActionError(code, "测试消息", { text_key: "" }));
       // A code whose meaning implies the person's next step carries it in the body (`platformErrorRecovery`).
       const recovery = platformErrorRecovery(code);
       assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code, ...(recovery ? { recovery } : {}) }]);
@@ -137,7 +137,7 @@ test("a request body that is too large answers 413 and one that is not JSON answ
 });
 
 test("owner details travel in details and nowhere else", () => {
-  const answer = actionErrorResponse(new ActionError("actions.forbidden", "不可以", { details: { reason: "stale", version: 3 } }));
+  const answer = actionErrorResponse(new ActionError("actions.forbidden", "不可以", { text_key: "", details: { reason: "stale", version: 3 } }));
   assert.deepEqual(answer, { status: 403, body: { error: "不可以", code: "actions.forbidden", details: { reason: "stale", version: 3 } } });
 });
 
@@ -149,8 +149,8 @@ test("RAC-31 RAC-33 Lingguang Runtime stream keeps failure code/details; rejecte
   const reply = `/conversations/${conversation.id}/messages`;
   // The raise's message is for developers; the stream line carries the dictionary words for the code (its own sentence, else its kind's).
   for (const [error, words] of [
-    [new ActionError("material.output_too_large", "Extracted text is over the size limit", { kind: "invalid", details: { max_characters: 2_000_000, unit: "characters" } }), pageText("zh")("common.error.invalid")],
-    [new ActionError("actions.connection_required", "No text model is configured"), pageText("zh")("common.error.connection-required")],
+    [new ActionError("material.output_too_large", "Extracted text is over the size limit", { text_key: "", kind: "invalid", details: { max_characters: 2_000_000, unit: "characters" } }), pageText("zh")("common.error.invalid")],
+    [new ActionError("actions.connection_required", "No text model is configured", { text_key: "" }), pageText("zh")("common.error.connection-required")],
   ] as const) {
     failure = error;
     const response = await f.request(reply, { body: "继续" });

@@ -18,7 +18,8 @@ function parse(key: string): { kind: JellyRowKind; id: string } {
 function invalid(reason: Parameters<typeof syncError>[1] = "jelly.error.sync_invalid", code: Parameters<typeof syncError>[0] = "invalid"): never { throw syncError(code, reason); }
 
 /** Only the row travels; the platform's tracking observes owner writes. An arriving row is a new revision here: a page that then saves a note or category from the old one merges by line (roadmap item 75), other edits land field by field. */
-export const jellyCollection: PluginSyncCollectionDefinition = {
+export function jellyCollection(projectId: string): PluginSyncCollectionDefinition {
+ return {
   statusScope: "library",
   tracking: jellyTracking,
   create(db, context) {
@@ -27,8 +28,9 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
     const overview = { get: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).get(...parameters),
       run: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).run(...parameters) };
     return {
-      authorizeKey(key) { parse(key); context.authorize(); },
-      belongsToProject(key) { parse(key); return false; },
+      authorizeKey(key) { parse(key); context.authorize(); context.project(projectId); },
+      canUpload(key) { parse(key); return context.canUploadProject(projectId) !== false; },
+      belongsToProject(key, target) { parse(key); return target === projectId; },
       read(key) {
         const { kind, id } = parse(key), row = local(kind, id);
         if (!row) return null;
@@ -63,7 +65,8 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
       },
     };
   },
-};
+ };
+}
 
 export const jellySync: PluginSyncDeclaration = {
   protocol_version: 1,

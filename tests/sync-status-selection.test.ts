@@ -4,6 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createSyncDocument, createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { createAtomicFileDocument } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaConflictCursor, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
@@ -190,7 +191,7 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
     owners.set(id,replica);
   }
   let active = true;
-  const adapter = pagedPartitionedReplica({home:'.', namespace:'test', authorize(){assert.ok(active);},
+  const adapter = pagedPartitionedReplica({home:'.', namespace:'test', authorize(){if (!active) throw new ActionError('actions.forbidden', 'owner inactive', { text_key: 'common.error.forbidden' });},
     partitions:()=>[...owners.keys()], partition:id=>id, partitionTitle:id=>id,
     withPartition:(id,run)=>run(owners.get(id)!)});
   const page = (after?:ReplicaConflictCursor) => readReplicaConflictPage(adapter,after)!;
@@ -207,7 +208,7 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
   owners.delete('odd');
   assert.equal(page(first.nextConflict!).decisionCount,52);
   active=false;
-  assert.throws(()=>page(), { code: "ERR_ASSERTION" });
+  assert.throws(()=>page(), { code: "actions.forbidden" });
 });
 
 test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
@@ -253,7 +254,7 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   // The page bus is told at most once a second: that second is the fake clock's, ticked below.
   t.mock.timers.enable({apis:['setTimeout']});
   let calls=0,active=true,title='Before';
-  const check=()=>assert.ok(active);
+  const check=()=>{if (!active) throw new ActionError('actions.forbidden', 'owner inactive', { text_key: 'common.error.forbidden' });};
   const registration:SyncRegistration={selection:{plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'},
     title,async refresh(){},async prepare(){},withReplica(){throw new Error('unselected');}};
   const client=new LocalPersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[],
@@ -278,5 +279,5 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   t.mock.timers.tick(1000);
   assert.deepEqual(heard,['sync','sync'],'quiet once the changes stop');
   active=false;
-  await assert.rejects(client.settingsStatus(), { code: "ERR_ASSERTION" });
+  await assert.rejects(client.settingsStatus(), { code: "actions.forbidden" });
 });

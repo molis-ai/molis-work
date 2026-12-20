@@ -7,7 +7,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
@@ -30,9 +30,13 @@ test("Coding lists unarchived sessions by activity and marks only running rounds
   const id = codingManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: codingManifest.name };
   const source = codingManifest.actions!.find(entry => isDirectoryListSource(entry.action))!;
   const handler = handlers.find(entry => entry.capability_id === source.capability_id)!;
-  const { actions, boundActions } = createIsolatedPluginHarness({ plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
-    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
-  const list = (limit: number) => boundActions.invoke({ capability_id: "coding.directory.list" }, { limit });
+  const { actions, boundActions } = createIsolatedPluginHarness({
+    ownerActorId: LOCAL_PERSON_ACTOR_ID,
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: source.action.permissions },
+    plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const list = (limit: number) => boundActions.invoke(source as ActionDefinition<{ limit: number }, unknown>, { limit });
   assert.deepEqual(await list(10), { sections: [{ rows: [
     { id: "approval", title: "approval", state: "waiting" }, { id: "patch", title: "Delegated: patch", state: "running" },
     { id: "question", title: "question", state: "waiting" }, { id: "queued", title: "queued" }, { id: "draft", title: "New coding session" },

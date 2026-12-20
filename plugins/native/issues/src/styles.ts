@@ -2,7 +2,7 @@
 export const ISSUES_STYLES = `
 [data-issues=workbench] [hidden]{display:none!important}
 .issues{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
-.issues-home,.issues-page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 12px 72px}
+.issues-home,.issues-page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:12px 72px;padding-inline:var(--mw-page-insets,12px)}
 .issues-home>*,.issues-page>*{max-width:720px;margin-inline:auto}
 .issues-composer{border:1px solid var(--line-strong);border-radius:12px;padding:10px 10px 8px 12px;background:var(--paper);transition:border-color var(--dur-hover) var(--ease-quint),box-shadow var(--dur-hover) var(--ease-quint)}
 .issues-composer:focus-within,.issues-composer.is-drop{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}

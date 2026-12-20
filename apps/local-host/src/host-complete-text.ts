@@ -343,7 +343,7 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
   if (!base_url || !model_id) return undefined;
   // R8 (development preset): generic text connections default to the Anthropic messages protocol.
   const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;
-  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("Invalid text model API format in the environment");
+  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new ActionError("actions.configuration_unavailable", "Invalid text model API format in the environment", { text_key: "common.error.unavailable" });
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
 
@@ -396,7 +396,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
   changed?: () => boolean, backup?: BackupTarget): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
-  const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
+  const protocol = prologueProtocolFor(config.api_format);
+  // Isolate credential resolution by role so primary and fallback sharing a credential_ref (same provider) or empty ref never collide.
+  const primaryRef = credentialRef ? `primary:${credentialRef}` : "";
+  const backupRef = backup?.credentialRef ? `fallback:${backup.credentialRef}` : "";
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
   const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? MAX_TIMER_MS : request.timeoutMs;
@@ -416,7 +419,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   let authorityFailure: { cause: unknown } | undefined;
   // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
   const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
-    model: backup.config.model_id, credential_ref: backup.credentialRef,
+    model: backup.config.model_id, credential_ref: backupRef,
     assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "Backup model or connection changed before dispatch", { text_key: "workbench.host-complete-text.error.backup-changed" }); } }] } : {};
   // The backup is sent this same request, sized for the default: it is offered only when its model settings take it, the output
   // asked for and the assembled request inside its window. A limit it does not state is not held against it, as with pictures.
@@ -447,8 +450,13 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
           ...(request.readText ? { readText: request.readText } : {}),
           protocol, endpoint: modelRequestShape(config, "").url,
-          model: config.model_id, credential_ref: credentialRef,
-          resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : ref === backup?.credentialRef ? backup.credential() : null; },
+          model: config.model_id, credential_ref: primaryRef,
+          resolveCredential: (ref: string) => {
+            live()?.throwIfAborted();
+            if (primaryRef && ref === primaryRef) return credential();
+            if (backupRef && ref === backupRef) return backup!.credential();
+            return null;
+          },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
@@ -462,7 +470,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
             if (event.type === "material-read") readStarted = true;
             request.onProgress?.(event);
           },
-          ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
+          ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol) }),
           ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
         });
       };
@@ -540,6 +548,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     { text_key: "workbench.host-complete-text.error.empty-answer" });
   // A structured request that could only keep the model's text returns it verbatim (decision 70).
   const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
+  const { prompt_includes_cache } = executionProtocol(result, protocol);
   return { ...result, value, prompt_includes_cache };
 }
 
@@ -548,9 +557,15 @@ function modelContextOverflow(error: unknown): boolean {
     && (error.sdk_code === "MODEL_CONTEXT_OVERFLOW" || error.sdk_code === "CONTEXT_BUDGET_EXCEEDED");
 }
 
-function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {
+function executionProtocol(execution: PrologueExecutionReceipt, fallbackProtocol: string): { protocol: string; prompt_includes_cache: boolean } {
+  const protocol = execution.attempts?.at(-1)?.protocol ?? fallbackProtocol;
+  return { protocol, prompt_includes_cache: promptIncludesCache(protocol) };
+}
+
+function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, fallbackProtocol: string): void {
   if (!notify) return;
   const { run_ref, state, configuredModel, reportedModels, usage, attempts } = execution;
+  const { protocol, prompt_includes_cache } = executionProtocol(execution, fallbackProtocol);
   try { notify({ run_ref, state, configuredModel, reportedModels, usage, attempts, protocol, prompt_includes_cache }); }
   catch { hostLog.warn("observation", "host_text_receipt_unrecorded"); }
 }

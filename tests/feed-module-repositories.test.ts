@@ -53,7 +53,7 @@ test("Feed and Attention repositories preserve Signal revisions and state across
       assert.throws(() => feed.query.get(DEMO_PROJECT_ID, "missing-fas-item"), (error: unknown) => error instanceof ActionError
         && error.code === "feed.item_not_found" && error.text_key === "feed.error.item-not-found" && actionHttpStatus(error) === 404);
       assert.throws(() => attention.query.get(DEMO_PROJECT_ID, "missing-fas-entry"), (error: unknown) => error instanceof ActionError
-        && error.code === "attention.entry_not_found" && error.text_key === "feed.error.entry-not-found" && actionHttpStatus(error) === 400);
+        && error.code === "attention.entry_not_found" && error.text_key === "feed.error.entry-not-found" && actionHttpStatus(error) === 404);
       assert.throws(() => callAttention(() => attention.query.get(DEMO_PROJECT_ID, "missing-fas-entry")), (error: unknown) => error instanceof ActionError
         && error.code === "feed.entry_not_found" && error.text_key === "feed.error.entry-not-found" && actionHttpStatus(error) === 404);
       assert.deepEqual(firstStore.db.prepare("SELECT * FROM events ORDER BY event_id").all(), priorEvents);

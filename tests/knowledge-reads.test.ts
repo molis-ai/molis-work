@@ -135,7 +135,7 @@ test("PMAT-12 each read and each piece grep found lines in leaves a receipt: who
 
 test("PMAT-12 a read whose call is no longer current leaves no receipt and returns nothing", async t => {
   const f = await fixture(t);
-  const revoked = { ...f.access(round("r1")), beforeEffect: async () => { throw new ActionError("actions.revoked", "已撤权"); } };
+  const revoked = { ...f.access(round("r1")), beforeEffect: async () => { throw new ActionError("actions.revoked", "已撤权", { text_key: "" }); } };
   await assert.rejects(() => f.knowledge.read(revoked, { subject: { kind: "page", id: "p1" } }), { code: "actions.revoked" });
   assert.equal(f.manage.receipts(person("a"), {}).total, 0);
 });
@@ -188,7 +188,7 @@ for (const mode of ["read", "mixed"] as const) {
 test("SYS-03 a rejected read leaves its round's full budget for the next valid read", async t => {
   const budget = new RoundBudget(), f = await fixture(t, budget);
   const access = f.access(round("rejected"));
-  await assert.rejects(f.knowledge.read({ ...access, beforeEffect: async () => { throw new ActionError("actions.revoked", "已撤权"); } }, { subject: { kind: "page", id: "p1" } }), { code: "actions.revoked" });
+  await assert.rejects(f.knowledge.read({ ...access, beforeEffect: async () => { throw new ActionError("actions.revoked", "已撤权", { text_key: "" }); } }, { subject: { kind: "page", id: "p1" } }), { code: "actions.revoked" });
   assert.equal(budget.left("rejected"), 60_000);
   assert.equal(f.cards.receipts("a", { limit: 10, offset: 0 }).total, 0);
   assert.equal((await f.knowledge.read(access, { subject: { kind: "page", id: "p1" } })).round_chars_left, 60_000 - "试用手册".length);

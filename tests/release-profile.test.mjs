@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -213,4 +214,44 @@ test("F-btd-01 F-btd-07: profile.mjs runs without prebuilt local-host dist and r
   assert.match(workflow, /rustup toolchain install 1\.96\.0/u);
   assert.equal(workflow.includes("profile.mjs --profile dev --ci-outputs"), false);
   assert.equal(workflow.includes("configured development publisher key Secret"), false);
+});
+
+test("P1-89 profile.mjs --check exits 1 on violations and real-repo misplacedValues() reports zero false positives", () => {
+  assert.deepEqual(misplacedValues(pathToFileURL(root)), []);
+  const check = spawnSync(process.execPath, [join(root, "tooling/release/profile.mjs"), "--profile", "release", "--check"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(check.status, 1, `expected exit 1, got ${check.status}: ${check.stdout}${check.stderr}`);
+  assert.match(check.stdout, /^release: missing /mu);
+  assert.doesNotMatch(check.stdout, /contains a release configuration value/u);
+});
+
+test("P1-89 C-04 workSettings refuses non-public IP literals for non-dev syncOrigin", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-release-ip-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(join(root, "config"), join(directory, "config"), { recursive: true });
+  const prodConfig = join(directory, "config", "prod.properties");
+  const contents = await readFile(prodConfig, "utf8");
+  for (const origin of [
+    "https://10.0.0.1", "https://192.168.1.1", "https://172.16.0.1", "https://169.254.169.254",
+    "https://0.0.0.0", "https://127.0.0.2", "https://100.64.0.1", "https://[fd00::1]",
+    "https://[fe80::1]", "https://[::ffff:169.254.169.254]",
+  ]) {
+    await writeFile(prodConfig, contents.replace(/^syncOrigin=.*$/mu, "syncOrigin=" + origin));
+    assert.throws(() => workSettings("prod", pathToFileURL(directory + "/"), { publicOnly: true, installed: true }), /invalid field syncOrigin/u, origin);
+  }
+});
+
+test("P1-85 packBundledReleasePackages refuses symlinked pack-content.json and skills/ directories", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-release-symlink-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, "repo");
+  const packDir = join(source, "plugins/content/fake-pack");
+  const outside = join(directory, "outside");
+  await cp(join(root, "plugins/content/design-accessibility"), outside, { recursive: true });
+  await cp(outside, packDir, { recursive: true });
+  await rm(join(packDir, "skills"), { recursive: true });
+  await symlink(join(outside, "skills"), join(packDir, "skills"));
+  await assert.rejects(packBundledReleasePackages(source, join(directory, "out")), { code: "plugin.package_invalid" });
 });

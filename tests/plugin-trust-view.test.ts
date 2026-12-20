@@ -143,7 +143,7 @@ test("RAC-406 plugins.installed.list is the person's read of one project: other 
   const target = { capability_id: pluginInstallActions.installed.capability_id };
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
     assert.deepEqual((await actions.discover(caller({ audience }))).filter(view => view.capability_id === target.capability_id), [], `${audience} does not see it`);
-    await assert.rejects(actions.invoke(caller({ audience }), target, {}), error => error instanceof ActionError, `${audience} cannot call it`);
+    await assert.rejects(actions.invoke(caller({ audience }), target, {}), { code: "actions.forbidden" }, `${audience} cannot call it`);
   }
   await assert.rejects(actions.invoke(caller({ project_id: undefined }), target, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.project_required");
   const listed = await actions.invoke(caller(), target, {}) as { plugins: Array<{ plugin_id: string; manifest_available: boolean }> };

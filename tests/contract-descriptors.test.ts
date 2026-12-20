@@ -12,7 +12,7 @@ test("the scene owner declares the three refusals the spec names, once", () => {
   ];
   assert.deepEqual(Object.keys(blueprintsErrors).sort(), kinds.map(([name]) => name).sort());
   for (const [name, kind] of kinds) {
-    const error = blueprintsErrors[name as keyof typeof blueprintsErrors]("合同测试");
+    const error = blueprintsErrors[name as keyof typeof blueprintsErrors]("合同测试", { key: "" });
     assert.equal(error.code, `blueprints.${name}`);
     assert.equal(error.kind, kind, `blueprints.${name}`);
   }

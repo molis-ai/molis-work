@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -95,12 +94,12 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
   actions.registerProvider(pluginInstallProvider(install, importer));
   const control: ActionExecutionContext = { ...who, call_id: "skill-import-test", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
     user_action: { source: "web", conversation_ref: "test", message_ref: "confirm" }, beforeEffect: async () => undefined };
-  const isolated = createIsolatedPluginHarness({ plugins: [{ id: "plugin-install", actions: [{ ...skillImportActions.preview,
-    provider_id: "plugin-install", provider: { provider_id: "plugin-install", title: "Skill import", kind: "system" }, availability: { available: true } }],
-    invoke: (_reference, input, caller) => importer.preview(input as Parameters<SkillImportService['preview']>[0], { actor_id: caller.actor_id, project_id: caller.project_id! }),
-  }] });
-  const service = { preview: (input: Parameters<SkillImportService['preview']>[0], person: typeof who) => isolated.actions.invoke({ ...control, ...person }, skillImportActions.preview, input) as Promise<SkillImportPreview>, confirm: (input: Parameters<SkillImportService['confirm']>[0], person: typeof who) =>
-    importer.confirm(input, person, { ...control, ...person }) };
+  const service = {
+    preview: (input: Parameters<SkillImportService["preview"]>[0], person: typeof who) =>
+      actions.invoke({ ...control, ...person }, skillImportActions.preview, input) as Promise<SkillImportPreview>,
+    confirm: (input: Parameters<SkillImportService["confirm"]>[0], person: typeof who) =>
+      importer.confirm(input, person, { ...control, ...person }),
+  };
   const kept = () => records.map(record => packages.load(record.plugin_id, record.package_digest).packaged!);
   const nothingWritten = () => {
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
@@ -419,7 +418,7 @@ test("SKC-10 S-skill-import cancelled or revoked imports cannot commit after asy
         signal: controller.signal,
         assert_authority_current: reference => {
           if (revoked && reference?.capability_id === confirming.capability_id && reference.provider_id === confirming.provider_id) {
-            throw new ActionError("actions.forbidden", "import confirmation revoked");
+            throw new ActionError("actions.forbidden", "import confirmation revoked", { text_key: "" });
           }
         },
         user_action: { source: "web", conversation_ref: "test", message_ref: "confirm" } };
@@ -427,7 +426,7 @@ test("SKC-10 S-skill-import cancelled or revoked imports cannot commit after asy
       const pending = h.actions.invoke(context, confirming, { preview_id: preview.preview_id, skill_ids: ["notes"], scope: "project" });
       const rejected = assert.rejects(pending, refused(`actions.${reason}`));
       await reached;
-      if (reason === "cancelled") controller.abort(new ActionError("actions.cancelled", "cancelled")); else revoked = true;
+      if (reason === "cancelled") controller.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "" })); else revoked = true;
       resume(); await rejected;
       assert.equal(existsSync(join(h.home, "plugin-packages")), false, "no package committed");
       assert.deepEqual(h.records, [], "no install committed");
@@ -732,7 +731,7 @@ test("BL-skill-import-followups ② async revocation before confirm rejects Home
       ...homeCaller,
       assert_authority_current: ref => {
         if (revoked && ref?.capability_id === confirming.capability_id && ref.provider_id === confirming.provider_id) {
-          throw new ActionError("actions.forbidden", "home import confirmation revoked");
+          throw new ActionError("actions.forbidden", "home import confirmation revoked", { text_key: "" });
         }
       },
     }, confirming, { preview_id: preview.preview_id, skill_ids: ["notes"], scope: "home" });

@@ -1,7 +1,8 @@
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AGENT_EXECUTION_REMINDERS_SCHEMA, AGENT_EXECUTION_REMINDERS_SETTING } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantErrors } from "./assistant-errors.js";
@@ -14,7 +15,7 @@ export const assistantSettingActions = defineSettingsActions({
   read: { capability_id: "assistant.preferences.read", 
     title: "读取助理偏好", description: "Let the person inspect their assistant preferences, their effective source and current revision.", permissions: [] },
   write: { capability_id: "assistant.preferences.write", effect: "local_write",
-    title: "修改助理偏好", description: "按本人已查看的版本设置或恢复助理偏好", permissions: [] },
+    title: "修改助理偏好", description: "Set or reset assistant preferences against the revision the person last viewed.", permissions: [] },
 });
 const declaration: SettingsDeclaration = {
   entries: [
@@ -39,7 +40,7 @@ export const assistantSettingOwner = { provider_id: "system.assistant-settings",
 
 const refusal = assistantErrors.scope("Only the person may manage assistant preferences", { key: "workbench.assistant.error.preferences-owner" });
 function availability(caller: ActionCallContext) {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.delegated_by || caller.host_plugin || caller.principal.kind !== "human")
+  if (!isDirectLocalPerson(caller))
     return { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key } as const;
   return { available: true } as const;
 }

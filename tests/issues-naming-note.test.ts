@@ -9,7 +9,7 @@ const { invalidNamingNote, issueNoteText } = await import("../plugins/native/iss
 test("104-1b the Issues page note keeps a refused reply's facts and names the platform's sentence for a cut-short one", () => {
   const text = '  {"status":"named",\r\n"title":"保存  🟢 后内容消失  ';
   const cut = JSON.parse(JSON.stringify(invalidNamingNote({ body: { code: "issues.model_reply_invalid", error: "", details: { json_invalid: true, text, truncated: true } } })));
-  assert.deepEqual(cut, { reply: text, json_invalid: true, truncated: true });
+  assert.deepEqual(cut, { reply: text, json_invalid: true as const, truncated: true as const });
   assert.equal(issueNoteText(cut), "[common.model.answer-truncated]");
   const invalid = invalidNamingNote({ body: { code: "issues.model_reply_invalid", error: "", details: { json_invalid: true, text } } });
   assert.deepEqual(invalid, { reply: text, json_invalid: true });

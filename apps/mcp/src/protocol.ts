@@ -80,7 +80,7 @@ export async function handleMcpMessage(
         : { tools: await ports.tools };
       return { jsonrpc: "2.0", id: msgId, result };
     } catch (error) {
-      return { jsonrpc: "2.0", id: msgId, error: { code: -32603, message: "listTools" in ports ? ports.formatToolError(error) : "Tool discovery failed" } };
+      return { jsonrpc: "2.0", id: msgId, error: { code: -32603, message: ports.formatToolError(error) } };
     }
   }
   if (method === "tools/call") {

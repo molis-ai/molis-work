@@ -109,7 +109,7 @@ async function assistantFixture(t: TestContext) {
           const itemId = (input as { item_id?: string })?.item_id ?? "";
           const entry = items.get(itemId);
           if (!entry || entry.project_id !== projectId) {
-            throw new ActionError("mainline.not_found", "事项不存在");
+            throw new ActionError("mainline.not_found", "事项不存在", { text_key: "" });
           }
           return { held: entry.held.map((h) => ({ kind: h.kind, id: h.id })), next_cursor: null, related: [], issues: [] };
         }
@@ -119,7 +119,7 @@ async function assistantFixture(t: TestContext) {
             const hit = entry.held.find((h) => h.kind === subj?.kind && h.id === subj?.id);
             if (hit) return { title: hit.title, target: { kind: "object", subject: { kind: hit.kind, id: hit.id } } };
           }
-          throw new ActionError("actions.not_found", "未找到对象");
+          throw new ActionError("actions.not_found", "未找到对象", { text_key: "" });
         }
         return { events: [], issues: [] };
       },

@@ -79,7 +79,7 @@ test("RAC-284 the statement check the modules run under refuses a statement on t
     assert.throws(() => db.prepare("SELECT COALESCE(MAX(seq), 0) AS cursor FROM events WHERE project_id = ?").get("board-legal"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
     assert.throws(() => db.prepare("INSERT INTO idempotency_records (project_id, actor_id, operation, idempotency_key, request_hash, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run("board-legal", "user-1", "op", "key", "hash", "{}", "2026-10-24T00:00:00.000Z"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
-    assert.throws(() => db.prepare("SELECT * FROM context_edges").all(), Error, "platform technical table is refused");
+    assert.throws(() => db.prepare("SELECT * FROM context_edges").all(), { code: "ERR_SQLITE_ERROR", errcode: 23 }, "platform technical table is refused");
     assert.throws(() => db.exec("DELETE FROM goals"), /exec is not a plugin statement/, "exec is not a plugin statement");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM goals").get() as { n: number }).n, 1, "the refused exec ran nothing");
   } finally { dispose(); }

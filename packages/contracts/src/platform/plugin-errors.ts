@@ -1,13 +1,13 @@
 import { defineErrorCodes } from "./action-errors.js";
 
-/** Current Runtime and authoring refusals; the transport classification remains the prior default 400. */
+/** Current Runtime and authoring refusals. Each kind says what the reason names: a denied grant or capability is forbidden (403), two claims on one id or definition conflict (409), an absent package or preview is not found (404), a scope or package that cannot run now is unavailable (503); the rest are the caller's or author's mistake (400). */
 export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
-  capability_denied: "invalid",
+  capability_denied: "forbidden",
   consent_required: "invalid",
   consent_unknown: "not_found",
   contribution_unredeemed: "invalid",
   declaration_invalid: "invalid",
-  definition_conflict: "invalid",
+  definition_conflict: "conflict",
   definition_missing: "invalid",
   entrypoint_missing: "invalid",
   event_type_missing: "invalid",
@@ -15,12 +15,12 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   executor_failed: "invalid",
   /** A package that cannot be exported (`details.reason`: `not_content_package`, `package_missing`; capability-pack §4.9). */
   export_unavailable: "not_found",
-  grant_denied: "invalid",
-  home_scope_unavailable: "invalid",
-  id_namespace_conflict: "invalid",
-  in_process_denied: "invalid",
+  grant_denied: "forbidden",
+  home_scope_unavailable: "unavailable",
+  id_namespace_conflict: "conflict",
+  in_process_denied: "forbidden",
   install_replaced: "invalid",
-  integration_declaration_conflict: "invalid",
+  integration_declaration_conflict: "conflict",
   integration_unavailable: "unavailable",
   manifest_invalid: "invalid",
   package_invalid: "invalid",
@@ -39,7 +39,7 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   state_invalid: "invalid",
   /** An in-process stop hook still pending when the Host stopped waiting (BL-367); a local diagnostic, never a lifecycle failure. */
   stop_timeout: "timeout",
-  storage_denied: "invalid",
+  storage_denied: "forbidden",
   storage_input_invalid: "invalid",
   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
   uninstall_cleanup_pending: "unavailable",

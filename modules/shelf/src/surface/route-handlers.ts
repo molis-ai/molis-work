@@ -157,6 +157,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       }
     },
     "shelf.job.read": async ({ params }) => {
+      await snapshot();
       if (!params.job_id) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
       const tracked = jobs.read(params.job_id);
       if (!tracked) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
@@ -164,9 +165,16 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     },
     "shelf.job.cancel": async ({ params }) => {
       if (!params.job_id) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
+      let cancelled: unknown;
+      try {
+        cancelled = await call(shelfActions.cancelJob, { job_id: params.job_id });
+      } catch (error) {
+        const tracked = (error as { code?: string } | null)?.code === "shelf.item_not_found" ? jobs.cancel(params.job_id) : undefined;
+        if (tracked) return withShelf({ job: tracked });
+        throw error;
+      }
       const tracked = jobs.cancel(params.job_id);
-      if (tracked) return withShelf({ job: tracked });
-      return withShelf(await call(shelfActions.cancelJob, { job_id: params.job_id }));
+      return withShelf(tracked ? { job: tracked } : (cancelled as object));
     },
     "shelf.clipboard": async ({ request }) => {
       const text = stringValue(request.body.text);

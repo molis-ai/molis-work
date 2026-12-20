@@ -332,7 +332,7 @@ test("route table lists, saves, previews, and maps missing functions to 404", as
     assert.equal(saved?.status, 200);
     assert.equal((preview?.body as { function: { last_preview: { outcome: string } } }).function.last_preview.outcome, "needs_review");
     assert.equal(await routes.handle({ method: "POST", pathname: `/api/functions/${id}/publish`, query: new URLSearchParams(), body: {} }), null, "there is no publish step");
-    const missing = actionErrorResponse(functionsErrors.not_found("函数不存在"));
+    const missing = actionErrorResponse(functionsErrors.not_found("函数不存在", { key: "" }));
     assert.equal(missing.status, 404);
 
   });

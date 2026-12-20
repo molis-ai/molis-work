@@ -101,6 +101,15 @@ export interface AgentTurnView {
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
+/** What happened to a round's working snapshot during a `compaction` step, so each page words it from `common.agent.compaction.*` (decision 97). */
+export type AgentCompactionOutcome = "started" | "updated" | "skipped" | "cancelled" | "failed";
+
+export interface AgentCompactionActivity {
+  readonly outcome: AgentCompactionOutcome;
+  /** Present when `outcome === "updated"` and the runtime reported how many earlier context entries the snapshot replaced. */
+  readonly replaced?: number;
+}
+
 /**
  * What sort of thing a step did, declared by the Agent Host's tool catalog for each tool it offers. For any question a kind answers,
  * readers sort steps by it rather than by a list of tool names. Absent for a tool the catalog does not list (a capability's own `act__…` tool, an MCP tool, a round
@@ -169,6 +178,11 @@ export interface AgentToolActivity {
    * `round-ended` — the round ended while it still waited for their approval.
    */
   ended_by?: AgentToolActivityEnd;
+  /**
+   * With `name: "compaction"`: structured facts of the working snapshot update so pages word it in the viewer's language
+   * from `common.agent.compaction.*` (decision 97), never pre-localized into `target`, `summary` or `output`.
+   */
+  compaction?: AgentCompactionActivity;
 }
 
 export type AgentToolActivityEnd = "person-declined" | "round-ended";

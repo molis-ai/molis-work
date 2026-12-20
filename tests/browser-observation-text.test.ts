@@ -48,6 +48,8 @@ async function fixture(t: TestContext) {
   });
   // Execute the production DOM programs across the real Host's CDP boundary, with fixture DOM geometry.
   transport.respondWith(({ method, params }) => {
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "article-frame" } } };
+    if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
     if (method === "Runtime.evaluate") {
       const value: unknown = runInContext(String(params.expression), world);
       if (params.returnByValue) return { result: { value } };

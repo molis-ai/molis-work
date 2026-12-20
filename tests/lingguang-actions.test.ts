@@ -415,7 +415,7 @@ for (const change of ["revoke", "disable"] as const) {
     const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
     let revoked = false;
     const pending = client.invoke({ ...caller, validate_authority: () => {
-      if (revoked) throw new ActionError("actions.revoked", "Caller revoked");
+      if (revoked) throw new ActionError("actions.revoked", "Caller revoked", { text_key: "" });
     } }, actions.message, { id: conversation.id, body: "继续" });
     const refused = assert.rejects(pending, { code: change === "revoke" ? "actions.revoked" : "extension_host.plugin_stopped" });
     try {

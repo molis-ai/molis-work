@@ -69,7 +69,7 @@
 3. **四档标准居中版心契约（淘汰 12 种野生宽度）**：
    - `--measure-reading: 680px ~ 720px`（Pages 正文、灵光编辑与对话同轴居中、Feed/Inbox 正文、Jelly 笔记、Coding 对话）；
    - `--measure-form: 760px ~ 880px`（设置全集 `760px`、Form 编辑器、Goals 文档 `880px` 齐头居中去 `32px` 阶梯缩进、首页与 Work Brief `640+24+216=880px`）；
-   - `--measure-stage: 960px`（全部对象目录含 Pages/灵光、插件市场等高双列卡片）；
+   - `--measure-stage: 960px`（独立对象目录、插件市场等高双列卡片，工作台内单列目录见下文「工作台单列页面的左沿」）；
    - `--measure-wide: 1152px`（Dataset 头部与表格同宽对齐、PPT `.ppt-workspace` 居中、Goals 画布/看板、Workflows 链）。
    - **同轴铁律**：同一纵向滚动流内所有区块共享同一中心轴与起止线；选用 `.plugin-stage-detail-bar` 时保持 `48px` 单行，最多 1 主 1 次操作，其余收进 `···`，避免 `overflow-x: auto` 裁切菜单。
 
@@ -93,6 +93,7 @@
 | 左栏 | 默认收起，从左上角打开，记住本空间的开关。最上面是首页和本人钉住的插件，下面只列眼前页面所属的插件，分屏时几个插件各一组。内容来自插件声明的只读动作，由平台统一画；一组最多 60 条，多的收成「还有 N 条」，点它去整页。点组名把这个插件的列表铺到主区，没有列表的打开最近一份，不记已读、不改发布草稿。点行按已有宿主导航召回或打开。当前这条只用一个点标出，有动静的字色深一档。搜索、深链和标签切换不主动拉开目录。**在这里挑要发布的**（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)，2026-12-17）：个人空间里能发布的行可以放进「待发布」。放进了东西，输入框那一行左边才多出一个带份数的圆圈，点开的窗口里选项目、发布、看结果；发过的和撤回从原件页头点开。项目里的引用是目录里单独一组「来自个人空间」，不管眼前开着哪个插件都在，目录收起时按钮上用一个点说有新版。插件内不各加发布按钮，正文页头的入口由平台画。只有成果声明不等于可以发布，按 `artifacts.produces`、`push.kinds`、空间和权限校验原件 |
 | 主区 | 关目录仍能完成核心任务。列表、树、画布、画廊或专业编辑器按任务选择。连续阅读可用「‹ 2 / 10 ›」，点数字展开当前筛选、排序下的列表，选中后回到阅读。它只在页面内切换记录，不改变全局目录开关。无强制返回列表键或右上角插槽。分屏共用一个目录，按最后工作窗格和既有召回规则定位 |
 | 工作台设置正文 | 全局、本空间、链接打开的单列详情及插件设置，标题、分组与底部助理输入框左右对齐。1800 宽时正文应从 560 到 1240，切页、展开侧栏或临时出现返回按钮时不无故移位。目录和侧栏挤占这一列时先避开它们，窄屏控件换行。能力包、全部能力和判断规则保留列表与详情的宽度，空间足够时与输入框共用中线。各页统一标题、说明、帮助与操作位置，标题区下留 24，标准分组之间留 32。窄窗和触屏上的帮助按钮至少留出 44 × 44 像素的点击范围。保留编辑器、表格、面包屑及独立设置窗口的用途。用工作台浏览器测试核对边线，逐页检查宽窄窗口和插件内容，不改设置读写或权限。 |
+| 工作台单列页面的左沿 | Pages 截图中，1800 宽时标题、搜索和文档列表从 420 开始，输入框从 560 开始。工作台内各列表、阅读页按底部输入框实际左沿排版，检查个人和项目首页、设置、应用目录和各内置插件。单栏可用时统一正文列。插件市场从相同左沿向右保留至多 960 像素的双列宽度。收窄和展开目录后按实测位置更新，分屏或侧栏挤占时在本窗格内让开。保留画布、多列工具、编辑器、文件导航的操作空间与独立窗口的排版。工作台只传可见页布局所需的边距，不传输入内容，隐藏时停止观察。用 1800、957 和 390 像素窗口检查标题、搜索、列表和操作按钮，不引起横向溢出。用 `node scripts/run-tests.mjs tests/workbench-frame.e2e.test.ts` 回归。 |
 | 右栏 | 由右下角六格打开，能同时开几块，按打开先后从上往下排。主区让开，不遮挡；放不下时最久没碰的收成一条标题。发布和引用不在这一列，见左栏和输入框那一行（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)） |
 | 窄窗与动效 | 可用宽度和窗格最小宽度优先。宽度不够时点开目录，它浮在虚化的正文上，选中或点别处就收起；右边那一列始终和主区并排。手机上右边的内容放在正文下面，一次一个。正文那张纸挨着底部栏的一边没有硬边，只在底栏上方约 20px 里淡掉。临时让位不改桌面偏好，Esc 逐层关闭并恢复焦点。复用揭示、按压、移动令牌，仅变化区域运动，输入与勾选不重播。跨空间发布动效见 [T-12](../spatial-transfer/spec.md)，由 `128-2` 与 `111-3a` 后落地的一方联验，不增加等待。支持减少动态效果、读屏、触屏、深浅色、三语和输入法 |
 
@@ -231,7 +232,7 @@
 15. **UXP-15** `91B-1` 验唯一、按插件归组的全局目录。首次收起，从左上角打开，内置和外装可接入，无目录页面能独立完成核心任务。无宿主插件名分流。
 16. **UXP-16** `91B-1` 与 `111-3a` 联验空间、开关、布局、分屏、焦点与右边那一列。同时开几块时互不遮挡，切正文、开别的都不改发布草稿。未选项目无新版，另存、撤回与重启补做按 §2.3 验收。
 17. **UXP-17** 有独立对象的页面按真实定位核对 `accepts_objects` 与 `recordRow ?? searchRow`（PTG-06）。独立 `kind: "item"` 标签直达目标对象，默认不重复母列表；母页普通点击原地打开不建新标签、外部入口与 `item` 标签内点击在插件自动组内打开/聚焦去重；非多选列表 `⌘/Ctrl`+点击与全部列表鼠标中键调用 `openBehind` 后台组内新开标签；沙箱 iframe 404 回传 `record-gone` 标灰失效标签（结清 `BL-record-gone-from-framed-plugins`），分屏内关插件组支持 6 秒撤销与 `⌘⇧T`。
-18. **UXP-18** 全部多选列表（`Pages`、`灵光`、`Todo`、`Cognia`、`Jelly` 日历列表、`Shelf`、项目知识库）统一声明 `aria-multiselectable="true"`：`⌘/Ctrl`+点击归列表多选不开标签、鼠标中键仍后台开标签；多选列表满足 APG 单 `Tab` 停留位、`↑/↓`、`Space`、`Shift+↑/↓`、`Shift+点击`、`⌘/Ctrl+A`、`Esc`，按需使用 `.mw-selection-bar` 展示批量操作（`Pages` 文件夹分组迁标准 APG `treegrid`），结清 `BL-340` 与 `BL-plugin-open-record-own-lists`，并推进收口 `BL-shell-goals-leftovers` 中外壳导航相关项（④ `#goal-tree-pane`、⑤ `data-immersive-goal-tools` 及样式、① `placement.ts:493-500`；其余项留原 Backlog 续跟）。
+18. **UXP-18** 全部多选列表（`Pages`、`灵光`、`Todo`、`Cognia`、`Jelly` 日历列表［2026-12-19 定移到 [`125-4`](../post-anticorruption-roadmap/reference/batches/125.md#batch-125-item-4)］、`Shelf`、项目知识库）统一声明 `aria-multiselectable="true"`：`⌘/Ctrl`+点击归列表多选不开标签、鼠标中键仍后台开标签；多选列表满足 APG 单 `Tab` 停留位、`↑/↓`、`Space`、`Shift+↑/↓`、`Shift+点击`、`⌘/Ctrl+A`、`Esc`，按需使用 `.mw-selection-bar` 展示批量操作（`Pages` 文件夹分组迁标准 APG `treegrid`），结清 `BL-340` 与 `BL-plugin-open-record-own-lists`，并推进收口 `BL-shell-goals-leftovers` 中外壳导航相关项（④ `#goal-tree-pane`、⑤ `data-immersive-goal-tools` 及样式、① `placement.ts:493-500`；其余项留原 Backlog 续跟）。
 19. **UXP-19**（[BL-b44-shared-styles-plugin-names](../../docs/backlog-removed.md)，[决定 65](../post-anticorruption-roadmap/reference/decisions.md#decision-65)）`apps/workbench/src/styles/`（`9` 模块）与 `packages/design-system/src/styles/`（`13` 模块）共 `22` 个共享样式模块（`250+` 行）完成插件专属类名与数据属性清零（`#2258` 已提前结清共享样式去插件名并登记移除原 Backlog，`91B` 继续清零 `tooling/gates/plugin-styles.json` 残余混合规则）：共用写法统一更名 `mw-*`／平台中性属性（`.mw-collection-*`、`.mw-status`、`[data-mw-inline-search]`、`[data-mw-record-row]`、`[data-stage-action="danger"]`、`.capabilities-*`、`.mw-progress-track*` 等；非插件通用表单类 `.form-actions`/`.form-error`/`.form-disclosure` 保持通用或并入 `.mw-disclosure`，不搬进 `form` 插件），Goals／Inbox／Coding／Git／Form 等纯插件规则迁回各自插件按需样式表、纯平台 `modules/shelf` 规则归回模块样式；首屏共享 CSS（`molis-work-workbench.css`、`molis-work-settings.css`、`molis-work-arrival.css`、`molis-work-plugin-base.css` `< 80 KB` 等）实测字节净下降并按只收紧原则更新预算；`scripts/gates/plugin-styles.mjs`（`pnpm plugin-styles:check`）与 `tests/plugin-styles.test.ts` 永久焊死「平台共享样式模块零具体插件类名与数据属性」防回流门禁。
 
 <a id="surface-composition-acceptance"></a>

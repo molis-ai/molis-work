@@ -1,8 +1,7 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
-import { installHostUiText, runWithLocale, hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
@@ -236,7 +235,7 @@ test("a dispatch refusal keeps its cause and says the request was not sent witho
 test("a refused credential and a failed model call leave the web exit with their code and their words", async t => {
   const failing = (failure: () => Error) => hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw failure(); }) })!("material");
   const calls: Record<string, () => Error> = {
-    "/credential": () => markDispatchRefusal(agentErrors.model_credential_changed("Credential changed")),
+    "/credential": () => markDispatchRefusal(agentErrors.model_credential_changed("Credential changed", { key: "" })),
     "/rejected": () => Object.assign(new Error("raw provider body"), { status: 401 }),
     "/limited": () => Object.assign(new Error("raw provider body"), { status: 429 }),
     "/missing": () => Object.assign(new Error("raw provider body"), { status: 404 }),

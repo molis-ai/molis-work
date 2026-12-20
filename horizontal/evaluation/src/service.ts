@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  LOCAL_PERSON_ACTOR_ID,
   retainActionAuthority,
   type ActionCallContext,
   type ActionClient,
@@ -10,6 +9,7 @@ import {
   type ActionProviderRegistration,
   type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
@@ -80,7 +80,7 @@ export interface EvaluationServiceOptions {
 }
 
 function assertPersonCaller(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || Boolean(caller.delegated_by)) {
+  if (!isDirectLocalPerson(caller)) {
     throw evaluationErrors.forbidden("Evaluation requires the direct user", { key: "workbench.evaluation.error.person-only" });
   }
 }

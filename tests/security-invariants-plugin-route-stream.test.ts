@@ -122,7 +122,7 @@ test("W5-01-STREAM-01 an action failure after progress ends with the shared erro
   const probe = streamProbe("project");
   probe.behavior.action = async caller => {
     caller.on_progress?.({ stage: "checking", progress: 0.2 });
-    throw new ActionError("actions.input_invalid", "The input was refused");
+    throw new ActionError("actions.input_invalid", "The input was refused", { text_key: "" });
   };
   const { request } = await servePartition(t, [probe.definition], {}, "Stream project");
   const lines = await streamLines(await request(`/api/plugins/${probe.id}/run`, { method: "POST", body: {} }));
@@ -154,7 +154,7 @@ test("W5-01-STREAM-07 NDJSON 2xx commit after mid-flight client disconnect keeps
     entered.resolve();
     try {
       await release.promise;
-      if (mode === "fail") throw new ActionError("actions.execution_failed", "stream failed after disconnect");
+      if (mode === "fail") throw new ActionError("actions.execution_failed", "stream failed after disconnect", { text_key: "" });
       return { status: 200, body: { committed: true, run: executions } };
     } finally {
       finished.resolve();

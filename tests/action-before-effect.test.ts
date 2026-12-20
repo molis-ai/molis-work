@@ -148,7 +148,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
     const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
     const client = host.actionClient(reference);
     const context: ActionCallContext = { ...caller, project_id: "a", validate_authority: () => {
-      if (!allowed) throw new ActionError("actions.revoked", "Revoked");
+      if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
     } };
     const bound = bindActionClient(client, () => context), controller = new AbortController();
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
@@ -209,7 +209,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
       ...caller,
       project_id: "a",
       validate_authority: () => {
-        if (!allowed) throw new ActionError("actions.revoked", "Revoked");
+        if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
       },
     };
     const bound = bindActionClient(client, () => context);

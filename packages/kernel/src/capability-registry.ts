@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, actionErrorFromAvailability, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
@@ -170,7 +171,7 @@ export class CapabilityRegistry<Context> {
   descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean, registrations: "offered" | "refused" = "offered", projectId?: string | null): HostCapabilityDescriptor[] {
     // Capability first, then provider and scope, so one capability's providers sit together in the directory.
     this.ordered ??= [...this.entries.entries()].map(([key, entry]) => [`${identityKey(entry.descriptor)}${key}`, entry.descriptor] as const)
-      .sort(([left], [right]) => left.localeCompare(right)).map(([, descriptor]) => descriptor);
+      .sort(([left], [right]) => compareCodeUnits(left, right)).map(([, descriptor]) => descriptor);
     return this.ordered.filter(descriptor => (!projectId || !this.homeOnly.has(descriptor)) && (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
   }
 

@@ -2,7 +2,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {compareAndSetPrivateValue} from './private-value.js';
 import { qualifyRuntimeTable } from "./repository.js";
-import { assertPluginActionCurrent } from "./action-scope.js";
+import { assertPluginActionCurrent, assertPluginReadCurrent } from "./action-scope.js";
 
 export interface PluginPrivateStorageDatabase {
   exec(sql: string): unknown;
@@ -46,6 +46,7 @@ export class SqlitePluginPrivateStorage {
     return {
       get: key => {
         authorize(key);
+        assertPluginReadCurrent(context);
         const row = this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`)
           .get(installId, key) as { item_value: string } | undefined;
         return row?.item_value ?? null;

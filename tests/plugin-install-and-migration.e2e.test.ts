@@ -424,6 +424,21 @@ test("S14 S-predecessor-read supersedes migration reads predecessor DB & files r
   await h.web.post(`${trustBase}/install/confirm`, {
     preview_id: preview.preview_id, consent: true, inherit_predecessor_grants: true,
   });
+  const perms = h.host.permissions!.service;
+  const successorGrants = (await perms.listGrants(person(h.projectId), { subjectKey: pluginSubjectKey(SUCCESSOR_UUID) })).items;
+  assert.ok(
+    successorGrants.some(g => g.capability === capability.service("terminal:run") && g.effect === "allow"),
+    "C-11: declared terminal:run grant is inherited from predecessor",
+  );
+  assert.equal(
+    successorGrants.some(g => g.capability.startsWith("service:network:")),
+    false,
+    "C-11: undeclared network:* grant from predecessor is never copied to successor",
+  );
+  assert.ok(
+    successorGrants.some(g => g.capability === capability.readPredecessor(PREDECESSOR_UUID) && g.effect === "allow"),
+    "S-predecessor-read: direct predecessor read grant is issued explicitly",
+  );
 
   // 3. Verify live ExtensionHost successor reads predecessor DB + owner files read-only and commits into its own DB.
   const migrated = await h.runAction<{ has_predecessor: boolean; migrated: Array<{ id: string; body: string }>; file: string | null }>(SUCCESSOR_UUID, "migrate");
@@ -457,7 +472,6 @@ test("S14 S-predecessor-read supersedes migration reads predecessor DB & files r
   await h.web.post(`${trustBase}/install/confirm`, {
     preview_id: gen3Preview.preview_id, consent: true, inherit_predecessor_grants: true,
   });
-  const perms = h.host.permissions!.service;
   const gen3Grants = (await perms.listGrants(person(h.projectId), { subjectKey: pluginSubjectKey(GEN3_UUID) })).items;
   assert.equal(gen3Grants.some(g => g.capability === capability.readPredecessor(PREDECESSOR_UUID)), false, "C-10: predecessor read grant never chains across generations");
   assert.ok(gen3Grants.some(g => g.capability === capability.readPredecessor(SUCCESSOR_UUID) && g.effect === "allow"), "gen3 holds explicit grant for its direct predecessor");
@@ -471,7 +485,7 @@ test("S14 S-predecessor-read supersedes migration reads predecessor DB & files r
   });
   await assert.rejects(
     () => h.runAction(SUCCESSOR_UUID, "probe"),
-    /no longer held|revoked|forbid|denied|撤|拒|权|停|closed/iu,
+    { code: "extension_host.call_refused" },
     "C-09: revoking predecessor read grant immediately invalidates held ExtensionHost handles",
   );
 });

@@ -1,5 +1,5 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
-import { ActionError } from "./action-errors.js";
+import { ActionError, platformErrorKind } from "./action-errors.js";
 import { actionErrorFromAvailability, retainActionAuthority } from "./action-client.js";
 import type { ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
@@ -117,16 +117,20 @@ export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompare
   elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
   if (kept) return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
-    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
-    const objectId = artifact.origin.subject.id;
+    const objectId = artifact?.origin?.kind === "pinned" ? artifact.origin.subject?.id : undefined;
+    if (artifact?.artifact_type_id !== artifactTypeId || typeof objectId !== "string" || objectId.length === 0) {
+      throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
+    }
     const object = await current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
     return { state: same(await artifactContentOf(artifact, kept), object) ? "same" : "changed" } satisfies ArtifactCompareResult;
   });
   return bindActionHandler(definition, (input, caller) => {
     const artifact = input.artifact;
-    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
-    const objectId = artifact.origin.subject.id;
+    const objectId = artifact?.origin?.kind === "pinned" ? artifact.origin.subject?.id : undefined;
+    if (artifact?.artifact_type_id !== artifactTypeId || typeof objectId !== "string" || objectId.length === 0) {
+      throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
+    }
     const object = current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
     return { state: same(artifact.payload, object) ? "same" : "changed" } satisfies ArtifactCompareResult;
@@ -144,10 +148,10 @@ export function sameArtifactFields(payload: unknown, object: unknown, fields: re
   return pick(JSON.parse(JSON.stringify(payload ?? null))) === pick(JSON.parse(JSON.stringify(object ?? null)));
 }
 
-/** An owner's read of one of its objects for a comparison: null when it is gone (its `not_found`), other failures stand. */
+/** An owner's read of one of its objects for a comparison: null when it is gone (a failure of kind `not_found`, read by its kind, never its code's words), other failures stand. */
 export function objectOrMissing<T>(read: () => T): T | null {
   try { return read(); } catch (error) {
-    if (/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) return null;
+    if (error instanceof ActionError && (error.kind ?? platformErrorKind(error.code)) === "not_found") return null;
     throw error;
   }
 }

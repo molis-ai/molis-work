@@ -155,7 +155,7 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
       const revocableCaller: ActionCallContext = {
         ...caller,
         assert_authority_current: () => {
-          if (permissionRevoked) throw new ActionError("actions.forbidden", "批处理中途权限已撤销");
+          if (permissionRevoked) throw new ActionError("actions.forbidden", "批处理中途权限已撤销", { text_key: "" });
         },
       };
       await assert.rejects(
@@ -249,7 +249,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
       text_key: "common.scene-mismatch.judgment_missing" }, "a rule of this key still being filled in is not deleted");
     await assert.rejects(run(), { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_missing" });
     service.delete(unfinished.id);
-    const again = service.createFrom({ definition, samples });
+    const again = service.createFrom({ definition: definition as Parameters<typeof service.createFrom>[0]["definition"], samples });
     assert.notEqual(again.id, target.id);
     assert.deepEqual(await trigger(), bound, "the same key under a new id is the same rule to the binding");
     assert.deepEqual((await read()).binding, binding);

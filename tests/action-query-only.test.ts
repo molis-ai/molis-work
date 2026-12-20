@@ -30,7 +30,7 @@ test("AQD-03 dispatch checks current registered permissions before a query handl
   const replacement = { ...query, action: { ...query.action, permissions: ["query:extra"] } };
   remove = service.registerProvider({ provider: { provider_id: "target", title: "Target", kind: "system" }, definitions: [replacement], handlers: [{ ...replacement, execution: "sync", handle: () => ++entered }] });
   const restricted = { ...caller, query_only: true as const, assert_authority_current: (_ref: unknown, permissions: readonly string[] = []) => {
-    if (permissions.includes("query:extra")) throw new ActionError("actions.forbidden", "Source lacks current permission");
+    if (permissions.includes("query:extra")) throw new ActionError("actions.forbidden", "Source lacks current permission", { text_key: "" });
   } };
   await assert.rejects(service.invoke(restricted, discovered, {}), { code: "actions.forbidden" });
   assert.throws(() => service.invokeSync(restricted, discovered, {}), { code: "actions.forbidden" });

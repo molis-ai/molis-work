@@ -636,5 +636,5 @@
 - **发送结果丢失后再发**：页面先按原请求键读宿主的请求记录；那句已开了新对话，同一处再发的内容进那段对话（成为它的下一轮），不另开一段（B10-R3）。
 - **Character 只收窄**：Character 没给某个子角色需要的内置工具时，这一轮不交出这个子角色，照常跑；插件声明本身放不下的子角色照旧拒（`horizontal/agent-host` README）。
 
-随之删去：合同 `AssistantWork.main`、`AssistantSendInput.main`（旧数据不迁）；宿主的 `mainWorkOf`、`mainSendInput`、`assistant-main` 角色与提示词、汇报的 `reportsTo` 口；页面的主对话卡（「助理在等你确认」）、展开键上的琥珀点、载入时自动打开主对话。`work_item_id` 照旧记在新对话上（[主线合同](../work-mainline/spec.md)）。待确认：Character 对话派出的部分由这位 Character 承担（原先只对主对话如此）。
+随之删去：合同 `AssistantWork.main`、`AssistantSendInput.main`（旧数据不迁）；宿主的 `mainWorkOf`、`mainSendInput`、`assistant-main` 角色与提示词、汇报的 `reportsTo` 口；页面的主对话卡（「助理在等你确认」）、展开键上的琥珀点、载入时自动打开主对话。`work_item_id` 照旧记在新对话上（[主线合同](../work-mainline/spec.md)）。已裁定（决定 107，`3C #22`）：Character 对话派出的子任务统一归项目/分区工作线，仅记录发起 Character 的来源标签（`origin.title` 与 `delegated_by.origin_character`），只有显式指定 `input.character` 时才交给对应角色承担。
 

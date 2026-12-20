@@ -50,12 +50,12 @@ export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtra
 
 /**
  * The source reader's error codes, every one `material.source.<reason>`. The kind is the sort of failure; the Host's edges turn it into the
- * status (plugin SDK `actionHttpStatus`). A source that cannot be read answered 422 before, which has no kind, so it is a request that
- * cannot be done (400) unless the code says too large (413) or cancelled (499).
+ * status (plugin SDK `actionHttpStatus`). A source that cannot be reached or read now is unavailable (503), a domain
+ * the caller may not read is forbidden (403), too large is 413 and cancelled 499; the rest are requests that cannot be done (400).
  */
 export const materialSourceErrors = defineErrorCodes("material.source", {
   cancelled: "cancelled",
-  dns_unavailable: "invalid",
+  dns_unavailable: "unavailable",
   domain_not_allowed: "forbidden",
   interrupted: "invalid",
   invalid_encoding: "invalid",
@@ -66,7 +66,7 @@ export const materialSourceErrors = defineErrorCodes("material.source", {
   redirect_limit: "invalid",
   restricted: "invalid",
   too_large: "too_large",
-  unavailable: "invalid",
+  unavailable: "unavailable",
   unsupported: "invalid",
   unsupported_encoding: "invalid",
 });

@@ -13,4 +13,4 @@ export interface Host extends Pick<UiPluginClientHost<HTMLElement>, "onRefresh" 
   pluginRoute(path: string): string;
 }
 
-export interface StateAnswer { readonly view: import("../comparison.js").DiffView }
+export interface StateAnswer { readonly view: import("../comparison.js").DiffView; readonly sources?: readonly import("../comparison.js").DiffSource[] }

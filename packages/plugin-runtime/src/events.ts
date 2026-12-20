@@ -1,11 +1,11 @@
-import { eventRefusal } from "./event-contract.js";
 import { randomUUID } from "node:crypto";
 
 import {
   eventTypeKey,
   isReservedEventType,
   ownsEventType,
-  PluginEventError,
+  isPluginEventError,
+  pluginEventErrors,
   type PluginEventBusApi,
   type PluginEventCursorRecord,
   type PluginEventDeliveryContext,
@@ -61,7 +61,7 @@ export function eventDeliveryFailure(input: {
 function isolatePayload(payload: unknown): unknown {
   const json = JSON.stringify(payload ?? null);
   if (json === undefined) {
-    throw eventRefusal("plugin.event_payload_invalid", "Event payload is not JSON serializable", { text_key: "common.error.invalid" });
+    throw pluginEventErrors.event_payload_invalid("Event payload is not JSON serializable", { key: "common.error.invalid" });
   }
   return JSON.parse(json) as unknown;
 }
@@ -93,6 +93,7 @@ export class PluginEventBus implements PluginEventBusApi {
   readonly #failureListeners = new Set<(failure: PluginEventDeliveryFailure) => void>();
   readonly #acceptedListeners = new Set<(record: PluginEventRecord) => void>();
   readonly #tails = new Map<string, Promise<void>>();
+  readonly #settling = new Set<Promise<void>>();
   readonly #queued = new Set<string>();
   readonly #controllers = new Map<string, Set<AbortController>>();
   #closed = false;
@@ -124,28 +125,24 @@ export class PluginEventBus implements PluginEventBusApi {
   ): PluginEventPublishResult {
     const installation = this.#lifecycle.installation(identity.plugin_id);
     if (this.#closed || identity.project_id !== this.#projectId || !installation?.running || installation.install_id !== identity.install_id) {
-      throw eventRefusal("plugin.event_identity_invalid", "Publisher project or installation is no longer current", { text_key: "common.error.invalid" });
+      throw pluginEventErrors.event_identity_invalid("Publisher project or installation is no longer current", { key: "common.error.invalid" });
     }
     const contract = this.#lifecycle.contract(identity.plugin_id);
     if (!contract) {
-      throw eventRefusal("plugin.event_not_declared", `Publisher ${identity.plugin_id} is not registered`, { text_key: "common.error.invalid" });
+      throw pluginEventErrors.event_not_declared(`Publisher ${identity.plugin_id} is not registered`, { key: "common.error.invalid" });
     }
     if (isReservedEventType(input.event_type_id)) {
-      throw eventRefusal("plugin.event_type_reserved", "Plugin cannot publish reserved events", { text_key: "common.error.invalid" });
+      throw pluginEventErrors.event_type_reserved("Plugin cannot publish reserved events", { key: "common.error.invalid" });
     }
     if (!ownsEventType(identity.plugin_id, input.event_type_id)) {
-      throw eventRefusal(
-        "plugin.event_type_not_owned",
-        `Event type is outside publisher ${identity.plugin_id}'s namespace`,
-        { text_key: "common.error.invalid" },
+      throw pluginEventErrors.event_type_not_owned(`Event type is outside publisher ${identity.plugin_id}'s namespace`,
+        { key: "common.error.invalid" },
       );
     }
     const type = contract.publishes.get(eventTypeKey(input.event_type_id, input.type_version));
     if (!type) {
-      throw eventRefusal(
-        "plugin.event_not_declared",
-        `Undeclared event ${eventTypeKey(input.event_type_id, input.type_version)}`,
-        { text_key: "common.error.invalid" },
+      throw pluginEventErrors.event_not_declared(`Undeclared event ${eventTypeKey(input.event_type_id, input.type_version)}`,
+        { key: "common.error.invalid" },
       );
     }
 
@@ -153,8 +150,8 @@ export class PluginEventBus implements PluginEventBusApi {
     try {
       validated = type.validate(input.payload, this.#projectId);
     } catch (error) {
-      if (error instanceof PluginEventError) throw error;
-      throw eventRefusal("plugin.event_payload_invalid", "Event payload failed validation", { text_key: "common.error.invalid" });
+      if (isPluginEventError(error)) throw error;
+      throw pluginEventErrors.event_payload_invalid("Event payload failed validation", { key: "common.error.invalid" });
     }
     assertPluginActionCurrent(installation); // Inside an action the event is that action's write, the running instance's: its caller is checked in the append's turn.
     const record = this.#repository.append({
@@ -251,7 +248,7 @@ export class PluginEventBus implements PluginEventBusApi {
   }
 
   recover(projectId: string, actorId: string, input: PluginEventRecoveryInput) {
-    if (projectId !== this.#projectId) throw eventRefusal("plugin.event_identity_invalid", "Event belongs to another project", { text_key: "common.error.invalid" });
+    if (projectId !== this.#projectId) throw pluginEventErrors.event_identity_invalid("Event belongs to another project", { key: "common.error.invalid" });
     const result = resolveEventRecovery({ projectId, lifecycle: this.#lifecycle, repository: this.#repository,
       closed: this.#closed, now: this.#now, busy: (plugin, source) => this.#tails.has(`${plugin}\u0000${source}`) }, actorId, input);
     this.#resume(projectId);
@@ -297,12 +294,12 @@ export class PluginEventBus implements PluginEventBusApi {
     return [...records.values()].sort((left, right) => left.sequence - right.sequence);
   }
 
-  /** Wait for currently queued deliveries. Test and shutdown seam, not a Plugin API. */
+  /** Wait for currently queued deliveries and active handlers unwinding after abort. Test and shutdown seam, not a Plugin API. */
   async drain(): Promise<void> {
-    // A delivery may enqueue more work (lazy activation, resume), so settle
-    // repeatedly until nothing is left rather than snapshotting once.
-    for (let guard = 0; this.#tails.size > 0 && guard < 1000; guard += 1) {
-      await Promise.all([...this.#tails.values()]);
+    // A delivery may enqueue more work (lazy activation, resume), and a revoked
+    // delivery's handler may still be unwinding after Promise.race settles.
+    for (let guard = 0; (this.#tails.size > 0 || this.#settling.size > 0) && guard < 1000; guard += 1) {
+      await Promise.all([...this.#tails.values(), ...this.#settling]);
     }
   }
 
@@ -424,7 +421,7 @@ export class PluginEventBus implements PluginEventBusApi {
     const controller = new AbortController();
     this.#track(pluginId, controller);
     const beforeEffect = () => {
-      if (controller.signal.aborted || !this.#current(envelope) || !subscriber!.active()) throw eventRefusal("plugin.event_delivery_revoked", "Subscription installation or execution identity expired", { text_key: "common.error.invalid" });
+      if (controller.signal.aborted || !this.#current(envelope) || !subscriber!.active()) throw pluginEventErrors.event_delivery_revoked("Subscription installation or execution identity expired", { key: "common.error.invalid" });
     };
     const context: PluginEventDeliveryContext = {
       project_id: this.#projectId,
@@ -440,8 +437,13 @@ export class PluginEventBus implements PluginEventBusApi {
     try {
       beforeEffect();
       this.#saveCursor(envelope, { advance: false, state: "delivering", code: null });
-      const aborted = new Promise<never>((_, reject) => { abort = () => reject(eventRefusal("plugin.event_delivery_revoked", "Delivery stopped before the outcome was confirmed", { text_key: "workbench.plugin-event-recovery.outcome-could-not-be-confirmed-refresh-review-before" })); controller.signal.addEventListener("abort", abort, { once: true }); });
-      await Promise.race([Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(subscriber.contribution, structuredClone(record), context); }), aborted]);
+      const aborted = new Promise<never>((_, reject) => { abort = () => reject(pluginEventErrors.event_delivery_revoked("Delivery stopped before the outcome was confirmed", { key: "workbench.plugin-event-recovery.outcome-could-not-be-confirmed-refresh-review-before" })); controller.signal.addEventListener("abort", abort, { once: true }); });
+      const delivery = Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(subscriber.contribution, structuredClone(record), context); }).then(() => undefined);
+      // Keep the real handler promise until it settles so close()/drain() never return while onEvent still runs.
+      const settled = delivery.then(() => undefined, () => undefined);
+      this.#settling.add(settled);
+      void settled.finally(() => { this.#settling.delete(settled); });
+      await Promise.race([delivery, aborted]);
       beforeEffect();
       this.#saveCursor(envelope, { advance: true, state: "idle", code: null });
     } catch (error) {

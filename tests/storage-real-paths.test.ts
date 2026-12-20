@@ -1,10 +1,11 @@
-// The storage package's two ways to resolve a path (62-4B-2a): a Home's key, which never refuses, and the strict walk a write goes through.
+// The storage package's answers about a path (62-4B-2a): a Home's key never refuses, where `canonicalHomePath` (opening a store) and the
+// strict walk a write goes through do.
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { homeKey, realPathThroughExisting } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, homeKey, realPathThroughExisting } from "@molis-ai/molis-work-storage";
 
 function folder(t: TestContext): string {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "molis-real-paths-")));
@@ -29,6 +30,7 @@ test("a key is made for what cannot be read: a path below a file, or a loop of l
   symlinkSync(join(root, "loop"), join(root, "loop"));
   assert.equal(homeKey(join(root, "file", "home")), join(root, "file", "home"));
   assert.equal(homeKey(join(root, "loop")), join(root, "loop"));
+  assert.throws(() => canonicalHomePath(join(root, "loop")), { code: "ELOOP" });
 });
 
 test("another letter case names the same Home on a disk that does not tell them apart", t => {
@@ -47,7 +49,8 @@ test("a key is made below a folder that cannot be entered, where the strict walk
   mkdirSync(closed);
   chmodSync(closed, 0);
   try {
-    assert.equal(homeKey(join(root, "link", "closed", "home")), join(closed, "home"));
+    assert.equal(homeKey(join(closed, "home")), join(closed, "home"));
+    assert.throws(() => canonicalHomePath(join(closed, "home")), { code: "EACCES" });
     assert.throws(() => realPathThroughExisting(join(closed, "home")), { code: "EACCES" });
   } finally { chmodSync(closed, 0o700); }
 });

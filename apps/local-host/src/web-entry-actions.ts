@@ -78,12 +78,13 @@ export function responseAbortSignal(response: ServerResponse): AbortSignal {
   return controller.signal;
 }
 
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 /** `scope` names the door in the call's audit locator (`web:<scope>`); it grants nothing. */
 export function webEntryDoor<Entry>(scope: string): WebEntryDoor<Entry> {
   const issued = new WeakMap<ActionUserAction, { readonly entry: Entry; readonly project_id: string | null }>();
   const entryOf = (caller: ActionCallContext): Entry => {
     const held = caller.user_action ? issued.get(caller.user_action) : undefined;
-    if (!held || caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by
+    if (!held || !isDirectLocalPerson(caller)
       || caller.project_id !== held.project_id) throw new ActionError("actions.forbidden", `Web entry authority mismatch for ${scope}`, { text_key: "common.error.forbidden" });
     return held.entry;
   };

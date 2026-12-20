@@ -17,6 +17,9 @@ import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { noSymbolServer, type SaySymbol } from "./symbol-words.js";
 
+/** Whether a path, relative to the folder, is one nothing here may read or hand to a server. */
+export type ProtectedPath = (relativePath: string) => boolean;
+
 /** One lookup, as the round's tool layer hands it over. */
 export interface SymbolCall {
   readonly args: Readonly<Record<string, unknown>>;
@@ -131,26 +134,32 @@ function isRelativeInside(relative: string): boolean {
  * **Both sides are resolved through symlinks** before comparing: a link inside the root that points outside it would
  * otherwise pass a plain string-prefix check and read a file the round was never granted.
  */
-async function insideRoot(root: string, candidate: string, say: SaySymbol): Promise<string> {
+async function insideRoot(root: string, candidate: string, say: SaySymbol, protectedPath: ProtectedPath): Promise<string> {
+  if (protectedPath(path.relative(root, candidate))) throw new Error(say("outside"));
   const real = await realpath(candidate).catch(() => {
     throw new Error(say("noFile"));
   });
-  if (!isRelativeInside(path.relative(root, real))) throw new Error(say("outside"));
+  const relative = path.relative(root, real);
+  if (!isRelativeInside(relative) || protectedPath(relative)) throw new Error(say("outside"));
   return real;
 }
 
 /** Like `insideRoot`, for a file that may not exist yet: its directory must, inside the root. */
-async function insideRootForWrite(rootPath: string, requested: string): Promise<string> {
+async function insideRootForWrite(rootPath: string, requested: string, protectedPath: ProtectedPath): Promise<string> {
+  if (protectedPath(requested)) throw new Error(`"${requested}" is outside this round's directory`);
   const root = await realpath(path.resolve(rootPath));
   const candidate = path.resolve(rootPath, requested);
   const parent = await realpath(path.dirname(candidate)).catch(() => { throw new Error(`"${requested}" is in no directory of this round`); });
   const absolute = path.join(parent, path.basename(candidate));
   const relative = path.relative(root, absolute);
-  if (!isRelativeInside(relative)) throw new Error(`"${requested}" is outside this round's directory`);
+  if (!isRelativeInside(relative) || protectedPath(relative)) {
+    throw new Error(`"${requested}" is outside this round's directory`);
+  }
   const existing = await lstat(absolute).catch(() => undefined);
   if (existing?.isSymbolicLink()) {
     const realTarget = await realpath(absolute).catch(() => undefined);
-    if (!realTarget || !isRelativeInside(path.relative(root, realTarget))) {
+    const realRelative = realTarget ? path.relative(root, realTarget) : undefined;
+    if (!realTarget || !realRelative || !isRelativeInside(realRelative) || protectedPath(realRelative)) {
       throw new Error(`"${requested}" is outside this round's directory`);
     }
     return realTarget;
@@ -218,6 +227,8 @@ async function initializeServer(client: LspClient, rootPath: string, initializat
 export function createCodeIntelligence(input: {
   /** The words a lookup answers with: the caller's registered prompts. */
   readonly say: SaySymbol;
+  /** The caller's floor (C-03): a path no language server may be shown, asked of the path as written and of where it really is. */
+  readonly protectedPath: ProtectedPath;
   readonly servers: readonly LanguageServerSpec[];
   readonly rootPath: string;
   readonly timeoutMs?: number;
@@ -332,7 +343,8 @@ export function createCodeIntelligence(input: {
     const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => {
       throw new Error(say("noFile"));
     });
-    const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say);
+    if (input.protectedPath(requested)) throw new Error(say("outside"));
+    const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say, input.protectedPath);
     const callSignal = call.signal;
     const collect = call.afterDispatch;
     const notice = collect ? installStartNotice() : undefined;
@@ -384,7 +396,7 @@ export function createCodeIntelligence(input: {
     readiness: () => codeIntelligenceReadiness({ servers: input.servers, rootPath: input.rootPath, findProgram: input.findProgram,
       ...(input.tools === undefined ? {} : { tools: { root: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) } }) }),
     checkWrite: async ({ path: requested, before, after }) => {
-      const absolute = await insideRootForWrite(input.rootPath, requested);
+      const absolute = await insideRootForWrite(input.rootPath, requested, input.protectedPath);
       return withDocument(absolute, () => checkProposedWrite({ clientFor, closeDocument }, { absolute, before, after }));
     },
     async close() {

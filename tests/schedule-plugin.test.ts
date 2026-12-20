@@ -13,7 +13,6 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SCHEDULE_UI_CONTRIBUTION_ID, createScheduleActionHandlers, createScheduleRouteHandlers, createSchedulePlugin, createScheduleConversationTask, getScheduleConversationTask, handleScheduleTaskWakeup, scheduleActions, scheduleAgentManifest, scheduledTaskRunner, SCHEDULE_DATABASE, SCHEDULE_READER_ROLE, type ScheduleActionPorts, scheduleUiContribution, scheduleManifest, type ScheduleConversationTaskView } from "@molis-ai/molis-work-plugin-schedule";
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
@@ -88,10 +87,10 @@ function task(overrides: Partial<ScheduleConversationTaskView> = {}): ScheduleCo
 
 test("Workbench registers the Schedule UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid));
+  host.register({ descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_uuid } });
   assert.deepEqual(host.list().map((item) => item.contribution_id), [SCHEDULE_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid)),
+    () => host.register({ descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_uuid } }),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
   assert.equal(scheduleWorkbench.contributions?.[0], scheduleUiContribution);

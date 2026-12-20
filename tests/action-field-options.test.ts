@@ -157,7 +157,7 @@ test("Assistant rule and repeat choices compile under strict validation and show
     assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
     assert.deepEqual(actionFieldOptions(repeat, read)?.at(-1), { value: "weekly", label: weekly });
   }
-  assert.equal(actionFieldValue("repeat", "weekly", repeat), "每周");
+  assert.equal(actionFieldValue("repeat", "weekly", repeat), "Weekly");
   const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
   assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
 });

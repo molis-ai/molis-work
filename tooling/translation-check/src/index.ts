@@ -17,8 +17,8 @@ const RAISE_MESSAGE = "a raise site's message is for developers: write it in Eng
 const AREAS = /^(apps|horizontal|modules|packages|plugins|server|tooling)\//u;
 /** Code-generation template whose emitted `notes.*` locale files belong to scaffolded sample plugins, checked by `checkPluginTranslations`. */
 const SCAFFOLD_TEMPLATE = "tooling/plugin-cli/src/sample-source.ts";
-export const isProductSource = (file: string) => AREAS.test(file) && file !== SCAFFOLD_TEMPLATE && /\.(ts|mts)$/u.test(file) && !file.endsWith(".d.ts")
-  && !/(^|\/)(tests?|dist|node_modules|fixtures)\//u.test(file) && !/\.test\.(ts|mts)$/u.test(file);
+export const isProductSource = (file: string) => AREAS.test(file) && file !== SCAFFOLD_TEMPLATE && /\.(ts|mts|tsx|js|mjs|cjs)$/u.test(file) && !file.endsWith(".d.ts")
+  && !/(^|\/)(tests?|dist|node_modules|fixtures)\//u.test(file) && !/(^|\/|\.)test\.(ts|mts|tsx|js|mjs|cjs)$/u.test(file);
 
 export const summarise = (scan: TranslationScan): TranslationSummary => ({
   keys: scan.keys, packs: scan.packs, calls: scan.calls.length, dynamicCalls: scan.dynamicCalls.length,
@@ -66,7 +66,102 @@ export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest:
 
 type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader | null };
 
-function checkCall(call: TranslationCall, words: Map<string, string>, prefixes: Map<string, string>, plugin?: PluginScope): TranslationIssue | undefined {
+const CATALOG_ROOT = "plugins/official-integrations/catalog/";
+export const TRANSLATION_CROSS_OWNER_FILE = "tooling/gates/translation-cross-owner.json";
+// Generic SDK helpers whose key comes from a caller's const generic table, never a hardcoded foreign key.
+const GENERIC_SDK_HELPERS = new Set([
+  "packages/plugin-sdk/src/manifest-text.ts",
+  "packages/plugin-sdk/src/sync-errors.ts",
+]);
+
+/**
+ * The text prefixes a repository source file may read (besides `common.*`), per coordinator rulings #220 & #228.
+ * Returns `null` for generic SDK helpers whose key comes from a caller's const generic.
+ */
+function allowedPrefixesOf(
+  file: string,
+  prefixes: Map<string, string>,
+  catalogPrefixes: ReadonlySet<string>,
+): ReadonlySet<string> | null {
+  if (GENERIC_SDK_HELPERS.has(file)) return null;
+  if (file.startsWith("plugins/native/")) {
+    const root = file.split("/", 3).join("/");
+    return new Set([prefixes.get(root) ?? ownerOf(file)]);
+  }
+  if (file.startsWith("plugins/content/")) {
+    const root = file.split("/", 3).join("/");
+    const prefix = prefixes.get(root);
+    return prefix ? new Set([prefix]) : null;
+  }
+  const service = /^plugins\/official-integrations\/catalog\/src\/services\/([^/]+)\//u.exec(file)?.[1];
+  if (service) return new Set([service, "catalog"]);
+  if (file.startsWith(CATALOG_ROOT)) return catalogPrefixes;
+  const mod = /^modules\/([^/]+)\//u.exec(file)?.[1];
+  if (mod) {
+    if (mod === "shelf") return new Set(["shelf", "workbench"]);
+    if (file.startsWith(`modules/${mod}/src/surface/`)) {
+      const prefix = prefixes.get(`modules/${mod}`);
+      if (prefix) return new Set([prefix]);
+    }
+    return new Set(["workbench"]);
+  }
+  const hor = /^horizontal\/([^/]+)\//u.exec(file)?.[1];
+  if (hor) {
+    const prefix = prefixes.get(`horizontal/${hor}`);
+    if (prefix) {
+      if (/^horizontal\/plugin-studio\/src\/(?:actions|build|drafts)\.ts$/u.test(file)) return new Set(["workbench"]);
+      return new Set([prefix]);
+    }
+    return new Set(["workbench"]);
+  }
+  if (/^(?:apps|packages|server|tooling)\//u.test(file)) return new Set(["workbench"]);
+  return null;
+}
+
+/** Strict bidirectional exact-count tracker check for pre-existing cross-owner reads. */
+function applyCrossOwnerTracker(snapshot: TranslationSnapshot, issues: TranslationIssue[], problems: string[]): TranslationIssue[] {
+  const text = snapshot.read(TRANSLATION_CROSS_OWNER_FILE);
+  let places: Record<string, { count?: unknown; remove_by?: unknown }> = {};
+  if (text !== null) {
+    try {
+      const parsed = JSON.parse(text) as { places?: Record<string, { count?: unknown; remove_by?: unknown }> };
+      places = parsed.places ?? {};
+    } catch {
+      problems.push(`${TRANSLATION_CROSS_OWNER_FILE} is not valid JSON`);
+      return issues;
+    }
+  }
+  for (const [file, entry] of Object.entries(places)) {
+    if (!Number.isInteger(entry?.count) || (entry.count as number) < 1 || typeof entry?.remove_by !== "string" || !entry.remove_by.trim()) {
+      problems.push(`${TRANSLATION_CROSS_OWNER_FILE}: ${file} needs a positive "count" and "remove_by"`);
+    }
+  }
+  const ownerCounts = new Map<string, number>();
+  for (const issue of issues) {
+    if (issue.code === "ui.locale_key_owner") ownerCounts.set(issue.file, (ownerCounts.get(issue.file) ?? 0) + 1);
+  }
+  const kept: TranslationIssue[] = [];
+  for (const issue of issues) {
+    if (issue.code !== "ui.locale_key_owner") { kept.push(issue); continue; }
+    const listed = Number.isInteger(places[issue.file]?.count) ? places[issue.file]!.count as number : 0;
+    if ((ownerCounts.get(issue.file) ?? 0) > listed) kept.push(issue);
+  }
+  for (const [file, entry] of Object.entries(places)) {
+    const count = ownerCounts.get(file) ?? 0;
+    if (Number.isInteger(entry?.count) && count < (entry.count as number)) {
+      problems.push(`${TRANSLATION_CROSS_OWNER_FILE}: ${file} now has ${count} cross-owner read${count === 1 ? "" : "s"}, not ${entry.count}; ${count ? "lower" : "delete"} its line`);
+    }
+  }
+  return kept;
+}
+
+function checkCall(
+  call: TranslationCall,
+  words: Map<string, string>,
+  prefixes: Map<string, string>,
+  catalogPrefixes: ReadonlySet<string>,
+  plugin?: PluginScope,
+): TranslationIssue | undefined {
   const { key, callee, file, line } = call;
   const issue = (code: string, reason: string, fix: string) =>
     ({ file, line, locale: plugin?.reader?.default ?? "", key, code, reason, fix, blocking: !plugin || code === "ui.locale_missing_key" && !call.inferred });
@@ -76,12 +171,16 @@ function checkCall(call: TranslationCall, words: Map<string, string>, prefixes: 
   const shared = key.startsWith(SHARED_OWNER + ".");
   if (plugin && shared) return;
   if (plugin && !plugin.reader) return issue("ui.locale_missing_key", `No language files declared for ${key}.`, DECLARE_LOCALES);
-  // A built-in plugin reads under the `text_prefix` it declares, which need not be its folder's name; a folder that
-  // declares none is still held to its own name.
-  const caller = plugin ? plugin.reader?.textOwner.prefix
-    : file.startsWith("plugins/native/") ? prefixes.get(file.split("/", 3).join("/")) ?? ownerOf(file) : undefined;
   const owner = plugin ? key.split(".")[0] : words.get(key);
-  if (!shared && caller && owner && owner !== caller) return issue("ui.locale_key_owner", `${key} belongs to another producer`, "Use your own prefix or common.*.");
+  if (!shared && owner) {
+    if (plugin) {
+      const caller = plugin.reader?.textOwner.prefix;
+      if (caller && owner !== caller) return issue("ui.locale_key_owner", `${key} belongs to another producer`, "Use your own prefix or common.*.");
+    } else {
+      const allowed = allowedPrefixesOf(file, prefixes, catalogPrefixes);
+      if (allowed && !allowed.has(owner)) return issue("ui.locale_key_owner", `${key} belongs to another producer`, "Use your own prefix or common.*.");
+    }
+  }
   if (!words.has(key)) return issue("ui.locale_missing_key", `no registered default word for ${key}`, "Add the word in each declared language.");
 }
 
@@ -130,11 +229,16 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
   }
   // By the folder that holds each owner's `locales/`.
   const prefixes = new Map([...owners.values()].map(definition => [definition.directory.replace(/\/locales$/u, ""), definition.prefix]));
+  const catalogPrefixes = new Set<string>(["catalog"]);
+  for (const definition of owners.values()) {
+    if (definition.directory.startsWith(CATALOG_ROOT)) catalogPrefixes.add(definition.prefix);
+  }
   if (!reader?.problems().length) for (const call of calls) {
-    const issue = checkCall(call, words, prefixes, plugin);
+    const issue = checkCall(call, words, prefixes, catalogPrefixes, plugin);
     if (issue) issues.push(issue);
   }
+  const finalIssues = plugin ? issues : applyCrossOwnerTracker(snapshot, issues, problems);
   // The desktop build checks references to native shell words outside TypeScript.
   const dead = [...words.keys()].filter(key => !mentions.has(key) && (plugin || !key.startsWith("workbench.native-")));
-  return { scan: { files, calls, dynamicCalls, keys: words.size, packs: packFiles.size, dead }, issues, problems };
+  return { scan: { files, calls, dynamicCalls, keys: words.size, packs: packFiles.size, dead }, issues: finalIssues, problems };
 }

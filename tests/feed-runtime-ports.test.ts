@@ -65,7 +65,7 @@ function world() {
   const attention = standIn<PluginAttentionClient>({
     list: () => ({ items: entries(), next_cursor: null }),
     get: (ref: { owner_plugin_uuid: string; entry_id: string }) =>
-      entries().find(entry => entry.owner_plugin_uuid === ref.owner_plugin_uuid && entry.entry_id === ref.entry_id) ?? (() => { throw attentionErrors.entry_not_found("no such entry"); })(),
+      entries().find(entry => entry.owner_plugin_uuid === ref.owner_plugin_uuid && entry.entry_id === ref.entry_id) ?? (() => { throw attentionErrors.entry_not_found("no such entry", { key: "" }); })(),
     findActiveForSubject: () => null,
     findForSubject: (subject: { owner_plugin_uuid: string; subject_type: string; subject_id: string }) =>
       entries().filter(entry => entry.owner_plugin_uuid === subject.owner_plugin_uuid && entry.subject_type === subject.subject_type && entry.subject_id === subject.subject_id),
@@ -318,7 +318,7 @@ test("a message the person ignored is not put back in the Inbox to report a fail
 // RAC-510, RAC-2711, RAC-2712: a refusal of the call itself (cancelled, stopped, revoked, its provider replaced) is the call's, not a failed capture.
 test("RAC-510 a refusal of the call while keeping a message goes up as it is and is not recorded as a failed capture", async t => {
   const refusals = [
-    ...["mcp.action_revoked", "mcp.permission_revoked", "assistant.action_revoked"].map(code => new ActionError(code, "Revoked", { kind: "forbidden" })),
+    ...["mcp.action_revoked", "mcp.permission_revoked", "assistant.action_revoked"].map(code => new ActionError(code, "Revoked", { text_key: "", kind: "forbidden" })),
     ...["actions.cancelled", "actions.forbidden", "actions.plugin_unavailable", "actions.expired", "plugin.grant_denied", "actions.plugin_permission", "actions.provider_changed"]
       .map(code => Object.assign(new Error("refused"), { code })),
     new DOMException("This operation was aborted", "AbortError"),

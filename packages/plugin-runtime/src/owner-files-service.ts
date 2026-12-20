@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginOwnerFilesClient, PluginOwnerFilesDeclaration, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginAction, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginActionScope, type PluginInstance } from "./action-scope.js";
+import { currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
 /** The executor supplies its existing lifetime and live installation grants. */
 export interface PluginOwnerFilesGate extends PluginInstance {
@@ -25,13 +25,13 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
       gate.requireGrant(required);
     }
   };
-  const check = (scope: PluginActionScope | undefined, permission: string, write: boolean) => {
-    if (!scope && currentPluginInvocation() === undefined) { permit(permission); return; }
-    if (!scope || scope !== currentPluginAction() || !inPluginInstance(scope, gate)) {
+  const check = (scope: ReturnType<typeof currentPluginInvocation>, permission: string, write: boolean) => {
+    if (!scope) { permit(permission); return; }
+    if (scope !== currentPluginInvocation() || "scene" in scope || !inPluginInstance(scope, gate)) {
       throw new ActionError("actions.forbidden", "File service requires the owning plugin or its original action", { text_key: "common.error.forbidden" });
     }
     if (write && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A query cannot write files", { text_key: "common.error.forbidden" });
-    if (!scope.definition.action.permissions.includes(permission) || !scope.caller.permissions.includes(permission)) {
+    if (("definition" in scope && !scope.definition.action.permissions.includes(permission)) || !scope.caller.permissions.includes(permission)) {
       throw new ActionError("actions.forbidden", "Action or caller lacks file access", { text_key: "common.error.forbidden" });
     }
     // The caller's own end first, then the instance's: a stopped or revoked instance says so in its own words (SHF-IO-S05), and only then
@@ -41,7 +41,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     scope.signal?.throwIfAborted();
     requireSynchronous(scope.caller.assert_authority_current?.(), "Final file authority check must be synchronous");
   };
-  const read = () => check(currentPluginAction(), declaration.read_permission, false);
+  const read = () => check(currentPluginInvocation(), declaration.read_permission, false);
   const runWriter = async <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>, authorize: () => void): Promise<Result> => {
     let active = true;
     const current = () => {
@@ -71,10 +71,10 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     read(relative) { read(); return port.read(relative); },
     list(relative) { read(); return port.list(relative); },
     async write<Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
-      const scope = currentPluginAction();
+      const scope = currentPluginInvocation();
       const authorize = () => check(scope, declaration.write_permission, true);
       authorize();
-      if (scope) { await scope.caller.beforeEffect(); authorize(); }
+      if (scope && "definition" in scope) { await scope.caller.beforeEffect(); authorize(); }
       return runWriter(run, authorize);
     },
   }) };

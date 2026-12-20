@@ -155,7 +155,7 @@ test("S-97 RAC-1016: a call that loses its authority once a body is held writes 
   const told: string[] = [];
   await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(preset(entry, "pull-revoke-1"), {
     async hold(refs) { told.push(...refs); if (!revoked) { revoked = true; } },
-  }), probe.run, [FEED, CONNECTOR], { assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } }), { code: "actions.forbidden" });
+  }), probe.run, [FEED, CONNECTOR], { assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } }), { code: "actions.forbidden" });
   assert.equal(told.length, 1, "the pull stopped at the body that was held when the caller lost its authority");
   for (const ref of told) assert.equal(evidence().has(ref), false, "that body was not written");
 
@@ -404,7 +404,7 @@ test("RAC-2507 a pure presentation rechecks the original consumer authority afte
   t.after(() => runtime.stop(definition.manifest.plugin_uuid));
   const probe = await f.start("purecurrent", [FEED, CONNECTOR]); let current = true;
   const pending = probe.in(services => services.sourcePull!.vocabulary!.presentation("deferred-display", {}), probe.query, [FEED, CONNECTOR],
-    { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "read authority revoked"); } });
+    { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "read authority revoked", { text_key: "" }); } });
   const refused = assert.rejects(pending, { code: "actions.forbidden" });
   await entered.promise; current = false; release.resolve(); await refused;
   assert.equal(presentations, 1); assert.deepEqual(f.fetched, []);
@@ -423,11 +423,83 @@ test("F-hc2-26: public feed pull runs beforeDispatch authority check before the 
       {
         validate_authority: async () => {
           checks += 1;
-          if (checks >= 2) throw new ActionError("actions.forbidden", "revoked before rss dispatch");
+          if (checks >= 2) throw new ActionError("actions.forbidden", "revoked before rss dispatch", { text_key: "" });
         },
       },
     ),
     { code: "actions.forbidden" },
   );
   assert.equal(f.fetched.length, 0, "revocation at beforeDispatch blocks the RSS HTTP request");
+});
+
+test("P1-09 connector source open() and adapt() re-verify caller authority after await", async t => {
+  const { createPluginConnectorSourceClient, runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
+  const manifest = {
+    plugin_uuid: "a1b2c3d4-e5f6-4789-8012-3456789abcde",
+    name: "Connector Probe",
+    publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [
+      { permission: "connections:use", reason: "connect" },
+      { permission: "sources:pull_connector", reason: "pull" },
+    ],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+    connections: { slots: [{ slot_id: "src", service_id: "svc", binding: "per_record", label: "Src" }] },
+  } as unknown as Parameters<typeof createPluginConnectorSourceClient>[0];
+  let active = true;
+  const gate = {
+    install_id: "inst-1",
+    installation_generation: "gen-1",
+    project_id: "proj-1",
+    assertActive() {},
+    requireGrant() {},
+  } as unknown as Parameters<typeof createPluginConnectorSourceClient>[2];
+  const port = {
+    configure: async () => { throw new Error("unused"); },
+    pullConfigured: async () => { throw new Error("unused"); },
+    catalog: async () => [],
+    accounts: async () => ({}),
+    pull: async () => { throw new Error("unused"); },
+    open: async () => { active = false; return { plugin_id: manifest.plugin_uuid }; },
+    adapt: async () => { active = false; return { title: "late" }; },
+  } as unknown as Parameters<typeof createPluginConnectorSourceClient>[1];
+  const client = createPluginConnectorSourceClient(manifest, port, gate);
+  const run = async (fn: () => Promise<unknown>) => {
+    active = true;
+    const scope = {
+      install_id: "inst-1",
+      installation_generation: "gen-1",
+      definition: { capability_id: "probe.run", operation: "command", action: { kind: "operation", permissions: ["connections:use", "sources:pull_connector"], scheduling: "concurrent" } },
+      caller: {
+        actor_id: "tester",
+        project_id: "proj-1",
+        audience: "user",
+        permissions: ["connections:use", "sources:pull_connector"],
+        beforeEffect: async () => {},
+        assert_authority_current() {
+          if (!active) throw new ActionError("actions.forbidden", "revoked mid-await", { text_key: "common.error.forbidden" });
+        },
+      },
+    } as unknown as Parameters<typeof runInPluginAction>[0];
+    return runInPluginAction(scope, fn);
+  };
+  await assert.rejects(run(() => client.open("src", "ext-src")), { code: "actions.forbidden" });
+  await assert.rejects(
+    run(() => client.adapt({
+      slot_id: "src",
+      integration_id: "ext-src",
+      record_key: "rec-1",
+      event: {
+        raw_event_id: "evt-1",
+        provider_dedupe_id: "ded-1",
+        occurred_at: "2026-12-01T00:00:00.000Z",
+        observed_at: "2026-12-01T00:00:00.000Z",
+        payload: {},
+      },
+    })),
+    { code: "actions.forbidden" },
+  );
+  void t;
 });

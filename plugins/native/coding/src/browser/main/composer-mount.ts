@@ -1,7 +1,7 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerRequirement, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { sessionTitle } from "../session-title.js";
 import { codingComposerLabels } from "../../composer-labels.js";
 import { mac } from "../matching.js";
@@ -13,6 +13,7 @@ import { controls, counts } from "./controls.js";
 import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
+import { goForModel } from "./returns.js";
 import { api, sessionPath, status } from "./request.js";
 import { select, surfaceChanged } from "./select.js";
 import { startFromComposer } from "./mount-submit.js";
@@ -64,16 +65,16 @@ export async function stopRound(page: Page) {
   }
 }
 
-/**
- * The bar's own control: the way of working, the round's own and fixed while one runs. Its name carries the model chosen, so the tooltip says
- * which model the next round uses; the model, its effort and the rules are 「本轮设置」 in ＋ (screen-polish §6.7, POLISH-28: the
- * bottom row is ＋, who it goes to, this, and send). What the next round is given is said over the box (`drawNextRound`).
- */
+const wayIcon: Record<string, Extract<ComposerControl, { kind: "select" }>["icon"]> = {
+  discuss: "message", plan: "list", collaborate: "review", parallel: "git-branch", edit: "edit", execute: "play", review: "search",
+};
+
+/** The mode is fixed during a round. Keep its full name and current model in the picker and tooltip. */
 function sceneControls(page: Page): ComposerControl[] {
   const { readText, s } = page, model = page.refs.composerModels.summary(), way = wayNow(page);
   if (!s.intents.some(option => option.value === way)) return [];
   return [
-    { kind: "select", id: "intent", label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
+    { kind: "select", id: "intent", icon: wayIcon[way!], label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
       disabled: roundActive(page) || s.sending || unread(page), change: value => chooseIntent(page, value) },
   ];
 }
@@ -124,7 +125,7 @@ function noticeOf(page: Page): ComposerNotice | null {
 }
 
 /** What stops a send before it goes, said in the composer's status line rather than by a send that does nothing. */
-function missing(page: Page): string | null {
+function missing(page: Page): string | ComposerRequirement | null {
   const { readText, refs, s } = page;
   if (s.recovery) return readText("coding.composer.recovering");
   const pictures = refs.images?.waiting(refs.composer);
@@ -132,13 +133,17 @@ function missing(page: Page): string | null {
   if (s.checkpointBusy) return readText("coding.checkpoints.busy");
   // Before the project's models and folders are first read there is nothing to say about them: a send waits for them (`newRound`).
   if (roundActive(page) || !s.stateLoaded) return null;
-  if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === page.refs.composerModels.value())) return readText("coding.model.choose-first");
+  if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === refs.composerModels.value())) {
+    return { text: readText("coding.model.choose-first"), label: readText("coding.model.open-settings"), run: () => void goForModel(page) };
+  }
   if (!s.state.workspaces?.some(workspace => workspace.workspace_id === s.workspaceId)) return readText("coding.workspace.choose-first");
   return null;
 }
 
 /** What stops a send found only once the project's models and folders are read: the composer says it, as it says `required`. */
-class Unready extends Error {}
+class Unready extends Error {
+  constructor(readonly reason: string | ComposerRequirement) { super(typeof reason === "string" ? reason : reason.text); }
+}
 
 /** Starts a round for the composer's words, with these materials and pictures and the page's other choices as they stand; false when it was called off. */
 async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined): Promise<boolean> {
@@ -198,7 +203,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, { error }));
     return { state: "sent" };
   } catch (error) {
-    if (error instanceof Unready) return { state: "failed", message: error.message };
+    if (error instanceof Unready) return { state: "failed", message: error.message, ...(typeof error.reason === "string" ? {} : { feedback: "page" }) };
     // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
     // not, sending them again goes under the same key.
     if (refs.inputReceipts.inDoubt(id, run ? "round" : "new-round")) return { state: "unknown", check: async () =>

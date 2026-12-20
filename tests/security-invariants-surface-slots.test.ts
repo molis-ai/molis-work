@@ -168,14 +168,14 @@ test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page 
   // the owner's message and details stay with the owner.
   const timedOut = reread();
   await started();
-  owner.fail(new ActionError("actions.timeout", "owner words: /private/path", { details: { owner_detail: "secret" } }));
+  owner.fail(new ActionError("actions.timeout", "owner words: /private/path", { text_key: "", details: { owner_detail: "secret" } }));
   await assert.rejects(timedOut, (error: unknown) => error instanceof ActionError && error.code === "actions.timeout"
     && !error.message.includes("owner words") && !JSON.stringify(error.details ?? {}).includes("secret"));
 
   // A call revoked, or a page gone stale, while the read runs is reported as that refusal, not as a changed home.
   const revoked = reread();
   await started();
-  expired = new ActionError("actions.forbidden", "revoked while reading");
+  expired = new ActionError("actions.forbidden", "revoked while reading", { text_key: "" });
   owner.fail(new Error("the owner stopped too"));
   await assert.rejects(revoked, (error: unknown) => error === expired);
   await assert.rejects(reread(), (error: unknown) => error === expired, "a revoked call does not even read");
@@ -446,7 +446,7 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
         async handle(caller: Parameters<typeof handler.handle>[0], input: Parameters<typeof handler.handle>[1]) {
           await handler.handle(caller, input);
           committed++;
-          throw new ActionError("actions.forbidden", "The actual operation committed but its reply was denied");
+          throw new ActionError("actions.forbidden", "The actual operation committed but its reply was denied", { text_key: "" });
         },
       }),
     });

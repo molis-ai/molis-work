@@ -127,7 +127,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     const supplied = await folder(t, "single-port"), catalog = await folder(t, "catalog-port");
     let current: ProjectWorkspaceRef | null = supplied, failed = false;
     const f = await open(t, fixture, { workspaceFor: () => {
-      if (failed) return Promise.reject(new ActionError("actions.connection_required", "single folder unavailable"));
+      if (failed) return Promise.reject(new ActionError("actions.connection_required", "single folder unavailable", { text_key: "" }));
       return Promise.resolve(current);
     } });
     const project = await f.project("single folder", [builtinPluginUuid("pages")]);
@@ -166,7 +166,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       const project = await f.project("opening diagnostic", [builtinPluginUuid("pages")]), base = pagesPath(project.project_id);
       const code = "actions.connection_required", original = MolisWorkProjectCatalog.prototype.projectDirectories;
       t.mock.method(MolisWorkProjectCatalog.prototype, "projectDirectories", function (this: MolisWorkProjectCatalog, projectId: string) {
-        if (projectId === project.project_id) throw new ActionError(code, "directory unavailable");
+        if (projectId === project.project_id) throw new ActionError(code, "directory unavailable", { text_key: "" });
         return original.call(this, projectId);
       });
       const response = await post(f, base, " ".repeat(createLimit + 1));

@@ -37,7 +37,7 @@ test("CUI-16: an accepted invocation joins its exact tool call once, in both rec
     { name: method.name, ref: method.ref, call_id: "second", picked: "named" },
   ]);
   const other = { ...method.ref, install_id: "different-install" };
-  const named = { material_id: "requested", kind: "method", title: method.name, method: { kind: "skill", ref: method.ref } } as const;
+  const named = { material_id: "requested", kind: "method", title: method.name, explicit: true, method: { kind: "skill", ref: method.ref } } as const;
   assert.deepEqual(roundSkillPicks({ materials: [named] }, { ...view, skill_reads: [
     { name: "requested", ref: method.ref, call_id: "selected" }, { name: method.name, ref: other, call_id: "auto" },
   ] }), [{ ref: method.ref, name: method.name, picked: "named" }, { ref: other, name: method.name, picked: "auto", call_id: "auto" }]);

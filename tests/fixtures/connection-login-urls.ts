@@ -31,11 +31,15 @@ export const LOGIN_URLS_REFUSED = [
 export function loginOpens(source: string): { opens: number; unchecked: string[] } {
   const unchecked: string[] = [];
   let opens = 0;
-  for (const open of source.matchAll(/external\(url\)|location\.replace\(url\)/gu)) {
+  for (const open of source.matchAll(/external\(url\)|location\.replace\(url\)|openExternal\(target\)|window\.open\(target\b/gu)) {
     opens += 1;
-    const from = source.lastIndexOf("const url = ", open.index);
+    const isTarget = open[0].includes("target");
+    const from = source.lastIndexOf(isTarget ? "const target = " : "const url = ", open.index);
     const between = from < 0 ? "" : source.slice(from, open.index);
-    if (!/if \(!isConnectionLoginUrl\(url\)\) throw /u.test(between)) unchecked.push(open[0]);
+    const checked = isTarget
+      ? /if \(!target \|\| !isConnectionLoginUrl\(target\)\) return;/u.test(between)
+      : /if \(!isConnectionLoginUrl\(url\)\) throw /u.test(between);
+    if (!checked) unchecked.push(open[0]);
   }
   return { opens, unchecked };
 }

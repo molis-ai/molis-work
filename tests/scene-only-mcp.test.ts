@@ -51,7 +51,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
         const result = options.expected_revision === null
           ? db.prepare("INSERT INTO fixture_scene_configuration VALUES ('original-slot',?,?) ON CONFLICT(id) DO NOTHING").run(JSON.stringify(binding), randomUUID())
           : db.prepare("UPDATE fixture_scene_configuration SET value = ?,revision = ? WHERE id = 'original-slot' AND revision = ?").run(JSON.stringify(binding), randomUUID(), options.expected_revision);
-        if (result.changes !== 1) throw new ActionError("fixture.conflict", "原规则已变化");
+        if (result.changes !== 1) throw new ActionError("fixture.conflict", "原规则已变化", { text_key: "" });
       },
       consume: (_caller, _input, result) => {
         assert.deepEqual(result, { accepted: true });

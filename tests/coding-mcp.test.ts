@@ -111,7 +111,7 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     assert.ok(durable.auth_connection_id);
     assert.equal(withConnectorConnections(root,store=>store.resolveToken(durable.auth_connection_id!, 'mcp-bearer')),secret);
     const hanging=await library.save(owner,{...input,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:5000});
-    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, Error);
+    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, { code: "actions.cancelled" });
     assert.equal(await initialize.promise,"initialize");
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
     await library.control(owner,hanging.id,'cancel');await failed;await dropped.promise;
@@ -120,7 +120,7 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     const timeout=1000;
     await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:timeout});
     t.mock.timers.enable({apis:["setTimeout"]});
-    const timedOut=assert.rejects(library.control(owner,hanging.id,'connect'), Error);
+    const timedOut=assert.rejects(library.control(owner,hanging.id,'connect'), { code: "actions.cancelled" });
     assert.equal(await initialize.promise,"initialize");
     t.mock.timers.tick(timeout-1);
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');

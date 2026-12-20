@@ -284,6 +284,8 @@ export interface PrologueRestoredSession {
     terminal?: boolean;
     /** The original SDK effect still has no verified result. */
     uncertain_effect?: true;
+    /** Parked at a normal shutdown on an answerable pure Q&A question with no uncertain effects. */
+    parked?: true;
     timing?: PrologueRunTiming;
     original_questions?: Array<{ pending_id: string; pending_revision: number; kind: string; why: string }>;
     /** May be a durable incomplete prefix. Only an actual terminal event proves an ended Run. */

@@ -384,7 +384,7 @@ test("PG110-11 S-15 S-18 a plugin's call to another provider's action answers to
     const abort = new AbortController(), reached = deferred(), release = deferred(), refusals = probe.state.refusals.length;
     let revoked = false;
     const caller: ActionCallContext = { ...person([READ], space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked"); } };
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked", { text_key: "" }); } };
     probe.state.hold = { reached: reached.resolve, release: release.promise };
     const pending = client.invoke(caller, plugin.relay, { text: failure }).then(() => "stored", (error: unknown) => error);
     try {
@@ -463,7 +463,7 @@ test("PG110-16 S-15 S-18 a plugin's call to an action of its own answers to the 
     const abort = new AbortController(), reached = deferred(), release = deferred(), refusals = state.refusals.length;
     let revoked = false;
     const caller: ActionCallContext = { ...person([READ], space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked"); } };
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked", { text_key: "" }); } };
     state.hold = { reached: reached.resolve, release: release.promise };
     const pending = client.invoke(caller, plugin.relay, { text: failure }).then(() => "stored", (error: unknown) => error);
     try {
@@ -801,7 +801,7 @@ test("113 P3 C-09 C-11 S-15 a call a plugin hands on through its action director
     { effect: "read", audiences: ["user", "workflow", "plugin"], permissions: [READ, "model:invoke"] });
   const relayer = relayPlugin("callerdelegate", ["actions:delegate"], async context => {
     const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === thinker.relay.capability_id);
-    if (!view) throw new ActionError("actions.dependency_missing", "the thinker is not in the directory");
+    if (!view) throw new ActionError("actions.dependency_missing", "the thinker is not in the directory", { text_key: "" });
     return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {});
   });
   const { host, space, client } = await homeSetup(t, [thinker, relayer]);
@@ -900,7 +900,7 @@ function sceneGitReader(name: string) {
 /** A plugin whose action `relay` hands the call on through its action directory to the action `target` names. */
 const handingOn = (name: string, extra: readonly string[], target: () => string) => relayPlugin(name, ["actions:delegate", ...extra], async context => {
   const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === target());
-  if (!view) throw new ActionError("actions.dependency_missing", "the target is not in the directory");
+  if (!view) throw new ActionError("actions.dependency_missing", "the target is not in the directory", { text_key: "" });
   return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {});
 });
 

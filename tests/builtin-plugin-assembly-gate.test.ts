@@ -125,7 +125,7 @@ const hostSourceFiles = async (): Promise<string[]> => {
 
 test("the lists name exactly what exists: no id, route file or Runtime plugin is missing or left behind", async () => {
   const catalogIds = new Set(SHIPPED_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid as string));
-  const listed = [...RUNTIME_ASSEMBLED.keys(), ...APPROVED_BUILD_TIME_EXCEPTIONS.keys()];
+  const listed = [...RUNTIME_ASSEMBLED, ...APPROVED_BUILD_TIME_EXCEPTIONS.keys()];
   assert.deepEqual(listed.filter(id => !catalogIds.has(id)), [],
     "an id on the Runtime or build-time list has no catalog entry any more; delete it from the list (the lists match the disk exactly)");
 
@@ -167,11 +167,13 @@ const HYBRID_RUNTIME_PLUGINS: ReadonlySet<string> = new Set<string>();
  */
 const HOST_FILES_NAMED_FOR: ReadonlyMap<string, readonly string[]> = new Map();
 
-test("Runtime plugins that the Host also assembles by hand are named, and no plugin joins them", async () => {
-  const sources = await hostSourceFiles();
-  const projectHost = await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8");
+function hybridRuntimePlugins(
+  registrations: readonly { readonly manifest: { readonly plugin_uuid: string }; readonly package_name: string }[],
+  sources: readonly string[],
+  projectHost: string,
+): string[] {
   const camel = (name: string) => name.replace(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
-  const hybrid = SHIPPED_REGISTRATIONS.filter(({ manifest: { plugin_uuid: id }, package_name }) => {
+  return registrations.filter(({ manifest: { plugin_uuid: id }, package_name }) => {
     const name = package_name.replace(/^@molis-ai\/molis-work-(?:plugin-)?/u, "");
     const named = sources.some(file => {
       const base = file.slice(file.lastIndexOf("/") + 1);
@@ -180,8 +182,27 @@ test("Runtime plugins that the Host also assembles by hand are named, and no plu
     const registered = new RegExp(`registerProvider\\(\\s*${camel(name)}[A-Za-z]*Provider\\(`).test(projectHost);
     return named || registered;
   }).map(entry => entry.manifest.plugin_uuid).sort();
+}
+
+test("Runtime plugins that the Host also assembles by hand are named, and no plugin joins them", async () => {
+  const sources = await hostSourceFiles();
+  const projectHost = await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8");
+  const hybrid = hybridRuntimePlugins(SHIPPED_REGISTRATIONS, sources, projectHost);
   assert.deepEqual(hybrid, [...HYBRID_RUNTIME_PLUGINS].sort(),
     `Runtime plugins with hand-written Host code. A new one joins nothing: put the code in the plugin package. One that is clean leaves HYBRID_RUNTIME_PLUGINS.`);
+
+  const coding = SHIPPED_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("coding"));
+  assert.ok(coding, "coding registration is present for the hybrid-gate negative check");
+  assert.deepEqual(
+    hybridRuntimePlugins([coding], ["apps/local-host/src/coding-extra.ts"], ""),
+    [coding.manifest.plugin_uuid],
+    "a Host file named <plugin>-extra.ts must be flagged as hybrid assembly",
+  );
+  assert.deepEqual(
+    hybridRuntimePlugins([coding], [], "registerProvider(codingExtraProvider())"),
+    [coding.manifest.plugin_uuid],
+    "a registerProvider(<plugin>…Provider()) call must be flagged as hybrid assembly",
+  );
 });
 
 // Git's exit from the hybrid list (G5, privileges.md PG-035, PG-044, PG-061, PG-099): the Host runs git for plugins as the platform's

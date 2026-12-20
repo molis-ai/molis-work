@@ -1,4 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { required, remembered } from "./dom.js";
 import { imagesRequest } from "./request.js";
 import type { Draft, Elements, ImagesHost, ImagesPage, ImagesState, Scope } from "./types.js";
@@ -16,7 +17,7 @@ const elementsOf = (root: HTMLElement): Elements => {
 };
 
 const freshState = (context: string): ImagesState => ({
-  context, conns: [], jobs: [], historyRead: Promise.resolve(), selectedJob: null,
+  context, conns: [], services: "", ownSize: false, jobs: [], historyRead: Promise.resolve(), selectedJob: null,
   cid: "", jobId: "", editingId: "", editingFormat: "openai-images",
   pending: null, resumeConnection: null, submitting: false, saving: false, cancelling: false, listSeq: 0, loadSeq: 0,
   resultSignature: "",
@@ -35,7 +36,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
   };
   const page: ImagesPage = {
     host, readText, life, root, el, s, statuses, field, projectId,
-    request: imagesRequest(host, life),
+    request: imagesRequest(host, life), work: createPageWork(root),
     say(message, isError = false, selector = "[data-images-note]") {
       if (!life.alive) return;
       const node = required<HTMLElement>(root, selector);

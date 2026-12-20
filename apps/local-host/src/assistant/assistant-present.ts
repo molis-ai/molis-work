@@ -16,7 +16,7 @@ import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivi
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -75,8 +75,40 @@ export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredR
   });
 }
 
+/**
+ * A compaction step in the viewer's language (decision 97), read from `common.agent.compaction.*` at presentation time
+ * so background runs never freeze `"…"` or an earlier locale into the run view.
+ */
+export function compactionActivityWords(
+  item: Pick<AgentToolActivity, "name" | "state" | "compaction">,
+  read: (key: string, args?: Record<string, string | number>) => string = (key, args) =>
+    readWorkbenchText(key, undefined, args ? textArgs(args) : undefined),
+): { target: string; summary: string; output: string } | undefined {
+  if (item.name !== "compaction") return undefined;
+  const outcome = item.compaction?.outcome
+    ?? (item.state === "started" || item.state === "unknown" ? "started" : item.state === "failed" ? "failed" : "updated");
+  const replaced = outcome === "updated" ? item.compaction?.replaced : undefined;
+  const output = outcome === "started"
+    ? read("common.agent.compaction.working")
+    : outcome === "updated"
+      ? (typeof replaced === "number" && Number.isSafeInteger(replaced)
+        ? read("common.agent.compaction.replaced", { count: replaced })
+        : read("common.agent.compaction.updated"))
+      : outcome === "skipped"
+        ? read("common.agent.compaction.skipped")
+        : outcome === "cancelled"
+          ? read("common.agent.compaction.cancelled")
+          : read("common.agent.compaction.failed");
+  const summary = outcome === "started" ? read("common.agent.compaction.started") : output;
+  return { target: read("common.agent.compaction.target"), summary, output };
+}
+
 /** One round for the developer diagnostics page: its run's frozen start, what it was given, and where it stopped. */
-export function roundDiagnostics(work: StoredWork, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
+export function roundDiagnostics(
+  work: Pick<StoredWork, "work_id" | "title" | "session_id" | "scope">,
+  round: Pick<StoredRound, "run_id" | "started_at" | "opening" | "materials">,
+  view: AgentRunView | null,
+): AssistantRoundDiagnostics {
   const frozen = view?.frozen;
   return {
     work_id: work.work_id, work_title: work.title, project_id: workPartition(work), session_id: work.session_id,
@@ -92,9 +124,16 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
       ...(material.method ? { method: { ...material.method } } : {}) })),
     usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
-      .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: item.name !== "subagent" ? cutHead(item.summary, 400)
-        : readWorkbenchText(item.state === "unknown" ? "workbench.assistant-process.child.unknown"
-          : item.error_code === "CANCELLED" ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed"), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
+      .map(item => {
+        const compaction = compactionActivityWords(item);
+        const detail = compaction ? compaction.output : item.output;
+        return { tool: item.name, target: cutHead(compaction ? compaction.target : item.target, 200), state: item.state as "failed" | "unknown",
+          summary: compaction ? cutHead(compaction.summary, 400)
+            : item.name !== "subagent" ? cutHead(item.summary, 400)
+            : readWorkbenchText(item.state === "unknown" ? "workbench.assistant-process.child.unknown"
+              : item.error_code === "CANCELLED" ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed"),
+          ...(detail ? { detail: cutHead(detail, 600) } : {}) };
+      }),
   };
 }
 
@@ -245,7 +284,8 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
     const isCapability = !source && !item.skill && item.activity_kind !== undefined && CAPABILITY_STEPS.has(item.activity_kind);
     const named = isCapability ? titles?.get(item.provider_id ? actionKey({ capability_id: item.target, provider_id: item.provider_id }) : item.target) : undefined;
-    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
+    const compaction = compactionActivityWords(item);
+    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : compaction ? compaction.target : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
@@ -254,7 +294,9 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
     // invoke-skill can return the inline method body even when the invocation
     // itself failed. Only an actual tool error is a diagnostic in that case.
-    const { detail, failure } = item.skill && !item.error_code ? {} : failedStep(item);
+    const { detail, failure } = item.skill && !item.error_code ? {} : compaction
+      ? { detail: item.state === "failed" ? compaction.output : "" }
+      : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
     // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
     const plugin = named?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: named.plugin_id } : undefined, here = { kind: "assistant-composer" as const };

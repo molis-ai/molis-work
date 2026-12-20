@@ -172,7 +172,7 @@ for (const invalidation of ["cancel", "revoke", "role-disabled", "provider"] as 
   const actionPorts: CharactersActionPorts = { actorId: "user", open: () => ({ service: personal, close: () => {} }),
     imports: { ...native, discover: () => [], previewFile: () => { throw new Error("not used"); }, source: () => { throw new Error("not used"); } } };
   // The Host's last synchronous check before each effect: a revoked caller is refused there.
-  const service = new ActionService(undefined, { assertCurrent: () => { if (!valid) throw new ActionError("actions.forbidden", "original Character caller revoked"); } });
+  const service = new ActionService(undefined, { assertCurrent: () => { if (!valid) throw new ActionError("actions.forbidden", "original Character caller revoked", { text_key: "" }); } });
   // RAC-63: the handlers are the Module's, built from these ports; the Host's provider binds them and writes the 成果库 for each call.
   const registration = charactersProvider({ project_id: DEMO_PROJECT_ID }, actionPorts);
   const handlers = registration.handlers!.map(binding => binding.capability_id !== "characters.launch" ? binding : {

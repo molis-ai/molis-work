@@ -172,26 +172,29 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     permissions: readonly string[],
     effect: "read" | "local_write",
   ): boolean {
-    if (!pluginPrincipalCall(context)) return permissions.every(permission => context.permissions.includes(permission));
-    if (this.effects.pluginPermits) {
-      return this.pluginPermits(context, {
-        capability_id: `scene:${definition.scene_id}`,
-        operation: effect === "read" ? "query" : "command",
-        action: {
-          title: definition.title,
-          description: definition.description,
-          kind: "operation",
-          effect,
-          scope: definition.scope,
-          audiences: ["plugin"],
-          permissions,
-          subject_kinds: [],
-          input_schema: definition.input_schema,
-          output_schema: definition.result_schema,
-        },
-      }, provider);
-    }
-    return permissions.every(permission => context.permissions.includes(permission));
+    const asks = context.principal?.kind === "plugin"
+      || context.delegated_by !== undefined
+      || (context.enclosing_plugins?.length ?? 0) > 0;
+    if (!asks) return permissions.every(permission => context.permissions.includes(permission));
+    if (!this.effects.pluginPermits) return false;
+    const permitted = this.pluginPermits(context, {
+      capability_id: `scene:${definition.scene_id}`,
+      operation: effect === "read" ? "query" : "command",
+      action: {
+        title: definition.title,
+        description: definition.description,
+        kind: "operation",
+        effect,
+        scope: definition.scope,
+        audiences: ["plugin"],
+        permissions,
+        subject_kinds: [],
+        input_schema: definition.input_schema,
+        output_schema: definition.result_schema,
+      },
+    }, provider);
+    if (!permitted) return false;
+    return pluginPrincipalCall(context) ? true : permissions.every(permission => context.permissions.includes(permission));
   }
 
   private pluginPermits(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean {

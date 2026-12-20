@@ -35,6 +35,7 @@ export const CREDENTIAL_PATH_NAMES: readonly string[] = [
   dot("aws"),
   dot("ssh"),
   ".key",
+  dot("gnupg"),
 ];
 
 /** `.env` templates: samples written for people, with no real values. */

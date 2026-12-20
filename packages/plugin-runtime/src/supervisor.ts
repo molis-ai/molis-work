@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -272,7 +273,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   states(): PluginSupervisorState[] {
     return [...new Set([...this.#states.keys(), ...this.#pending.keys()])]
       .flatMap(pluginId => { const state = this.state(pluginId); return state ? [state] : []; })
-      .sort((left, right) => left.plugin_id.localeCompare(right.plugin_id));
+      .sort((left, right) => compareCodeUnits(left.plugin_id, right.plugin_id));
   }
 
   contribution(pluginId: string): PluginContribution | null {
@@ -451,7 +452,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (!current || definitionKey(current) === definitionKey(entry.definition)) continue;
       candidates.push({ plugin_id: pluginId, install_id: current.install_id });
     }
-    return candidates.sort((left, right) => left.plugin_id.localeCompare(right.plugin_id));
+    return candidates.sort((left, right) => compareCodeUnits(left.plugin_id, right.plugin_id));
   }
 
   async upgrade(pluginId: string, definition?: PluginDefinition, options?: Omit<Parameters<PluginRuntimeApi["upgrade"]>[0], "install_id" | "definition" | "deployment">): Promise<PluginSupervisorState> {
@@ -488,7 +489,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
         ...(grants ? { grants } : {}), assertCurrent,
       });
       const moved = (async () => {
-        const receipt = off ? await move() : await this.#startingWith(pluginId, grants ?? current.grants, move);
+        const nextGrants = grants ?? entry.definition.manifest.permissions.map(permission => permission.permission);
+        const receipt = off ? await move() : await this.#startingWith(pluginId, nextGrants, move);
         // Revoked while it moved (a close that found no running record): the release it started runs for nobody, so it stops as a restart's does.
         if (!off && this.#revoked.has(pluginId)) await this.#rollback(pluginId, receipt.install.install_id);
         return receipt;

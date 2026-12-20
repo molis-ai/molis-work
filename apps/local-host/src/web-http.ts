@@ -149,7 +149,7 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
   const answer = localizeActionErrorResponse(failed);
   if (answer.status === 503 && unavailablePage) {
     const html = unavailablePage.render();
-    response.writeHead(answer.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": unavailablePage.csp, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+    response.writeHead(answer.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": unavailablePage.csp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(html);
     return;
   }

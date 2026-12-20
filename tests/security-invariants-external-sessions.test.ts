@@ -1014,7 +1014,22 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
     let html = "";
     const note = {
       dataset: {} as Record<string, string>,
+      textContent: "",
       retryButton: null as MockRetryButton | null,
+      setAttribute() {},
+      append(...nodes: Array<unknown>) {
+        for (const item of nodes) {
+          if (item && typeof item === "object" && "dataset" in item) {
+            const ds = (item as { dataset: Record<string, string> }).dataset;
+            if (ds.permitRetry && ds.permitWant) {
+              note.retryButton = {
+                dataset: { permitRetry: ds.permitRetry, permitWant: ds.permitWant },
+                closest(selector: string) { return selector === "[data-permit-retry]" ? this : null; },
+              };
+            }
+          }
+        }
+      },
       get innerHTML() { return html; },
       set innerHTML(next: string) {
         html = next;
@@ -1073,6 +1088,9 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
 
   const dlg = {
     open: false,
+    ownerDocument: {
+      createElement: () => ({ type: "", className: "", dataset: {} as Record<string, string>, textContent: "" }),
+    },
     showModal() { this.open = true; },
     close() { this.open = false; },
     addEventListener(type: string, fn: Listener) {
@@ -1102,7 +1120,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   const requests: Array<{ url: string; method?: string; body?: unknown }> = [];
   let failNextSet = false;
   let serverRevision = 3;
-  const mockRequest = async (url: string, options?: { method?: string; body?: unknown }) => {
+  const mockRequest = Object.assign(async (url: string, options?: { method?: string; body?: unknown }) => {
     requests.push({ url, method: options?.method, body: options?.body });
     if (url.includes("/api/sessions/scope")) {
       return {
@@ -1134,7 +1152,12 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
       };
     }
     throw new Error(`Unexpected request: ${url}`);
-  };
+  }, {
+    text: (error: unknown, fallback?: string) => (error instanceof Error && error.message ? error.message : (fallback ?? "")),
+    show: (el: { textContent: string }, error: unknown, fallback?: string) => {
+      el.textContent = error instanceof Error && error.message ? error.message : (fallback ?? "");
+    },
+  });
 
   const tFn = Object.assign((key: string) => key, { text: (key: string) => key });
   const context = vm.createContext({

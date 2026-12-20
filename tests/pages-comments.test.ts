@@ -93,7 +93,7 @@ test("PAS-08: generic thread declarations refuse agent audience, Home scope, wro
     { ...context.action, scope: "home" },
     { ...context.action, thread_source: { role: "context", subject_kind: "unrelated" } },
     { ...context.action, thread_source: { role: "reply", subject_kind: "pages_document" } },
-  ]) assert.ok(inspectActionDeclarations([{ ...context, action }], undefined).some(problem => problem.includes("评论协议")));
+  ]) assert.ok(inspectActionDeclarations([{ ...context, action }], undefined).some(problem => problem.includes("thread_source")));
 });
 test("RAC-1632: a comment, its quote and a block note are kept as typed, however long, through the action, the store and a reread", async () => {
   // Far beyond any old cap, with emoji (two UTF-16 units each) and several lines: nothing is cut, collapsed or rewritten.

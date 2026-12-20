@@ -284,7 +284,7 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     { body: { source: "file", filename: "binary.txt", content: "\u0000binary" }, status: 400, code: "artifacts.document.binary" },
     // Any file is accepted (artifact-positioning A3), but one that is not text must come with its original bytes.
     { body: { source: "file", filename: "report.pdf", content: "PDF" }, status: 400, code: "artifacts.document.original_invalid" },
-    { body: { source: "file", filename: "report.pdf", original_file: { filename: "report.pdf", mime: "application/pdf", data_base64: "not base64!" } }, status: 413, code: "artifacts.document.original_invalid" },
+    { body: { source: "file", filename: "report.pdf", original_file: { filename: "report.pdf", mime: "application/pdf", data_base64: "not base64!" } }, status: 400, code: "artifacts.document.original_invalid" },
     { body: { source: "file", filename: "../report.md", content: "body" }, status: 400, code: "artifacts.document.filename_invalid" },
     { body: { source: "file", filename: "body.md", content: 42 }, status: 400, code: "artifacts.document.content_invalid" },
   ];

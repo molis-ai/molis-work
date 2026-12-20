@@ -38,7 +38,7 @@ const ref = (action: { capability_id: string }) => `${action.capability_id}`;
 /** A copy of an action definition with fields of its `action` replaced. */
 const altered = (definition: { action: object }, over: Part, top: Part = {}): Part => ({ ...definition, ...top, action: { ...definition.action, ...over } });
 /** The same action as the other operation, consistent in itself (an operation that disagrees with its kind is a shape problem of its own). */
-const asCommand = (definition: { action: object }): Part => altered(definition, { kind: "operation" }, { operation: "command" });
+const asCommand = (definition: { action: object }): Part => altered(definition, { kind: "operation", effect: "local_write" }, { operation: "command" });
 const asQuery = (definition: { action: object }): Part => altered(definition, { kind: "query" }, { operation: "query" });
 
 const ALL = [preview, pin, compare, resume];

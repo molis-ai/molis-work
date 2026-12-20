@@ -5,7 +5,7 @@ import { ActionError, bindActionClient, type ActionCallContext, type ActionDefin
 const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["query:read", "query:extra"] };
 const query: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Query", description: "Registered query", kind: "query", effect: "read", scope: "project",
   permissions: ["query:read"], audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
-const command: ActionDefinition = { ...query, capability_id: "query.command", operation: "command", action: { ...query.action, kind: "operation" } };
+const command: ActionDefinition = { ...query, capability_id: "query.command", operation: "command", action: { ...query.action, kind: "operation", effect: "local_write" } };
 
 test("AQD-03 actual dispatch and fresh bound callers retain query_only, including synchronous dispatch", async () => {
   const service = new ActionService(); let commands = 0;
@@ -44,7 +44,7 @@ test("AQD-03 a discovered query replaced with a command cannot run under its old
   const remove = service.registerProvider({ provider, definitions: [query], handlers: [{ ...query, handle: () => "old" }] });
   const restricted = { ...caller, query_only: true as const }, old = service.discover(restricted)[0]!;
   remove();
-  const changed: ActionDefinition = { ...query, operation: "command", action: { ...query.action, kind: "operation" } };
+  const changed: ActionDefinition = { ...query, operation: "command", action: { ...query.action, kind: "operation", effect: "local_write" } };
   service.registerProvider({ provider, definitions: [changed], handlers: [{ ...changed, handle: () => ++commands }] });
   await assert.rejects(service.invoke(restricted, old, {}), { code: "actions.forbidden" }); assert.equal(commands, 0);
 });

@@ -115,6 +115,7 @@ pub fn copy_files(paths: &[String]) -> Result<(), String> {
     result
 }
 
+#[cfg(test)]
 fn copy_files_under_home(
     home: &Path,
     paths: &[String],

@@ -406,16 +406,16 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   };
   const makeNode = (tagName = "div", docRef?: unknown): MockNode => {
     let html = "";
-    const node: MockNode = {
+    const node: MockNode = Object.assign(new EventTarget(), {
       tagName: tagName.toUpperCase(), isConnected: true, hidden: false, open: false, className: "",
       dataset: {} as Record<string, string>, attrs: {} as Record<string, string>,
-      listeners: {},
+      listeners: {} as Record<string, Array<(e: unknown) => void>>,
       childElementCount: 0, children: [] as MockNode[], firstElementChild: null as MockNode | null, nextElementSibling: null as MockNode | null,
       parentElement: null as MockNode | null, ownerDocument: docRef,
       innerHTML: "",
-      addEventListener(type, fn) { (node.listeners[type] ||= []).push(fn); },
-      removeEventListener(type, fn) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
-      fire(type, event) { for (const fn of [...(node.listeners[type] ?? [])]) fn(event); },
+      addEventListener(type: string, fn: (e: unknown) => void) { (node.listeners[type] ||= []).push(fn); },
+      removeEventListener(type: string, fn: (e: unknown) => void) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
+      fire(type: string, event: unknown) { for (const fn of [...(node.listeners[type] ?? [])]) fn(event); },
       showModal() { node.open = true; },
       close() { node.open = false; },
       focus() {},
@@ -443,7 +443,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
       },
       querySelectorAll() { return []; },
       checkVisibility() { return node.isConnected && !node.hidden; },
-    };
+    }) as unknown as MockNode;
     if (tagName === "template") node.content = { querySelectorAll: () => [], children: [] };
     if (tagName === "dialog") dialogNode = node;
     Object.defineProperty(node, "innerHTML", {

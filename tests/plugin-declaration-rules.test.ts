@@ -140,7 +140,9 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
     expected: [`Action ${KEY} does not satisfy workflow content protocol receive v1 output contract`] },
   { rule: "a query whose kind is operation", actions: [defined({ kind: "operation" })], expected: [`Action ${KEY} operation does not match kind`] },
   { rule: "a query whose kind is judgment", actions: [defined({ kind: "judgment" })], expected: [`Action ${KEY} operation does not match kind`] },
-  { rule: "a navigation whose operation is command", actions: [defined({ kind: "navigation" }, { operation: "command" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "a navigation whose operation is command", actions: [defined({ kind: "navigation", effect: "local_write" }, { operation: "command" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "Decision 107 #26 a command claiming effect read", actions: [defined({ kind: "operation", effect: "read" }, { operation: "command" })],
+    expected: [`Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`] },
   { rule: "scenes are not a list", actions: undefined, scenes: {}, expected: ["action_scenes must be an array"] },
   { rule: "no scene identity", actions: undefined, scenes: [{}], expected: ["Action scene requires a valid scene_id and version"] },
   { rule: "a conforming scene", actions: undefined, scenes: [scene()], expected: [] },
@@ -195,6 +197,7 @@ const MANY_IN_ONE_EXPECTED = [
   `能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`,
   `Action ${KEY} workflow_content declaration is invalid`,
   `Action ${KEY} operation does not match kind`,
+  `Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`,
 ];
 
 test("action declarations: one definition that breaks every independent segment reports them in the order of the checks", () => {

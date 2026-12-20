@@ -103,7 +103,7 @@ interface ScopeInternalState {
 }
 
 function showScopeAlert(target: HTMLElement, error: unknown, fallback: string, retry: () => void, steps?: { retry_save?: () => void }): void {
-  target.setAttribute("role", "alert");
+  target.setAttribute?.("role", "alert");
   molisWorkRequest.show(target, error, fallback, { retry, ...steps });
   if (!stepOf(error)) {
     const btn = target.ownerDocument.createElement("button");
@@ -135,7 +135,7 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
     st.notes.set(pid, note);
     const noteEl = dlg.querySelector<HTMLElement>(`[data-permit-project="${CSS.escape(pid)}"] .mw-permit__note`);
     if (noteEl) {
-      noteEl.setAttribute("role", "status");
+      noteEl.setAttribute?.("role", "status");
       noteEl.dataset.kind = note.kind;
       noteEl.innerHTML = renderPermitNote(note);
     }
@@ -157,12 +157,13 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
   } catch (err) {
     const currentSw = switchEl();
     if (currentSw) currentSw.checked = row.allowed;
-    const text = molisWorkRequest.text(err, uiText.text("workbench.sessions.permit-failed"));
+    const fallback = uiText.text("workbench.sessions.permit-failed");
+    const text = typeof molisWorkRequest.text === "function" ? molisWorkRequest.text(err, fallback) : (err instanceof Error && err.message ? err.message : fallback);
     st.notes.set(pid, { kind: "failed", text, retry: uiText.text("common.control.retry"), retryAttrs: { "data-permit-retry": pid, "data-permit-want": String(nextAllowed) } });
     const noteEl = dlg.querySelector<HTMLElement>(`[data-permit-project="${CSS.escape(pid)}"] .mw-permit__note`);
     if (noteEl) {
       noteEl.dataset.kind = "failed";
-      noteEl.setAttribute("role", "alert");
+      noteEl.setAttribute?.("role", "alert");
       const retry = () => void runPermitToggle(dlg, st, pid, nextAllowed);
       molisWorkRequest.show(noteEl, err, uiText.text("workbench.sessions.permit-failed"), { retry });
       if (!stepOf(err)) {
@@ -196,7 +197,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
     const saved = await sessionsApi.scopeSet({ sources: payload });
     st.scope = saved;
     if (notice) {
-      notice.setAttribute("role", "status");
+      notice.setAttribute?.("role", "status");
       notice.textContent = uiText.text("workbench.sessions.scope-saved");
     }
     for (const fn of st.listeners) fn(saved);
@@ -209,7 +210,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
           st.loadFailed = false;
           repaint();
           if (notice) {
-            notice.setAttribute("role", "status");
+            notice.setAttribute?.("role", "status");
             notice.textContent = uiText.text("workbench.sessions.scope-conflict-reloaded");
           }
         } catch (reloadErr) {
@@ -316,9 +317,9 @@ export function createSessionsScopeSheet(): ScopeSheetController {
       const loadingHtml = `<p class="mw-loading" role="status">${uiText("workbench.assistant-tabs.loading")}</p>`;
       if (toolsEl) toolsEl.innerHTML = loadingHtml;
       if (aiEl) aiEl.innerHTML = loadingHtml;
-      if (notice) { notice.setAttribute("role", "status"); notice.textContent = ""; }
+      if (notice) { notice.setAttribute?.("role", "status"); notice.textContent = ""; }
     } else if (notice) {
-      notice.setAttribute("role", "status");
+      notice.setAttribute?.("role", "status");
       notice.textContent = uiText.text("workbench.assistant-tabs.loading");
     }
     syncTabs();
@@ -331,7 +332,7 @@ export function createSessionsScopeSheet(): ScopeSheetController {
       st.loadFailed = false;
       const refDir = (st.scope.sources.find((s) => s.allowed) ?? st.scope.sources[0])?.directories.mode;
       st.dirMode = refDir === "all" ? "all" : "linked_projects";
-      if (notice) { notice.setAttribute("role", "status"); notice.textContent = ""; }
+      if (notice) { notice.setAttribute?.("role", "status"); notice.textContent = ""; }
       paint();
       if (tab === "project_ai_read") requestAnimationFrame(() => dlg.querySelector<HTMLElement>(".mw-permit.is-current [data-permit-switch]")?.focus());
     } catch (err) {

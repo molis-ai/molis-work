@@ -129,7 +129,7 @@ test("A4-K query current rejection still precedes invalid output, while a comple
   let remove = () => {};
   remove = service.registerProvider({ provider: { provider_id: "owner", title: "Owner", kind: "system" }, definitions: [query], handlers: [{ ...query, handle: () => { remove(); return { invalid: true }; } }] });
   await assert.rejects(service.invoke(caller, query, {}), { code: "actions.provider_changed" });
-  const command: ActionDefinition = { ...query, capability_id: "owner.write", operation: "command", action: { ...query.action, kind: "operation" } };
+  const command: ActionDefinition = { ...query, capability_id: "owner.write", operation: "command", action: { ...query.action, kind: "operation", effect: "local_write" } };
   let writes = 0;
   const stop = service.registerProvider({ provider: { provider_id: "owner", title: "Owner", kind: "system" }, definitions: [command], handlers: [{ ...command, handle: async context => { await context.beforeEffect(); writes++; return { invalid: true }; } }] });
   try { assert.deepEqual(await service.invoke(caller, command, {}), { invalid: true }); assert.equal(writes, 1, "written once, and not refused afterwards"); }

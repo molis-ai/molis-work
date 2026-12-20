@@ -367,7 +367,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       "cache-control": "no-store",
       "content-security-policy": options.pageCsp ?? LOCAL_PAGE_CSP,
       "x-content-type-options": "nosniff",
-      "referrer-policy": "no-referrer",
+      "referrer-policy": "same-origin",
     });
     response.end(html);
     return true;

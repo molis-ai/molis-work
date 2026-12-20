@@ -138,7 +138,7 @@ export function mountFiles(host: FilesHost) {
       status: (kind, id) => cardStatus(stateOf(kind, id)),
     });
     if (query && found && found.query === query && found.error) {
-      const alert = list.querySelector<HTMLElement>('p[role="alert"]');
+      const alert = list.querySelector?.<HTMLElement>('p[role="alert"]');
       const retryButton = alert?.querySelector<HTMLElement>('[data-side-files-action="retry-search"]');
       if (alert && retryButton) {
         const message = document.createElement("span");
@@ -395,7 +395,7 @@ export function mountFiles(host: FilesHost) {
       paintHandlers(null);
       closePreview();
       paint();
-      list.querySelector<HTMLElement>("[data-side-file]")?.focus();
+      list.querySelector?.<HTMLElement>("[data-side-file]")?.focus();
       return;
     }
     if (action === "open" && openButton.dataset.surface) {

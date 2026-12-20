@@ -17,7 +17,7 @@ interface Transfer {
   dispatching?: true;
 }
 
-const pending = new Map<string, Map<string, Transfer>>();
+const pending = new Map<string, Transfer>();
 
 /** The Host reassembles large requests for this route before handing one complete request to the plugin. */
 export function chunkedJsonRoute(route: PluginRouteBinding): PluginRouteBinding {
@@ -40,9 +40,9 @@ export async function dispatchChunkedJsonRoute(route: PluginRouteBinding, reques
   request.execution?.assert_authority_current?.();
   request.execution?.signal?.throwIfAborted();
   const actor = request.actor_id, project = request.execution?.project_id;
-  const actorTransfers = pending.get(actor);
-  const prior = actorTransfers?.get(id);
-  if (prior && (prior.dispatching || prior.route !== route || prior.project !== project || prior.path !== request.pathname)) {
+  // QEA-34: keep one active chunked upload per actor so another tab cannot reset or hijack it.
+  const prior = pending.get(actor);
+  if (prior && (prior.dispatching || prior.id !== id || prior.route !== route || prior.project !== project || prior.path !== request.pathname)) {
     throw new ActionError("actions.conflict", "Another chunked request is in progress", { text_key: "common.error.request-busy" });
   }
   if (offset !== (prior?.offset ?? 0)) throw invalid();
@@ -50,32 +50,22 @@ export async function dispatchChunkedJsonRoute(route: PluginRouteBinding, reques
   const transfer: Transfer = prior ?? { id, route, project, path: request.pathname, buffer: Buffer.alloc(0), bytes: 0, offset: 0 };
   clearTimeout(transfer.expires);
   delete transfer.expires;
-  const clear = () => {
-    const map = pending.get(actor);
-    if (map?.get(id) === transfer) {
-      map.delete(id);
-      if (map.size === 0) pending.delete(actor);
-    }
-  };
+  const clear = () => { if (pending.get(actor) === transfer) pending.delete(actor); };
   try {
     const bytes = Buffer.byteLength(text), required = transfer.bytes + bytes;
-    let otherBytes = 0;
-    for (const entry of actorTransfers?.values() ?? []) if (entry !== transfer) otherBytes += entry.bytes;
-    if (otherBytes + required > BUFFER_BYTES) {
+    if (required > BUFFER_BYTES) {
       throw new ActionError("actions.input_too_large", "Chunked request exceeds the per-actor buffer limit", { details: { max_bytes: BUFFER_BYTES }, text_key: "common.error.request-too-large", text_args: { limit: BUFFER_BYTES } });
     }
     // Grow a byte buffer so many small chunks do not keep one string or array entry per chunk.
     if (required > transfer.buffer.length) {
-      const next = Buffer.allocUnsafe(Math.min(BUFFER_BYTES - otherBytes, Math.max(required, 2 * transfer.buffer.length)));
+      const next = Buffer.allocUnsafe(Math.min(BUFFER_BYTES, Math.max(required, 2 * transfer.buffer.length)));
       transfer.buffer.copy(next, 0, 0, transfer.bytes);
       transfer.buffer = next;
     }
     transfer.buffer.write(text, transfer.bytes, bytes, "utf8");
     transfer.bytes = required;
     transfer.offset += text.length;
-    const map = actorTransfers ?? new Map<string, Transfer>();
-    map.set(id, transfer);
-    pending.set(actor, map);
+    pending.set(actor, transfer);
     if (!final) {
       transfer.expires = setTimeout(clear, BUFFER_IDLE_MS);
       transfer.expires.unref();

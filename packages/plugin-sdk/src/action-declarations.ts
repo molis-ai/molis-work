@@ -345,9 +345,9 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
 
 function operationKindProblems(key: string, operation: unknown, a: ActionBody): string[] {
   const problems: string[] = [];
-  if (operation !== (a.kind === "query" || a.kind === "navigation" ? "query" : "command")) problems.push(`能力 ${key} 的 operation 与 kind 不一致`);
+  if (operation !== (a.kind === "query" || a.kind === "navigation" ? "query" : "command")) problems.push(`Action ${key} operation does not match kind`);
   // Decision 107 #26 (BL-command-with-read-effect): a command cannot claim effect: "read"; read-only actions must be declared as queries.
-  if (operation === "command" && a.effect === "read") problems.push(`能力 ${key} 不能将 command 声明为 effect: "read"（真只读动作应声明为 query）`);
+  if (operation === "command" && a.effect === "read") problems.push(`Action ${key} cannot declare command with effect "read" (read-only actions must be declared as query)`);
   return problems;
 }
 

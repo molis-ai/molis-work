@@ -1087,7 +1087,8 @@ fn shelf_notice(
         {
             return;
         }
-        let origin = serde_json::to_string(&crate::host_port::origin()).unwrap_or_else(|_| "\"\"".into());
+        let origin =
+            serde_json::to_string(&crate::host_port::origin()).unwrap_or_else(|_| "\"\"".into());
         let encoded = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into());
         let warning = serde_json::to_string(&original_warning).unwrap_or_else(|_| "null".into());
         let coded = serde_json::to_string(&notice).unwrap_or_else(|_| "null".into());

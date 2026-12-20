@@ -456,7 +456,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     "cache-control": "no-store",
     "content-security-policy": PAGE_CSP,
     "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": "same-origin",
   });
   response.end(renderMolisWorkSettings({
     section,
@@ -782,7 +782,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     "cache-control": "no-store",
     "content-security-policy": PAGE_CSP,
     "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": "same-origin",
   });
   response.end(renderMolisWorkSettings({
     section: sectionId,

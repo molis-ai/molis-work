@@ -207,7 +207,7 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   const unmarked = structuredClone(judgment);
   Reflect.deleteProperty(unmarked.action, "effect");
   assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
-    (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /要写明 effect/u.test(problem)));
+    (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /must declare effect/u.test(problem)));
   assert.deepEqual(service.discover(context), []);
 });
 
@@ -610,7 +610,7 @@ test("invalid execution policies cannot enter the action directory", () => {
     const service = new ActionService();
     const definition = { ...judgment, action: { ...judgment.action, execution } } as unknown as ActionDefinition;
     assert.throws(() => service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => ({ follow_up: false }) }] }),
-      (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /执行策略无效/u.test(problem)));
+      (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /execution policy is invalid/u.test(problem)));
     assert.deepEqual(service.discover(context), []);
   }
 });

@@ -781,11 +781,15 @@ mod tests {
     fn p2_20_open_shelf_script_checks_origin_before_and_after_timer() {
         let script = super::open_shelf_script("http://127.0.0.1:4173");
         assert_eq!(
-            script.matches(r#"location.origin !== "http://127.0.0.1:4173""#).count(),
+            script
+                .matches(r#"location.origin !== "http://127.0.0.1:4173""#)
+                .count(),
             1
         );
         assert_eq!(
-            script.matches(r#"location.origin === "http://127.0.0.1:4173""#).count(),
+            script
+                .matches(r#"location.origin === "http://127.0.0.1:4173""#)
+                .count(),
             1
         );
     }

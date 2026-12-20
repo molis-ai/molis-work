@@ -130,7 +130,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         "cache-control": "no-store",
         "content-security-policy": ports.pageCsp,
         "x-content-type-options": "nosniff",
-        "referrer-policy": "no-referrer",
+        "referrer-policy": "same-origin",
       });
       response.end(ports.renderOnboarding({
         mode,

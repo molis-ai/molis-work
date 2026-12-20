@@ -178,6 +178,7 @@ export function bindContext(page: PagesPage) {
   if (typeof ResizeObserver === "function") {
     const sizes = new ResizeObserver(moved);
     for (const part of [page.rowsEl, page.listNote]) if (part) sizes.observe(part);
+    page.lifetime?.own(() => sizes.disconnect());
   }
   const scrollListener = () => { if (page.picked.size) reportFocus(page); };
   document.addEventListener?.("scroll", scrollListener, { capture: true, ...(page.lifetime?.signal ? { signal: page.lifetime.signal } : {}) });

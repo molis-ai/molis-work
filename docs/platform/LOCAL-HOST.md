@@ -100,7 +100,7 @@ This table comes from a check of the current production references and call site
 | `web-*` | The Web entry: request routing, page view projections, settings pages |
 | `installer/`, `plugin-builder/`, `judgment-rules-http/` | Self-contained subsystems |
 
-Put a new file under the matching prefix in the table above. A new plugin's business logic and routes live in its own package (its HTTP is declared in the Manifest). Do not create a `<plugin>-actions.ts` or `<plugin>-native-plugin-http.ts` in the Host. A built-in plugin is declared in `src/registration.ts` and assembled by the generated registry ([`skills/molis-plugin-dev/host.md`](../../skills/molis-plugin-dev/host.md)).
+Put a new file under the matching prefix in the table above. A new plugin's business logic and routes live in its own package (its HTTP is declared in the Manifest). Do not create a `<plugin>-actions.ts` or `<plugin>-native-plugin-http.ts` in the Host. Built-in plugins are packed into standard code packages by `scripts/build-builtin-plugins.mjs` under `dist/preinstalled-plugins/` and listed in `preinstalled.json` ([`skills/molis-plugin-dev/host.md`](../../skills/molis-plugin-dev/host.md)).
 
 ### Verification
 

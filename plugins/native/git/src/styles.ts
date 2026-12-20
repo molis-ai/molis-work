@@ -24,7 +24,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .git-list 
 .git-files { flex: 1 0 auto; padding-bottom: 16px; }
 .git-group > h2 { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: 16px 0 0; padding: 0; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
 .git-group > h2 > span { font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
-.git-group > h2 > .mw-btn { margin: 0 -10px 0 auto; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); font-weight: 400; }
+.git-group > h2 > .mw-btn { margin: 0 -8px 0 auto; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); font-weight: 400; }
 .git-group > h2 > .mw-btn > span { color: inherit; font-weight: inherit; }
 .git-group > h2 > .mw-btn:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
 .git-group > h2 > .mw-btn.is-picked { background: var(--nav-active); color: var(--ink); font-weight: var(--weight-control, 500); }
@@ -198,10 +198,12 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 
 /* Narrow. */
 @container plugin-stage (max-width: 639px) {
-  body.immersive-workbench .git-list .git-row { min-height: 44px; }
+  /* The page's own edge is a few pixels here: nothing reaches past it, or bringing a field into view would shift the page sideways. */
+  body.immersive-workbench .git-list .git-row { min-height: 44px; margin-inline: 0; padding-inline: 4px; }
+  .git-clean .git-log { margin-inline: 0; }
   .git-branch { min-height: 44px; }
   .git-chrome .mw-btn--icon-only { width: 44px; min-height: 44px; }
-  .git-group > h2 > .mw-btn { min-height: 36px; }
+  .git-group > h2 > .mw-btn { min-height: 36px; margin-right: 0; padding-inline: 4px; }
   .git-foot textarea { font-size: 16px; }
   .git-foot-actions > .mw-btn { min-height: 44px; }
   .git-body { padding: 4px 12px 32px; }

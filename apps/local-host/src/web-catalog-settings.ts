@@ -26,6 +26,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
+import { webEffectControl } from "./authorization-settings-control.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
@@ -602,15 +603,20 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   if (request.method === "POST" && url.pathname === "/api/settings/plugin-entries/write" && serverOptions.homeDirectory) {
     if (pluginPageRequest(request)) { refuseLocalWebRequest(response); return true; }
+    const control = webEffectControl(request, response, localHost, serverOptions.assertAccountCurrent);
     try {
+      control.assertCurrent();
       const body = await readLocalWebBody(request);
+      control.assertCurrent();
       const pluginId = typeof body.plugin_id === "string" ? body.plugin_id : "";
       const projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
       const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch(() => [] as WebSettingsProject[]);
+      control.assertCurrent();
       const contextProject = projectId
         ? projects.find(p => p.project_id === projectId) ?? null
         : (body.scope === "home" ? projects.find(p => p.project_id === PERSONAL_SPACE_PROJECT_ID) ?? null : null);
       const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject), serverOptions.homeDirectory);
+      control.assertCurrent();
       const target = dynamicPlugins.find((item): item is DiscoveredDynamicSettingsEntries => item.kind === "entries" && item.plugin_id === pluginId && item.scope === body.scope
         && item.record.install_id === body.plugin_install_id && item.record.installation_generation === body.installation_generation && item.record.manifest_digest === body.manifest_digest);
       if (!target || projectId && !contextProject) throw new ActionError("actions.provider_changed", "Plugin settings changed", { text_key: "workbench.web.error.plugin-settings-changed" });
@@ -621,10 +627,15 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
         key: body.key, layer: body.layer, change: body.change, expected_revision: body.expected_revision, request_id: body.request_id,
         ...(body.recovery !== undefined ? { recovery: body.recovery } : {}),
       };
-      const result = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.writeAction, writeInput);
+      const result = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, {
+        signal: control.signal,
+        assertCurrent: () => { control.assertCurrent(); target.assertCurrent(); },
+      }).invoke(target.writeAction, writeInput);
       sendJson(response, 200, result);
     } catch (error) {
       sendLocalWebRefusal(response, error);
+    } finally {
+      control.dispose();
     }
     return true;
   }

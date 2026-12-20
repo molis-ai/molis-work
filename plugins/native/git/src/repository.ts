@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { parsePorcelainStatus } from "./porcelain.js";
 import type { GitFileMode, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
@@ -94,6 +95,9 @@ export async function readRepository(context: GitReadContext, query: Extract<Wor
     const selected = candidates.find(item => item.path.join("/") === name);
     if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
     const previousPath = query.side === "index" ? selected.orig_path : undefined;
+    if (isCredentialPath(name) || (previousPath && isCredentialPath(previousPath.join("/")))) {
+      failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
+    }
     let index: { raw: string; entry: Entry | null };
     let beforeEntry: Entry | null;
     let before: string;

@@ -10469,7 +10469,6 @@
     "workbench.context-onboarding.mr-secret-why": "检测到密钥内容（{vars}），确认处理方式前不会发给模型。",
     "workbench.context-onboarding.secret-strip": "剔除密钥值再发",
     "workbench.context-onboarding.secret-exclude": "不带入这份",
-    "workbench.context-onboarding.secret-raw": "我确认原样发送",
     "workbench.context-onboarding.mr-by-content": "按正文识别",
     "workbench.context-onboarding.mr-secret-stripped": "已脱敏",
     "workbench.context-onboarding.mr-duplicate-of": "与 {path} 内容相同",

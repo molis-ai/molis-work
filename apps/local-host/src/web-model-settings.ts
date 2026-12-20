@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { webEffectControl } from "./authorization-settings-control.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
 import { respondLocalWebRefusal, readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import { commitModelProvider, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
+import { captureModelProviderRevisions, commitModelProvider, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
 import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-list.js";
 import { modelPriceChoices } from "./model-price.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
@@ -19,9 +21,11 @@ const modelSettingsErrors = defineErrorCodes("model_provider", {
 export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,
+  options?: { assertAccountCurrent?: () => void; host?: Pick<MolisWorkLocalHost, "lifecycle"> },
 ): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models|\/price)?)?$/);
   if (!match) return false;
+  const control = webEffectControl(request, response, options?.host, options?.assertAccountCurrent);
   try {
     const providerId = match[1];
     const choices = request.method === "GET" && !providerId && url.searchParams.get("prices") === "1";
@@ -31,19 +35,24 @@ export async function handleModelSettingsHttp(
     if (choices) {
       sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, catalog => modelPriceChoices(catalog.models.list())));
     } else if (request.method === "POST" && providerId && match[2] === "/price") {
+      control.assertCurrent();
       // The usage page may fill a missing price only. Re-read under the catalog lock and touch no other field.
       const { model_id, protocol, updated_at, price } = await readLocalWebBody(request);
+      control.assertCurrent();
       if (!isModelPrice(price)) throw modelSettingsErrors.settings_invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
       const saved = await withCatalog({ homeDirectory }, catalog => {
+        control.assertCurrent();
         const providers = catalog.models.list();
         const matching = modelPriceChoices(providers).filter(item => item.model_id === model_id && item.protocol === protocol);
         const target = matching[0], provider = providers.find(item => item.provider_id === providerId);
         if (!provider || !target || matching.length !== 1 || target.local || target.price || target.provider_id !== providerId || target.updated_at !== updated_at) {
           throw modelSettingsErrors.settings_invalid("The price target has changed", { key: "workbench.model-price.changed" });
         }
+        control.assertCurrent();
         catalog.models.upsert({ ...provider, models: provider.models.map(item => item.model_id === model_id ? { ...item, price } : item) });
         return { price };
       });
+      control.assertCurrent();
       sendLocalWebJson(response, 200, saved);
     } else if (request.method === "GET" && !providerId) {
       const read = await withCatalog({ homeDirectory }, (catalog) => ({
@@ -57,39 +66,53 @@ export async function handleModelSettingsHttp(
         sendLocalWebJson(response, 200, { ...listed, templates: offer.templates, ...(offer.draft ? { draft: offer.draft } : {}) });
       }
     } else if (request.method === "POST" && providerId && match[2] === "/models") {
+      control.assertCurrent();
       // The models the service offers, to pick from (§13.2). Nothing is stored; the key is resolved inside the catalog,
       // the request waits on the network outside it.
-      const closed = new AbortController();
-      response.once("close", () => { if (!response.writableFinished) closed.abort(); });
-      if (response.destroyed) closed.abort();
       const form = readModelListBody(await readLocalWebBody(request));
-      const ask = await withCatalog({ homeDirectory }, (catalog) => modelListKey(catalog, homeDirectory, providerId, form));
-      sendLocalWebJson(response, 200, { models: await fetchModelsForSettings(ask, closed.signal) });
+      control.assertCurrent();
+      const ask = await withCatalog({ homeDirectory }, (catalog) => {
+        control.assertCurrent();
+        return modelListKey(catalog, homeDirectory, providerId, form);
+      });
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, { models: await fetchModelsForSettings(ask, control.signal) });
     } else if (request.method === "POST" && providerId && match[2] === "/test") {
+      control.assertCurrent();
       const body = await readLocalWebBody(request);
-      const selection = await withCatalog({ homeDirectory }, (catalog) => catalog.models.resolveConfiguration({
-        provider_id: providerId, model_id: typeof body.model_id === "string" ? body.model_id : "",
-      }));
+      control.assertCurrent();
+      const selection = await withCatalog({ homeDirectory }, (catalog) => {
+        control.assertCurrent();
+        return catalog.models.resolveConfiguration({
+          provider_id: providerId, model_id: typeof body.model_id === "string" ? body.model_id : "",
+        });
+      });
       if (!selection) throw modelSettingsErrors.settings_not_saved("Model provider not saved", { key: "workbench.model-settings-http.save-provider-first" });
       const target = homeDirectory ? modelCheckTarget(homeDirectory, selection.provider) : undefined;
-      const closed = new AbortController();
-      response.once("close", () => { if (!response.writableFinished) closed.abort(); });
       let result: Awaited<ReturnType<typeof testConfiguredModel>>;
-      try { result = await testConfiguredModel(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal }); }
-      catch (error) {
+      try {
+        control.assertCurrent();
+        result = await testConfiguredModel(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: control.signal });
+      } catch (error) {
+        if (control.signal.aborted) throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
+        control.assertCurrent();
         const reason = modelCheckReason(error);
         if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", reason);
         // The person reads the same reason a save would give, not the provider's raw error (PF-A04).
         throw new ActionError(`model_provider.${reason}`, "Model connection check failed", { kind: "invalid", cause: error, text_key: MODEL_FAILURE_TEXT_KEYS[reason] });
       }
+      control.assertCurrent();
       if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "connected");
       sendLocalWebJson(response, 200, result);
     } else if (request.method === "POST" && providerId && !match[2]) {
+      control.assertCurrent();
       const body = await readLocalWebBody(request);
+      control.assertCurrent();
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
         || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
         || (body.expected_updated_at !== undefined && body.expected_updated_at !== null && typeof body.expected_updated_at !== "string")
+        || (body.expected_connection_updated_at !== undefined && typeof body.expected_connection_updated_at !== "string")
         || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
         || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
         || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
@@ -122,6 +145,7 @@ export async function handleModelSettingsHttp(
         connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
         check_connection: body.check_connection === true,
         ...(body.expected_updated_at === undefined ? {} : { expected_updated_at: body.expected_updated_at }),
+        ...(body.expected_connection_updated_at === undefined ? {} : { expected_connection_updated_at: body.expected_connection_updated_at }),
         input: {
           provider_id: providerId, display_name: body.display_name as string, base_url: body.base_url as string,
           api_format: body.api_format as ModelApiFormat, enabled: body.enabled as boolean,
@@ -134,24 +158,39 @@ export async function handleModelSettingsHttp(
       };
       // Refused before a key becomes a connection, and checked before anything is written: a rejected form or a
       // failed check leaves nothing behind. The check waits on the network outside the catalog.
-      const selection = await withCatalog({ homeDirectory }, (catalog) => planConnectionCheck(catalog, homeDirectory, save));
+      const { selection, revisions } = await withCatalog({ homeDirectory }, (catalog) => {
+        control.assertCurrent();
+        return {
+          selection: planConnectionCheck(catalog, homeDirectory, save),
+          revisions: captureModelProviderRevisions(catalog, homeDirectory, save),
+        };
+      });
       if (selection) {
-        const closed = new AbortController();
-        response.once("close", () => { if (!response.writableFinished) closed.abort(); });
-        await verifyModelConnection(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal });
+        control.assertCurrent();
+        await verifyModelConnection(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: control.signal });
       }
-      const result = await withCatalog({ homeDirectory }, (catalog) => commitModelProvider(catalog, homeDirectory, save));
+      const commitSave = selection ? { ...save, ...revisions } : save;
+      const result = await withCatalog({ homeDirectory }, (catalog) => {
+        control.assertCurrent();
+        return commitModelProvider(catalog, homeDirectory, commitSave);
+      });
       // The check passed for exactly what was just written: remember it against that version of the provider and its key.
       // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.
+      control.assertCurrent();
       if (selection && homeDirectory) rememberModelCheck(homeDirectory, result.provider, modelCheckTarget(homeDirectory, result.provider), "connected");
       const [health] = result.health ? withModelChecks(homeDirectory, [result.provider], [result.health]) : [];
       sendLocalWebJson(response, 200, { ...result, ...(health ? { health } : {}), checked: selection !== null });
     } else if (request.method === "DELETE" && providerId && !match[2]) {
+      control.assertCurrent();
       const { expected_updated_at } = await readLocalWebBody(request);
+      control.assertCurrent();
       if (expected_updated_at !== undefined && typeof expected_updated_at !== "string") {
         throw modelSettingsErrors.settings_invalid("Invalid provider version", { key: "workbench.model-settings-http.provider-form-invalid" });
       }
-      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId, expected_updated_at)));
+      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => {
+        control.assertCurrent();
+        return removeModelProvider(catalog, homeDirectory, providerId, expected_updated_at);
+      }));
     } else {
       writeLocalJson(response, 405, { error: "Method not allowed" });
     }
@@ -160,6 +199,8 @@ export async function handleModelSettingsHttp(
     if (error instanceof ActionError && error.code.startsWith("model_provider.")) {
       respondLocalWebRefusal({ respond: (_, body) => writeLocalJson(response, 400, body) }, error);
     } else sendLocalWebRefusal(response, error);
+  } finally {
+    control.dispose();
   }
   return true;
 }

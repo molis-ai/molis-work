@@ -6,7 +6,7 @@ export const secretDecision = {
   required: ["key", "decision"],
   properties: {
     key: { type: "string", minLength: 1, maxLength: 500 },
-    decision: { enum: ["strip", "raw", "exclude"] },
+    decision: { enum: ["strip", "exclude"] },
     reorganize: { type: "boolean" },
   },
 } as const;

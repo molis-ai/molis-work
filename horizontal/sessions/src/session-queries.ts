@@ -350,7 +350,7 @@ export async function runHistoryRead(
       );
     } catch (error) {
       if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
-      rethrowAdapterError(error, precheck.session.entry_id, precheck.session.location_key, store, ports);
+      rethrowAdapterError(error, precheck.session.entry_id, precheck.session.location_key, store, ports, signal);
     }
 
     await caller.beforeEffect?.();
@@ -457,7 +457,7 @@ export async function runToolSearch(
       found = await precheck.adapter.searchTool!(ctx, query, limit, signal);
     } catch (error) {
       if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
-      rethrowAdapterError(error, precheck.tool.id, input.location_key, store, ports);
+      rethrowAdapterError(error, precheck.tool.id, input.location_key, store, ports, signal);
     }
 
     await caller.beforeEffect?.();

@@ -47,6 +47,7 @@ import type { ComposerSourceDeclaration } from "./composer.js";
 export * from "./file-sources.js";
 export * from "./artifact-pins.js";
 export * from "./local-person.js";
+export * from "./local-date.js";
 export * from "./placement.js";
 export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
 export * from "./work-items.js";

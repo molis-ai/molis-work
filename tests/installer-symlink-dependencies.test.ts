@@ -49,3 +49,51 @@ test("a wildcard exports entry cannot replace a dependency's own manifest with a
   const packages = await collectRuntimeDependencies(join(root, "package.json"), { dependencies: { "@scope/sdk": "1.30.1" } });
   assert.deepEqual(packages.map(value => [value.name, value.version, value.directory]), [["@scope/sdk", "1.30.1", await realpath(sdk)]]);
 });
+
+test("PR-07 / P1-02: createRelease rejects two-hop relative, broken, and nested symlink escapes via realpath (C-03)", async t => {
+  const { createRelease } = await import("../apps/local-host/src/installer/home-release.js");
+  const root = await mkdtemp(join(tmpdir(), "release-symlink-escape-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const outsideSecret = join(root, "outside-secret.txt");
+  await writeFile(outsideSecret, "TOP_SECRET");
+
+  const makeSource = async (name: string, files: string[]) => {
+    const src = join(root, name, "app");
+    const depDir = join(root, name, "dep");
+    await mkdir(join(src, "dist"), { recursive: true });
+    await mkdir(join(src, "skills"), { recursive: true });
+    await writeFile(join(src, "package.json"), JSON.stringify({ name: "app", version: "1.0.0" }));
+    await mkdir(join(depDir, "node_modules"), { recursive: true });
+    await writeFile(join(depDir, "package.json"), JSON.stringify({ name: "dep", version: "1.0.0", files }));
+    return {
+      src,
+      depDir,
+      staging: join(root, name, "staging"),
+      source: {
+        directory: src,
+        version: "1.0.0",
+        license: "MIT",
+        contentDigest: "sha256:test",
+        removedDependencies: [],
+        runtimeDependencies: [{ name: "dep", version: "1.0.0", directory: depDir }],
+      },
+    };
+  };
+
+  // 1. Two-hop relative symlink escape (passes lexical path.resolve, fails realpath).
+  const twoHop = await makeSource("two-hop", ["node_modules", "leak.txt"]);
+  await symlink("../..", join(twoHop.depDir, "node_modules", "up"));
+  await symlink("node_modules/up/../outside-secret.txt", join(twoHop.depDir, "leak.txt"));
+  await assert.rejects(() => createRelease(twoHop.staging, twoHop.source, "1.0.0"), /escapes|resolved|external-link/iu);
+
+  // 2. Broken / dangling symlink.
+  const broken = await makeSource("broken", ["dangling.txt"]);
+  await symlink("does-not-exist.txt", join(broken.depDir, "dangling.txt"));
+  await assert.rejects(() => createRelease(broken.staging, broken.source, "1.0.0"), /resolved|escapes|external-link/iu);
+
+  // 3. Legitimate internal relative symlink succeeds.
+  const valid = await makeSource("valid", ["real.js", "alias.js"]);
+  await writeFile(join(valid.depDir, "real.js"), "export {};\n");
+  await symlink("real.js", join(valid.depDir, "alias.js"));
+  await createRelease(valid.staging, valid.source, "1.0.0");
+});

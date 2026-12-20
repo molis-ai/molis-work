@@ -95,13 +95,15 @@ class HostAccountSessions implements AccountSessionManager {
     try {
       const result = await privateAccountRequest(this.config, this.fetcher, "exchangeToken", {
         body: { grantType: "refresh_token", clientId: this.config.clientId, refreshToken: job.base.tokens.refreshToken },
-      }, this.state.controller.signal);
+      }, AbortSignal.any([this.state.controller.signal, job.controller.signal]));
       job.produced = sessionTokens(this.config, result.data);
       if (!sameLogin(job.base.tokens.session, job.produced.session)) throw accountErrors.forbidden("Account refresh changed its login", { key: "common.error.forbidden" });
       this.state.assertEpoch(epoch); job.assertParticipant();
       this.state.write({ state: "ACTIVE", user: job.base.user, tokens: job.produced });
     } catch (error) {
-      if (!this.state.closed && this.state.epoch === epoch && code(error) === "account.login_required") this.expire(job.base.user, job.base.tokens.session);
+      if (!this.state.closed && this.state.epoch === epoch && code(error) === "account.login_required" && job.hasActiveParticipant()) {
+        this.expire(job.base.user, job.base.tokens.session);
+      }
       throw error;
     }
   }

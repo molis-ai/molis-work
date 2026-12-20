@@ -1,4 +1,5 @@
-import type { ActionAudience, ActionDefinition, ActionMetadata, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionAudience, type ActionDefinition, type ActionExecutionContext, type ActionMetadata, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
@@ -210,21 +211,34 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const effective = effectiveStudioSettings(saved.settings, roleId);
     return { ...saved, effective, prompt: studioStandardsText(effective) };
   };
+  const callGuard = (caller: ActionExecutionContext) => ({
+    signal: caller.signal,
+    beforeEffect: () => caller.beforeEffect(),
+    assertCurrent: () => {
+      caller.signal?.throwIfAborted();
+      requireSynchronous(caller.assert_authority_current?.());
+    },
+  });
   const bound = [
     defineAction(pluginStudioActions.create, async (caller, input) => {
-      caller.signal?.throwIfAborted();
-      return { draft: await drafts.create(input.title) };
+      const guard = callGuard(caller);
+      guard.assertCurrent();
+      return { draft: await drafts.create(input.title, guard) };
     }),
     defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
     defineAction(pluginStudioActions.get, (_caller, input) => ({ draft: drafts.get(input.build_uuid) })),
     defineAction(pluginStudioActions.delete, async (caller, input) => {
-      caller.signal?.throwIfAborted();
+      const guard = callGuard(caller);
+      guard.assertCurrent();
+      await guard.beforeEffect();
       // Everything of the draft goes with it: its builder round is stopped and its conversation archived, and its sandbox is stopped and
       // emptied, so nothing of a deleted draft keeps running or keeps data. Neither waits on a round or a call that does not return.
       const sessionId = isUuid(input.build_uuid) ? drafts.session(input.build_uuid) : null;
       if (sessionId) await ports.agent?.()?.end(sessionId).catch(() => undefined);
       await ports.sandbox?.()?.reset(input.build_uuid).catch(() => undefined);
-      return drafts.remove(input.build_uuid);
+      guard.assertCurrent();
+      await guard.beforeEffect();
+      return drafts.remove(input.build_uuid, guard);
     }),
     defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
@@ -277,7 +291,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!sessionId) throw studioErrors.draft_missing("Draft has no builder session", { key: "workbench.plugin-studio.error.no-conversation" }, { build_uuid: input.build_uuid });
       const given = input.control;
       // An answer is the person's word to the builder's question; no workflow or external tool answers for them.
-      if (given.kind === "answer" && caller.audience !== "user") throw studioErrors.answer_person_only("Builder question requires a direct user answer", { key: "workbench.plugin-studio.error.person-only" });
+      if (given.kind === "answer" && !isDirectPerson(caller)) throw studioErrors.answer_person_only("Builder question requires a direct user answer", { key: "workbench.plugin-studio.error.person-only" });
       let control: AgentRunControl;
       if (given.kind === "switch-model") {
         if (!given.provider_id || !given.model_id) throw studioErrors.control_invalid("Model switch requires a provider and model", { key: "workbench.plugin-studio.error.select-model" });

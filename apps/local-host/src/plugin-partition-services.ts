@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import { openDueRegistry, type DueEntryOwner } from "@molis-ai/molis-work-service-scheduler";
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
@@ -52,8 +52,16 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
   const declarations = manifest.person_settings;
   if (!declarations || home === undefined) return undefined;
   const owner = { install_id: instance.install_id, plugin_id: manifest.plugin_uuid };
-  const use = <T>(run: (store: ReturnType<typeof openPersonSettings>, caller: PersonSettingsCaller) => T): T => {
+  const useRead = <T>(run: (store: ReturnType<typeof openPersonSettings>, caller: PersonSettingsCaller) => T): T => {
     assertActive();
+    assertPluginReadCurrent(instance);
+    const caller = settingsCaller(instance, manifest.plugin_uuid);
+    const store = openPersonSettings(home);
+    try { return run(store, caller); } finally { store.close(); }
+  };
+  const useWrite = <T>(run: (store: ReturnType<typeof openPersonSettings>, caller: PersonSettingsCaller) => T): T => {
+    assertActive();
+    assertPluginActionCurrent(instance);
     const caller = settingsCaller(instance, manifest.plugin_uuid);
     const store = openPersonSettings(home);
     try { return run(store, caller); } finally { store.close(); }
@@ -63,14 +71,14 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
     else lifetime.addEventListener("abort", () => resolve(), { once: true });
   });
   return Object.freeze<PluginPersonSettingsClient>({
-    get: key => use((store, caller) => store.get(caller, owner.install_id, declarations, key)),
-    list: () => use((store, caller) => store.list(caller, owner.install_id)),
+    get: key => useRead((store, caller) => store.get(caller, owner.install_id, declarations, key)),
+    list: () => useRead((store, caller) => store.list(caller, owner.install_id)),
     onChange(listener) {
       assertActive();
       if (currentPluginInvocation()) throw new ActionError("actions.forbidden", "Personal settings subscriptions must be registered at startup", { text_key: "common.error.forbidden" });
       const key = settingsKey(home, owner.install_id), listeners = settingsListeners.get(key) ?? new Set<() => void | Promise<void>>();
       // A remote apply can roll back after writing its business row. Compare committed records once its transaction ends.
-      const stamp = () => use((store, caller) => JSON.stringify(store.list(caller, owner.install_id)));
+      const stamp = () => useRead((store, caller) => JSON.stringify(store.list(caller, owner.install_id)));
       let previous = stamp();
       const notify = AsyncLocalStorage.bind(() => {
         const current = stamp();
@@ -88,24 +96,26 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       lifetime.addEventListener("abort", stop, { once: true });
       return stop;
     },
-    snapshot: () => use((store, caller) => {
-      const read = (source: typeof store) => source.list(caller, owner.install_id);
-      const records = read(store);
+    snapshot: () => useRead((store, caller) => {
+      const read = (source: typeof store, who: PersonSettingsCaller) => source.list(who, owner.install_id);
+      const records = read(store, caller);
       const version = (rows: typeof records) => JSON.stringify(rows.map(row => [row.key, row.revision, row.updated_at, row.value]));
       const stamp = version(records);
-      return outlivesCall(platformClient({ records, current: () => use(source => version(read(source)) === stamp) }), lifetimeEnded);
+      const ownBackground: PersonSettingsCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid }, plugin_install_id: instance.install_id };
+      // `useRead` enforces the live invocation's cancellation/revocation; the boolean stamp check itself reads as this instance's own background so cached-snapshot callers (e.g. an Agent generation) never reuse a stale `assert_authority_current` handle.
+      return outlivesCall(platformClient({ records, current: () => useRead(source => version(read(source, ownBackground)) === stamp) }), lifetimeEnded);
     }),
-    setMany: changes => use((store, caller) => {
+    setMany: changes => useWrite((store, caller) => {
       const records = store.setMany(caller, owner, declarations, changes);
       if (records.length) personSettingsChanged(home, owner.install_id);
       return records;
     }),
-    set: (key, value, options = {}) => use((store, caller) => {
+    set: (key, value, options = {}) => useWrite((store, caller) => {
       const record = store.set(caller, owner, declarations, key, value, options);
       personSettingsChanged(home, owner.install_id);
       return record;
     }),
-    remove: key => use((store, caller) => {
+    remove: key => useWrite((store, caller) => {
       const removed = store.remove(caller, owner.install_id, declarations, key);
       if (removed) personSettingsChanged(home, owner.install_id);
       return removed;
@@ -134,15 +144,18 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
   return Object.freeze<PluginDueClient>({
     register(input) {
       assertActive();
+      assertPluginActionCurrent(instance);
       return entry(registerPartitionDue(home, owner, input));
     },
     cancel(entryKey) {
       assertActive();
+      assertPluginActionCurrent(instance);
       const services = runningPartitionPlatformServices(home);
       return services ? services.cancelDue(owner, entryKey) : withRegistry(registry => registry.cancel(owner, entryKey));
     },
     list(request) {
       assertActive();
+      assertPluginReadCurrent(instance);
       return withRegistry(registry => {
         const invocation = currentPluginInvocation();
         const reader = invocation ? pageCaller(invocation.caller) : instance.install_id;

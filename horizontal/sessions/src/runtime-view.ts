@@ -477,9 +477,10 @@ export function rethrowAdapterError(
   locationKey: string,
   store: SessionsStore,
   ports: SessionsPorts,
+  signal?: AbortSignal,
 ): never {
   const failure = readSessionSourceFailure(error);
-  if (failure?.kind === "account_changed" || failure?.kind === "login_expired") {
+  if (!signal?.aborted && (failure?.kind === "account_changed" || failure?.kind === "login_expired")) {
     const existing = store.getSource(entryId, locationKey);
     store.upsertSource({
       entry_id: entryId, location_key: locationKey, state: "needs_login", reason: failure.kind,

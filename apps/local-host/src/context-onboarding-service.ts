@@ -171,11 +171,11 @@ export function selectContextSources(home: string, id: string, input: Record<str
 }
 
 /**
- * Records the person's explicit choice (`strip` | `raw` | `exclude`) for a held secret-like file (`C2`, `S-onboarding-secret-hold`).
- * Unapproved secret-like files never enter `references` or model synthesis; `"strip"` stages variable names without values; `"raw"`
- * approves only that exact `(kind, path, sha256)` digest. `guard` is the original call: it is asked again once every wait is over, right
- * before the first thing that changes (the pass that is running, then the journey), so a call cancelled or withdrawn meanwhile changes
- * neither (C-09).
+ * Records the person's explicit choice (`strip` | `exclude`) for a held secret-like file (`C2`, `S-onboarding-secret-hold`).
+ * Unapproved secret-like files never enter `references` or model synthesis; `"strip"` stages variable names without values and
+ * applies only to that exact `(kind, path, sha256)` digest; `"raw"` is always refused (3C #23). `guard` is the original call: it is asked
+ * again once every wait is over, right before the first thing that changes (the pass that is running, then the journey), so a call
+ * cancelled or withdrawn meanwhile changes neither (C-09).
  */
 export async function decideContextSecret(
   home: string,
@@ -186,7 +186,7 @@ export async function decideContextSecret(
 ): Promise<ContextJourney> {
   guard.assertCurrent();
   const { key: sKey, decision } = input;
-  if (!isStagedDigest(sKey)) throw contextOnboardingErrors.invalid("Invalid secret handling choice", { key: "common.error.invalid" });
+  if (!isStagedDigest(sKey) || (decision !== "strip" && decision !== "exclude")) throw contextOnboardingErrors.invalid("Invalid secret handling choice", { key: "common.error.invalid" });
   const snapshot = loadContextJourney(home, id);
   if (snapshot.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
   if (snapshot.adoption || snapshot.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
@@ -214,7 +214,7 @@ export async function decideContextSecret(
   const remainingHeld = selected.some(s => (s.held_secrets?.length ?? 0) > 0 || (s.reading?.held_secrets?.length ?? 0) > 0);
   const hasReadable = selected.some(s => (s.references?.length ?? 0) > 0 || !s.references);
   const reorganize = wasRunning || (input.reorganize !== false && journey.phase !== "selecting" && (
-    decision === "strip" || decision === "raw" || (decision === "exclude" && journey.phase === "failed" && !remainingHeld && hasReadable)
+    decision === "strip" || (decision === "exclude" && journey.phase === "failed" && !remainingHeld && hasReadable)
   ));
   if (reorganize && journey.summary) {
     keepPreviousSummary(journey);

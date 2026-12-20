@@ -1,4 +1,5 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { defaultAgentRuntime, resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindSettingsHandlers, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
@@ -71,8 +72,7 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
   const handlers = bindSettingsHandlers(runtimeSettingsActions, projectRuntimeDeclaration, owner);
   const afterDirectoryReady = (binding: ActionHandlerBinding): ActionHandlerBinding => ({ ...binding,
     async handle(caller, input) {
-      if (binding === handlers.write && (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" ||
-        caller.principal.kind !== "human" || caller.host_plugin || caller.delegated_by)) {
+      if (binding === handlers.write && !isDirectLocalPerson(caller)) {
         throw new ActionError("actions.forbidden", "Runtime selection requires the project user", { text_key: "workbench.project.error.settings-owner" });
       }
       await ready();

@@ -139,12 +139,12 @@ export async function prepareContextDocument(
     const { body, title } = extractMaterialBody(filename, result);
     const detected = detectMaterialSecret(file.path, body);
     let finalBody = body;
-    let secretMode: "strip" | "raw" | undefined;
+    let secretMode: "strip" | undefined;
     if (detected) {
       const sKey = secretMaterialKey(kind, file.path, sha256);
       const decision = secretDecisions?.[sKey];
       if (decision === "exclude") return { excluded_secret: { key: sKey, path: file.path } };
-      if (decision !== "strip" && decision !== "raw") {
+      if (decision !== "strip") {
         return {
           secret_hold: {
             key: sKey,
@@ -158,8 +158,8 @@ export async function prepareContextDocument(
           },
         };
       }
-      secretMode = decision;
-      finalBody = decision === "strip" ? stripMaterialSecrets(body) : body;
+      secretMode = "strip";
+      finalBody = stripMaterialSecrets(body);
     }
     return await stageContextReference(home, journeyId, {
       kind,
@@ -187,7 +187,7 @@ interface ContextReferenceDraft {
   title: string;
   finalBody: string;
   recognizedByContent: boolean;
-  secretMode?: "strip" | "raw";
+  secretMode?: "strip";
 }
 
 async function stageContextReference(
@@ -221,7 +221,7 @@ function formatDocumentReadIssue(path: string, error: unknown): { issue: Context
 }
 
 export type PreparedHeldSecretInMemory =
-  | { draft: ContextReferenceDraft & { secretMode: "strip" | "raw" } }
+  | { draft: ContextReferenceDraft & { secretMode: "strip" } }
   | { issue: ContextReadIssue };
 
 /**
@@ -232,7 +232,7 @@ export async function readHeldSecretMaterialInMemory(
   home: string,
   journeyId: string,
   held: HeldSecretMaterial,
-  decision: "strip" | "raw",
+  decision: "strip",
   signal?: AbortSignal,
 ): Promise<PreparedHeldSecretInMemory> {
   signal?.throwIfAborted();
@@ -242,7 +242,7 @@ export async function readHeldSecretMaterialInMemory(
     const result = await readWholeMaterial({ file_name: filename, bytes }, signal);
     signal?.throwIfAborted();
     const { body, title } = extractMaterialBody(filename, result);
-    const finalBody = decision === "strip" ? stripMaterialSecrets(body) : body;
+    const finalBody = stripMaterialSecrets(body);
     return {
       draft: {
         kind: held.kind,

@@ -676,3 +676,56 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
   assert.notEqual(view.phase, "completed", "revoked assistant run must not complete");
   assert.equal(aborted, true, "in-flight model call must be aborted immediately on assistant revocation");
 });
+
+test("P0-12 C-09: roundGateway never writes tool_refusals to SessionIndex after revocation or stop", async () => {
+  const { roundGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-round-gateway.js");
+  let hookHandler!: (context: { toolName: string; input: unknown; origin: { session: string; run: string; toolCall: string } }) => Promise<{ kind: string }>;
+  let indexWrites = 0;
+  let revoked = false;
+  const saved = { attempts: [{ run_id: "run-1", tool_refusals: {} as Record<string, unknown> }] };
+  const state = {
+    activeRuns: new Map([["run-1", { assertAuthority() { if (revoked) throw new Error("revoked"); } }]]),
+    actionReviews: new Map(),
+    gatewayRuns: new Map(),
+    gatewayKnown: new Map(),
+    gatewayOffered: new Map(),
+    gatewayHooks: new Set(),
+    sessionRuns: new Set(),
+  };
+  const runtime = {
+    tools: { limits: { maxTimeoutMs: 5000 } },
+    hooks: {
+      unregister() {},
+      register(hook: { handler: typeof hookHandler }) { hookHandler = hook.handler; },
+    },
+  };
+  const index = {
+    read: async () => saved,
+    update: async (_sessionId: string, fn: (doc: typeof saved) => void) => {
+      fn(saved);
+      indexWrites += 1;
+    },
+  };
+  roundGateway(
+    { state, runtime, options: {}, index } as never,
+    {
+      session_id: "sess-1",
+      character: { tools: [] },
+      action_gateway: { operate: true, client: { discover: async () => [], invoke: async () => ({}) } },
+      assertBeforeDispatch: () => { if (revoked) throw new Error("revoked"); },
+    } as never,
+    false,
+    () => false,
+    undefined,
+    undefined,
+  );
+  revoked = true;
+  const verdict = await hookHandler({
+    toolName: "fixture.tool",
+    input: {},
+    origin: { session: "sess-1", run: "run-1", toolCall: "call-post-revoke-1" },
+  });
+  assert.equal(verdict.kind, "deny");
+  assert.equal(indexWrites, 0, "revoked tool refusal must commit zero SessionIndex writes");
+  assert.deepEqual(saved.attempts[0]!.tool_refusals, {});
+});

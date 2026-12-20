@@ -3,7 +3,9 @@ import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@mo
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { webEffectControl } from "./authorization-settings-control.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { decodeLocalWebPathPart, sendLocalWebJson as sendJson, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { settingsProject, projectNavigation, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
@@ -33,26 +35,37 @@ function sendProjectSettingsFailure(response: ServerResponse, error: unknown) {
     body.code === "host.team_sync_read_only" ? { ...body, code: "TEAM_SYNC_READ_ONLY" } : body) }, error);
 }
 
-async function renameProjectFromHttp(request: IncomingMessage, response: ServerResponse, projectId: string, homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner): Promise<void> {
-  const body = await readBody(request);
-  const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
-  if (!displayName) {
-    sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Empty project name", { text_key: "workbench.project-settings.project-name-cannot-be-empty" }));
-    return;
-  }
+async function renameProjectFromHttp(
+  request: IncomingMessage,
+  response: ServerResponse,
+  projectId: string,
+  homeDirectory: string | undefined,
+  withCatalog: LocalWebCatalogRunner,
+  assertAccountCurrent?: () => void,
+  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+): Promise<void> {
+  const control = webEffectControl(request, response, host, assertAccountCurrent);
   try {
-    const sessionCurrent = captureWebSessionAuthority();
+    control.assertCurrent();
+    const id = decodeLocalWebPathPart(projectId);
+    const body = await readBody(request);
+    control.assertCurrent();
+    const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
+    if (!displayName) {
+      sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Empty project name", { text_key: "workbench.project-settings.project-name-cannot-be-empty" }));
+      return;
+    }
     const expectedName = typeof body.expected_display_name === "string" ? body.expected_display_name : undefined;
     await withCatalog({ homeDirectory }, async catalog => {
-      const id = decodeURIComponent(projectId);
+      control.assertCurrent();
       let access: CatalogAccess;
       const project = await catalog.commit(() => {
-        sessionCurrent();
+        control.assertCurrent();
         access.requireWritable();
         return catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
           { principal: {kind: "human", entry: "workbench"}, project_id: id });
       }, async () => {
-        sessionCurrent();
+        control.assertCurrent();
         access = await readCatalogAccess(catalog.homeDirectory);
         access.requireWritable();
       });
@@ -60,6 +73,8 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     });
   } catch (error) {
     sendProjectSettingsFailure(response, error);
+  } finally {
+    control.dispose();
   }
 }
 
@@ -75,7 +90,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: Pick<MolisWorkLocalHost, "lifecycle">): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (url.pathname === "/api/settings/navigation-pins") {
       if (request.method === "GET") {
@@ -90,24 +105,25 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
         return true;
       }
       if (request.method === "PUT") {
-        const sessionCurrent = captureWebSessionAuthority();
+        const control = webEffectControl(request, response, host, assertAccountCurrent);
         try {
-          assertAccountCurrent?.();
+          control.assertCurrent();
           const body = await readBody(request);
-          if (response.destroyed) return true;
+          control.assertCurrent();
           const rawPinned: unknown = body && typeof body === "object" ? (body as { pinned?: unknown }).pinned : undefined;
           if (!homeDirectory || !Array.isArray(rawPinned) || !rawPinned.every(isValidNavigationPinId)) {
             sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid project settings request", { text_key: "common.error.invalid" }));
             return true;
           }
-          sessionCurrent();
-          assertAccountCurrent?.();
+          control.assertCurrent();
           const pinned = writeNavigationPins(homeDirectory, rawPinned);
           pluginChanged(homeDirectory);
           sendJson(response, 200, { pinned });
         } catch (error) {
           if (response.destroyed) return true;
           sendLocalWebRefusal(response, error);
+        } finally {
+          control.dispose();
         }
         return true;
       }
@@ -117,16 +133,19 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       return true;
     }
     if (request.method === "POST" && url.pathname === "/api/settings/projects") {
-      const sessionCurrent = captureWebSessionAuthority();
-      const body = await readBody(request);
-      const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
-      if (!displayName) {
-        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing project name", { text_key: "workbench.project-settings.enter-project-name" }));
-        return true;
-      }
+      const control = webEffectControl(request, response, host, assertAccountCurrent);
       try {
+        control.assertCurrent();
+        const body = await readBody(request);
+        control.assertCurrent();
+        const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
+        if (!displayName) {
+          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing project name", { text_key: "workbench.project-settings.enter-project-name" }));
+          return true;
+        }
         await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
-          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, sessionCurrent,
+          control.assertCurrent();
+          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, control.assertCurrent,
             { principal: {kind: "human", entry: "workbench"}, project_id: null });
           sendJson(response, 201, {
             project: settingsProject(project),
@@ -135,13 +154,15 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
         });
       } catch (error) {
         sendProjectSettingsFailure(response, error);
+      } finally {
+        control.dispose();
       }
       return true;
     }
-    if (await handleProjectDeletion(request, response, url, homeDirectory, deletionPorts)) return true;
+    if (await handleProjectDeletion(request, response, url, homeDirectory, deletionPorts, assertAccountCurrent, host)) return true;
     const projectRenameMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/rename$/);
     if (request.method === "POST" && projectRenameMatch) {
-      await renameProjectFromHttp(request, response, projectRenameMatch[1], homeDirectory, withMolisWorkProjectCatalog);
+      await renameProjectFromHttp(request, response, projectRenameMatch[1], homeDirectory, withMolisWorkProjectCatalog, assertAccountCurrent, host);
       return true;
     }
     if (request.method === "GET" && url.pathname === "/api/settings/diagnostics") {

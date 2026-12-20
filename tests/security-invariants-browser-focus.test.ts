@@ -107,4 +107,64 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
       { code: "browser.load_failed", text_key: "workbench.computer.error.field" });
     assert.equal(await page.evaluate("window.closedFixture.value"), "");
   });
+
+  await t.test("PR-11 / P0-22: shortcuts Meta/Control+a/c/x and Backspace/Delete respect sensitive focus; isolated world ignores main-world rect tampering; masks clean up in iframe/shadow DOM", async () => {
+    await page.evaluate(`(() => {
+      document.documentElement.replaceChild(document.createElement('body'), document.body);
+      const card = document.createElement('input');
+      card.id = 'card';
+      card.setAttribute('autocomplete', 'cc-number');
+      card.value = '4111222233334444';
+      document.body.append(card);
+      card.focus();
+    })()`);
+    for (const keys of [["Meta", "a"], ["Meta", "c"], ["Meta", "x"], ["Control", "a"], ["Control", "c"], ["Control", "x"], ["Backspace"], ["Delete"]]) {
+      await assert.rejects(surface.perform({ what: "key", keys }, context, original), {
+        code: "browser.load_failed", text_key: "workbench.browser.error.sensitive-field",
+      }, `shortcut ${keys.join("+")} must be blocked on cc-number`);
+    }
+    assert.equal(await page.evaluate("document.getElementById('card').value"), "4111222233334444");
+    await surface.perform({ what: "key", keys: ["Tab"] }, context, original);
+    await surface.perform({ what: "key", keys: ["Escape"] }, context, original);
+
+    // Main-world Element.prototype.getBoundingClientRect monkey-patch cannot spoof isolated-world observe().
+    await page.evaluate(`(() => {
+      document.documentElement.replaceChild(document.createElement('body'), document.body);
+      const btn = document.createElement('button');
+      btn.id = 'real-btn';
+      btn.textContent = 'RealButton';
+      btn.style.cssText = 'position:fixed;left:120px;top:90px;width:100px;height:40px;';
+      document.body.append(btn);
+      Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1, bottom: 1, width: 1, height: 1, x: 0, y: 0, toJSON() { return this; } });
+    })()`);
+    const tree = new TextDecoder().decode(await surface.observe("accessibility-tree", context, original));
+    assert.match(tree, /RealButton.*@\(170,110\)/, "isolated-world node capture must ignore main-world getBoundingClientRect tampering");
+
+    // Screenshot on page containing same-origin iframe password field + open Shadow DOM uppercase ONE-TIME-CODE masks and leaves zero leftover style tags.
+    await page.evaluate(`(async () => {
+      document.documentElement.replaceChild(document.createElement('body'), document.body);
+      const host = document.createElement('div');
+      const shadow = host.attachShadow({ mode: 'open' });
+      const otp = document.createElement('input');
+      otp.setAttribute('autocomplete', 'ONE-TIME-CODE');
+      otp.value = '987654';
+      shadow.append(otp);
+      document.body.append(host);
+      const frame = document.createElement('iframe');
+      frame.srcdoc = '<input type="password" value="secret">';
+      const loaded = new Promise(resolve => { frame.onload = resolve; });
+      document.body.append(frame);
+      await loaded;
+      window.shadowHost = host;
+    })()`);
+    const png = await surface.observe("screenshot", context, original);
+    assert.ok(png.byteLength > 0);
+    const leftovers = await page.evaluate(`(() => {
+      const mainStyles = document.querySelectorAll('style[id^="__molis_side_mask_"]').length;
+      const shadowStyles = window.shadowHost.shadowRoot.querySelectorAll('style[id^="__molis_side_mask_"]').length;
+      const frameStyles = document.querySelector('iframe').contentDocument.querySelectorAll('style[id^="__molis_side_mask_"]').length;
+      return mainStyles + shadowStyles + frameStyles;
+    })()`);
+    assert.equal(leftovers, 0, "screenshot mask styles must be cleaned up in main, shadow DOM, and iframe");
+  });
 });

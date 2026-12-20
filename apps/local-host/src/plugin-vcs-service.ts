@@ -1,4 +1,4 @@
-import { isUtf8 } from "node:buffer";
+import { constants as bufferConstants, isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { lstat, mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -6,6 +6,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -46,6 +47,8 @@ import {
 
 // L5-16: bound the child-process output buffered in memory.
 export const VCS_OUTPUT_LIMIT = 8 * 1024 * 1024;
+// L5-11: upper UTF-8 byte ceiling matching one V8 string for explicit full-file reads (e.g. 3-way conflict merges).
+const VCS_MAX_FILE_BYTES = bufferConstants.MAX_STRING_LENGTH * 3;
 const KILL_GRACE_MS = 2_000;
 /** The first git that reads `--end-of-options` in every subcommand of the allow-list (`rev-parse` learned it in 2.31). */
 export const VCS_GIT_MINIMUM = Object.freeze([2, 31] as const);
@@ -110,6 +113,10 @@ export interface VcsInstallOptions {
   readonly programs: readonly PluginVcsProgram[];
   /** Throws unless the installation still runs and holds `vcs:run`. */
   readonly assertInstall: () => void;
+  /** Optional Home path for UPS C-03 checks on derived/source_run file reads. */
+  readonly home?: string;
+  /** Registers a revocation watcher for the duration of a spawned child process. */
+  readonly watchInstall?: (onRevoked: () => void) => () => void;
   readonly directories: VcsDirectoryPort;
   /** Not given: `{ source_run }` is refused as unavailable. */
   readonly sourceRuns?: VcsSourceRunPort;
@@ -298,6 +305,7 @@ class VcsExecutor {
   private readonly scratches = new Map<string, ScratchArea>();
   private readonly versions = new Map<PluginVcsProgram, Promise<boolean>>();
   private readonly vettings = new WeakMap<VcsCall, CallVetting>();
+  private readonly activeAborts = new Set<() => void>();
   private locations: Promise<ConfigLocations> | undefined;
   private sweeper: NodeJS.Timeout | undefined;
   private disposed = false;
@@ -694,22 +702,51 @@ class VcsExecutor {
       const start = async () => {
         const stream = stdoutPath === undefined ? undefined : await open(stdoutPath,
           constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        const runAbort = new AbortController();
+        const stopRun = () => runAbort.abort();
+        let unwatch: (() => void) | undefined;
         try {
+          if (this.options.watchInstall) {
+            try {
+              unwatch = this.options.watchInstall(stopRun);
+            } catch (error) {
+              throw error instanceof ActionError && error.code.startsWith("vcs.")
+                ? error
+                : vcsErrors.not_given("Plugin stopped or lost vcs:run", { key: "workbench.plugins.error.access-lost" });
+            }
+          }
+          this.activeAborts.add(stopRun);
           this.alive(call);
           started = true;
-          return await this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
+          const processSignal = call.signal ? AbortSignal.any([call.signal, runAbort.signal]) : runAbort.signal;
+          const result = await this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
             ...(typeof stdin === "string" ? { stdin } : {}), ...(stream ? { stdout_fd: stream.fd } : {}),
-            ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
-        } finally { await stream?.close(); }
+            signal: processSignal, purpose: "run" });
+          if (plan?.mode === "write" && runAbort.signal.aborted) {
+            throw vcsErrors.cancelled("VCS write was revoked while running", { key: "common.error.cancelled" });
+          }
+          return result;
+        } finally {
+          unwatch?.();
+          this.activeAborts.delete(stopRun);
+          await stream?.close();
+        }
       };
       const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });
       return Object.freeze({ exit_code: result.exit_code, stdout: result.stdout, ...(result.stdout_utf8_invalid ? { stdout_utf8_invalid: true as const } : {}), stderr: result.stderr });
     } catch (error) {
       const mode = plan?.mode ?? call.mode;
-      // A writing run stopped after it started (deadline, size, a cancelled call) may have changed the repository: its outcome is uncertain.
-      if (started && plan?.mode === "write" && error instanceof ActionError && ["vcs.timeout", "vcs.cancelled", "vcs.output_too_large"].includes(error.code)) {
-        this.record(call, { program: record.program, args: record.args, mode, outcome: "unknown", refusal: error.code });
+      // A writing run stopped after it started (deadline, size, revocation, or cancelled call) may have changed the repository: its outcome is uncertain.
+      if (
+        started
+        && plan?.mode === "write"
+        && (
+          (error instanceof ActionError && ["vcs.timeout", "vcs.cancelled", "vcs.output_too_large", "vcs.not_given"].includes(error.code))
+          || call.signal?.aborted
+        )
+      ) {
+        this.record(call, { program: record.program, args: record.args, mode, outcome: "unknown", refusal: error instanceof ActionError ? error.code : "vcs.cancelled" });
         throw vcsErrors.uncertain("VCS write was interrupted after dispatch", { key: "workbench.plugin-vcs.error.write-uncertain" });
       }
       const refusal = error instanceof ActionError ? error.code : "internal";
@@ -839,6 +876,8 @@ class VcsExecutor {
 
   async dispose() {
     this.disposed = true;
+    for (const stop of [...this.activeAborts]) stop();
+    this.activeAborts.clear();
     if (this.sweeper) {
       clearInterval(this.sweeper);
       this.sweeper = undefined;
@@ -851,14 +890,42 @@ class VcsExecutor {
   async readFile(call: VcsCall, input: unknown): Promise<PluginVcsFile> {
     this.alive(call);
     if (!plain(input) || !exactKeys(input, ["directory", "path", "max_bytes"])) throw vcsErrors.value_invalid("Invalid readFile request", { key: "common.error.invalid" });
-    // R8 / L5-16: one buffered result uses the VCS output budget unless the caller specifies its own.
-    const maxBytes = input.max_bytes === undefined ? VCS_OUTPUT_LIMIT : input.max_bytes;
-    if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) throw vcsErrors.value_invalid("max_bytes must be a positive safe integer", { key: "common.error.invalid" });
+    // L5-16 / L5-11: omitted max_bytes uses the 8 MiB VCS output budget; explicit max_bytes is clamped to the single-string UTF-8 ceiling.
+    const requestedMax = input.max_bytes === undefined ? VCS_OUTPUT_LIMIT : input.max_bytes;
+    if (typeof requestedMax !== "number" || !Number.isSafeInteger(requestedMax) || requestedMax < 1) throw vcsErrors.value_invalid("max_bytes must be a positive safe integer", { key: "common.error.invalid" });
+    const maxBytes = Math.min(requestedMax, VCS_MAX_FILE_BYTES);
     const place = await this.place(call, input.directory, false);
     // A project directory is read through `projects.workspace.files.read`, which answers the same fingerprint.
     if (place.kind === "workspace") throw vcsErrors.directory_denied("Workspace files must go through projects.workspace.files.read", { key: "common.error.forbidden" });
+    const file = input.path;
+    if (typeof file !== "string" || !validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
+    if (isCredentialPath(file)) {
+      throw new ActionError("actions.forbidden", "Credential file cannot be read", {
+        kind: "forbidden",
+        text_key: "workbench.agent-host.error.folder-unauthorized",
+        details: { floor: "C-03" },
+      });
+    }
+    const permissions = this.options.home ? activePermissionService(this.options.home) : undefined;
+    if (permissions && place.workspace_id && call.project_id) {
+      const decision = permissions.check({
+        scope: { kind: "partition", partitionId: call.project_id },
+        subject: { kind: "plugin", pluginUuid: this.options.plugin_id },
+        caller: { principal: { kind: "plugin", plugin_uuid: this.options.plugin_id }, project_id: call.project_id },
+        capability: capability.dirRead(place.workspace_id),
+        effect: "read",
+        resourcePath: path.join(place.root, file),
+      });
+      if (decision.verdict === "deny" && decision.floorId === "C-03") {
+        throw new ActionError("actions.forbidden", "Credential file cannot be read", {
+          kind: "forbidden",
+          text_key: "workbench.agent-host.error.folder-unauthorized",
+          details: { floor: "C-03" },
+        });
+      }
+    }
     await this.gate(call);
-    return Object.freeze(await readPlaceFile(place.root, input.path as string, maxBytes));
+    return Object.freeze(await readPlaceFile(place.root, file, maxBytes));
   }
 
   async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> {
@@ -1221,6 +1288,8 @@ export function pluginVcsFor(options: {
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
+    home: options.home,
+    watchInstall: onRevoked => whileStoredServiceAllowed(options.storedAllows, manifest.plugin_uuid, options.project_id, PLUGIN_VCS_PERMISSION, "exec", onRevoked),
     directories: catalogVcsDirectories(options.home, manifest.plugin_uuid), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
     observe: origin => liveObservation(options.home)?.sink("vcs").bind(origin),
   });

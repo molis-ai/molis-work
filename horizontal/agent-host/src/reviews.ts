@@ -158,6 +158,7 @@ type RunHold = {
   readonly grantId?: string;
   readonly scopeKey: string;
   readonly subjectKey: string;
+  readonly subjectKeys: readonly string[];
   readonly capability: string;
   stopped: boolean;
   readonly stops: Map<string, { stop(): Promise<void>; claims: Set<string> }>;
@@ -172,19 +173,21 @@ const spaceSubjectKey = (partitionId: string): string => `space:${partitionId}`;
  * to the check's own subject. Keying `#runHolds` by the full target prevents default `dir:write:<folder>` holds in different
  * partitions from colliding.
  */
-function policyHoldTarget(source: PolicySource, check: PermissionCheckRequest): { readonly key: string; readonly grantId?: string; readonly scopeKey: string; readonly subjectKey: string; readonly capability: string } {
+function policyHoldTarget(source: PolicySource, check: PermissionCheckRequest): { readonly key: string; readonly grantId?: string; readonly scopeKey: string; readonly subjectKey: string; readonly subjectKeys: readonly string[]; readonly capability: string } {
   const scopeKey = permissionScopeKey(check.scope);
   if (source.owner === "agent.folder-write" && check.scope.kind === "partition") {
-    const subjectKey = spaceSubjectKey(check.scope.partitionId);
+    const spaceKey = spaceSubjectKey(check.scope.partitionId);
+    const subjectKey = subjectKeyOf(check.subject);
+    const subjectKeys = spaceKey === subjectKey ? [spaceKey] : [spaceKey, subjectKey];
     const grantId = source.id === check.capability ? undefined : source.id;
-    return { key: `${scopeKey}\u0000${subjectKey}\u0000${check.capability}\u0000${source.id}`, grantId, scopeKey, subjectKey, capability: check.capability };
+    return { key: `${scopeKey}\u0000${spaceKey}\u0000${subjectKey}\u0000${check.capability}\u0000${source.id}`, grantId, scopeKey, subjectKey: spaceKey, subjectKeys, capability: check.capability };
   }
   if (source.owner === "agent.workspace-tier" && check.scope.kind === "partition") {
     const subjectKey = spaceSubjectKey(check.scope.partitionId);
-    return { key: `${scopeKey}\u0000${subjectKey}\u0000${capability.workspaceAuto}\u0000${source.id}`, grantId: source.id, scopeKey, subjectKey, capability: capability.workspaceAuto };
+    return { key: `${scopeKey}\u0000${subjectKey}\u0000${capability.workspaceAuto}\u0000${source.id}`, grantId: source.id, scopeKey, subjectKey, subjectKeys: [subjectKey], capability: capability.workspaceAuto };
   }
   const subjectKey = subjectKeyOf(check.subject);
-  return { key: `${scopeKey}\u0000${subjectKey}\u0000${check.capability}\u0000${source.id}`, grantId: source.id, scopeKey, subjectKey, capability: check.capability };
+  return { key: `${scopeKey}\u0000${subjectKey}\u0000${check.capability}\u0000${source.id}`, grantId: source.id, scopeKey, subjectKey, subjectKeys: [subjectKey], capability: check.capability };
 }
 
 const personPermissionCaller = (_actorId: string, projectId: string | null, callId: string): PermissionCaller => ({
@@ -328,7 +331,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     this.#offRevoked = this.#permissions.onRevoked(event => {
       for (const [holdKey, hold] of this.#runHolds) {
         const matched = (hold.grantId !== undefined && hold.grantId === event.grantId)
-          || (hold.scopeKey === event.scopeKey && hold.subjectKey === event.subjectKey && hold.capability === event.capability);
+          || (hold.scopeKey === event.scopeKey && hold.subjectKeys.includes(event.subjectKey) && (hold.capability === event.capability || event.capability === "*"));
         if (!matched) continue;
         hold.stopped = true;
         for (const [runId, use] of [...hold.stops]) {
@@ -427,10 +430,13 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return { source, assertCurrent };
   }
 
-  /** The folder a write names is not switched to read-only now. */
+  /** The folder a write names is not switched to read-only and the subject is not denied or disabled in UPS (P0-03). */
   #folderWritable(check: PermissionCheckRequest): boolean {
     const folder = check.capability.startsWith(capability.dirWrite("")) ? check.capability.slice(capability.dirWrite("").length) : undefined;
-    return folder !== undefined && check.scope.kind === "partition" && this.#permissions.directoryAccess(check.scope.partitionId, folder) !== "read-only";
+    if (folder === undefined || check.scope.kind !== "partition") return false;
+    if (this.#permissions.directoryAccess(check.scope.partitionId, folder) === "read-only") return false;
+    const decision = this.#permissions.check(check);
+    return decision.verdict !== "deny" || decision.floorId === "directory_read_only";
   }
 
   /** Binds a live run's stop hook to a lasting UPS grant so C-09 revocation stops the run immediately. */
@@ -443,7 +449,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const target = policyHoldTarget(source, check);
     let hold = this.#runHolds.get(target.key);
     if (!hold || hold.stopped) {
-      hold = { grantId: target.grantId, scopeKey: target.scopeKey, subjectKey: target.subjectKey, capability: target.capability, stopped: false, stops: new Map() };
+      hold = { grantId: target.grantId, scopeKey: target.scopeKey, subjectKey: target.subjectKey, subjectKeys: target.subjectKeys, capability: target.capability, stopped: false, stops: new Map() };
       this.#runHolds.set(target.key, hold);
     }
     const use = hold.stops.get(run.run_id) ?? { stop, claims: new Set<string>() };

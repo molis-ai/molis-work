@@ -11,7 +11,7 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { symbolPage, locationPage, type LocationLike, type SymbolPageInput } from "./symbol-page.js";
-import type { ToolRunner } from "@prologue/sdk";
+import { hitsHardSensitive, type ToolRunner } from "@prologue/sdk";
 import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
 import { ensureTool, installStartNotice, type ToolInstallSpec } from "./tool-fetcher.js";
 import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
@@ -133,26 +133,45 @@ function isRelativeInside(relative: string): boolean {
  * **Both sides are resolved through symlinks** before comparing: a link inside the root that points outside it would
  * otherwise pass a plain string-prefix check and read a file the round was never granted.
  */
+function isProtectedWorkspacePath(relativePath: string): boolean {
+  const normalized = relativePath.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "");
+  if (!normalized) return false;
+  if (hitsHardSensitive(normalized)) return true;
+  return normalized.split("/").some(part => {
+    const lower = part.toLowerCase();
+    return lower === ".git" || lower === "node_modules";
+  });
+}
+
 async function insideRoot(root: string, candidate: string, select?: SelectPrompt): Promise<string> {
+  const lexicalRelative = path.relative(root, candidate);
+  if (isProtectedWorkspacePath(lexicalRelative)) throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
   const real = await realpath(candidate).catch(() => {
     throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
   });
-  if (!isRelativeInside(path.relative(root, real))) throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
+  const resolvedRelative = path.relative(root, real);
+  if (!isRelativeInside(resolvedRelative) || isProtectedWorkspacePath(resolvedRelative)) {
+    throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
+  }
   return real;
 }
 
 /** Like `insideRoot`, for a file that may not exist yet: its directory must, inside the root. */
 async function insideRootForWrite(rootPath: string, requested: string): Promise<string> {
+  if (isProtectedWorkspacePath(requested)) throw new Error(`"${requested}" is outside this round's directory`);
   const root = await realpath(path.resolve(rootPath));
   const candidate = path.resolve(rootPath, requested);
   const parent = await realpath(path.dirname(candidate)).catch(() => { throw new Error(`"${requested}" is in no directory of this round`); });
   const absolute = path.join(parent, path.basename(candidate));
   const relative = path.relative(root, absolute);
-  if (!isRelativeInside(relative)) throw new Error(`"${requested}" is outside this round's directory`);
+  if (!isRelativeInside(relative) || isProtectedWorkspacePath(relative)) {
+    throw new Error(`"${requested}" is outside this round's directory`);
+  }
   const existing = await lstat(absolute).catch(() => undefined);
   if (existing?.isSymbolicLink()) {
     const realTarget = await realpath(absolute).catch(() => undefined);
-    if (!realTarget || !isRelativeInside(path.relative(root, realTarget))) {
+    const realRelative = realTarget ? path.relative(root, realTarget) : undefined;
+    if (!realTarget || !realRelative || !isRelativeInside(realRelative) || isProtectedWorkspacePath(realRelative)) {
       throw new Error(`"${requested}" is outside this round's directory`);
     }
     return realTarget;
@@ -333,6 +352,7 @@ export function createCodeIntelligence(input: {
     const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => {
       throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
     });
+    if (isProtectedWorkspacePath(requested)) throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
     const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), select);
     const callSignal = call.signal;
     const collect = call.afterDispatch;

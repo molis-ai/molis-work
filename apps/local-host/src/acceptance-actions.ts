@@ -1,4 +1,5 @@
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceErrors, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { AcceptanceCaller, AcceptanceEvidencePorts, AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
@@ -24,7 +25,7 @@ const READ_ARTIFACT = { capability_id: "artifacts.read", provider_id: ARTIFACTS_
  */
 function callerOf(caller: ActionCallContext): AcceptanceCaller {
   if (!caller.project_id) throw acceptanceErrors.scope("Acceptance requires a project", { key: "workbench.acceptance.error.project-required" });
-  return { project_id: caller.project_id, actor_id: caller.actor_id, person: caller.audience === "user" && !caller.host_plugin && !caller.delegated_by && !caller.calling_plugin_uuid,
+  return { project_id: caller.project_id, actor_id: caller.actor_id, person: isDirectPerson(caller),
     session: hostBoundSession(caller) ?? null };
 }
 

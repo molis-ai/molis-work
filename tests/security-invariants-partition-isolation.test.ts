@@ -1814,3 +1814,59 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   await assert.rejects(pendingAcquire, unavailable);
   assert.equal(startingAssembly.hasActiveOrStarting(PLUGIN, a.project_id), false);
 });
+
+test("PR-09 / P0-17: query-only or aborted plugin calls cannot mutate due entries or person settings", async () => withPartitions(async (home, a) => {
+  const { pluginDueFor, pluginPersonSettingsFor } = await import("../apps/local-host/dist/plugin-partition-services.js");
+  const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
+  const { createActionDefinition } = await import("@molis-ai/molis-work-plugin-sdk");
+  const installId = "pr09-install";
+  const instance = { install_id: installId, installation_generation: "1" };
+  const scope = partitionPluginScope(home, a, PLUGIN, installId);
+  const manifest: PluginManifest = {
+    plugin_uuid: PLUGIN, name: "pr09-probe", publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    person_settings: { keys: [{ key: "mode", kind: "preference", portable: true }] },
+  };
+  const lifetime = new AbortController();
+  const due = pluginDueFor(home, scope, manifest, instance, () => {})!;
+  const settings = pluginPersonSettingsFor(home, manifest, instance, () => {}, lifetime.signal)!;
+  const queryDef = createActionDefinition("pr09.read", "query", {
+    title: "read", description: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" },
+  });
+  const cmdDef = createActionDefinition("pr09.write", "command", {
+    title: "write", description: "write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" },
+  });
+  const baseCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [],
+    beforeEffect: async () => {},
+  };
+  const aborted = new AbortController();
+  aborted.abort();
+
+  for (const [label, def, signal] of [
+    ["query", queryDef, new AbortController().signal],
+    ["aborted command", cmdDef, aborted.signal],
+  ] as const) {
+    const callScope = { ...instance, definition: def, caller: { ...baseCaller, signal } as never };
+    const isRefused = (error: unknown) => {
+      const code = (error as { code?: string }).code;
+      return (error instanceof Error && error.name === "AbortError") || code === "actions.forbidden" || code === "actions.cancelled";
+    };
+    assert.throws(() => runInPluginAction(callScope, () => due.register({ entry_key: "k1", due_at: "2026-12-31T00:00:00.000Z" })), isRefused, `due.register ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => due.cancel("k1")), isRefused, `due.cancel ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => settings.set("mode", "dark")), isRefused, `settings.set ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => settings.setMany([{ key: "mode", value: "dark" }])), isRefused, `settings.setMany ${label}`);
+    assert.throws(() => runInPluginAction(callScope, () => settings.remove("mode")), isRefused, `settings.remove ${label}`);
+  }
+  const registry = openDueRegistry(home);
+  try {
+    assert.equal(registry.entries({ partition_id: a, install_id: installId, source: "plugin" }, installId).items.length, 0);
+  } finally {
+    registry.close();
+  }
+  lifetime.abort();
+}));

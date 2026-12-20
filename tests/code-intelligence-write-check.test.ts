@@ -240,3 +240,23 @@ test("ending a round during its write check refuses the write and records the un
   await result.promise.catch(() => undefined);
   assert.equal(store.get(key)?.formatting.cause, "incomplete");
 });
+
+test("P0-08: registerWriteChecks skips .git and symlink-to-.env targets with zero LSP reads", async t => {
+  const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const { root, intelligence } = round(t);
+  mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+  writeFileSync(join(root, ".git", "hooks", "editme.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, ".env.ts"), "export const SECRET = 1;\n");
+  symlinkSync(join(root, ".env.ts"), join(root, "alias-env.ts"));
+  let calls = 0;
+  t.mock.method(intelligence, "checkWrite", async () => { calls += 1; throw new Error("must not call LSP"); });
+  let handle!: (context: { toolName: string; input: unknown }) => Promise<{ kind: string }>;
+  const hooks = { register: (hook: { handler: typeof handle }) => { handle = hook.handler; }, unregister() {} };
+  const stop = registerWriteChecks({ hooks } as never, new Map(), { sessionId: "p0-08", rootPath: root, intelligence });
+  t.after(stop);
+  for (const file of [".git/hooks/editme.ts", "alias-env.ts"]) {
+    const verdict = await handle({ toolName: "write", input: { path: file, text: "export const b = 2;\n" } });
+    assert.equal(verdict.kind, "allow");
+  }
+  assert.equal(calls, 0, "protected paths and symlinks to them must never be sent to LSP");
+});

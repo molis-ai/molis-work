@@ -3,6 +3,8 @@ import { constants as bufferConstants } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { validRepoPath } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 
@@ -183,6 +185,13 @@ export async function assertNoPopulatedSubmodules(root: string, gitdir: string, 
 /** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
 export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
+  if (isCredentialPath(file)) {
+    throw new ActionError("actions.forbidden", "Credential file cannot be read", {
+      kind: "forbidden",
+      text_key: "workbench.agent-host.error.folder-unauthorized",
+      details: { floor: "C-03" },
+    });
+  }
   const { target, entry } = await walk(root, file.split("/"), false);
   if (!entry) throw vcsErrors.file_invalid("Requested file does not exist", { key: "workbench.agent-review.file-missing" });
   if (!entry.isFile()) throw vcsErrors.file_invalid("Read target is not a regular file", { key: "workbench.project.error.text-only" });

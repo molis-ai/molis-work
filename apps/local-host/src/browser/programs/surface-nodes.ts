@@ -10,7 +10,7 @@ interface CapturedOutline extends SurfaceOutline {
 }
 
 const clean = (value: unknown) => String(value || "").replace(/\s+/gu, " ").trim();
-const sensitive = (el: SurfaceElement) => el.type === "password" || /cc-|one-time-code/u.test(el.getAttribute("autocomplete") || "");
+const sensitive = (el: SurfaceElement) => el.type === "password" || /cc-|one-time-code/iu.test(el.getAttribute("autocomplete") || "");
 const nameOf = (el: SurfaceElement) => clean(el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.getAttribute("title") || el.getAttribute("placeholder") || (el.tagName === "INPUT" ? "" : el.innerText) || el.getAttribute("alt") || el.getAttribute("name") || (el.tagName === "INPUT" && /submit|button/u.test(el.type || "") ? el.value : ""));
 
 /** Both capture and retained-object resolution use the same names and hit test. */

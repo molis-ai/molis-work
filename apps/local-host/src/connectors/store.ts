@@ -418,14 +418,26 @@ export class ConnectorConnectionStore {
    * someone else relies on to an address they never saw. The caller also refuses one another provider uses; this store does not know
    * the providers.
    */
-  retarget(connectionId: string, serviceId: string, address: string): string {
-    this.require(connectionId, serviceId);
-    const origin = pinnableOrigin(address);
-    if (this.targetOrigin(connectionId) === origin) return origin;
-    if (this.held(connectionId)) throw connectorErrors["connector.connection.service_mismatch"]("Connection is in use elsewhere", { key: "workbench.connectors.error.site-in-use", args: { origin } });
-    this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(connectionId, origin);
-    this.db.prepare("UPDATE connector_connections SET updated_at = ? WHERE connection_id = ?").run(nextChange(this.db, connectionId, this.now()), connectionId);
-    this.onChange?.(connectionId);
+  retarget(connectionId: string, serviceId: string, address: string, expectedRevision?: string): string {
+    let changed = false;
+    const origin = inConnectorTransaction(this.db, () => {
+      const row = this.require(connectionId, serviceId);
+      if (expectedRevision !== undefined && row.updated_at !== expectedRevision) {
+        throw connectorErrors["connector.connection.invalid"]("Connection changed before retargeting", { key: "workbench.connectors.error.key-changed" });
+      }
+      const nextOrigin = pinnableOrigin(address);
+      if (this.targetOrigin(connectionId) === nextOrigin) return nextOrigin;
+      if (this.held(connectionId)) throw connectorErrors["connector.connection.service_mismatch"]("Connection is in use elsewhere", { key: "workbench.connectors.error.site-in-use", args: { origin: nextOrigin } });
+      const now = nextChange(this.db, connectionId, this.now());
+      const updated = this.db.prepare("UPDATE connector_connections SET updated_at = ? WHERE connection_id = ? AND updated_at = ?").run(now, connectionId, row.updated_at) as { changes?: number | bigint };
+      if (Number(updated.changes ?? 0) !== 1) {
+        throw connectorErrors["connector.connection.invalid"]("Connection changed before retargeting", { key: "workbench.connectors.error.key-changed" });
+      }
+      this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(connectionId, nextOrigin);
+      changed = true;
+      return nextOrigin;
+    });
+    if (changed) this.onChange?.(connectionId);
     return origin;
   }
 

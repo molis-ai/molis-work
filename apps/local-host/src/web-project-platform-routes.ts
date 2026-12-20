@@ -54,7 +54,7 @@ import { handlePlacementHttp } from "./placement-http.js";
 import { handlePublishingHttp } from "./publishing-http.js";
 import { handleContextualHttp } from "./contextual/contextual-http.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import { sendLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
+import { decodeLocalWebPathPart, sendLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { assistantPortsFor } from "./web-catalog-index-routes.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -83,7 +83,16 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   // The same plugins the page shows: the ones this partition has.
   const { state, directory } = await readProjectUi(context);
   const enabled = await shownPlugins(projectId), routePrefix = projectRoutePrefix(options);
-  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
+  let projectPluginId: string;
+  let viewId: string;
+  try {
+    projectPluginId = decodeLocalWebPathPart(sideView[1]!);
+    viewId = decodeLocalWebPathPart(sideView[2]!);
+  } catch (error) {
+    sendLocalWebRefusal(response, error);
+    return true;
+  }
+  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId, viewId,
     projectId, routePrefix, enabled, controlToken,
     directory: mergePluginDirectories(directory, pagePluginDirectory(context.serverOptions.homeDirectory)),
     resolve(view) {
@@ -109,7 +118,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
 /** The side panel's file tab: sources, entries and one preview, read through the action directory as the person. */
 export const sideFilesRoute: WebRoute<ProjectRequestContext> = { id: "side-files", handle: async ({ request, response, url, localHost, hostReference, options, shownPluginsFresh }) =>
   url.pathname.startsWith("/api/side/files/") && await handleSideFilesHttp(request, response, url, { localHost, reference: hostReference,
-    shownPlugins: async () => new Set(await shownPluginsFresh(options.project!.project_id)) }) };
+    shownPlugins: async () => new Set(await shownPluginsFresh(options.project?.project_id ?? hostReference.project_id)) }) };
 
 /**
  * The Runtime the project's Agent sessions run on: the registered project setting every caller uses (null is the Home default). This

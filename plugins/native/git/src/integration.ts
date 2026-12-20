@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
 import { constants as bufferLimits } from "node:buffer";
+import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsScratch, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { hasConflictBlock } from "./conflict-blocks.js";
@@ -50,7 +51,7 @@ async function outputSide(context: GitReadContext, workspaceId: string, segments
 /** The child's file through the platform's read of the run's frozen place; a deleted one has no text. */
 async function sourceSide(vcs: PluginVcsClient, source: PluginVcsDirectory, segments: string[], deleted: boolean): Promise<Side> {
   if (deleted) return { text: null, mode: null };
-  // A merge needs the whole side. A UTF-8 string can take up to three bytes per UTF-16 code unit.
+  // L5-11 (CODE-QUALITY-AND-ANTICORRUPTION.md): full-file 3-way conflict merges request up to one V8 string's UTF-8 capacity.
   const file = await vcs.readFile({ directory: source, path: segments.join("/"), max_bytes: bufferLimits.MAX_STRING_LENGTH * 3 });
   return { text: file.text, mode: file.mode };
 }
@@ -98,6 +99,7 @@ async function inspectIntegration(context: GitReadContext, selection: WriterInte
     try {
       const segments = parseFilePath(change.path), name = segments.join("/");
       if (segments.some(s => s.toLowerCase() === ".git")) throw gitRefusal("Cannot integrate repository metadata", { key: "git.error.integration-git-metadata" });
+      if (isCredentialPath(name)) throw gitRefusal("Credential file cannot be integrated", { key: "common.error.forbidden" });
       await rawTextAllowed(vcs, parent, name);
       await rawTextAllowed(vcs, source, name);
       const area = scratch ??= await vcs.scratch();

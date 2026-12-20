@@ -849,3 +849,66 @@ test("BL removal executor binds target and data loss to the exact approved revie
   assert.ok(listed.stdout.includes("remove-other")); assert.ok(!listed.stdout.includes("remove-approved"));
   await Promise.all([creator.close(), approved.close(), cleanOnly.close()]);
 });
+
+test("PR-09 / P0-09 & 3C #6: vcs.readFile blocks credentials, allows .env.example, clamps max_bytes; mid-flight revoke aborts writes; read-only git show/diff remain permitted", async t => {
+  const f = await fixture();
+  const w = f.writer();
+  const head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  const derived = await w.allocate({ workspace_id: "out", name: "pr09-creds" });
+  const added = await w.run({ program: "git", args: ["worktree", "add", "-b", "molis-work/writer/pr09-creds", "pr09-creds", head], directory: { workspace_id: "out" }, presets: ["no-hooks"] });
+  assert.equal(added.exit_code, 0, added.stderr);
+  const inDerived = await f.read.run({ ...status, directory: derived });
+  assert.equal(inDerived.exit_code, 0, inDerived.stderr);
+  const checkout = await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd);
+  t.after(() => w.close());
+
+  await writeFile(path.join(checkout, ".env"), "API_KEY=secret\n");
+  await writeFile(path.join(checkout, ".env.production"), "TOKEN=prod\n");
+  await writeFile(path.join(checkout, ".env.example"), "API_KEY=placeholder\n");
+  for (const denied of [".env", ".env.production"]) {
+    await assert.rejects(f.read.readFile({ directory: derived, path: denied }), (error: unknown) => {
+      const err = error as ActionError;
+      return err.code === "actions.forbidden" && err.details?.floor === "C-03";
+    }, denied);
+  }
+  assert.equal((await f.read.readFile({ directory: derived, path: ".env.example" })).text, "API_KEY=placeholder\n");
+
+  // Omitted max_bytes stays bounded by the default 8 MiB VCS_OUTPUT_LIMIT budget (L5-16).
+  const oversize = Buffer.alloc(8 * 1024 * 1024 + 1, "x");
+  await writeFile(path.join(checkout, "oversize.txt"), oversize);
+  await assert.rejects(f.read.readFile({ directory: derived, path: "oversize.txt" }), { code: "vcs.output_too_large" });
+
+  // 3C #6 (non-default user ruling): read-only git cat-file/diff remain permitted without blocking historical args in plugin-vcs-arguments.ts.
+  const blobOid = await f.blob("a.txt");
+  const shown = await f.read.run({ program: "git", args: ["cat-file", "blob", "--end-of-options", blobOid], directory: { workspace_id: "out" } });
+  assert.equal(shown.exit_code, 0, shown.stderr);
+  assert.equal(shown.stdout, "one\n");
+  const diffed = await f.read.run({ program: "git", args: ["diff", "--no-ext-diff", "--no-textconv", "--", "a.txt"], directory: { workspace_id: "out" } });
+  assert.equal(diffed.exit_code, 0, diffed.stderr);
+
+  // Mid-flight watchInstall revocation aborts a running VCS write process and settles vcs.uncertain.
+  let triggerRevoke: (() => void) | undefined;
+  const revokingInstall = createVcsInstall({
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "pr09-revoke", project_id: "p1", programs: ["git"],
+    directories: f.directories, tempRoot: f.temp, assertInstall: () => {},
+    watchInstall: onRevoked => { triggerRevoke = onRevoked; return () => { triggerRevoke = undefined; }; },
+    process: request => {
+      if (request.purpose !== "run") return spawnVcsProcess(request);
+      return new Promise((_, reject) => {
+        const abort = () => reject(new ActionError("vcs.cancelled", "revoked mid-flight"));
+        if (request.signal?.aborted) { abort(); return; }
+        request.signal?.addEventListener("abort", abort, { once: true });
+        setTimeout(() => triggerRevoke?.(), 10);
+      });
+    },
+  });
+  t.after(() => revokingInstall.dispose());
+  const revokingWriter = createVcsWriteClient({
+    install: revokingInstall, signal: new AbortController().signal, beforeEffect: async () => {}, review: review(),
+  });
+  t.after(() => revokingWriter.close());
+  await assert.rejects(
+    revokingWriter.run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "out" }, stdin: "m" }),
+    { code: "vcs.uncertain" },
+  );
+});

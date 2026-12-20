@@ -246,3 +246,54 @@ test("W2-08-F05 SearchService.rebuild enforces C-09 cancel/authority before remo
   await assert.rejects(revokedRebuild, (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   assert.equal(index.sources().length, 1, "revoked rebuild must remove zero indexed sources");
 });
+
+test("PR-10 / P0-11: search cursor continuation re-checks content_policy and readable_kinds after pending->context upgrade", async t => {
+  const home = await mkdtemp(join(tmpdir(), "search-cursor-policy-"));
+  const index = openTextSearchIndex({ homeDirectory: home });
+  t.after(async () => { index.close(); await rm(home, { recursive: true, force: true }); });
+  index.saveSource({
+    source_key: "s1", project_id: "p1", provider_id: "notes", capability_id: "notes.search.entries",
+    plugin_id: NOTES_PLUGIN_ID, title: "Notes", collection_revision: "1", state: "ok", error: null,
+    synced_at: "2026-12-01T00:00:00.000Z", checked_at: "2026-12-01T00:00:00.000Z",
+  });
+  index.upsert([
+    {
+      source_key: "s1", kind: "note", object_id: "n1", project_id: "p1", revision: "r1",
+      title: "季度报告 甲", summary: "公开摘要", content: "", updated_at: "2026-12-02T00:00:00.000Z",
+      open: null, content_policy: "summary", context_pending: false, content_truncated: false,
+    },
+    {
+      source_key: "s1", kind: "note", object_id: "n2", project_id: "p1", revision: "r1",
+      title: "季度报告 乙", summary: "待补正文", content: "", updated_at: "2026-12-01T00:00:00.000Z",
+      open: null, content_policy: "pending", context_pending: true, content_truncated: false,
+    },
+    {
+      source_key: "s1", kind: "note", object_id: "n3", project_id: "p1", revision: "r1",
+      title: "日常笔记 丙", summary: "无关内容", content: "", updated_at: "2026-11-30T00:00:00.000Z",
+      open: null, content_policy: "summary", context_pending: false, content_truncated: false,
+    },
+    {
+      source_key: "s1", kind: "note", object_id: "n4", project_id: "p1", revision: "r1",
+      title: "日常笔记 丁", summary: "无关内容", content: "", updated_at: "2026-11-29T00:00:00.000Z",
+      open: null, content_policy: "summary", context_pending: false, content_truncated: false,
+    },
+  ]);
+  const sources = [{ source_key: "s1", readable_kinds: [] as string[] }];
+  const page1 = index.search({ query: "季度报告", sources, limit: 1, cursor: null, reader: "restricted" });
+  assert.equal(page1.matches.length, 1);
+  assert.equal(page1.matches[0]!.object_id, "n1");
+  assert.ok(page1.next_cursor);
+
+  // Upgrade n2 from pending -> context with the SAME revision (simulating syncSearchSource body backfill).
+  index.upsert([
+    {
+      source_key: "s1", kind: "note", object_id: "n2", project_id: "p1", revision: "r1",
+      title: "季度报告 乙", summary: "", content: "TOP_SECRET_SALARY_999999 季度报告",
+      updated_at: "2026-12-01T00:00:00.000Z", open: null, content_policy: "context",
+      context_pending: false, content_truncated: false,
+    },
+  ]);
+  const page2 = index.search({ query: "季度报告", sources, limit: 1, cursor: page1.next_cursor, reader: "restricted" });
+  assert.deepEqual(page2.matches, [], "upgraded context doc must not leak on cursor continuation to caller without readable_kinds");
+  assert.ok(!JSON.stringify(page2).includes("TOP_SECRET_SALARY_999999"));
+});

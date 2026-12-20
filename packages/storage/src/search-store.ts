@@ -1,8 +1,9 @@
-import { existsSync, rmSync } from "node:fs";
+import { lstatSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { prepareFtsStatement } from "./fts-statement.js";
 import { sqliteErrorName } from "./sqlite-connection.js";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
+import { assertSafeSqlitePath, SQLITE_SIDECAR_SUFFIXES } from "./safe-sqlite.js";
 
 /**
  * The Home's rebuildable `search/search.db` and the text folding its full-text tables share (specs/archive/system-search §7). The
@@ -148,7 +149,12 @@ export function openSearchStoreDatabase(homeDirectory: string, what: string): Da
     return open();
   } catch (error) {
     if (!isRebuildableSearchDbError(error)) throw error;
-    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(path + suffix)) rmSync(path + suffix, { force: true });
+    assertSafeSqlitePath(homeDirectory, path);
+    for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+      const target = path + suffix;
+      const stat = lstatSync(target, { throwIfNoEntry: false });
+      if (stat && stat.isFile()) rmSync(target, { force: true });
+    }
     return open();
   }
 }

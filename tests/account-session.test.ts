@@ -660,3 +660,45 @@ test("P1-22 transient network error during refresh recovers cleanly to EXPIRED o
   assert.equal((await restarted.completeLogin(restarted.beginLogin(control()), fresh2, control())).state, "AUTHENTICATED");
   await restarted.close();
 });
+
+test("PR-10 / P0-18: late 401 after all refresh participants cancel/revoke aborts exchangeToken and never writes EXPIRED", async () => {
+  const h = harness();
+  await h.login();
+  h.advance(901_000);
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  let exchangeSignal: AbortSignal | null | undefined;
+  h.setHook(async call => {
+    if (call.path.endsWith("/token")) {
+      exchangeSignal = call.signal;
+      entered.resolve();
+      await release.promise;
+      return unauthorized();
+    }
+    return undefined;
+  });
+  const abort = new AbortController();
+  let authorized = true;
+  const caller: AccountCallControl = {
+    signal: abort.signal,
+    assertCurrent() { if (!authorized) throw new Error("REVOKED"); },
+  };
+  const pending = h.manager.readSession(caller);
+  const rejected = assert.rejects(pending, { code: "account.cancelled" });
+  await entered.promise;
+  const writesBeforeCancel = h.store.writes.length;
+  const stateBeforeCancel = stateOf(h.store.record);
+  const epochBeforeCancel = (h.store.record as { epoch: number }).epoch;
+  const ownerBeforeCancel = h.manager.localOwner();
+  authorized = false;
+  abort.abort();
+  await rejected;
+  assert.equal(exchangeSignal?.aborted, true, "in-flight exchangeToken signal must abort when participants drop to zero");
+  release.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(h.store.writes.length, writesBeforeCancel, "late 401 with zero active participants must perform zero storage writes");
+  assert.equal(stateOf(h.store.record), stateBeforeCancel);
+  assert.equal((h.store.record as { epoch: number }).epoch, epochBeforeCancel);
+  assert.deepEqual(h.manager.localOwner(), ownerBeforeCancel, "localOwner must remain intact");
+  await h.manager.close();
+});

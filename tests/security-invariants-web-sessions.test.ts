@@ -388,3 +388,20 @@ test("a revoked session closes the bound socket once; a socket that closed first
   later.abort();
   assert.equal(closedFirst.closes, 0, "the socket's own close removed the abort listener");
 });
+
+test("PR-08 / P2-11: native control-token WS authority binds to nativeCaller revocation signal", () => {
+  const control = "synthetic-native-ws-control-0123456789";
+  const sessions = new WebSessions("synthetic-native-ws-home");
+  const request = { method: "GET", url: "/pty", headers: { host: "127.0.0.1:4173", "x-molis-work-control-token": control } } as IncomingMessage;
+  sessions.bind(request, control);
+  const socket = fakeAuthoritySocket();
+  const authority = bindWebSocketAuthority(request, control, control, socket);
+  assert.ok(authority);
+  assert.ok(authority.signal, "native control-token WS must carry a revocation signal");
+  assert.equal(authority.valid(), true);
+  sessions.revokeScope(control);
+  assert.equal(authority.valid(), false);
+  assert.equal(authority.signal.aborted, true);
+  assert.equal(socket.closes, 1);
+  sessions.close();
+});

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
+import { statExistingSafeSqliteFile } from "./safe-sqlite.js";
 import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
 import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, idempotentSqliteSchema, onHeldHomeSqliteReleased, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
 
@@ -344,8 +345,7 @@ export function openHomeBlockDatabase(home: string, tables: HomeTables): Databas
 /** Opens an existing Home block read-only (`C-11` space checked) without creating the file; returns `undefined` if absent. */
 export function openExistingHomeBlockDatabase(home: string, tables: HomeTables, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
   const file = homeSqlitePath(home, tables.block);
-  const stat = statSync(file, { throwIfNoEntry: false });
-  if (!stat || stat.size === 0) return undefined;
+  if (!statExistingSafeSqliteFile(home, file)) return undefined;
   const allowUnbound = options?.allowUnbound === true;
   assertExistingHomeSpacePreflight(file, home, allowUnbound);
   const db = new DatabaseSync(file, { readOnly: true });

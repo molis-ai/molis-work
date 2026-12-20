@@ -4,6 +4,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { modelProviderCheckErrors, sameThinkingMode, TEXT_MODEL_API_FORMATS, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
@@ -60,6 +61,8 @@ export interface ModelProviderSave {
   input: ModelProviderInput;
   /** A form's version includes prices filled from Usage. Undo requires the provider to be absent (null). */
   expected_updated_at?: string | null;
+  /** The connection version observed before verification or submitted by the form, guarding `store.retarget` against concurrent edits (3C #3). */
+  expected_connection_updated_at?: string;
   /** A key typed on the page, trimmed; empty when none. */
   api_key: string;
   /** A saved connection chosen on the page; empty when none. */
@@ -208,6 +211,26 @@ export async function verifyModelConnection(selection: ResolvedModelSelection, o
   }
 }
 
+/** Captures the current provider and connection revisions before an async connectivity check so commit rejects concurrent edits (3C #3). */
+export function captureModelProviderRevisions(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave): {
+  expected_updated_at: string | null;
+  expected_connection_updated_at?: string;
+} {
+  const existing = catalog.models.get(save.provider_id);
+  const expected_updated_at = save.expected_updated_at !== undefined ? save.expected_updated_at : (existing?.updated_at ?? null);
+  let expected_connection_updated_at = save.expected_connection_updated_at;
+  if (expected_connection_updated_at === undefined && home && !save.api_key && (save.input.auth_mode ?? existing?.auth_mode) !== "none") {
+    const connection = withConnectorConnections(home, (store) => save.connection_id
+      ? store.get(save.connection_id)
+      : existing?.credential_ref ? store.list("model-api").find((row) => row.credential_ref === existing.credential_ref) : undefined, true);
+    if (connection) expected_connection_updated_at = connection.updated_at;
+  }
+  return {
+    expected_updated_at,
+    ...(expected_connection_updated_at !== undefined ? { expected_connection_updated_at } : {}),
+  };
+}
+
 /** Write the provider (and, for a typed key, the connection that holds it). The key is stored, not echoed. */
 export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave) {
   assertSaveable(catalog, save);
@@ -228,9 +251,12 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
       : store.list("model-api").find((row) => row.credential_ref === current);
     if (requestedConnection && (!connection?.credential_ref || store.state(connection) !== "connected")) throw modelProviderSetupErrors.connection_unavailable("Selected connection unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
     if (connection) {
+      if (save.expected_connection_updated_at !== undefined && connection.updated_at !== save.expected_connection_updated_at) {
+        throw connectorErrors["connector.connection.invalid"]("Connection changed before saving model provider", { key: "workbench.connectors.error.key-changed" });
+      }
       // The person changed the address on the settings page: the key follows the provider when nothing else relies on it.
       assertModelKeyMayFollow(catalog, store, connection, providerId, input.base_url);
-      if (store.targetOrigin(connection.connection_id)) store.retarget(connection.connection_id, "model-api", input.base_url);
+      if (store.targetOrigin(connection.connection_id)) store.retarget(connection.connection_id, "model-api", input.base_url, save.expected_connection_updated_at ?? connection.updated_at);
       else store.assertTarget(connection.connection_id, "model-api", input.base_url);
     }
     return connection?.credential_ref ?? undefined;

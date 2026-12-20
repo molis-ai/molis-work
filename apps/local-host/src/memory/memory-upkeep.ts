@@ -35,27 +35,39 @@ const conflictOf = (value: unknown): { a: string; b: string; why: string } | und
  * plugin's reader — never a plugin's store.
  */
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: MolisWorkLocalHost; caller: MemoryCaller; projects: readonly string[];
-  generate?: HostTextGeneration | undefined }): Promise<MemoryUpkeepReport> {
+  generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
+  const signal = input.signal ?? input.caller.signal;
+  const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
   const generate = "generate" in input ? input.generate : hostTextGeneration({ homeDirectory: input.homeDirectory });
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
-  return service.upkeep(input.caller, {
+  return service.upkeep(caller, {
     projects: input.projects,
     ...(generate ? { tidy: async (entries, project_id) => {
+      signal?.throwIfAborted();
+      await input.beforeDispatch?.();
+      signal?.throwIfAborted();
       const prompt = materialPrompt(input.homeDirectory, MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex")));
-      const onReceipt = observeHostTextUsage(input.homeDirectory, hostTextOrigin({ actor_id: input.caller.actor_id, project_id }), MEMORY_TIDY.prompt_id);
+      const onReceipt = observeHostTextUsage(input.homeDirectory, hostTextOrigin({ actor_id: caller.actor_id, project_id }), MEMORY_TIDY.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
-        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window", ...(onReceipt ? { onReceipt } : {}) }));
+        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window",
+        ...(signal ? { signal } : {}),
+        ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}),
+        ...(onReceipt ? { onReceipt } : {}),
+      }));
+      signal?.throwIfAborted();
+      await input.beforeDispatch?.();
+      signal?.throwIfAborted();
       result.validateResult();
       if (result.structured === undefined) {
-        recordKeptMemoryReply(input.homeDirectory, { actor_id: input.caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);
+        recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);
         return null;
       }
       const { duplicates, conflicts } = result.structured as { duplicates: unknown[]; conflicts: unknown[] };
       return { duplicates: duplicates.filter(isPair), conflicts: conflicts.flatMap(one => conflictOf(one) ?? []) };
     } } : {}),
-    objectState: ref => objectState(input.localHost, ref, contextFor),
+    objectState: ref => objectState(input.localHost, ref, contextFor, signal),
   });
 }
 
@@ -104,21 +116,26 @@ export async function objectTitles(localHost: MolisWorkLocalHost, reference: Loc
 
 /** Whether an object a memory rests on can still be read, asked of its own plugin's reader; unknown when that cannot be told. */
 async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; id: string; project_id: string | null },
-  contextFor: (reference: LocalHostProjectReference | undefined) => Promise<ActionCallContext>): Promise<"ok" | "missing" | "unknown"> {
+  contextFor: (reference: LocalHostProjectReference | undefined) => Promise<ActionCallContext>, signal?: AbortSignal): Promise<"ok" | "missing" | "unknown"> {
+  signal?.throwIfAborted();
   const reference = ref.project_id ? localHost.projects().find(row => row.project_id === ref.project_id && row.state !== "closing") : undefined;
   if (ref.project_id && !reference) return "unknown";
   const client = reference ? localHost.actionClient(reference) : localHost.homeActionClient();
   const context = await contextFor(reference);
+  signal?.throwIfAborted();
   const views: readonly ActionView[] = await Promise.resolve(client.discover(context)).catch(() => []);
+  signal?.throwIfAborted();
   const reader = findSubjectReader(views, ref.kind);
   if (reader.found !== "one" && reader.found !== "ambiguous") return "unknown";
   const candidates = reader.found === "one" ? [reader.view] : reader.views;
   let allMissing = true;
   for (const view of candidates) {
+    signal?.throwIfAborted();
     try {
       await client.invoke(context, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.id });
       return "ok";
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;
     }
   }

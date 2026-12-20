@@ -96,7 +96,8 @@ export class ProjectDeletionService {
     });
   }
 
-  async deleteProject(homeDirectory: string | undefined, input: DeleteProjectInput): Promise<ProjectDeletionResult> {
+  async deleteProject(homeDirectory: string | undefined, input: DeleteProjectInput, beforeEffect?: () => void): Promise<ProjectDeletionResult> {
+    beforeEffect?.();
     if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) {
       throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     }
@@ -104,13 +105,16 @@ export class ProjectDeletionService {
     requiredDeletionIdempotencyKey(input.idempotency_key);
     const deleteOutput = requiredOutputFiles(input.output_files) === "delete";
     return this.withCatalog({ homeDirectory }, async catalog => {
+      beforeEffect?.();
       const kind = readStorageSpace(catalog.homeDirectory)?.kind;
       if (kind === 'team') (await readCatalogAccess(catalog.homeDirectory)).require("deleteProject");
       if (kind === 'personal' || kind === 'team') throw catalogErrors.personal_deletion_unavailable("Cloud projects require recycling", { key: "workbench.project.error.cloud-recycle" });
+      beforeEffect?.();
       // An already deleted project is not in the list: its persisted receipt replays without asking the terminals or the runtime.
       const project = catalog.listPartitions().find(item => item.project_id === input.project_id.trim());
       if (!project) return catalog.deleteProject(input);
       const assertReady = () => {
+        beforeEffect?.();
         if (catalog.terminalPanels.listIds(project.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
           throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
         }

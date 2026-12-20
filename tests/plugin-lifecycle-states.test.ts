@@ -1196,3 +1196,49 @@ test("P1-14 captureStartControl caches an assertCurrent-only refusal without bef
   assert.equal(runtime.get(id).last_error_code, null);
   assert.equal(runtime.contribution(id), null);
 });
+
+test("P0-05: startOnce and recoverOnce stop activation without publishing running or crashed when revoked while executor.start resolves normally", async () => {
+  for (const mode of ["start", "recover"] as const) {
+    const repository = new MemoryPluginRuntimeRepository();
+    const writes: string[] = [];
+    const save = repository.save.bind(repository);
+    repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+    let stops = 0;
+    let armStop = mode === "start";
+    let activeContext: PluginStartContext | undefined;
+    let stopPromise: Promise<unknown> | undefined;
+    const base = probe("1.0.0");
+    const definition: PluginDefinition = { ...base, manifest: { ...base.manifest, permissions: [] } };
+    const executor: PluginExecutor = {
+      async start(def, context) {
+        activeContext = context;
+        const handle = await new NativePluginExecutor().start(def, context);
+        if (armStop && !stopPromise) {
+          // Concurrent user stop revokes authority synchronously while executor.start is about to resolve normally.
+          stopPromise = runtime.stop(id);
+        }
+        return handle;
+      },
+      async stop() { stops += 1; },
+    };
+    const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+    const id = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
+    if (mode === "recover") {
+      await runtime.start(id);
+      await runtime.reportCrash(id, "boom");
+      armStop = true;
+    }
+    stops = 0;
+    writes.length = 0;
+
+    await assert.rejects(
+      mode === "start" ? runtime.start(id) : runtime.recover(id),
+      { code: "plugin.state_invalid" },
+    );
+    await stopPromise;
+    assert.ok(activeContext);
+    assert.equal(stops, 1, `${mode}: started activation must be stopped on revocation`);
+    assert.equal(runtime.contribution(id), null, `${mode}: revoked activation must not publish`);
+    assert.deepEqual(writes.filter(state => state === "running" || state === "crashed"), [], `${mode}: revoked activation must write neither running nor crashed`);
+  }
+});

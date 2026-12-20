@@ -283,8 +283,17 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
   // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
   // person turning it off, refuses.
-  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = (THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")) && scopeKey !== HOME_SCOPE_KEY
-    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
+  const homeGrant = scopeKey !== HOME_SCOPE_KEY && (
+    THIS_COMPUTER_CAPABILITIES.has(capability)
+    || capability.startsWith("plugin:dir:")
+    || capability.startsWith(capabilities.service(""))
+  )
+    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability)
+    : {};
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } =
+    THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")
+      ? homeGrant
+      : { deny: homeGrant.deny };
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);

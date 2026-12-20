@@ -143,18 +143,33 @@ async function assertContainedDependencyLinks(
   rootDirectory: string,
   options: { ignoredTopLevelDirectories?: readonly string[]; onlyEntries?: readonly string[] } = {},
 ): Promise<void> {
+  const canonicalRoot = await fs.realpath(rootDirectory);
   const ignoredTopLevelDirectories = new Set(options.ignoredTopLevelDirectories ?? []);
+  const visited = new Set<string>([canonicalRoot]);
   const pending: string[] = [];
   const starts = options.onlyEntries
     ? options.onlyEntries.map((entry) => path.join(rootDirectory, entry))
     : [rootDirectory];
+  const visitLink = async (entryPath: string): Promise<void> => {
+    const resolvedTarget = await assertLinkStaysInsideRelease(canonicalRoot, entryPath);
+    if (!visited.has(resolvedTarget) && (await fs.stat(resolvedTarget)).isDirectory()) {
+      visited.add(resolvedTarget);
+      pending.push(resolvedTarget);
+    }
+  };
   for (const start of starts) {
     const state = await fs.lstat(start);
     if (state.isSymbolicLink()) {
-      await assertLinkStaysInsideRelease(rootDirectory, start);
+      await visitLink(start);
       continue;
     }
-    if (state.isDirectory()) pending.push(start);
+    if (state.isDirectory()) {
+      const canonicalDir = await fs.realpath(start);
+      if (!visited.has(canonicalDir) || start === rootDirectory) {
+        visited.add(canonicalDir);
+        pending.push(start);
+      }
+    }
   }
   while (pending.length > 0) {
     const directory = pending.pop()!;
@@ -162,22 +177,35 @@ async function assertContainedDependencyLinks(
       const entryPath = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         if (directory === rootDirectory && ignoredTopLevelDirectories.has(entry.name)) continue;
-        pending.push(entryPath);
+        const canonicalDir = await fs.realpath(entryPath);
+        if (!visited.has(canonicalDir)) {
+          visited.add(canonicalDir);
+          pending.push(entryPath);
+        }
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      await assertLinkStaysInsideRelease(rootDirectory, entryPath);
+      await visitLink(entryPath);
     }
   }
 }
 
-async function assertLinkStaysInsideRelease(rootDirectory: string, entryPath: string): Promise<void> {
+async function assertLinkStaysInsideRelease(canonicalRoot: string, entryPath: string): Promise<string> {
   const target = await fs.readlink(entryPath);
-  const resolved = path.resolve(path.dirname(entryPath), target);
-  const relative = path.relative(rootDirectory, resolved);
-  if (path.isAbsolute(target) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+  if (path.isAbsolute(target)) {
     throw installerErrors["installer.source.invalid"]("Dependency symlink escapes the release directory", { key: "workbench.installer.error.external-link", args: { path: entryPath } });
   }
+  let resolvedTarget: string;
+  try {
+    resolvedTarget = await fs.realpath(entryPath);
+  } catch {
+    throw installerErrors["installer.source.invalid"]("Dependency symlink cannot be resolved inside the release directory", { key: "workbench.installer.error.external-link", args: { path: entryPath } });
+  }
+  const relative = path.relative(canonicalRoot, resolvedTarget);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw installerErrors["installer.source.invalid"]("Dependency symlink escapes the release directory", { key: "workbench.installer.error.external-link", args: { path: entryPath } });
+  }
+  return resolvedTarget;
 }
 
 export async function inspectRelease(

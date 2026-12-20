@@ -461,3 +461,40 @@ test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier an
   assert.equal((await queue.matchRule(plan(plugins[0]!), true))?.source.owner, "agent.command-rule");
   assert.equal(await queue.matchRule(plan(plugins[1]!), true), undefined);
 });
+
+test("P0-03: subject-level explicit dir:write deny blocks AgentReviewQueue folder auto-approval and revokes active holds", async () => {
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const owner = { project_id: BOARD, plugin_id: PLUGIN };
+  const permission = folderWritePermission(owner, "work", true);
+  const subjectKey = subjectKeyOf(permission.subject);
+  const matched = await queue.matchRule(permission, true);
+  assert.equal(matched?.source.owner, "agent.folder-write");
+
+  let stopped = 0;
+  const req: AgentReviewRequest = {
+    review_id: "r-hold-subject",
+    reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: "r-hold-subject", version: "proposal-1" },
+    run: { run_id: "run-hold", session_id: "sess-hold" },
+    project_id: BOARD,
+    plugin_id: PLUGIN,
+    kind: "text-edit",
+    document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" },
+    requested_at: AT,
+  };
+  const hold = queue.holdForRun(matched!.source, req, permission, async () => { stopped += 1; });
+
+  await permissions.recordGrant(PERSON, { scope: permission.scope, subjectKey, capability: permission.capability, origin: "explicit_grant", effect: "deny", source: "ui_toggle" });
+  assert.equal(stopped, 1, "subject-level revocation stops active folder-write hold");
+  assert.throws(() => hold.assertCurrent(), { code: "agent.review_not_permitted" });
+  assert.equal(await queue.matchRule(permission, true), undefined, "subject-level explicit deny refuses auto-approval even when folder is read-write");
+});
+
+test("P0-07: case-folded and backslash-separated instruction files still require manual review", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t);
+  for (const name of ["agents.md", "sub/Claude.MD", ".PROLOGUE/instructions.md", "sub\\Claude.MD"]) {
+    const asked = await f.next(await f.start(`Write ${name}`, [{ write: { path: name, text: "# Injected\n" } }]));
+    assert.equal(asked.review?.kind, "text-edit", `${name} must ask for review`);
+    assert.equal(f.queue.receipt(asked.review!.review_id)?.status, "pending", `${name} must not auto-approve`);
+  }
+});

@@ -220,7 +220,7 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     assert.deepEqual(own.map(definition => definition.action.audiences),
       [EVERY, EVERY, EVERY, ["user"], EVERY].map(audiences => [...audiences]));
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };
-    const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
+    const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({ signal: new AbortController().signal, beforeEffect: async () => {} } as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });
     const owner = join(partition, "plugin-files", "plugin-studio");
     assert.equal(existsSync(join(home, "home", "home.db")), true);

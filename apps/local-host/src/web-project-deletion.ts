@@ -3,6 +3,8 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { webEffectControl } from "./authorization-settings-control.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deletion-words.js";
@@ -43,8 +45,16 @@ export function projectDeletionLabels(home: string, projectId?: string) {
  * by sending the same deletion again).
  */
 export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebCatalogRunner) {
-  return async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, deletionPorts: ProjectDeletionPorts): Promise<boolean> {
-    if(await handleProjectRecycleHttp(request,response,url,homeDirectory??resolveConfiguredHome(),withMolisWorkProjectCatalog,deletionPorts))return true;
+  return async function handle(
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL,
+    homeDirectory: string | undefined,
+    deletionPorts: ProjectDeletionPorts,
+    assertAccountCurrent?: () => void,
+    host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  ): Promise<boolean> {
+    if(await handleProjectRecycleHttp(request,response,url,homeDirectory??resolveConfiguredHome(),withMolisWorkProjectCatalog,deletionPorts,assertAccountCurrent,host))return true;
     const scopeMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/delete-scope$/);
     if (request.method === "GET" && scopeMatch) {
       // Every owner of project data in this Home that names itself, in the person's language.
@@ -61,28 +71,33 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
     }
     const projectDeleteMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/delete$/);
     if (request.method === "POST" && projectDeleteMatch) {
-      const body = await readBody(request);
-      const deletionKey = typeof body.idempotency_key === "string" ? body.idempotency_key.trim() : "";
-      if (body.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
-        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" }));
-        return true;
-      }
-      // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
-      if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
-        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" }));
-        return true;
-      }
+      const control = webEffectControl(request, response, host, assertAccountCurrent);
       try {
+        control.assertCurrent();
+        const body = await readBody(request);
+        control.assertCurrent();
+        const deletionKey = typeof body.idempotency_key === "string" ? body.idempotency_key.trim() : "";
+        if (body.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
+          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" }));
+          return true;
+        }
+        // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
+        if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
+          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" }));
+          return true;
+        }
         const result = await new ProjectDeletionService(withMolisWorkProjectCatalog, deletionPorts).deleteProject(homeDirectory, {
           project_id: decodeLocalWebPathPart(projectDeleteMatch[1]),
           actor_id: LOCAL_PERSON_ACTOR_ID,
           delete_confirmed: true,
           idempotency_key: deletionKey,
           output_files: body.output_files === "delete" ? "delete" : "keep",
-        });
+        }, control.assertCurrent);
         sendJson(response, 200, result);
       } catch (error) {
         sendLocalWebRefusal(response, error);
+      } finally {
+        control.dispose();
       }
       return true;
     }

@@ -307,7 +307,7 @@ test("decision 91 an over-long comment context is kept whole and is offered to t
   const threads = new AssistantThreads(store, service, { actorId: "web-user", host: async () => { throw new Error("no runtime in this test"); }, project: async () => project,
     client: () => ({ discover: async () => [view("context"), view("reply")], invoke: async () => structuredClone(context) }) as never, caller: async () => ({}) as never, alive: () => false });
   const guard = Object.assign(async () => {}, { assertCurrent: () => {} });
-  const caller = { actor_id: "web-user", audience: "user", project_id: "project", beforeEffect: async () => {}, retainAuthority: () => guard } as never;
+  const caller = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", beforeEffect: async () => {}, retainAuthority: () => guard } as never;
   await assert.rejects(threads.start({ target: { provider_id: provider.provider_id, subject_kind: "pages_document", subject_id: "d1", thread_id: "t1" }, message_id: "m1" }, caller),
     (error: unknown) => error instanceof ActionError && error.code === "actions.execution_failed" && error.cause instanceof Error && /no runtime in this test/.test(error.cause.message),
     "the Send goes on to the round: no length refusal on the way");

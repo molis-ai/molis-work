@@ -50,9 +50,11 @@ final class Presence {
     }
 
     func presence() -> [String: Any] {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else {
+            return ["locked": true, "screensaver": screensaver, "displays_asleep": displaysAsleep, "on_console": false, "idle_seconds": 0]
+        }
         let locked = (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false
-        let onConsole = (session[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue ?? true
+        let onConsole = (session[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue ?? false
         let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
         return ["locked": locked, "screensaver": screensaver, "displays_asleep": displaysAsleep, "on_console": onConsole,
                 "idle_seconds": idle.isFinite ? (idle * 10).rounded() / 10 : 0]

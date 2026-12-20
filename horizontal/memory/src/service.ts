@@ -1141,6 +1141,7 @@ export class MemoryService {
     objectState?: (ref: { kind: string; id: string; project_id: string | null }) => Promise<"ok" | "missing" | "unknown">;
   }): Promise<MemoryUpkeepReport> {
     caller = this.operations.caller(caller);
+    caller.signal?.throwIfAborted();
     const now = this.now(), at = now.toISOString(), day = 86_400_000;
     const report: MemoryUpkeepReport = { at, expired: 0, unused: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false };
     // The person's, each project's, and each project's Characters' (kept per project).
@@ -1150,11 +1151,13 @@ export class MemoryService {
           .map(owner => ({ scope: "character" as const, owner, project: id }))])];
     this.maintenance.pruneOrphans(caller, scopes);
     for (const where of scopes) {
+      caller.signal?.throwIfAborted();
       if (!this.scopeCommands.prefsAt(caller.actor_id, where).enabled) continue;
       const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
       await this.maintenance.recover(holder, where.scope, where.owner, report);
     }
     for (const where of scopes) {
+      caller.signal?.throwIfAborted();
       const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
       await this.candidateFacts.expire(holder, where.scope, where.owner);
       if (!this.scopeCommands.prefsAt(caller.actor_id, where).enabled) continue;
@@ -1169,7 +1172,8 @@ export class MemoryService {
         // by itself. One the person (or the Assistant for them) switched off stays off whatever happens to its basis.
         const object = one.meta.evidence.find(item => item.kind === "object" && item.ref)?.ref;
         if (object && typeof object !== "string" && options.objectState) {
-          const state = await options.objectState({ kind: object.kind, id: object.id, project_id: object.project_id ?? where.project }).catch(() => "unknown" as const);
+          const state = await options.objectState({ kind: object.kind, id: object.id, project_id: object.project_id ?? where.project })
+            .catch(error => { if (caller.signal?.aborted) throw error; return "unknown" as const; });
           if (state === "missing" && one.meta.state === "active") {
             if (await this.maintenance.state(holder, one, "basis_gone", "disable", `依据已不存在或读不到了（${object.kind} ${object.id}）`, "auto_disabled", { action: "enable" })) report.basis_gone += 1;
           }
@@ -1209,11 +1213,14 @@ export class MemoryService {
       if (options.tidy && active().length >= 2 && (this.ports.ledger.marker(caller.actor_id, tidyKey)?.body as { fingerprint?: string } | undefined)?.fingerprint !== fingerprint) {
         const current = active();
         const byId = new Map(current.map(one => [one.entry.memory_id, one]));
-        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), where.project).catch(() => null);
+        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), where.project)
+          .catch(error => { if (caller.signal?.aborted) throw error; return null; });
+        caller.signal?.throwIfAborted();
         if (found) {
           report.tidied = true;
-          for (const [x, y] of found.duplicates) { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, "意思相同"); }
-          for (const conflict of found.conflicts) { const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || "两条说法相反"); }
+          for (const [x, y] of found.duplicates) { caller.signal?.throwIfAborted(); const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, "意思相同"); }
+          for (const conflict of found.conflicts) { caller.signal?.throwIfAborted(); const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || "两条说法相反"); }
+          caller.signal?.throwIfAborted();
           this.ports.ledger.setMarker(caller.actor_id, tidyKey, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
         }
       }
@@ -1224,6 +1231,7 @@ export class MemoryService {
           && await this.maintenance.state(holder, one, "unused", "disable", `${UNUSED_AFTER_DAYS} 天没有用到`, "auto_disabled", { action: "enable" }, used)) report.unused += 1;
       }
     }
+    caller.signal?.throwIfAborted();
     this.ports.ledger.setMarker(caller.actor_id, "upkeep", report, at);
     return report;
   }

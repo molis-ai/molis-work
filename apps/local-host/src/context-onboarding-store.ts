@@ -10,7 +10,7 @@ export type ContextDocumentPart = OnboardingDocumentsResult["parts"][number];
 
 /** `sessions`: the external AI sessions filed to the round's project, read as that project's AI (batch 35 item 1, SRB-09). */
 export type ContextSourceKind = "files" | "directory" | "downloads" | "documents" | "desktop" | "custom" | "browser" | "mail" | "chat" | "sessions";
-export type SecretSendDecision = "strip" | "raw" | "exclude";
+export type SecretSendDecision = "strip" | "exclude";
 export type ContextModelFailureKind = "connection" | "auth" | "rate_limit" | "timeout" | "context_limit" | "invalid_output" | "unknown";
 
 export interface HeldSecretMaterial {
@@ -57,7 +57,7 @@ export interface ContextReference {
   /** The external session this material was read from: adoption keeps one material per session in the project, so a re-import is not a new one. */
   session_key?: string;
   /** How a secret-like file was explicitly approved by the person (C2, S-onboarding-secret-hold). */
-  secret_mode?: "strip" | "raw";
+  secret_mode?: "strip";
 }
 export interface ContextSource {
   kind: ContextSourceKind; selected: boolean; path?: string; files?: ImportFile[];
@@ -77,7 +77,7 @@ export interface ContextSource {
   references?: ContextReference[]; skipped?: number; issues?: ContextReadIssue[]; failure?: ContextFailure; error?: string;
   /** A permission change stopped history reads. Keep the partial references for inspection and relist on retry. */
   sessions_interrupted?: true;
-  /** Secret-like files held before model synthesis until the person chooses strip, raw, or exclude (C2). */
+  /** Secret-like files held before model synthesis until the person chooses strip or exclude (C2). */
   held_secrets?: HeldSecretMaterial[];
   /** Already-read references retained for unchanged files when scope expands (ONB-40, C7). */
   reused_references?: ContextReference[];
@@ -106,7 +106,7 @@ export interface ContextJourney {
   epoch?: number;
   /** Classified model/service failure kind for recovery guidance independent of the displayed words (ONB-41, C9). */
   failure_kind?: ContextModelFailureKind | null;
-  /** Per-file decisions (`strip` | `raw` | `exclude`) keyed by `(kind, path, sha256)` digest (C2). */
+  /** Per-file decisions (`strip` | `exclude`) keyed by `(kind, path, sha256)` digest (C2). */
   secret_decisions?: Record<string, SecretSendDecision>;
   /** Paths included in the most recent read pass, used to compute incremental scope deltas (ONB-40, C7). */
   last_read_paths?: string[];

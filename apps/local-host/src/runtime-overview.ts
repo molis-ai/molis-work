@@ -170,7 +170,14 @@ export function runtimeRunDecisionRequest(body: Record<string, unknown>): Runtim
  * Hand one decision to the owner of that run: its decision action, found by type under the same provider in the same place. An owner
  * no longer there (the project closed, the plugin turned off) has nothing to decide: the row is `gone` and the panel drops it.
  */
-export async function decideRuntimeRun(ports: Pick<RuntimeOverviewPorts, "within">, request: RuntimeRunDecisionRequest): Promise<RunDecided> {
+export async function decideRuntimeRun(
+  ports: Pick<RuntimeOverviewPorts, "within"> & Partial<Pick<RuntimeOverviewPorts, "readableProjects">>,
+  request: RuntimeRunDecisionRequest,
+): Promise<RunDecided> {
+  if (request.scope_project_id !== null && ports.readableProjects) {
+    const allowed = await ports.readableProjects([request.scope_project_id]);
+    if (!allowed.includes(request.scope_project_id)) return { state: "gone" };
+  }
   const decided = await ports.within(request.scope_project_id, async client => {
     // In a project the owner is named by its plugin (the overview's rows carry no provider); in the Home, by its provider.
     const view = (await client.discover()).find(entry => isDecision(entry) && entry.availability.available

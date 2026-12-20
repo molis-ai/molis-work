@@ -1049,3 +1049,79 @@ test("session pages keep a stable sorting key across ties, filters and changes b
     } finally { await svc.close(); }
   });
 });
+
+test("PR-10 / P0-20: scopeSet, projectAiReadSet, and attributionSet stop writing after abort/revoke during projects.read, and rethrowAdapterError skips write on abort", async () => {
+  const { rethrowAdapterError } = await import("../horizontal/sessions/dist/runtime-view.js");
+  await withTempDir("molis-sessions-pr10-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user"), wsDir = path.join(root, "ws");
+    await mkdir(homeDir, { recursive: true }); await mkdir(userHome, { recursive: true }); await mkdir(wsDir, { recursive: true });
+    await writeClaudeSession(userHome, "p1", "pr10-sess", wsDir, "Session PR10", "2026-11-10T10:00:00.000Z");
+    const state: { snapshot: SessionProjectSnapshot; searchEvents: number } = {
+      searchEvents: 0,
+      snapshot: {
+        projects: [{ project_id: "p1", display_name: "Project 1" }],
+        directories: [{ workspace_id: "w1", canonical_path: wsDir, realpath_verified: true, display_name: "ws", project_ids: ["p1"], person_project_ids: ["p1"], created_at: "2026-11-10T10:00:00.000Z", updated_at: "2026-11-10T10:00:00.000Z" }],
+        bindings: [],
+      },
+    };
+    const base = buildTestPorts(homeDir, userHome, state);
+    let delayRead: (() => Promise<void>) | undefined;
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      projects: { read: async op => { if (delayRead) { const wait = delayRead; delayRead = undefined; await wait(); } return base.projects.read(op); } },
+    });
+    try {
+      const pauseFor = async (run: (caller: ActionCallContext) => Promise<unknown>, projectId: string | null = null) => {
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        delayRead = async () => { entered.resolve(); await release.promise; };
+        const abort = new AbortController();
+        let allowed = true;
+        const caller: ActionCallContext = {
+          ...PERSON_CALLER, project_id: projectId, signal: abort.signal,
+          assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked"); },
+        };
+        const pending = run(caller);
+        await entered.promise;
+        allowed = false;
+        abort.abort();
+        release.resolve();
+        await assert.rejects(pending, (error: unknown) =>
+          (error instanceof Error && error.name === "AbortError") || (error instanceof ActionError && error.code === "actions.forbidden"));
+      };
+
+      // 1. scopeSet aborted during projects.read leaves zero allowed scopes.
+      await pauseFor(caller => svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, caller));
+      const scopeAfter = await svc.scopeRead({}, PERSON_CALLER);
+      assert.equal(scopeAfter.sources.every(s => !s.allowed), true, "aborted scopeSet must write zero allowed scopes");
+
+      // Seed valid scope & session for projectAiReadSet & attributionSet checks.
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const sessionKey = (await svc.list({ view: "all" }, PERSON_CALLER)).sessions[0]!.session_key;
+
+      // 2. projectAiReadSet aborted during projects.read leaves allowed unchanged (false).
+      await pauseFor(caller => svc.projectAiReadSet({ allowed: true }, caller), "p1");
+      const aiReadAfter = (await svc.scopeRead({}, personInProject("p1"))).project_ai_reads.find(row => row.project_id === "p1");
+      assert.equal(aiReadAfter?.allowed ?? false, false, "aborted projectAiReadSet must not grant AI read");
+
+      // 3. attributionSet aborted during projects.read leaves attribution_revision unchanged (0).
+      await pauseFor(caller => svc.attributionSet({ session_key: sessionKey, decision: { kind: "project", project_id: "p1" } }, caller));
+      const rowAfter = (await svc.list({ view: "all" }, PERSON_CALLER)).sessions.find(r => r.session_key === sessionKey)!;
+      assert.equal(rowAfter.attribution_revision, 0, "aborted attributionSet must write zero attribution changes");
+
+      // 4. rethrowAdapterError with aborted signal skips store.upsertSource.
+      let upserts = 0;
+      const aborted = new AbortController();
+      aborted.abort();
+      const authErr = new ActionError("sessions.login_expired", "expired");
+      assert.throws(
+        () => rethrowAdapterError(authErr, "claude-code", "loc", { getSource: () => null, upsertSource: () => { upserts += 1; } } as never, base, aborted.signal),
+        (error: unknown) => error === authErr,
+      );
+      assert.equal(upserts, 0, "aborted rethrowAdapterError must not upsert source");
+    } finally {
+      svc.close();
+    }
+  });
+});

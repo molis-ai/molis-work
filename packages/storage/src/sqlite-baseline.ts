@@ -1,11 +1,13 @@
 import { sqliteCreations } from "./sqlite-statement-shape.js";
-import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
+import { canonicalHomePath } from "./path-containment.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
+import { assertNotSymbolicLink, SQLITE_SIDECAR_SUFFIXES, statExistingSafeSqliteFile } from "./safe-sqlite.js";
 import { resetSecretStoreCache } from "./adapters/file-secret-store.js";
 import { ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace } from "./space.js";
 import { rollbackPreservingError } from "./transaction-errors.js";
@@ -128,14 +130,22 @@ const SQLITE_HEADER_MAGIC = Buffer.from("SQLite format 3\0", "ascii");
 
 /** A cleanly closed WAL store would gain `-wal`/`-shm` sidecars if opened normally and refused; pre-check it with `immutable=1`. */
 function isClosedWalStore(path: string): boolean {
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) assertNotSymbolicLink(path + suffix);
   if (["-wal", "-shm", "-journal"].some(suffix => existsSync(path + suffix))) return false;
   let fd: number | undefined;
   try {
-    fd = openSync(path, "r");
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    if (!fstatSync(fd).isFile()) {
+      throw new ActionError("actions.forbidden", "Storage target is not a regular file", { kind: "forbidden", text_key: "common.error.forbidden" });
+    }
     const header = Buffer.alloc(20);
     const bytes = readSync(fd, header, 0, 20, 0);
     return bytes === 20 && header.subarray(0, 16).equals(SQLITE_HEADER_MAGIC) && (header[18] === 2 || header[19] === 2);
-  } catch {
+  } catch (error) {
+    if (error instanceof ActionError) throw error;
+    if ((error as NodeJS.ErrnoException | null)?.code === "ELOOP") {
+      throw new ActionError("actions.forbidden", "Storage file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
+    }
     return false;
   } finally {
     if (fd !== undefined) closeSync(fd);
@@ -158,8 +168,7 @@ export function assertExistingHomeSpacePreflight(path: string, home?: string, al
 /** Opens an existing Home SQLite store read-only (`C-11` checked); returns `undefined` if missing or empty without creating files. */
 export function openExistingBaselineHomeSqlite(home: string, storeName: string, _baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
   const path = homeSqlitePath(home, storeName);
-  const stat = statSync(path, { throwIfNoEntry: false });
-  if (!stat || stat.size === 0) return undefined;
+  if (!statExistingSafeSqliteFile(home, path)) return undefined;
   const allowUnbound = options?.allowUnbound === true;
   assertExistingHomeSpacePreflight(path, home, allowUnbound);
   const db = new DatabaseSync(path, { readOnly: true });
@@ -257,12 +266,7 @@ const held = new Map<string, HeldSlots>();
 let nextSlotGeneration = 0;
 
 function canonicalPath(target: string): string {
-  const resolved = resolve(target);
-  try { return realpathSync.native(resolved); }
-  catch {
-    const parent = dirname(resolved);
-    return parent === resolved ? resolved : join(canonicalPath(parent), basename(resolved));
-  }
+  return canonicalHomePath(target);
 }
 
 const versions = (db: DatabaseSync) => ({

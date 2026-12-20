@@ -6,6 +6,7 @@
  * its contract and a few pure spelling helpers.
  */
 import type { TextRef } from "./ui-text.js";
+import { LOCAL_PERSON_ACTOR_ID } from "./local-person.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { ActionCallContext, ExactActionReference } from "./actions.js";
@@ -441,6 +442,38 @@ export type CallPrincipal =
  */
 export function isDirectHuman(caller: PermissionCaller): boolean {
   return caller.principal.kind === "human" && caller.delegated_by === undefined && caller.scene_binding === undefined;
+}
+
+export type DirectPersonCaller = Pick<
+  ActionCallContext,
+  "audience" | "principal" | "delegated_by" | "scene_binding" | "host_plugin" | "calling_plugin_uuid" | "calling_install_id" | "plugin_install_id" | "delegated_action"
+>;
+
+export type LocalPersonCaller = DirectPersonCaller & Pick<ActionCallContext, "actor_id">;
+
+/**
+ * Direct human caller whose call no plugin handed in and no scene runs, without constraining `actor_id` to `LOCAL_PERSON_ACTOR_ID`.
+ */
+export function isDirectPerson(caller: DirectPersonCaller): boolean {
+  return (
+    caller.audience === "user"
+    && caller.principal?.kind === "human"
+    && caller.delegated_by === undefined
+    && caller.scene_binding === undefined
+    && caller.host_plugin === undefined
+    && caller.calling_plugin_uuid === undefined
+    && caller.calling_install_id === undefined
+    && caller.plugin_install_id === undefined
+    && caller.delegated_action === undefined
+  );
+}
+
+/**
+ * Single authoritative predicate for "the local person acting directly" — never delegated, never a scene binding,
+ * never a plugin/runtime/non-user context. Replaces hand-rolled `isPerson` / `assertPerson` guards.
+ */
+export function isDirectLocalPerson(caller: LocalPersonCaller): boolean {
+  return caller.actor_id === LOCAL_PERSON_ACTOR_ID && isDirectPerson(caller);
 }
 
 type PrincipalOf<K extends CallPrincipal["kind"]> = Extract<CallPrincipal, { readonly kind: K }>;

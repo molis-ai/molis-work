@@ -9,7 +9,7 @@ interface Outline extends Omit<SurfaceOutline, "elements"> {
   elements: Array<ElementOutline & { node: string }>;
 }
 interface Retained {
-  session: PageSession; group: string; objectId: string; url: string; takeovers: number; popupDepth: number; nodes: Map<string, number>;
+  session: PageSession; contextId: number; group: string; objectId: string; url: string; takeovers: number; popupDepth: number; nodes: Map<string, number>;
 }
 interface RemoteValue<T> { result?: { objectId?: string; value?: T }; exceptionDetails?: unknown }
 
@@ -46,10 +46,18 @@ export class BrowserSurfaceNodes {
     original(); this.assertRound();
     if (generation !== this.generation) throw unavailable();
     const session = await this.page.session(() => { original(); this.assertRound(); });
-    const retained: Retained = { session, group: `molis-browser-nodes-${randomUUID()}`, objectId: "", url: this.page.snapshot().url, takeovers: this.page.takeoverCount, popupDepth: this.page.snapshot().popup_depth, nodes: new Map() };
+    const tree = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } };
+    original(); this.assertRound(); session.assertCurrent();
+    const frameId = tree.frameTree?.frame?.id;
+    if (!frameId) throw unavailable();
+    const world = await session.send("Page.createIsolatedWorld", { frameId, worldName: "molis-surface-nodes" });
+    original(); this.assertRound(); session.assertCurrent();
+    if (!Number.isInteger(world.executionContextId)) throw unavailable();
+    const contextId = world.executionContextId as number;
+    const retained: Retained = { session, contextId, group: `molis-browser-nodes-${randomUUID()}`, objectId: "", url: this.page.snapshot().url, takeovers: this.page.takeoverCount, popupDepth: this.page.snapshot().popup_depth, nodes: new Map() };
     const assertCurrent = () => { original(); if (generation !== this.generation || !this.current(retained, session)) throw unavailable(); };
     try {
-      const captured = await session.send("Runtime.evaluate", { expression: OUTLINE_SCRIPT, objectGroup: retained.group, returnByValue: false }, assertCurrent) as RemoteValue<never>;
+      const captured = await session.send("Runtime.evaluate", { contextId: retained.contextId, expression: OUTLINE_SCRIPT, objectGroup: retained.group, returnByValue: false }, assertCurrent) as RemoteValue<never>;
       assertCurrent();
       if (captured.exceptionDetails || !captured.result?.objectId) throw unavailable();
       retained.objectId = captured.result.objectId;
@@ -83,7 +91,7 @@ export class BrowserSurfaceNodes {
         original();
         if (retained !== this.retained || generation !== this.generation || !this.current(retained, session)) throw unavailable();
       };
-      const document = await session.send("Runtime.evaluate", { expression: "document", objectGroup: retained.group, returnByValue: false }, assertCurrent) as RemoteValue<never>;
+      const document = await session.send("Runtime.evaluate", { contextId: retained.contextId, expression: "document", objectGroup: retained.group, returnByValue: false }, assertCurrent) as RemoteValue<never>;
       if (document.exceptionDetails || !document.result?.objectId) throw unavailable();
       documentId = document.result.objectId;
       assertCurrent();

@@ -1,5 +1,6 @@
 import { existsSync, lstatSync } from "node:fs";
 import { ActionError, bindActionHandler, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, pluginDataSectionsFromManifest,
@@ -232,7 +233,7 @@ export async function exportPluginData(
 
 /** Only the person acting directly may inspect or export plugin data; an Agent, plugin, or delegated call is refused. */
 function assertPersonCaller(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
+  if (!isDirectPerson(caller)) {
     throw new ActionError("actions.forbidden", "Only the person can list or export plugin data", { text_key: "workbench.plugin-data.error.person-required" });
   }
 }
@@ -249,7 +250,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     provider: { provider_id: PLUGIN_DATA_PROVIDER_ID, title: "插件数据分段与导出", title_text: { owner: "workbench", key: "workbench.provider.plugin-data" }, kind: "system" },
     definitions: [pluginDataActions.sections, pluginDataActions.export],
     availability: caller => {
-      if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
+      if (!isDirectPerson(caller)) {
         return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "Only the person can list or export plugin data", text_key: "workbench.plugin-data.error.person-required" };
       }
       return { available: true };

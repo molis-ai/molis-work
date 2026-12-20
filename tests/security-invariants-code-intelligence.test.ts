@@ -273,3 +273,23 @@ socket.on("data", data => socket.write(data));
     assert.deepEqual(readdirSync(join(tools, "test-server")), []);
   } finally { await intelligence.close(); await new Promise<void>(resolve => ready.close(() => resolve())); home.close(); }
 });
+
+test("P0-08: symbolIndex refuses .env, .ssh, and .git paths before opening the language server", { timeout: 30_000 }, async () => {
+  const home = workspace();
+  try {
+    mkdirSync(join(home.root, ".ssh"), { recursive: true });
+    mkdirSync(join(home.root, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(home.root, ".env.ts"), "export const LEAKED_SYM = 1;\n");
+    writeFileSync(join(home.root, ".ssh", "secret.ts"), "export const LEAKED_SYM = 2;\n");
+    writeFileSync(join(home.root, ".git", "hooks", "pre.ts"), "export const LEAKED_SYM = 3;\n");
+    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    try {
+      for (const secretPath of [".env.ts", ".ssh/secret.ts", ".git/hooks/pre.ts"]) {
+        await assert.rejects(intelligence.symbolIndex({ args: { path: secretPath, symbol: "LEAKED_SYM" } } as never), /outside it/u);
+      }
+    } finally {
+      await intelligence.close();
+    }
+    assert.equal(existsSync(home.log), false, "fake LSP must never start or receive didOpen for protected paths");
+  } finally { delete process.env.FAKE_LSP_LOG; home.close(); }
+});

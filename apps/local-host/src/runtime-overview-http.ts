@@ -11,7 +11,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { homeScheduledRuns, hostOverviewSource, overviewPerson } from "./home-overview.js";
 import { decideRuntimeRun, hasNetwork, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, type RunsClient, type RuntimeOverviewPorts } from "./runtime-overview.js";
 import { expiredSeen, markExpiredSeen } from "./runs-expired-seen.js";
-import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 /**
@@ -25,7 +25,7 @@ function personRuns(host: MolisWorkLocalHost, reference: LocalHostProjectReferen
   return { discover: async () => client.discover(await context()), invoke: async (action, input) => client.invoke(await context(), action, input) };
 }
 
-export function runtimeOverviewPorts(host: MolisWorkLocalHost, homeDirectory: string): RuntimeOverviewPorts {
+export function runtimeOverviewPorts(host: MolisWorkLocalHost, homeDirectory: string, assertCurrent?: () => void): RuntimeOverviewPorts {
   return {
     readableProjects: ids => host.overviewReadable(overviewPerson, ids),
     projectRuns: async window => {
@@ -33,11 +33,19 @@ export function runtimeOverviewPorts(host: MolisWorkLocalHost, homeDirectory: st
       return source ? homeScheduledRuns(source, await host.partitions(), window) : null;
     },
     within: async (projectId, work) => {
-      if (projectId === null) return work(personRuns(host, undefined));
+      assertCurrent?.();
+      if (projectId === null) return work(personRuns(host, undefined, assertCurrent));
+      const allowed = await host.overviewReadable(overviewPerson, [projectId]);
+      if (!allowed.includes(projectId)) return undefined;
+      assertCurrent?.();
       // The panel lists a sleeping project's runs from the overview, so the person's 「现在做」 or 「跳过」 opens it to hand the run to its owner.
       const reference = host.projects().find(row => row.project_id === projectId && row.state !== "closing")
         ?? (await host.closedProjects()).find(row => row.project_id === projectId);
-      return reference ? host.withProject(reference, () => work(personRuns(host, reference))) : undefined;
+      assertCurrent?.();
+      return reference ? host.withProject(reference, () => {
+        assertCurrent?.();
+        return work(personRuns(host, reference, assertCurrent));
+      }) : undefined;
     },
     now: () => new Date(), online: hasNetwork,
     model: () => hostHasTextModel({ homeDirectory }),
@@ -64,12 +72,17 @@ const toldKey = (homeDirectory: string, through: string) => `${homeDirectory}\u0
 export async function handleRuntimeOverviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, homeDirectory: string | undefined, accountCurrent?: () => void): Promise<boolean> {
   if (!homeDirectory) return false;
   if (request.method === "POST" && url.pathname === "/api/runtime/overview/read") {
-    const { assertCurrent } = authorizationSettingsControl(request, response, host, accountCurrent);
-    assertCurrent();
-    const input = await readLocalWebBody(request);
-    const rows = await personRuns(host, undefined, assertCurrent).invoke({ ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, input);
-    assertCurrent();
-    sendLocalWebJson(response, 200, rows);
+    const control = authorizationSettingsControl(request, response, host, accountCurrent);
+    try {
+      control.assertCurrent();
+      const input = await readLocalWebBody(request);
+      control.assertCurrent();
+      const rows = await personRuns(host, undefined, control.assertCurrent).invoke({ ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, input);
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, rows);
+    } finally {
+      control.dispose();
+    }
     return true;
   }
   if (request.method === "GET" && url.pathname === "/api/runtime/overview") {
@@ -87,26 +100,47 @@ export async function handleRuntimeOverviewHttp(request: IncomingMessage, respon
     return true;
   }
   if (request.method === "POST" && url.pathname === "/api/runtime/runs/decide") {
-    const decision = runtimeRunDecisionRequest(await readLocalWebBody(request));
-    sendLocalWebJson(response, 200, await decideRuntimeRun(runtimeOverviewPorts(host, homeDirectory), decision));
+    const control = authorizationSettingsControl(request, response, host, accountCurrent);
+    try {
+      control.assertCurrent();
+      const decision = runtimeRunDecisionRequest(await readLocalWebBody(request));
+      control.assertCurrent();
+      const decided = await decideRuntimeRun(runtimeOverviewPorts(host, homeDirectory, control.assertCurrent), decision);
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, decided);
+    } catch (error) {
+      sendLocalWebRefusal(response, error);
+    } finally {
+      control.dispose();
+    }
     return true;
   }
   if (request.method === "POST" && url.pathname === "/api/runtime/expired/seen") {
-    const { through } = runtimeExpiredSeenRequest(await readLocalWebBody(request));
-    const owners = told.get(toldKey(homeDirectory, through));
-    if (!owners || owners.length === 0) {
-      const refusal = localizeActionErrorResponse(new ActionError("runtime.expired_summary_stale", "Expired run summary no longer current", {
-        kind: "conflict", text_key: "workbench.runtime-overview.error.summary-stale",
-      }));
-      writeLocalJson(response, refusal.status, { ...refusal.body, applied: false });
-      return true;
+    const control = authorizationSettingsControl(request, response, host, accountCurrent);
+    try {
+      control.assertCurrent();
+      const { through } = runtimeExpiredSeenRequest(await readLocalWebBody(request));
+      control.assertCurrent();
+      const owners = told.get(toldKey(homeDirectory, through));
+      if (!owners || owners.length === 0) {
+        const refusal = localizeActionErrorResponse(new ActionError("runtime.expired_summary_stale", "Expired run summary no longer current", {
+          kind: "conflict", text_key: "workbench.runtime-overview.error.summary-stale",
+        }));
+        writeLocalJson(response, refusal.status, { ...refusal.body, applied: false });
+        return true;
+      }
+      const now = new Date();
+      control.assertCurrent();
+      markExpiredSeen(homeDirectory, through, owners, now);
+      sendLocalWebJson(response, 200, {
+        applied: true,
+        seen_through: new Date(Math.min(Date.parse(through), now.getTime())).toISOString(),
+      });
+    } catch (error) {
+      sendLocalWebRefusal(response, error);
+    } finally {
+      control.dispose();
     }
-    const now = new Date();
-    markExpiredSeen(homeDirectory, through, owners, now);
-    sendLocalWebJson(response, 200, {
-      applied: true,
-      seen_through: new Date(Math.min(Date.parse(through), now.getTime())).toISOString(),
-    });
     return true;
   }
   return false;

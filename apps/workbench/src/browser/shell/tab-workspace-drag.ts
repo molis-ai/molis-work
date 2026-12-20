@@ -213,7 +213,8 @@ export function createDrag(workspace: Pick<Workspace,
     // Disable iframe hit-testing before the 4px threshold so a fast first move straight into a plugin frame
     // still lands on this document and triggers pending pointer capture instead of being swallowed by the frame.
     root.classList.add("is-tab-pointer-down");
-    pressed.setPointerCapture(down.pointerId);
+    try { pressed.setPointerCapture(down.pointerId); }
+    catch { root.classList.remove("is-tab-pointer-down"); return; }
     window.addEventListener("pointermove", move, options);
     window.addEventListener("pointerup", (event) => {
       if (event.pointerId !== down.pointerId) return;

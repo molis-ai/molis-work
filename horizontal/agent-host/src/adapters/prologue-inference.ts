@@ -387,12 +387,14 @@ export function createPrologueInference(runtime: Runtime,
         // Decision 90: this SDK probe returns third-party diagnostic text only. Classify its transport errors here so the Host uses codes.
         if (!outcome.reachable) {
           const why = outcome.why ?? "", status = outcome.httpStatus ?? (Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined);
-          const code = status ? "MODEL_HTTP_ERROR"
-            : outcome.code && outcome.code !== "MODEL_NETWORK_FAILED" && outcome.code !== "HOST_RESPONSE_INVALID" ? outcome.code
-            : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
+          const transportCode = /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
             : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT"
             : /\bECONNREFUSED\b/u.test(why) ? "MODEL_CONNECTION_REFUSED"
-            : /\b(?:ENOTFOUND|EAI_AGAIN)\b|could not be resolved/iu.test(why) ? "MODEL_HOST_NOT_FOUND" : "MODEL_NETWORK_FAILED";
+            : /\b(?:ENOTFOUND|EAI_AGAIN)\b|could not be resolved/iu.test(why) ? "MODEL_HOST_NOT_FOUND" : undefined;
+          const code = status ? "MODEL_HTTP_ERROR"
+            : outcome.code === "HOST_RESPONSE_INVALID" ? (transportCode ?? outcome.code)
+            : outcome.code && outcome.code !== "MODEL_NETWORK_FAILED" ? outcome.code
+            : (transportCode ?? "MODEL_NETWORK_FAILED");
           throw new PrologueInferenceError(code, "Model probe failed", status);
         }
       } finally { if (credentialRef) await runtime.credentials.destroy(credentialRef).catch(() => undefined); }

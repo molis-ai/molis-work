@@ -9948,10 +9948,6 @@
       "title": "按 Billing 个人套餐权益统一 Work 同步额度与 D1 原子计量"
     },
     {
-      "number": 3443,
-      "title": "fix(inbox): emit item-unreadable for stale selection, use isAbort, escape & localize detail"
-    },
-    {
       "number": 3525,
       "title": "docs,chore(gates): audit batch B9 — PR-23, PR-24, PR-63..65"
     },

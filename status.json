@@ -1,6 +1,6 @@
 {
   "revision": "1e3301461a059397d82914a20252613324d8333f",
-  "generatedAt": "2026-12-20T13:01:31Z",
+  "generatedAt": "2026-12-20T13:15:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9970,6 +9970,10 @@
     {
       "number": 3555,
       "title": "feat(agent-host,vendor): swap @prologue/sdk #262 and retire work-side glue (B10)"
+    },
+    {
+      "number": 3556,
+      "title": "fix(feed): guard unignore/ignore against unmount, double-click & stale post-animation refresh"
     }
   ]
 }

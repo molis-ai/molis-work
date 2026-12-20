@@ -1,6 +1,6 @@
 {
   "revision": "1728b68ac238aba9b381a5e0828cc2019ec8d915",
-  "generatedAt": "2026-12-20T13:37:02Z",
+  "generatedAt": "2026-12-20T13:41:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9952,10 +9952,6 @@
       "title": "fix(inbox): emit item-unreadable for stale selection, use isAbort, escape & localize detail"
     },
     {
-      "number": 3524,
-      "title": "fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60"
-    },
-    {
       "number": 3525,
       "title": "docs,chore(gates): audit batch B9 — PR-23, PR-24, PR-63..65"
     },
@@ -9990,6 +9986,14 @@
     {
       "number": 3560,
       "title": "BL-313 验证 Coding 跨会话引用报告时正文和来源只进入材料区"
+    },
+    {
+      "number": 3561,
+      "title": "docs(roadmap): 单列 131 批，外部会话改版与工作台内整理一起交付"
+    },
+    {
+      "number": 3562,
+      "title": "62-4B-2b · 断开本机宿主的循环引用，并加上防循环检查"
     }
   ]
 }

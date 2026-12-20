@@ -12,7 +12,7 @@ runs on the working tree alone: no merge-base comparison and no per-file count b
 | Entry | Runs |
 | --- | --- |
 | `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, `home-runtime-entries.mjs`, `vendored-provenance.mjs`, `translations.mjs` |
-| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
+| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, `source-import-cycle.mjs` (no circle of files in `apps/local-host/src`), and the workspace package list (`scripts/workspace-packages.mjs`) |
 | `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
 | `native-checks.mjs` | Rust, Swift, shell and Python checks |
 
@@ -118,6 +118,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
 | `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
 | `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |
+| `source-import-cycle.mjs` | A circle of files in `apps/local-host/src` that load each other (`62-4B-2b`) | `tests/source-import-cycle.test.mjs` |
 
 ## On-demand tools in this folder
 

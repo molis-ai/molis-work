@@ -7,7 +7,7 @@ import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvoca
 import { openDueRegistry, type DueEntryOwner } from "@molis-ai/molis-work-service-scheduler";
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
-import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
+import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { registerPartitionDue, runningPartitionPlatformServices } from "./partition-platform-services.js";
 
 /**

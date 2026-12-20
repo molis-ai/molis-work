@@ -11,7 +11,8 @@ import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./project-storage.js";
-import { createMolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { ensureHomeStorageOwner } from "./home-storage-lifetime.js";
 import { preflightMemoryHome } from "./memory/memory-initialization.js";
 import { cliText, dispatchCliProjectCommand, cliFlagValue as value,

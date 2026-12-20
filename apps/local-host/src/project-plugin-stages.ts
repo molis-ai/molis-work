@@ -12,7 +12,7 @@ import { hasPackage } from "./installed-release.js";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
+import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugin-state.js";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { installedManifestMatches, runningInstallationMatches, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";

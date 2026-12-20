@@ -1,8 +1,7 @@
-import { homeKey, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginManifestRevision } from "./plugin-manifest-changes.js";
-import { declaredProjectOwners, staticHomeProjectOwners } from "./project-deleted-owners.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 
 export { ProjectDeletedDeferred };
@@ -89,7 +88,28 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
   private readonly dynamicBase = new Map<string, ProjectDeletedOwner>();
   private lastRevision = -1;
 
-  constructor(private readonly readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
+  constructor(private readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
+
+  /** Whether the Home's own owners are in it (`projectDeletedHooksFor` puts them there before anything is read or cleared). */
+  get based(): boolean { return this.hasBase; }
+  private hasBase = false;
+
+  /**
+   * Puts the Home's own owners in, once: `declared` is read again after each plugin change, `fixed` stays. They take the places they have
+   * in a registry that started with them: first in order, and under a service's owner of the same id that was registered before.
+   */
+  addBase(declared: () => readonly ProjectDeletedOwner[], fixed: readonly ProjectDeletedOwner[]): void {
+    if (this.hasBase) return;
+    // Read before anything changes: a Home that cannot be read now leaves the registry as it was, to be asked again.
+    const first = declared(), registered = [...this.stacks];
+    this.stacks.clear();
+    this.readDynamicBase = declared;
+    this.lastRevision = pluginManifestRevision;
+    this.putDynamic(first);
+    for (const owner of fixed) this.register(owner);
+    for (const [id, stack] of registered) this.stacks.set(id, [...this.stacks.get(id) ?? [], ...stack]);
+    this.hasBase = true;
+  }
 
   private syncDynamicBase(): void {
     // The revision advances on every change, even before a grouped notification reaches live subscribers.
@@ -103,7 +123,11 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
       if (!stack.length) this.stacks.delete(id);
     }
     this.dynamicBase.clear();
-    for (const owner of this.readDynamicBase()) {
+    this.putDynamic(this.readDynamicBase());
+  }
+
+  private putDynamic(owners: readonly ProjectDeletedOwner[]): void {
+    for (const owner of owners) {
       const stack = this.stacks.get(owner.id) ?? [];
       stack.unshift(owner);
       this.stacks.set(owner.id, stack);
@@ -182,22 +206,16 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
 
 const registries = new Map<string, ProjectDeletedHooks>();
 
-/**
- * The owners of one Home in this process. It starts with every owner whose data is plain files in the Home, so any
- * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
- * that need its live services (runtimes, indexes, queues) for as long as it runs. Declared partition plugin owners
- * refresh on the next read after a plugin change. The registry outlives a Host and needs no per-Home listener.
- */
-export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
+/** One Home's registry in this process, as `project-deleted-owners.ts` completes it. It outlives a Host and needs no per-Home listener. */
+export function projectDeletedRegistry(homeDirectory: string): ProjectDeletedHooks {
   const key = homeKey(homeDirectory);
   let hooks = registries.get(key);
-  if (!hooks) {
-    // The owners look up live services by the Home's own path, not by this table's key.
-    const home = resolveHomeDirectory(homeDirectory);
-    hooks = new ProjectDeletedHooks(() => declaredProjectOwners(home));
-    hooks.owners();
-    for (const owner of staticHomeProjectOwners(home)) hooks.register(owner);
-    registries.set(key, hooks);
-  }
+  if (!hooks) registries.set(key, hooks = new ProjectDeletedHooks());
   return hooks;
 }
+
+/**
+ * For a service that only adds what it clears itself. It cannot read or run the owners: the Home's own may not be in yet, and a deletion
+ * that ran without them would leave their data (`projectDeletedHooksFor`).
+ */
+export const projectDeletedRegistrar = (homeDirectory: string): Pick<ProjectDeletedHooks, "register"> => projectDeletedRegistry(homeDirectory);

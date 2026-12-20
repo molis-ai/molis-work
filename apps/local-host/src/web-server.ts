@@ -22,7 +22,8 @@ import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { workspaceRefFor } from "./agent-host-composition.js";
 import { ensureSystemAgentService } from "./system-agent-service.js";
-import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "./project-host.js";
+import { createMolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import { resolveWebControlToken, sendWebHealth } from "./web-control-token.js";

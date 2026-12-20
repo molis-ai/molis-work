@@ -19,7 +19,7 @@ import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "./local-provider-permissions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
+import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import { objectStageLocation, surfaceHomeDirectory, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { surfaceSampleFor, retainSurfaceDirectory } from "./surface-read-sample.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";

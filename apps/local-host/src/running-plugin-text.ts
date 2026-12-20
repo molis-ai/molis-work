@@ -3,7 +3,7 @@ import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
+import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import type { ShelfPart } from "./shelf-part.js";
 
 type Scope = {

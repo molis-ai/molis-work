@@ -9,7 +9,7 @@ import type { InputReceipts } from "@molis-ai/molis-work-design-system";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { subscribeShellEvents } from "../shell-event-stream.js";
 import type { createStepRow } from "./step-row.js";
-import type { createPresentation } from "./stage.js";
+import type { createPresentation } from "./maximized.js";
 import type { PageMessage } from "./page-messages.js";
 
 export type ReadText = typeof globalThis.t.text;

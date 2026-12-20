@@ -206,7 +206,7 @@ function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?
 }
 
 const POINT: HostSurfaceAction = { what: "pointer", x: 1, y: 1, button: "left", clicks: 1 };
-const refusedBy = (key: string) => (error: unknown) => isRefused(error) && error.refusal === "outside-target" && error instanceof ActionError && error.code === "computer.outside_target" && error.text_key === key;
+const refusedBy = (key: string, refusal: "outside-target" | "capture-password" = "outside-target", code = refusal === "capture-password" ? "computer.capture_password" : "computer.outside_target") => (error: unknown) => isRefused(error) && error.refusal === refusal && error instanceof ActionError && error.code === code && error.text_key === key;
 
 test("C-07 S-25 password managers, Keychain, system authorization, payment and banking apps and Molis Work's own app are refused by identity, and a person's settings cannot let them back", async t => {
   const home = mkdtempSync(join(tmpdir(), "c07-settings-"));
@@ -264,7 +264,7 @@ test("C-07 S-25 a password field takes no typing, a capture that shows another p
     { png: "", included_pids: [4, 8], password_fields: 0, masked: 0 },
     { png: "", included_pids: [4], password_fields: 1, masked: 0 },
   ]) {
-    await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, { shot })).surface(), "screenshot", TEST_CONTEXT), refusedBy(shot.password_fields ? "workbench.computer.error.capture-password" : "workbench.computer.error.capture-other"), JSON.stringify(shot));
+    await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, { shot })).surface(), "screenshot", TEST_CONTEXT), refusedBy(shot.password_fields ? "workbench.computer.error.capture-password" : "workbench.computer.error.capture-other", shot.password_fields ? "capture-password" : "outside-target"), JSON.stringify(shot));
   }
 
   // The window under the pointer belongs to process 9 while the step targets process 4: refused before any input, by process, not by

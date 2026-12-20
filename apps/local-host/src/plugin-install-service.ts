@@ -480,7 +480,7 @@ export class PluginInstallService {
     return restorablePlugins(this.ports.packages.records(), locale ?? activeLocale() ?? undefined);
   }
 
-  /** Rejoin this partition through the ordinary installation and compensation path. No new personal grants. */
+  /** Rejoin this partition through the ordinary installation and compensation path; missing preinstalled HELD_SERVICES build grants are filled via `ifAbsent` without overwriting explicit user revocations (C-09/C-11). */
   async restore(input: PluginRestoreInput, projectId: string, caller: ActionExecutionContext): Promise<PluginInstallConfirmResult> {
     const { plugin_id } = input;
     const assertCurrent = () => {

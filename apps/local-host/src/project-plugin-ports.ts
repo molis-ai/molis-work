@@ -1,4 +1,5 @@
 import { hasPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
+import { preinstalledPackageOf } from "./preinstalled-packages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
@@ -90,7 +91,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
  * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
  * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
  */
-function enableInPartition(source: ProjectPluginHost, projectId: string, companionsMoved: () => void): ((pluginId: string, newInstallation: boolean) => Promise<void>) | undefined {
+function enableInPartition(source: ProjectPluginHost, projectId: string, companionsMoved: (enabledCompanions: readonly string[]) => void): ((pluginId: string, newInstallation: boolean) => Promise<void>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
   return async (pluginId, newInstallation) => {
@@ -110,7 +111,9 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, compani
     // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
     if (change) {
       const moved = partitionMembersMoved(home, projectId, change.before, change.after);
-      if ([...moved.keys()].some(id => id !== pluginId)) companionsMoved();
+      if ([...moved.keys()].some(id => id !== pluginId)) {
+        companionsMoved([...moved.entries()].filter(([id, enabled]) => id !== pluginId && enabled).map(([id]) => id));
+      }
     }
   };
 }
@@ -233,9 +236,25 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     assertInstallCurrent();
     const scopeOpen = () => projectScopeOpen(source, projectId);
     let companions = false;
-    const enableHere = enableInPartition(source, projectId, () => { companions = true; }), onlyHere = leaveOtherPartitions(source, projectId);
+    let enabledCompanions: readonly string[] = [];
+    const enableHere = enableInPartition(source, projectId, added => { companions = true; enabledCompanions = added; }), onlyHere = leaveOtherPartitions(source, projectId);
     beforeInstall?.();
     await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    // Restoring a preinstalled package (or enabling preinstalled companions alongside an install) commits through a bare
+    // instance without hitting partition cold-start consent recording. Fill any missing HELD_SERVICES build grants once
+    // committed (`ifAbsent` guarded by live reachability never overwrites explicit user denies, C-09/C-11).
+    const buildMembers = [
+      ...(preinstalledPackageOf(release.pluginId, release.digest) ? [release.pluginId] : []),
+      ...enabledCompanions,
+    ];
+    if (buildMembers.length) {
+      const recordMembers = memberPermissionRecorder(source.localHost, source.options.homeDirectory, projectId);
+      if (recordMembers) {
+        assertInstallCurrent();
+        await recordMembers(buildMembers)
+          .catch(error => hostLog.warn("plugins", "member_permissions_unrecorded", error, { project_id: projectId, plugin_id: release.pluginId }));
+      }
+    }
     // A companion it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));

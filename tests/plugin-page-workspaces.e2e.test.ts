@@ -12,8 +12,12 @@ import { addProjectFolder, setProjectFolderAccess } from "./fixtures/project-dir
 
 type Folders = { directories: Array<{ workspace_id: string; canonical_path: string; display_name: string; access: "read" | "read_write"; default: boolean }>; revision: string };
 
+// Both journeys exercise Coding and the Host's project settings. Enable Coding through the real catalog
+// without provisioning unrelated plugins and their home surfaces inside the interaction timeout.
+const project = { chrome, projectPlugins: ["coding"] };
+
 test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write only through the trusted workspace service", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, project); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("coding"));
   const prefix = `/projects/${browser.projectId}`;
   const first = join(browser.homeDirectory, "first-workspace"), second = join(browser.homeDirectory, "cancelled-workspace");
@@ -92,7 +96,7 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
 });
 
 test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one window after another window changed a different folder succeeds without losing either change", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, project); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("coding"));
   const prefix = `/projects/${browser.projectId}`;
   const asked = join(browser.homeDirectory, "asked-folder"), elsewhere = join(browser.homeDirectory, "elsewhere-folder");

@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentStartExecution, AgentFrozenStart, AgentFrozenSubagentRole } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentStartAuthority } from "./index.js";
 import { agentErrors } from "./errors.js";
 import { currentCharacterMatches } from "./character-import.js";
 
-/** Current Host authority, never the parent's Work-specific tool closures. */
+/** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(authority: AgentStartAuthority, runtimeId: string,
-  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string }): AgentStartExecution {
+  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string },
+  context?: PluginContextReader): AgentStartExecution {
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     if (!role || (role.execution ?? "read-only") !== parent.execution || parent.host_tools.some(tool => !role.host_tools?.includes(tool))) {
@@ -45,7 +47,7 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       if (!["read-only", "operate"].includes(role.execution) || !authority.actions) {
         throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
       }
-      const granted = await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() } });
+      const granted = await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context });
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.

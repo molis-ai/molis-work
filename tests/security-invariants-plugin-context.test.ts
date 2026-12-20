@@ -81,6 +81,7 @@ test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once
   assert.equal((await readPluginContext(reader, "page"))?.title, "周报");
   await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: true });
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
+  assert.deepEqual(permissions.listGrantsSync({ capabilityPrefix: "service:context" }), [], "nothing is stored for what is on");
 });
 
 test("S-plugin-context PCX-03 the plugins a call came through are asked too: one the person turned off does not read through another", async t => {

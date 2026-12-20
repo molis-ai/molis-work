@@ -21,10 +21,13 @@ function pluginNames(home: string): { plugin_uuid: string; title: string }[] {
     .sort((a, b) => a.title.localeCompare(b.title));
 }
 
-/** Which plugins may read what the person is working on. Only what the person turned off is stored, in the permission service alone. */
+/** What the person turned off, the only thing stored: in the permission service alone. */
+const turnedOff = async (service: UnifiedPermissionService) =>
+  (await service.listGrants(PERSON, { scopeKey: "home", capabilityPrefix: capability.pluginContext, effect: "deny" }, { page_size: Number.MAX_SAFE_INTEGER })).items;
+
+/** Which plugins may read what the person is working on. */
 export async function readPluginContextSettings(service: UnifiedPermissionService, plugins: readonly { plugin_uuid: string; title: string }[]): Promise<PluginContextSettings> {
-  const { items } = await service.listGrants(PERSON, { scopeKey: "home", capabilityPrefix: capability.pluginContext, effect: "deny" }, { page_size: Number.MAX_SAFE_INTEGER });
-  const off = new Set(items.map(row => JSON.stringify([row.subjectKey, row.capability])));
+  const off = new Set((await turnedOff(service)).map(row => JSON.stringify([row.subjectKey, row.capability])));
   const isOff = (subject: string, name: string) => off.has(JSON.stringify([subject, name]));
   return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.map(({ plugin_uuid, title }) => {
     const subject = pluginSubjectKey(plugin_uuid);
@@ -40,8 +43,11 @@ export async function switchPluginContext(service: UnifiedPermissionService, plu
   if (item !== undefined && (plugin_uuid === undefined || !PLUGIN_CONTEXT_ITEM_IDS.includes(item as PluginContextItem))) throw invalid("item must be a context item of one plugin");
   const plugin = plugin_uuid === undefined ? undefined : plugins.find(row => row.plugin_uuid === plugin_uuid);
   if (plugin_uuid !== undefined && !plugin) throw new ActionError("actions.missing", "Plugin is not installed", { text_key: "workbench.installed-plugin.not-found" });
-  await service.patchToggle(PERSON, { scope: HOME, subjectKey: plugin ? pluginSubjectKey(plugin.plugin_uuid) : ALL_PLUGINS_SUBJECT_KEY,
-    capability: item === undefined ? capability.pluginContext : itemCapability(item as PluginContextItem), enabled });
+  const subjectKey = plugin ? pluginSubjectKey(plugin.plugin_uuid) : ALL_PLUGINS_SUBJECT_KEY;
+  const name = item === undefined ? capability.pluginContext : itemCapability(item as PluginContextItem);
+  if (!enabled) { await service.patchToggle(PERSON, { scope: HOME, subjectKey, capability: name, enabled }); return; }
+  // On is the default, so turning it on again takes the refusal away and stores nothing.
+  for (const row of await turnedOff(service)) if (row.subjectKey === subjectKey && row.capability === name) await service.revoke(PERSON, row.grantId);
 }
 
 /** `GET` and `POST /api/settings/plugin-context`: the person's own switches, refused to a plugin's page and to anything but their settings (C-05). */

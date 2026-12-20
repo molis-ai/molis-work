@@ -59,7 +59,7 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
     const focused = document.activeElement instanceof HTMLInputElement ? [...list.querySelectorAll("input")].indexOf(document.activeElement) : -1;
     // The plugins that read lately come first, the rest by name as the Host lists them.
     const at = (plugin: PluginRow) => reads.get(plugin.plugin_uuid)?.at ?? "";
-    list.innerHTML = plugins.toSorted((a, b) => at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
+    list.innerHTML = [...plugins].sort((a, b) => at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
       name: plugin.title, hint: summaryOf(plugin), attrs: { "data-plugin-context": plugin.plugin_uuid },
       fold: { label: ui("workbench.plugin-context-settings.adjust"), open: open.has(plugin.plugin_uuid), body: toggle(ui("workbench.plugin-context-settings.one"), plugin.enabled, saving || !enabled, plugin.plugin_uuid)
         + PLUGIN_CONTEXT_ITEM_IDS.map(item => toggle(ui(ITEM_WORD[item]), !plugin.off.includes(item), saving || !enabled || !plugin.enabled, plugin.plugin_uuid, item)).join("") },

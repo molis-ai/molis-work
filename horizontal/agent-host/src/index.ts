@@ -114,7 +114,7 @@ export interface AgentRoundCalls {
   skillRound?: ActionSkillRound;
   /** The round's memory recipe: its scene and class restrictions travel with its tool calls, so a memory action inside it is held to the same scene. */
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
-  /** How a plugin reads what the round knows of the person's work (`ActionCallContext.context_reader`). A child's round has none. */
+  /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
   context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
 }
 
@@ -590,7 +590,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });

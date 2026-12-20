@@ -10736,6 +10736,7 @@
     "workbench.tab-workspace-strip.one-no-longer-here": "This one is no longer here",
     "workbench.tab-workspace-strip.one-pane-show-all": "One pane · Show all",
     "workbench.tab-workspace-strip.removed": "Removed",
+    "workbench.tab-workspace-strip.open-here": "Open in this pane",
     "workbench.tab-workspace-strip.split-down": "Split down",
     "workbench.tab-workspace-strip.split-left": "Split left",
     "workbench.tab-workspace-strip.split-right": "Split right",

@@ -62,7 +62,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
           if (section.title && section.rows.length) rows.push({ label: section.title, as: "heading" });
           rows.push(...section.rows.map((row) => rowOf(place.surface, row, front.plugin === place.surface && front.item === row.id)));
         }
-        if (answer.more) rows.push({ label: t.text("workbench.directory.more-n", { n: answer.more }), attrs: { "data-directory-place": place.surface } });
+        if (answer.more) rows.push({ label: t.text("workbench.directory.more-n", { n: answer.more }), attrs: { "data-directory-place": place.surface, "data-directory-more": "" } });
         if (!rows.length) rows.push({ label: t.text("workbench.directory.empty"), as: "note" });
       }
       return { label: place.name, icon: place.icon as PluginIconName, attrs: { "data-directory-place": place.surface }, rows };
@@ -109,6 +109,15 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     void read(plugins);
   };
 
+  list.addEventListener("pointerdown", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("button");
+    if (!button || button.disabled || button.hasAttribute("data-directory-more")) return;
+    const { directoryPlace: place, directoryPlugin: plugin, directoryRow: id, directoryOpens } = button.dataset;
+    if (place) host.drag?.(event, button, { plugin: place, title: button.title || button.textContent.trim() });
+    else if (plugin && id) host.drag?.(event, button, {
+      plugin, title: button.title, ...(directoryOpens === "collection" ? { view: id } : { itemId: id }),
+    });
+  });
   list.addEventListener("click", (event) => act(event));
   list.addEventListener("auxclick", (event) => {
     if (event.button === 1) act(event);

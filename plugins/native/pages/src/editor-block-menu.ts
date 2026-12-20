@@ -7,6 +7,7 @@ import {
 } from "./commands.js";
 import { addTableRow, addTableColumn, deleteTableRow, deleteTableColumn, toggleHeaderRow } from "./table-edit.js";
 import { spanRows, spanRoots } from "./reorder.js";
+import { PAGES_COMMENT_ICON } from "./ui.js";
 import { PAGES_TONES } from "./tone.js";
 import { hoverKey, EMPTY_HOVER, nudgeEditor, runBlockCommand } from "./editor-block-selection.js";
 import type { Translate } from "./editor-types.js";
@@ -271,7 +272,7 @@ export class PagesBlockMenu {
         runBlockCommand(this.view, duplicateBlock(block));
         this.close();
       }),
-      menuItem("message", this.text("pages.editor.note"), () => {
+      menuItem(PAGES_COMMENT_ICON, this.text("pages.editor.note"), () => {
         this.onNote(block);
         this.close();
       }),

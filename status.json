@@ -1,6 +1,6 @@
 {
   "revision": "949ab279b58fabcd9f706d48792ec893ec38c867",
-  "generatedAt": "2026-12-20T09:02:34Z",
+  "generatedAt": "2026-12-20T09:04:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9980,6 +9980,10 @@
     {
       "number": 3541,
       "title": "fix(inbox): 整页刷新时同步部分来源不可用提示（BL-inbox-partial-refresh）"
+    },
+    {
+      "number": 3542,
+      "title": "fix(coding): scope sending lock per session instead of page-wide boolean"
     }
   ]
 }

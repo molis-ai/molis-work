@@ -1704,6 +1704,30 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
   sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
   assert.equal(touched.length, 1);
 
+  // 5b. Two-hop touch arriving just after blur while this frame was active succeeds once, and is revoked by window focus or hidden/occluded state.
+  doc.activeElement = shelfFrame;
+  for (const fn of listeners.blur ?? []) fn({});
+  doc.activeElement = null;
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 2, "touch arriving just after blur on active side frame succeeds");
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 2, "grace touch is single-use");
+  doc.activeElement = shelfFrame;
+  for (const fn of listeners.blur ?? []) fn({});
+  for (const fn of listeners.focus ?? []) fn({});
+  doc.activeElement = null;
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 2, "window focus clears pending blur grace");
+  doc.activeElement = shelfFrame;
+  for (const fn of listeners.blur ?? []) fn({});
+  doc.activeElement = null;
+  visOk = false;
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 2, "hidden side frame is still rejected during blur grace");
+  visOk = true;
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 3, "rejected hidden touch does not break valid visible touch");
+
   // 6. Valid side-transfer-send forwards to molisSpatialTransfer.received with host-pinned pluginId & outer frame.
   sendMsg(shelfWin, { type: "molis:side-transfer-send", frameId: 1, snapshot: { rect: { x: 10, y: 20, width: 80, height: 40 }, layout: "card", title: "Shelf card" }, to: { kind: "assistant-composer" } });
   assert.equal(received.length, 1);

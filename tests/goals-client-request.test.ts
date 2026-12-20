@@ -75,7 +75,7 @@ test("PG094-09: archiving a Goal is one write with the control token, and the sh
   assert.deepEqual(refused.toasts, [["这条 Goal 还没有收尾", true]]);
   assert.equal(refused.button.disabled, false);
   assert.deepEqual(refused.visited, []);
-  assert.deepEqual((await run(json(500, {}))).toasts, [["操作失败", true]]);
+  assert.deepEqual((await run(json(500, {}))).toasts, [["不知道这次操作有没有完成，请刷新后核对", true]]);
   // No answer: the write may or may not have happened, and the toast says so instead of the browser's "Failed to fetch".
   const lost = await run(unreachable);
   assert.deepEqual(lost.toasts, [["不知道这次操作有没有完成，请刷新后核对", true]]);

@@ -1,6 +1,7 @@
 import { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "./host-complete-text.js";
+import { hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage } from "./host-text-observation.js";
 
 /**
  * The Host's short structured judgment (62-4B-1c): agent-host's `AgentJudgment` on the person's default text model. It is one
@@ -14,8 +15,10 @@ export function hostJudgment(homeDirectory: string, generation: () => HostTextGe
     if (!generate) throw textModelRequired();
     const input = judgmentInput({ questions, material });
     const prompt = preparePrompt(homeDirectory, { ...JUDGMENT_ANSWER, data: input.text, material_notice_offsets: input.material_notice_offsets });
+    const observe = observeHostTextUsage(homeDirectory, hostTextOrigin(), JUDGMENT_ANSWER.prompt_id);
+    const mergedReceipt = mergeHostTextReceipts(observe, onReceipt);
     const reply = await generate(prompt.user, promptRequest(prompt, { structured: judgmentStructure(questions),
-      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(onReceipt ? { onReceipt } : {}) }));
+      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(mergedReceipt ? { onReceipt: mergedReceipt } : {}) }));
     // A withdrawn model or connection, or the caller's cancel, drops the answer (C-09).
     reply.validateResult();
     return judgmentResult(questions, reply);

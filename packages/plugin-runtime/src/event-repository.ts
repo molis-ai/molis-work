@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   PluginEventCursorRecord,
@@ -88,7 +89,7 @@ export class MemoryPluginEventsRepository implements PluginEventsRepository {
       .filter((record) => record.project_id === projectId
         && (subscriberPluginId === undefined || record.subscriber_plugin_id === subscriberPluginId))
       .map((record) => ({ ...record }))
-      .sort((left, right) => left.subscriber_plugin_id.localeCompare(right.subscriber_plugin_id));
+      .sort((left, right) => compareCodeUnits(left.subscriber_plugin_id, right.subscriber_plugin_id));
   }
 
   saveCursor(record: PluginEventCursorRecord): void {

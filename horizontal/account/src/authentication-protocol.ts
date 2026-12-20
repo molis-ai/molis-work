@@ -1,11 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { AccountCallControl, AccountEnvironmentConfig, AccountOperationInput } from "@molis-ai/molis-work-contracts/services/account";
+import type { AccountCallControl, AccountEnvironmentConfig, AccountOperationInput, AccountView } from "@molis-ai/molis-work-contracts/services/account";
 import type { AccountAuthenticationSession, AccountLoginAttempt, AccountSessionManager } from "./session-types.js";
 import { createAccountService } from "./client.js";
 import { accountProviderStartUrl } from "./provider.js";
 import { accountErrors } from "./errors.js";
 import { isRecord } from "./operations.js";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 export interface AuthenticationTransaction {
   handle: string; id: string; purpose: string; method: string; state: string; proof: string; verifier: string;
   expiresAt: string; status: string; nextStep: string; busy: boolean; finished?: boolean; address?: string;
@@ -21,25 +21,27 @@ export const authenticationView = (t: AuthenticationTransaction) => ({ handle: t
 export function validAuthentication(name: string, value: unknown): asserts value is Record<string, unknown> {
   if (!validateNamed(name, value) || !isRecord(value)) throw accountErrors.invalid_request("Invalid authentication input", { key: "common.error.invalid" });
 }
-export function newAuthentication(purpose: string, method: string): AuthenticationTransaction {
-  return { handle: randomUUID(), id: "", purpose, method, state: secret(), proof: secret(), verifier: secret(), expiresAt: new Date(Date.now() + 600_000).toISOString(), status: "PENDING", nextStep: "NONE", busy: true };
+export function newAuthentication(purpose: string, method: string, now: () => number = Date.now): AuthenticationTransaction {
+  return { handle: randomUUID(), id: "", purpose, method, state: secret(), proof: secret(), verifier: secret(), expiresAt: new Date(now() + 600_000).toISOString(), status: "PENDING", nextStep: "NONE", busy: true };
 }
-export function assertAuthentication(t: AuthenticationTransaction): void {
+export function assertAuthentication(t: AuthenticationTransaction, now: () => number = Date.now): void {
   t.binding?.assertCurrent(); t.attempt?.assertCurrent();
-  if (["CANCELLED", "EXPIRED"].includes(t.status) || Date.parse(t.expiresAt) <= Date.now()) throw accountErrors.conflict("Authentication transaction has ended", { key: "workbench.account.error.restart-verification" });
-  if (t.parent) assertAuthentication(t.parent);
+  if (["CANCELLED", "EXPIRED"].includes(t.status) || Date.parse(t.expiresAt) <= now()) throw accountErrors.conflict("Authentication transaction has ended", { key: "workbench.account.error.restart-verification" });
+  if (t.parent) assertAuthentication(t.parent, now);
 }
 /** Shared central verification steps; only opaque handles cross the Host boundary. */
 export class AuthenticationProtocol {
-  constructor(private readonly config: AccountEnvironmentConfig, private readonly sessions: AccountSessionManager, private readonly fetcher?: typeof fetch) {}
-  service(t: AuthenticationTransaction) {
-    return createAccountService(this.config, { currentCredential: () => null, resolveSecret: async ref => ref === t.handle ? t.proof : null, ...(this.fetcher ? { fetch: this.fetcher } : {}) });
+  constructor(private readonly config: AccountEnvironmentConfig, private readonly sessions: AccountSessionManager, private readonly fetcher?: typeof fetch,
+    private readonly now: () => number = Date.now, private readonly requestTimeoutMs?: number, private readonly tokenTimeoutMs?: number) {}
+  service(t: AuthenticationTransaction, requestTimeoutMs = this.requestTimeoutMs) {
+    return createAccountService(this.config, { currentCredential: () => null, resolveSecret: async ref => ref === t.handle ? t.proof : null,
+      ...(this.fetcher ? { fetch: this.fetcher } : {}), now: this.now, ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }) });
   }
   async call(t: AuthenticationTransaction, operation: string, body: unknown, control: AccountCallControl, challengeId?: string) {
-    assertAuthentication(t);
+    assertAuthentication(t, this.now);
     if (!["PENDING", "VERIFIED"].includes(t.status)) throw accountErrors.conflict("Authentication transaction has ended", { key: "workbench.account.error.restart-verification" });
     const input: AccountOperationInput = { params: { transactionId: t.id, ...(challengeId ? { challengeId } : {}) }, ...(body === undefined ? {} : { body }) };
-    const guarded = { ...control, assertCurrent: () => { control.assertCurrent(); assertAuthentication(t); } };
+    const guarded = { ...control, assertCurrent: () => { control.assertCurrent(); assertAuthentication(t, this.now); } };
     const reply = t.binding ? await t.binding.invoke(operation, input, guarded, { reference: t.handle, value: t.proof }) : await this.service(t).invoke(operation, input, { ...guarded, initiatorProofRef: t.handle });
     if (!isRecord(reply.data)) throw accountErrors.upstream_invalid("Invalid authentication result", { key: "common.error.upstream" });
     return reply.data;
@@ -54,7 +56,7 @@ export class AuthenticationProtocol {
     t.challenge = { handle: t.challenge?.handle ?? randomUUID(), id: String(data.challengeId) }; t.nextStep = "VERIFY_CHALLENGE";
     return { challengeHandle: t.challenge.handle, expiresAt: data.expiresAt, retryAfterSeconds: data.retryAfterSeconds, nextStep: "VERIFY_CHALLENGE" };
   }
-  async complete(t: AuthenticationTransaction, control: AccountCallControl) {
+  async complete(t: AuthenticationTransaction, control: AccountCallControl): Promise<{ account: AccountView } | { operationReady: true }> {
     const data = await this.call(t, "completeTransaction", {}, control);
     if (t.binding || t.purpose === "PASSWORD_RESET") {
       const kind = t.purpose === "REAUTH" ? "OPERATION_PROOF" : t.purpose === "PASSWORD_RESET" ? "RESET_PROOF" : "NEW_IDENTITY_PROOF";
@@ -63,15 +65,15 @@ export class AuthenticationProtocol {
       else if (kind === "RESET_PROOF") t.reset = String(data.resetProof);
       else t.identityProof = String(data.newIdentityProof);
       t.expiresAt = new Date(Math.min(Date.parse(t.expiresAt), Date.parse(String(data.expiresAt)))).toISOString();
-      t.nextStep = "NONE"; t.status = "CONSUMED"; return { operationReady: true };
+      t.nextStep = "NONE"; t.status = "CONSUMED"; return { operationReady: true as const };
     }
     return this.acceptLogin(t, data, control);
   }
-  async acceptLogin(t: AuthenticationTransaction, data: Record<string, unknown>, control: AccountCallControl) {
+  async acceptLogin(t: AuthenticationTransaction, data: Record<string, unknown>, control: AccountCallControl): Promise<{ account: AccountView }> {
     if (data.kind !== "LOGIN_CODE" || data.state !== t.state || !t.attempt) throw accountErrors.upstream_invalid("Invalid login result", { key: "common.error.upstream" });
     t.status = "CONSUMED"; t.nextStep = "NONE";
     const { initiatorProofRef: _proof, ...tokenControl } = control;
-    const tokens = await this.service(t).invoke("exchangeToken", { body: { grantType: "authorization_code", clientId: this.config.clientId, code: data.code, redirectUri: this.config.redirectAllowlist[0], codeVerifier: t.verifier } }, tokenControl);
+    const tokens = await this.service(t, this.tokenTimeoutMs ?? this.requestTimeoutMs).invoke("exchangeToken", { body: { grantType: "authorization_code", clientId: this.config.clientId, code: data.code, redirectUri: this.config.redirectAllowlist[0], codeVerifier: t.verifier } }, tokenControl);
     const account = await this.sessions.completeLogin(t.attempt, tokens.data, tokenControl);
     t.finished = true; return { account };
   }
@@ -94,13 +96,15 @@ export class AuthenticationProtocol {
       const result = await this.call(t, "verifyChallenge", { credential: input.credential }, control, t.challenge.id);
       t.verification = String(result.verificationProof); return this.sync(t, control);
     }
-    if (step === "PASSWORD_LOGIN") await this.call(t, "verifyPassword", { email: input.email, password: input.password }, control);
-    else if (step === "EMAIL_SIGNUP") {
+    if (step === "PASSWORD_LOGIN") {
+      const body = "identifier" in input ? { identifier: input.identifier, password: input.password } : { email: input.email, password: input.password };
+      await this.call(t, "verifyPassword", body, control);
+    } else if (step === "EMAIL_SIGNUP") {
       if (!t.verification || String(input.email).trim().toLowerCase() !== t.address?.trim().toLowerCase()) throw accountErrors.forbidden("Email does not match the verified address", { key: "workbench.account.error.verify-email" });
       await this.call(t, "signUpEmail", { email: input.email, password: input.password, verificationProof: t.verification }, control); t.verification = undefined;
-    } else if (step === "CODE_LOGIN") {
+    } else if (step === "CODE_LOGIN" || step === "PHONE_LOGIN") {
       if (!t.verification) throw accountErrors.forbidden("Phone verification is required", { key: "workbench.account.error.verify-phone" });
-      await this.call(t, "signInCode", { verificationProof: t.verification }, control); t.verification = undefined;
+      await this.call(t, step === "PHONE_LOGIN" ? "signInPhone" : "signInCode", { verificationProof: t.verification }, control); t.verification = undefined;
     } else if (step === "COMPLETE") return this.complete(t, control);
     else throw accountErrors.invalid_request("Authentication step not supported", { key: "common.error.invalid" });
     return this.sync(t, control);

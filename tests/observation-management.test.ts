@@ -619,7 +619,9 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   const preview = await f.service.invoke(person({ project_id: null }), observationActions.cleanupPreview, { time_range: "custom", before: cutoff });
   assert.ok(preview.matching_records >= 1);
   assert.equal(preview.unreferenced_snapshots, 1, "only the unreferenced unique_old blob will be freed; shared blob stays");
-  assert.deepEqual([preview.preserved.business_objects, preview.preserved.pages_versions, preview.preserved.saved_briefs], [true, true, true]);
+  assert.equal(preview.preserved.business_objects, true);
+  assert.equal("pages_versions" in preview.preserved, false);
+  assert.equal("saved_briefs" in preview.preserved, false);
   assert.equal(preview.impacts.some(item => item.impact === "timeline_expired_gap" && item.affected), true);
 
   // Apply manual cleanup.

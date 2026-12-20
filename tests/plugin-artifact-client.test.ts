@@ -25,6 +25,8 @@ import { boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+/** The kind each Runtime refusal carries (P1-20): a denied grant is forbidden, a definition clash a conflict, the rest invalid. */
+const runtimeRefusalKind = (code: string) => code === "plugin.grant_denied" ? "forbidden" : code === "plugin.definition_conflict" ? "conflict" : "invalid";
 /** A bare kernel has no action gateway; the client still runs under the caller its Host would issue the session. */
 const sessionCaller = (manifest: PluginManifest, context: PluginStartContext, actor: string): HostPluginCaller =>
   ({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
@@ -141,11 +143,11 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
 
     const oldConsumerClient = consumer.client;
     await runtime.reportCrash(consumer.installId);
-    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
+    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && error.kind === "forbidden")
       && error.code === "plugin.grant_denied");
     await runtime.recover(consumer.installId);
     assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
-    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"),
+    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)),
       "recovery must not restore authority to stale pre-crash clients");
 
     const noRead = await author("denied", { read: false });
@@ -159,7 +161,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     const otherUser = await author("other-user", { actor: "other" });
     const before = boardSnapshot(store, DEMO_PROJECT_ID);
     const versions = api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id);
-    assert.throws(() => noRead.client.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
+    assert.throws(() => noRead.client.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && error.kind === "forbidden")
       && error.code === "plugin.grant_denied");
     assert.throws(() => wrongSchema.client.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => error instanceof ActionError
       && error.code === "artifacts.plugin_incompatible" && error.kind === "invalid");

@@ -125,9 +125,9 @@ function childView(
   });
 
   const role = childGrant(roles, child.character);
-  if (!role) throw new Error("Original subtask role provenance unavailable");
+  if (!role) throw agentErrors.role_not_declared("Original subtask role provenance unavailable", { key: "common.error.invalid" });
   const root = child.workspace && provenance.roots?.find(entry => entry.id === child.workspace!.id && sameRoot(entry.rootRef, child.workspace!.rootRef));
-  if (child.workspace && !root || provenance.roots?.length && !root) throw new Error("Original subtask directory provenance unavailable");
+  if (child.workspace && !root || provenance.roots?.length && !root) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
   const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
   const usedAttempts = attempts.length;
@@ -251,8 +251,8 @@ export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string,
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);
     const role = child && childGrant(roles, child.character);
-    if (!role) throw new Error("Run does not authorize this subagent role");
-    if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw new Error("Run does not authorize this subdirectory");
+    if (!role) throw agentErrors.role_not_declared("Run does not authorize this subagent role", { key: "common.error.invalid" });
+    if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw agentErrors.directory_unauthorized("Run does not authorize this subdirectory", { key: "workbench.prologue.error.subtask-folder" });
   };
 }
 

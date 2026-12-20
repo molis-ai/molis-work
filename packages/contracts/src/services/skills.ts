@@ -42,7 +42,10 @@ export const SKILL_EXCERPT_CHARS = 200;
 export const SKILL_STATES = ["off", "auto", "manual"] as const;
 export type SkillState = (typeof SKILL_STATES)[number];
 
-/** The two scopes a state is kept in: the project of the call context, or the personal space. The project id never comes from input. */
+/**
+ * The two scopes a state is kept in: the calling partition (`project`) or the cross-partition Home/person layer (`home`, shared across
+ * every project and the personal space — distinct from the `PERSONAL_SPACE_PROJECT_ID` partition). The project id never comes from input.
+ */
 export const SKILL_SCOPES = ["project", "home"] as const;
 export type SkillScope = (typeof SKILL_SCOPES)[number];
 
@@ -301,7 +304,8 @@ export interface SkillImportConfirmResult {
 
 /**
  * The package a person's own Skills are kept in (specs/prologue-strategies/skill.md §10, batch 41: 「在设置里写自己的技能」): one content
- * plugin per scope, installed as an import is and marked as this machine's own source. Saving a Skill updates the scope's package in place
+ * plugin per scope (`home` = the cross-partition person layer above every project and the personal space; `project` = the active partition),
+ * installed as an import is and marked as this machine's own source. Saving a Skill updates the scope's package in place
  * and takes effect immediately (decision 70: only the latest is kept). Each scope has its own id: a
  * plugin id keeps the scope it was first installed in, so one id for both would shut the second scope out for good.
  */

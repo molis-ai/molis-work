@@ -42,15 +42,15 @@ function writeCharacterBundle(home: string, character: CharacterContent): { path
   });
   const guide = [
     `# Character: ${character.title}`,
-    "这是用户选定的固定角色包。先阅读所列规则文件，再按任务需要阅读技能的 SKILL.md 和相对资源。规则必须保留原目录范围与条件，不增加操作权限。若包内规则与本机实时配置冲突，应告知用户，不默默丢弃。",
-    `## 导入来源\n${JSON.stringify({ runtime: snapshot.runtime_id, config_root: snapshot.config_root, project_root: snapshot.project_root, captured_at: snapshot.captured_at })}`,
-    `## 规则清单\n${JSON.stringify(rules, null, 2)}`,
-    `## 技能目录\n${JSON.stringify(skills, null, 2)}`,
-    `## 用户补充指令\n${character.instructions || "（无）"}`,
+    "This is the fixed Character package selected by the user. Read the listed rule files first, then read each skill's SKILL.md and relative resources as needed. Preserve each rule's original directory scope and conditions; do not expand permissions. If any packaged rule conflicts with live local configuration, inform the user instead of silently dropping it.",
+    `## Import Source\n${JSON.stringify({ runtime: snapshot.runtime_id, config_root: snapshot.config_root, project_root: snapshot.project_root, captured_at: snapshot.captured_at })}`,
+    `## Rules\n${JSON.stringify(rules, null, 2)}`,
+    `## Skills\n${JSON.stringify(skills, null, 2)}`,
+    `## Additional User Instructions\n${character.instructions || "(none)"}`,
   ].join("\n\n");
   writeFileSync(join(path, "CHARACTER.md"), guide, { mode: 0o600 });
   writeFileSync(join(path, "character.json"), JSON.stringify(character), { mode: 0o600 });
-  return { path, prompt: `请使用用户选择的 Character「${character.title}」。开始前必须读取 ${JSON.stringify(join(path, "CHARACTER.md"))}，并读取其中列出的规则、按任务需要使用所列 Skills 的固定文件和附件。不要以原配置目录的实时文件替换这个快照；原生权限、信任和授权机制照常生效。` };
+  return { path, prompt: `Use the user-selected Character "${character.title}". Before starting, read ${JSON.stringify(join(path, "CHARACTER.md"))}, then read the rules it lists and the pinned skill files and attachments needed for the task. Do not substitute live files from the original configuration directory for this snapshot; native permissions, trust, and authorization checks remain in effect.` };
 }
 
 /** Whether a run found under a request's panel answers this same request; a lost response may only reattach to it. */
@@ -120,7 +120,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
         const { run } = store.start({ panel_id: panelId, title: content.title, workspace_path: cwd, character_id: content.character_id,
           task: input.task, workspace_id: workspace.workspace_id, runtime_id: snapshot.runtime_id, bundle_path: bundle.path });
         try {
-          options.spawn({ panelId, command: executable, args: characterNativeArgs(snapshot.runtime_id, cwd, bundle.prompt + "\n\n本次任务：\n" + input.task), cwd });
+          options.spawn({ panelId, command: executable, args: characterNativeArgs(snapshot.runtime_id, cwd, bundle.prompt + "\n\nTask:\n" + input.task), cwd });
         } catch (error) {
           const failure = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Native character launch failed", {
             text_key: "workbench.characters.error.launch-failed", cause: error,

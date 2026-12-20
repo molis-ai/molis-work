@@ -2,7 +2,7 @@ import type { AccountCallControl, AccountEnvelope, AccountOperationInput, Accoun
 
 /** Host owns the encrypted atomic storage; this service owns the record format. */
 export interface AccountSessionStorage { read(): unknown | null; write(record: unknown): void }
-export interface AccountSessionManagerPorts { readonly storage: AccountSessionStorage; readonly fetch?: typeof fetch; readonly now?: () => number }
+export interface AccountSessionManagerPorts { readonly storage: AccountSessionStorage; readonly fetch?: typeof fetch; readonly now?: () => number; readonly requestTimeoutMs?: number; readonly tokenTimeoutMs?: number }
 export interface AccountLoginAttempt { readonly id: string; readonly signal: AbortSignal; assertCurrent(): void }
 export type AccountLogoutScope = "CURRENT_LOGIN" | "ALL_MOLIS_PRODUCTS";
 export interface AccountLogoutResult { readonly localCleared: true; readonly remoteRevocation: "CONFIRMED" | "UNCONFIRMED" }

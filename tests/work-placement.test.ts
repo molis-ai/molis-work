@@ -376,6 +376,26 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   const other = await convert(CLIP, "unrelated-source", "  " + formBUrl);
   assert.notEqual(other.object.id, formB.id);
   assert.deepEqual(datasets.get(formB.id), formB);
+
+  // HR-P1-04 / S4-3A-04: any owner-verified source kind (not only "form") gets a trusted `molis-source://<kind>/<id>` binding.
+  const surveyRead = defineSubjectContextAction("survey.subject.read", "survey", "第三方调研", ["notes:read"]);
+  f.actions.registerProvider({
+    provider: { provider_id: "third-party-survey", plugin_id: "third-party-survey", title: "第三方调研", kind: "plugin", project_id: "q4" },
+    definitions: [surveyRead],
+    handlers: [bindActionHandler(surveyRead, ({ subject_id: id }) => {
+      if (id !== "survey-1") throw new ActionError("survey.not_found", "调研不存在", { text_key: "" });
+      return subjectContext({ subject: { kind: "survey", id }, revision: "1", title: "调研 1", content: "" });
+    })],
+  });
+  const keyedBody = JSON.stringify({ format: "molis.keyed-table.v1", keys: ["request_id", "q1"], header: ["request_id", "评分"], rows: [["r1", "5"]] });
+  const surveySource = { kind: "survey", id: "survey-1", project_id: "q4" };
+  const firstSurvey = await f.service.convert({ source: surveySource, request_id: "survey-convert-1", to: { station: "dataset" }, to_project_id: "q4",
+    payload: { title: "调研结果", body: keyedBody, url: formBUrl } });
+  assert.notEqual(firstSurvey.object.id, formB.id);
+  const secondSurvey = await f.service.convert({ source: surveySource, request_id: "survey-convert-2", to: { station: "dataset" }, to_project_id: "q4",
+    payload: { title: "调研结果", body: JSON.stringify({ format: "molis.keyed-table.v1", keys: ["request_id", "q1"], header: ["request_id", "评分"], rows: [["r2", "4"]] }) } });
+  assert.equal(secondSurvey.object.id, firstSurvey.object.id, "non-form owner-verified sources reuse the same dataset binding");
+  assert.equal(datasets.get(firstSurvey.object.id).rows.length, 2);
 });
 
 test("Goals keeps a Goal's materials: bind once, list both ways, release keeps history", async () => {

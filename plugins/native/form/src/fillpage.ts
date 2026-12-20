@@ -140,7 +140,7 @@ export function formResultsTable(form: FormRecord, submissions: readonly FormSub
     return [submission.request_id?.trim() || submission.id, submission.submitted_at, source[submission.source],
       ...[...columns.keys()].map(key => answers.get(key) ?? "")];
   });
-  return { format: "form-results", keys, header, rows };
+  return { format: "molis.keyed-table.v1", keys, header, rows };
 }
 
 /** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */

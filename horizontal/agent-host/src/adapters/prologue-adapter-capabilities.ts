@@ -93,8 +93,10 @@ export function guardedRecovery(store: PrologueRunStore, runtime: PrologueRuntim
       }
       const latest = held.runs.at(-1);
       const phase = latest && store.requireRun(latest.run_id).view.phase;
+      // A cleanly parked pure Q&A round restores as awaiting-input while session.recovery remains set (S2C-09); recovery.close still verifies can_close.
+      const parked = Boolean(held.recovery && phase === "awaiting-input");
       if (store.startingSessions.has(session.session_id) || runtime.checkpoints?.busy?.(session)
-        || phase && !isTerminalOrReconcilingAgentPhase(phase)) throw agentErrors.session_busy("Cannot close an interrupted run while the session is busy", { key: "workbench.agent-host.error.round-still-busy" });
+        || phase && !isTerminalOrReconcilingAgentPhase(phase) && !parked) throw agentErrors.session_busy("Cannot close an interrupted run while the session is busy", { key: "workbench.agent-host.error.round-still-busy" });
       return store.withSessionHeld(session.session_id, async () => {
         const report = await recovery.close(session, runId, expectedVersion);
         await store.reloadSession(session.session_id);

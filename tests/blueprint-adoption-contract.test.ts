@@ -91,10 +91,9 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
     { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id } }] },
   );
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
-  const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
   const result: BlueprintAdoptionPreviewResult = {
     preview_id: "preview-4", source, target, locale: "en",
-    parts: [{ part_id: "note", proposal: note, layer: "project", candidates: [installed, bundled],
+    parts: [{ part_id: "note", proposal: note, layer: "project", candidates: [installed],
       decision: "needs_choice", consequences: ["external"], affected_step_ids: ["write"] }],
     upgrade: { adoption_id: adoption.adoption_id, locale: "zh", parts: [
       { part_id: "note", before: note, after: { ...note, body: { markdown: "Version 2." } }, current: installed.current,
@@ -112,7 +111,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
   assert.equal(withPart({ decision: "skip", reason: "owner_unavailable" }), true);
   assert.equal(withPart({ decision: "skip" }), false);
   assert.equal(withPart({ decision: "reuse", reason: "unsupported" }), false);
-  assert.equal(validate({ ...result, parts: [{ ...result.parts[0], candidates: [{ ...bundled, install_id: "fake-install", action }] }] }), false);
+  assert.equal(validate({ ...result, parts: [{ ...result.parts[0], candidates: [{ kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" }] }] }), false);
   assert.equal(validate({ ...result, upgrade: { ...result.upgrade, parts: [{ ...result.upgrade!.parts[0], before: null, after: null }] } }), false);
 });
 

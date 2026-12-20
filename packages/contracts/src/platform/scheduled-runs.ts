@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "./action-input.js";
 import { ActionError } from "./action-errors.js";
 import type { ActionDefinition } from "./actions.js";
+import type { PartitionId } from "./partition-scope.js";
 
 /**
  * Work a Plugin or the Host runs on its own at a set time (a scheduled task, a feed pull, an assistant follow-up), as its owner
@@ -35,8 +36,8 @@ export interface ScheduledRun {
   /** What runs, in the person's words. */
   title: string;
   due_at: string;
-  /** The project it belongs to, or null for the personal space. */
-  project_id: string | null;
+  /** The partition it belongs to: a project id, or `PERSONAL_SPACE_PROJECT_ID` for the personal space. */
+  project_id: PartitionId;
   /** Where the person opens it: the owner's surface and item. */
   open: { surface: string; id: string } | null;
   needs: RunNeed[];
@@ -56,7 +57,7 @@ const instant = { ...id, format: "date-time" } as const;
 const runId = id;
 export const RUNS_WINDOW_SCHEMA = { type: "object", properties: { now: instant, upcoming_until: instant, expired_after: { anyOf: [{ type: "null" }, instant] } },
   required: ["now", "upcoming_until", "expired_after"] } as const;
-const RUN_PROPERTIES = { run_id: runId, title: id, due_at: instant, project_id: { type: ["string", "null"] },
+const RUN_PROPERTIES = { run_id: runId, title: id, due_at: instant, project_id: id,
   open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"] }] },
   needs: { type: "array", maxItems: 2, uniqueItems: true, items: { enum: ["network", "model"] } } } as const;
 const RUN_REQUIRED = ["run_id", "title", "due_at", "project_id", "open", "needs"];

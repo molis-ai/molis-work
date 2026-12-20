@@ -1,4 +1,4 @@
-import { localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { observationErrors } from "./errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -10,10 +10,9 @@ import type {
 export function parseQueryTimestamp(raw: string, endOfDayForDateOnly = false): string {
   const trimmed = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
-    const expanded = endOfDayForDateOnly ? `${trimmed}T23:59:59.999` : `${trimmed}T00:00:00.000`;
-    const ms = Date.parse(expanded);
-    if (!Number.isFinite(ms) || localDate(new Date(ms)) !== trimmed) throw observationErrors.invalid_query("Invalid observation query date", { key: "workbench.observation.error.date-invalid", args: { value: raw } });
-    return new Date(ms).toISOString();
+    const iso = parseLocalDayBoundary(trimmed, endOfDayForDateOnly);
+    if (iso === null) throw observationErrors.invalid_query("Invalid observation query date", { key: "workbench.observation.error.date-invalid", args: { value: raw } });
+    return iso;
   }
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) throw observationErrors.invalid_query("Invalid observation query time", { key: "workbench.observation.error.time-invalid", args: { value: raw } });

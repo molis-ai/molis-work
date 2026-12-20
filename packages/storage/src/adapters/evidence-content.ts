@@ -13,7 +13,15 @@ import { atomicWriteFileSync } from "./atomic-write.js";
 import { resolveHomeSecurityDirectory } from "./local-security-paths.js";
 import { createFileSecretStore, type SecretStore } from "./file-secret-store.js";
 
-const errors = defineErrorCodes("storage.evidence_content", { key_unavailable: "unavailable" });
+const errors = defineErrorCodes("storage.evidence_content", {
+  key_unavailable: "unavailable",
+  content_missing: "not_found",
+  content_damaged: "internal",
+  content_invalid: "invalid",
+  content_too_large: "too_large",
+  content_collision: "internal",
+  reference_invalid: "invalid",
+});
 /**
  * The content key is not there (or is not a key). Bodies sealed with it stay as they are and no replacement key is made while any
  * remains in this store's directory, so new bodies are refused until the original key is back (BL-1065).
@@ -120,9 +128,9 @@ export function createEvidenceContentStore(options: {
     if (!key) throw keyMissing();
     const target = blobPath(root, contentRef);
     const bytes = readRegularFileNoFollow(target, root);
-    if (bytes === null) throw new Error("feed evidence content unavailable");
+    if (bytes === null) throw errors.content_missing("feed evidence content unavailable", { key: "common.error.not-found" });
     const opened = openSealed(bytes, contentRef, key);
-    if (opened == null) throw new Error("feed evidence content failed integrity validation");
+    if (opened == null) throw errors.content_damaged("feed evidence content failed integrity validation", { key: "common.error.internal" });
     return opened;
   };
 
@@ -145,15 +153,15 @@ export function createEvidenceContentStore(options: {
 
   return {
     write(markdown) {
-      if (typeof markdown !== "string") throw new Error("feed evidence content rejected");
+      if (typeof markdown !== "string") throw errors.content_invalid("feed evidence content rejected", { key: "common.error.invalid" });
       if (Buffer.byteLength(markdown, "utf8") > MAX_CONTENT_BYTES) {
-        throw new Error("feed evidence content exceeds local retention limit");
+        throw errors.content_too_large("feed evidence content exceeds local retention limit", { key: "common.error.too-large" });
       }
       const contentRef = evidenceContentRef(markdown);
       const destination = blobPath(root, contentRef);
       if (fs.lstatSync(destination, { throwIfNoEntry: false })) {
         const existing = read(contentRef);
-        if (existing !== markdown) throw new Error("feed evidence content hash collision");
+        if (existing !== markdown) throw errors.content_collision("feed evidence content hash collision", { key: "common.error.internal" });
         return { contentRef };
       }
       const key = keyForWrite();
@@ -222,7 +230,7 @@ function blobPath(root: string, contentRef: string): string {
 
 function parseContentRef(contentRef: string): string {
   const match = CONTENT_REF.exec(contentRef);
-  if (!match) throw new Error("feed evidence content reference rejected");
+  if (!match) throw errors.reference_invalid("feed evidence content reference rejected", { key: "common.error.invalid" });
   return match[1]!;
 }
 

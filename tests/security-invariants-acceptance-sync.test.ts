@@ -77,11 +77,12 @@ test("PEQ-16 acceptance sync carries requirements, deliveries, checks and decisi
   // A revoked selection refuses the next change and leaves the cursor where it was.
   await a.service.deliver(PROVIDER, { subject: SUBJECT, version: "v2", touches: ["r1"] }, NO_EVIDENCE);
   const second = a.replica.next()!;
-  b.revoke(true);
   const cursor = b.replica.cursor();
+  b.revoke(true);
+  assert.throws(() => b.replica.cursor(), { code: "actions.forbidden" });
   assert.throws(() => b.replica.receive({ ...second, revision: revision.value + 1 }), { code: "actions.forbidden" });
-  assert.equal(b.replica.cursor(), cursor);
   b.revoke(false);
+  assert.equal(b.replica.cursor(), cursor);
   b.replica.receive({ ...second, revision: revision.value + 1 });
   assert.equal(b.view().round, 2, "the delivery moved forward");
 });

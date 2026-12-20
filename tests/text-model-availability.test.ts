@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { platformSettingsAt } from "@molis-ai/molis-work-app-workbench";
-import { hostCompleteText, installHostUiText, runWithLocale, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { configuredModelChoices, hostCompleteText, installHostUiText, runWithLocale, textModelAvailability, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -75,4 +76,50 @@ test("a platform caller's reason names the model settings page exactly as the se
       if (locale !== "zh") assert.equal(rendered.includes("模型设置"), false, `${locale} must not leak raise-time zh label`);
     }
   });
+});
+
+test("configuredModelChoices includes auth_mode: none providers consistently with hostCompleteText availability", async t => {
+  const home = await mkdtemp(join(tmpdir(), "configured-choices-keyless-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    catalog.models.upsert({
+      provider_id: "ollama", display_name: "Ollama", base_url: "http://127.0.0.1:11434/v1",
+      api_format: "openai-chat-completions", auth_mode: "none", enabled: true,
+      models: [{ model_id: "qwen", enabled: true }, { model_id: "off", enabled: false }],
+    });
+  });
+  // No connector store exists yet: keyless local provider must still be offered and selectable.
+  assert.deepEqual(configuredModelChoices(home), [
+    { provider_id: "ollama", model_id: "qwen", label: "Ollama · qwen", reasoning_effort: false },
+  ]);
+  assert.ok(hostCompleteText({ homeDirectory: home }));
+
+  // With both connected and disconnected keyed providers alongside a keyless provider, only usable models appear.
+  const active = withConnectorConnections(home, store => {
+    const row = store.createToken({ serviceId: "model-api", displayName: "Active", token: "active-fixture-key" });
+    store.assertTarget(row.connection_id, "model-api", "https://active.example");
+    return row;
+  });
+  const revoked = withConnectorConnections(home, store => {
+    const row = store.createToken({ serviceId: "model-api", displayName: "Revoked", token: "revoked-fixture-key" });
+    store.assertTarget(row.connection_id, "model-api", "https://revoked.example");
+    store.disconnect(row.connection_id);
+    return row;
+  });
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    catalog.models.upsert({
+      provider_id: "active", display_name: "Active", base_url: "https://active.example/v1",
+      api_format: "openai-chat-completions", credential_ref: active.credential_ref!, enabled: true,
+      models: [{ model_id: "m1", enabled: true, vision: true }],
+    });
+    catalog.models.upsert({
+      provider_id: "revoked", display_name: "Revoked", base_url: "https://revoked.example/v1",
+      api_format: "openai-chat-completions", credential_ref: revoked.credential_ref!, enabled: true,
+      models: [{ model_id: "m2", enabled: true }],
+    });
+  });
+  assert.deepEqual(configuredModelChoices(home), [
+    { provider_id: "active", model_id: "m1", label: "Active · m1", vision: true, reasoning_effort: false },
+    { provider_id: "ollama", model_id: "qwen", label: "Ollama · qwen", reasoning_effort: false },
+  ]);
 });

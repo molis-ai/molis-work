@@ -19,12 +19,12 @@ export interface FormationSnapshot {
 export type FormationSlot = NonNullable<MemoryFormationInput["slots"]>[number];
 
 /** Pending review context is not formal recall: apply the App's current scene and private namespace boundary. */
-export function formationPending(caller: MemoryCaller, entry: MemoryBackendCandidate): boolean {
+export function formationPending(caller: MemoryCaller, entry: MemoryBackendCandidate, nowMs = Date.now()): boolean {
   const scene = newMemoryClassification(caller, null).classification!.scenes[0]!;
   return !!entry.meta.classification?.scenes.some(value => value === scene || value === "common")
     && (!entry.meta.namespace || entry.meta.namespace === caller.plugin_id)
     && (!entry.meta.session_ref || entry.meta.session_ref.id === caller.session_id)
-    && (entry.meta.expires_at_ms === undefined || entry.meta.expires_at_ms > Date.now());
+    && (entry.meta.expires_at_ms === undefined || entry.meta.expires_at_ms > nowMs);
 }
 
 /** Product destinations and canonical context are frozen together before the one SDK extraction. */

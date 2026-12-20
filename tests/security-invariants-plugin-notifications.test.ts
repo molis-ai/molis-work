@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -218,4 +219,22 @@ test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and q
   );
   assert.equal(beforeEffectCalls, 1);
   assert.deepEqual(new PluginNotificationQueue(store.db).pending(DEMO_PROJECT_ID), []);
+});
+
+test("P1-09 notifications.send awaits caller.beforeEffect before writing or flushing", async t => {
+  const f = fixture(t), a = await f.start("notifier");
+  const events: string[] = [];
+  await assert.rejects(
+    a.invoke(async () => {
+      await a.notifications!.send(notice);
+    }, {
+      validate_authority: async () => {
+        events.push("beforeEffect");
+        throw new ActionError("actions.forbidden", "revoked during beforeEffect", { text_key: "common.error.forbidden" });
+      },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.deepEqual(events, ["beforeEffect"], "send() must await beforeEffect()");
+  assert.deepEqual(f.queued(), [], "refused beforeEffect() writes zero notifications");
 });

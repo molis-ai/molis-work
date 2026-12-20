@@ -25,6 +25,8 @@ export interface McpContextPresentationPorts {
   readResumeSections(connection: ProjectConnection): Promise<readonly McpResumeSection[]>;
   createError: McpPresentationErrorFactory;
   contextSignal?(): AbortSignal;
+  /** The words a refusal of optional content reads as, in the reader's language (the Host's dictionaries); without it this package's own reading. */
+  readonly words?: (error: unknown) => string;
 }
 
 /** Connection facts remain usable when optional project content is not authorized. */
@@ -48,10 +50,11 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
         throw ports.createError("mcp.context_changed", "The client or project connection changed while the connection summary was being read; resolve the context again");
     };
     checkContext();
-    const guidance = connection ? await readOptional(() => ports.readGuidance(connection)) : { value: null };
+    const words = ports.words ?? mcpRefusalWords;
+    const guidance = connection ? await readOptional(() => ports.readGuidance(connection), words) : { value: null };
     checkContext();
     const projectGuidance = guidance.value;
-    const facts = connection ? await readOptional(() => ports.readResumeSections(connection)) : { value: null };
+    const facts = connection ? await readOptional(() => ports.readResumeSections(connection), words) : { value: null };
     checkContext();
     // Each item carries the address that opens it, written by the one address writer; a Runtime never composes one.
     const item = (projectId: string, entry: ResumeItem) => ({ ...entry,
@@ -70,10 +73,10 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
   };
 }
 
-async function readOptional<T>(read: () => Promise<T>): Promise<{ value: T | null; error?: { code: string; message: string } }> {
+async function readOptional<T>(read: () => Promise<T>, words: (error: unknown) => string): Promise<{ value: T | null; error?: { code: string; message: string } }> {
   try { return { value: await read() }; }
   catch (error) {
     if (!(error instanceof ActionError) || ["mcp.context_changed", "actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;
-    return { value: null, error: { code: error.code, message: mcpRefusalWords(error) } };
+    return { value: null, error: { code: error.code, message: words(error) } };
   }
 }

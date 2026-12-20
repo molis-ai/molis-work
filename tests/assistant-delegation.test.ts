@@ -391,7 +391,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     assert.equal(after.work.work_id, sent.work.work_id, "the board shown is the delegating work's");
     assert.equal(after.delegated![0]!.taken_back, true);
     const checked = await service.delegation(store.get("web-user", sent.work.work_id))!.status({ work_ids: [childId] });
-    assert.match(checked[0]!.note ?? "", /用户把这个子任务收回到这项工作：它已停下，已产出的保留。/, "a round still checking on it reads that it was taken back");
+    assert.match(checked[0]!.note ?? "", /The user withdrew this subtask back into this work: it has stopped, and outputs already produced are kept\./, "a round still checking on it reads that it was taken back");
     await until(async () => ["stopped", "failed"].includes((await service.read(childId)).work.state), "child stopped");
     assert.equal((await service.takeBack(childId, request)).work.work_id, sent.work.work_id);
     const proof = await service.checkSubtaskRequest(childId, request.request_id);
@@ -414,7 +414,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     const responses = parentBodies.slice(-2).map(body => JSON.stringify(JSON.parse(body).messages.at(-1)));
     assert.ok(responses[0]!.includes("taken_back") && responses[0]!.includes(notice.body), "the status tool explains the state");
     assert.ok(responses[1]!.includes("assistant.invalid") && responses[1]!.includes(notice.body), "the follow-up was refused");
-    assert.doesNotMatch(last, /用户已把这个子任务收回到这项工作|用户把这个子任务收回到这项工作/);
+    assert.doesNotMatch(last, /The user withdrew this subtask back into this work|用户已把这个子任务收回到这项工作|用户把这个子任务收回到这项工作/);
     assert.equal(register.uses("system:agent-host/tool.feedback.delegate-taken-back").length, 1, "one use in the receiving round");
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);
     // WG-03: on the graph the person ended what of the part was not done, as theirs; nothing was handed to the delegating
@@ -422,7 +422,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.boards!.read(stored.taskboard_id!);
     const step = nodes.find(node => node.node_id === store.get("web-user", childId).delegated_by!.node_id)!;
     assert.equal(step.state, "cancelled");
-    assert.equal(step.ended_by_person?.note, "用户把这个子任务收回到这项工作：它已停下，已产出的保留。");
+    assert.equal(step.ended_by_person?.note, "The user withdrew this subtask back into this work: it has stopped, and outputs already produced are kept.");
     assert.deepEqual(nodes.filter(node => node.session_id === stored.session_id).map(node => node.node_id), ["work"]);
   } finally { releaseChild(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -916,7 +916,7 @@ test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lo
     await f.service.control(child.work_id, { kind: "stop", request_id: "req-b59-current-stop", subtask: active });
     const replay = await f.service.send(input, caller(request_id, text));
     assert.equal(replay.run_id, continued.run_id); assert.equal(childCalls, 2, "replaying the old accepted continue starts nothing");
-    await until(() => notices.some(one => one.text.includes("已结束") && one.text.includes(active.run.run_id)), "the original child result was reported");
+    await until(() => notices.some(one => one.text.includes("ended with status") && one.text.includes(active.run.run_id)), "the original child result was reported");
     await f.service.subtaskReports.idle();
     assert.equal(new Set(notices.map(one => one.notification_id)).size, 3, "original start, supplement and result each keep one envelope");
     assert.equal(f.store.rounds(parent.work.work_id).length, 2, "human continuation and stop never start the parent");
@@ -1390,7 +1390,7 @@ for (const waiting of [false, true]) test(`SAI-07: ${waiting ? "waiting" : "runn
     assert.equal(parent.rounds.length,1,"the running or waiting parent continues its original Run");
     const last = f.parentBodies.at(-1)!;
     assert.ok(last.includes(input.ref.input_id),"the parent receives the exact original child input reference");
-    assert.equal(last.split("用户向子任务补充了要求").length-1,1,"reconciliation delivers one parent notification");
+    assert.equal(last.split("The user added follow-up instructions to the subtask").length-1,1,"reconciliation delivers one parent notification");
     assert.match(last,/SAI_RESULT_AFTER_ORIGINAL_SUPPLEMENT/u);
     const original = await f.adapter.read(binding.run);
     assert.equal(original.turns.filter(turn=>turn.kind === "user" && turn.text.includes(text)).length,1);

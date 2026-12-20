@@ -21,13 +21,16 @@ const FILE = "{file}";
  * Whether the SDK runs a check comes down to rules it does not export yet (BL-220 asks Prologue for one function that says).
  * They are copied here, so a checker that could never run is refused when it is saved, not after each review:
  * - `prepareCommand` (`workspace/core/mutate-command`): no whitespace or shell character in the executable;
- * - the Host's `runCommand` (`host/plugin/node-processes`): a bare name, never a path, and never one of its `NEVER_RUN`;
- * - `normalizeRelativePath` (`host/core/workspace-path`): the directory trimmed, inside the root, not in `PROTECTED_SEGMENTS`,
- *   and written the way it gives it back: no trailing `/`, and `./` is `.`. It is kept in that form, since the executor
- *   compares it with the written path as it is kept, and a `src/` would never match a file.
+ * - the Host's `runCommand` (`host/core/process-io`): a bare name, never a path, and never one of its `NEVER_RUN` or `ROOT_BOUND` mutators
+ *   (the SDK is stricter than `NEVER_RUN` only via `ROOT_BOUND` for `rm`/`rmdir`/`chmod`, which are never valid diagnostic checkers);
+ * - `normalizeRelativePath` (`host/core/workspace-path`): the directory trimmed, inside the root, not in `PROTECTED_SEGMENTS`
+ *   (`[".git", "node_modules"]`, plus `.prologue` kept protected for checkers), and written the way it gives it back: no trailing `/`,
+ *   and `./` is `.`. It is kept in that form, since the executor compares it with the written path as it is kept, and a `src/` would never match a file.
  */
 const NOT_A_NAME = /[\s;&|><$`\\/]/;
+// Mirrors SDK `host/core/process-io.js` `NEVER_RUN` (mkfs..chown) + `ROOT_BOUND` (rm, rmdir, chmod); `@prologue/sdk` does not re-export them.
 const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod"];
+// Mirrors SDK `host/core/workspace-path.js` `PROTECTED_SEGMENTS` plus `.prologue`; `@prologue/sdk` does not re-export it.
 const PROTECTED = [".git", "node_modules", ".prologue"];
 
 /** What the actions' schema cannot say about one checker, and the defaults the stored list carries (§6.0p.2, §6.0p.3). */

@@ -173,8 +173,8 @@ export const projectGuidanceErrors = defineErrorCodes("projects.guidance", {
   invalid: "invalid",
   kind_invalid: "invalid",
   no_changes: "invalid",
-  not_found: "invalid",
-  proposal_not_found: "invalid",
+  not_found: "not_found",
+  proposal_not_found: "not_found",
   idempotency_key_reused: "invalid",
   /** A stored row that cannot be read back (broken JSON): the read stops, pointing at the row, rather than reading it as empty. */
   record_unreadable: "internal",

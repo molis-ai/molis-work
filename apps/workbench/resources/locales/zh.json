@@ -4664,6 +4664,8 @@
     "workbench.assistant-review.surface.upload-file": "上传本机文件",
     "workbench.assistant-review.surface.wait": "等待",
     "workbench.assistant-review.surface.wait-ms": "等待 {ms} 毫秒",
+    "workbench.assistant-review.surface.irreversible-warning": "此操作不可逆，无法撤销。",
+    "workbench.assistant-review.surface.irreversible-warning-reason": "不可逆（{reason}）：此操作无法撤销。",
     "workbench.assistant-review.surface.window-position": "窗口里的位置（{x}, {y}）",
     "workbench.assistant-review.value.irreversible": "修改数据，不可撤回",
     "workbench.assistant-review.value.scoped-query": "使用已追加授权的账号查询",

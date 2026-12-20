@@ -191,7 +191,7 @@ export class KnowledgeService {
    */
   async catchUp(access: KnowledgeAccess): Promise<{ listing: boolean }> {
     this.project(access);
-    const found = await this.options.search(access, { query: "资料", scope: "project", limit: 1 });
+    const found = await this.options.search(access, { query: "_", scope: "project", limit: 1 });
     // The search waits only so long; a source it has not listed yet is still being listed, and its pieces come after.
     return { listing: found.sources.some(source => source.state === "indexing") };
   }

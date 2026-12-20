@@ -9,15 +9,20 @@ import { toolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
  * When a child shares the parent's authority only the exact run may release its pending pages.
  */
 export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
-  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void) {
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void, cleanupSignal?: AbortSignal) {
   const lastTools = new WeakMap<Sent, string>();
   return (callId: string, idle: () => boolean) => {
     const branched = Boolean(children?.size);
     if (!parent && !branched && !onIdle) return;
+    if (cleanupSignal?.aborted) return;
     let written = false, deliver: (() => void) | undefined;
+    const drop = () => {
+      state.modelRequests.delete(match);
+      cleanupSignal?.removeEventListener("abort", drop);
+    };
     const match = (request: ModelRequestObserved) => {
       if (request.callId !== callId) return;
-      state.modelRequests.delete(match);
+      drop();
       // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
       if (request.sessionId === session && idle()) onIdle?.(request.runId);
       if (request.status === "not-dispatched") return;
@@ -34,6 +39,8 @@ export function modelReceipts(state: Pick<RoundState, "modelRequests">, session:
       if (written) deliver();
     };
     state.modelRequests.add(match);
+    // Fallback cleanup when a round ends without the SDK emitting a matching ModelRequestObserved (P2-10).
+    cleanupSignal?.addEventListener("abort", drop, { once: true });
     return () => {
       written = true;
       if (!branched) parent?.();

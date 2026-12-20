@@ -195,7 +195,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       await ports.delegations.hold(work, effect);
       await effect.beforeEffect(); effect.assertCurrent();
       if (work.session_id && !control.keep_connections) ports.cancelSetups?.(work.session_id);
-      if (wait?.wait) await ports.continuations.withdraw(work, "用户停止了这项工作", effect);
+      if (wait?.wait) await ports.continuations.withdraw(work, "The user stopped this work", effect);
     }
     let deferredPending = 0;
     let finishTriggered = false;
@@ -238,7 +238,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       await childControl.beforeEffect(); childControl.assertCurrent();
       ports.store.update(ports.actorId, child.work_id, null, { continuation_hold: "stopped" }, false);
       if (child.session_id && !(control.kind === "stop" && control.keep_connections)) ports.cancelSetups?.(child.session_id);
-      if (childWait?.wait) await ports.continuations.withdraw(child, "委托它的工作已停止", childControl);
+      if (childWait?.wait) await ports.continuations.withdraw(child, "The delegating work stopped", childControl);
       if (run && !isTerminalAgentPhase(run.phase)) {
         if (assistantWorkEnding(host, child)) await stopForControl(run.ref, childControl);
         else { await childControl.beforeEffect(); childControl.assertCurrent(); await host.adapter(RUNTIME).control(run.ref, { kind: "stop" }); }

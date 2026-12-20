@@ -6,7 +6,7 @@ import type { PrologueStartInput } from "./prologue-ports.js";
 type Packed = Awaited<ReturnType<Runtime["startAgentRun"]>>["pack"];
 
 /** The runtime's own words when it cut an instruction file at its limit; the item may not say so itself. */
-const CUT = /\n…\[truncated: this instruction file was cut at \d+ characters\]$/;
+const CUT = /\n…\[truncated: this instruction file (?:was cut at \d+ characters|is larger than the Host read limit and was cut)\]$/;
 
 /**
  * What a round records of the repository's instruction files (specs/coding-harness-optimization/batch12-design.md §3.6): the items

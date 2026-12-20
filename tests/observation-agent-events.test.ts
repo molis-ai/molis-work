@@ -103,8 +103,9 @@ test("OCL-08: a round's failures, cancellation, action tools and compaction vari
   observer.event({ type: "cancelled" });
   const factsOf = (name: string) => facts.filter(fact => fact.fact === name);
   assert.deepEqual(factsOf("agent.tool").map(fact => [fact.stage, fact.outcome, fact.evidence?.map(item => item.ref.kind)]), [
-    [tool, "succeeded", ["missing", "missing"]], ["read", "failed", ["content", "content"]]]);
+    [tool, "succeeded", ["missing", "missing"]], ["read", "failed", ["missing", "missing"]]]);
   assert.equal(factsOf("agent.tool")[0]!.evidence?.every(item => item.ref.kind === "missing" && item.ref.reason === "by_rule"), true);
+  assert.equal(factsOf("agent.tool")[1]!.evidence?.every(item => item.ref.kind === "missing" && item.ref.reason === "by_rule"), true, "failed non-action tools never store raw input or result");
   assert.deepEqual([factsOf("agent.tool")[0]!.detail?.provider_id, factsOf("agent.tool")[0]!.detail?.capability_id], [notes.provider_id, notes.capability_id]);
   assert.equal(factsOf("agent.tool")[1]!.detail?.provider_id, undefined, "a runtime tool names no action");
   assert.equal(factsOf("agent.tool")[1]!.detail?.code, "files.forbidden");

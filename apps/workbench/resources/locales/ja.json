@@ -4644,6 +4644,8 @@
     "workbench.assistant-review.surface.upload-file": "ローカルファイルをアップロード",
     "workbench.assistant-review.surface.wait": "待機",
     "workbench.assistant-review.surface.wait-ms": "{ms}ミリ秒待機",
+    "workbench.assistant-review.surface.irreversible-warning": "この操作は元に戻せません。",
+    "workbench.assistant-review.surface.irreversible-warning-reason": "取り消せません（{reason}）：この操作は元に戻せません。",
     "workbench.assistant-review.surface.window-position": "ウィンドウ内の位置（{x}, {y}）",
     "workbench.assistant-review.value.irreversible": "データを変更（取り消し不可）",
     "workbench.assistant-review.value.scoped-query": "追加の権限を付与したアカウントで問い合わせます",

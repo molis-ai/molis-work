@@ -226,7 +226,7 @@ export const evaluationActions = {
             api_format: { enum: ALL_MODEL_API_FORMATS },
           }, ["provider", "model_id"]),
           skills: { type: "array", items: objectSchema({ id: token }) },
-          plugins: { type: "object", additionalProperties: token },
+          plugins: { type: "array", items: token },
         }, []),
         expectations: { type: "array", minItems: 1, items: EXPECTATION_SCHEMA },
         hold_records: { type: "boolean" },

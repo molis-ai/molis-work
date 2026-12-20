@@ -4,7 +4,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { invokePersonPageAction } from "./person-action-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { matchesNativePluginPrefix, readNativePluginJsonBody, writeNativePluginJsonResponse } from "./native-plugin-http.js";
@@ -88,7 +88,8 @@ export async function handleCharactersHttp(request: IncomingMessage, response: S
     const result = await invoke(abort.signal, { ...matched.route.action, provider_id: CHARACTER_PLUGIN_ID }, input);
     writeNativePluginJsonResponse(response, { status: 200, body: result });
   } catch (error) {
-    writeNativePluginJsonResponse(response, actionErrorResponse(error));
+    // The person reads the refusal in the page's language (decision 97), as every sibling native plugin route answers.
+    writeNativePluginJsonResponse(response, localizeActionErrorResponse(error));
   } finally {
     request.off("aborted", stop); response.off("close", stop);
   }

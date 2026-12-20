@@ -4866,6 +4866,8 @@
     "workbench.assistant-review.surface.upload-file": "Upload local file",
     "workbench.assistant-review.surface.wait": "Wait",
     "workbench.assistant-review.surface.wait-ms": "Wait {ms} milliseconds",
+    "workbench.assistant-review.surface.irreversible-warning": "This action is irreversible and cannot be undone.",
+    "workbench.assistant-review.surface.irreversible-warning-reason": "Irreversible ({reason}): this cannot be undone.",
     "workbench.assistant-review.surface.window-position": "at the window position ({x}, {y})",
     "workbench.assistant-review.value.irreversible": "Changes data and cannot be undone",
     "workbench.assistant-review.value.scoped-query": "Query using an account with additional permissions",

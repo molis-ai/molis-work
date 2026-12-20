@@ -253,8 +253,6 @@ export function previewCleanup(db: DatabaseSync, input: ObservationCleanupScopeI
     unreferenced_snapshots: unref.count,
     preserved: {
       business_objects: true,
-      pages_versions: true,
-      saved_briefs: true,
       evaluation_samples_count: heldSamples,
     },
     impacts: [

@@ -10,7 +10,7 @@ import test from "node:test";
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRule, AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
 
@@ -20,13 +20,13 @@ import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP
  * Assistant later move into its own package as a plain directory move.
  */
 
-interface Work { work_id: string; title: string; session_id: string | null; archived: boolean }
+interface Work { work_id: string; title: string; session_id: string | null; archived: boolean; scope: { readonly kind: "project"; readonly project_id: string } }
 
 function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; timeZone?: string; failSend?: string } = {}) {
   const db = new DatabaseSync(options.file ?? ":memory:");
   let now = new Date(start);
   const store = new AssistantStore(db, () => now);
-  const works = new Map<string, Work>([["w1", { work_id: "w1", title: "周报", session_id: "s1", archived: false }]]);
+  const works = new Map<string, Work>([["w1", { work_id: "w1", title: "周报", session_id: "s1", archived: false, scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID } }]]);
   const changed: string[] = [], notices: Array<{ text: AssistantSavedText; dedupe: string }> = [];
   // Follow the Host boundary: the queue passes the task and label separately, and only the view binds a display key.
   type ScheduledRequest = Parameters<AssistantFollowUpPorts<Work>["send"]>[1];
@@ -181,7 +181,7 @@ test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming 
   const window = (now: string, hours = 48) => ({ now, upcoming_until: new Date(Date.parse(now) + hours * 3_600_000).toISOString(), expired_after: null });
   let view = h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z"));
   assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at, run.needs, run.project_id]), [
-    ["每日汇总", "2026-11-11T10:00:00.000Z", ["model"], null], ["看合同", "2026-11-11T11:00:00.000Z", ["model"], null]]);
+    ["每日汇总", "2026-11-11T10:00:00.000Z", ["model"], PERSONAL_SPACE_PROJECT_ID], ["看合同", "2026-11-11T11:00:00.000Z", ["model"], PERSONAL_SPACE_PROJECT_ID]]);
   assert.deepEqual(view.missed, []);
   assert.equal(view.expired, 0);
   assert.deepEqual(h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z", 1)).upcoming, [], "nothing outside the window");
@@ -277,7 +277,7 @@ test("F-host-subsystems-03 a save the queue refuses writes no row, and forwards 
   const db = new DatabaseSync(":memory:");
   const now = new Date("2026-11-20T08:00:00.000Z");
   new AssistantStore(db, () => now);
-  const work = { work_id: "w1", title: "跟进", session_id: "s1", archived: false };
+  const work: Work = { work_id: "w1", title: "跟进", session_id: "s1", archived: false, scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID } };
   let beforeCommitSeen = false;
   let failQueue = false;
   const schedule: AgentScheduleCapability = {

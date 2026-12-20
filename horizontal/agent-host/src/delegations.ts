@@ -89,11 +89,11 @@ export class WorkDelegationStore {
   readonly #listeners = new Set<(change: WorkDelegationInvalidation) => WorkDelegationCancellation | void>();
   readonly #cancellations = new DelegationCancellations();
   readonly #lists = new Set<Promise<readonly AgentDelegationState[]>>();
-  readonly #unwatchPermissions?: () => void;
+  readonly #unwatchPermissions: () => void;
   #closed = false;
-  constructor(readonly storage: WorkDelegationStorage, readonly now: () => number = Date.now, readonly permissions?: UnifiedPermissionService) {
-    if (permissions) {
-      this.#unwatchPermissions = permissions.onRevoked(event => {
+  constructor(readonly storage: WorkDelegationStorage, readonly now: () => number = Date.now, readonly permissions: UnifiedPermissionService) {
+    if (!permissions) throw new Error("WorkDelegationStore requires UnifiedPermissionService");
+    this.#unwatchPermissions = permissions.onRevoked(event => {
         if (this.#closed) return;
         const matchedKeys = new Set<string>();
         if (event.capability.startsWith(DELEGATION_CAPABILITY_PREFIX)) {
@@ -123,7 +123,6 @@ export class WorkDelegationStore {
           if (receipts.length) void this.#cancellations.settle(key).catch(() => undefined);
         }
       });
-    }
   }
 
   subscribe(listener: (change: WorkDelegationInvalidation) => WorkDelegationCancellation | void): () => void {
@@ -413,7 +412,7 @@ export class WorkDelegationStore {
       const current = currentDelegation(state);
       if (!current || current.id !== selection.id || current.revision !== selection.revision || current.revoked_at !== null
         || this.#invalid.get(key) === selectionKey(key, selection)) throw agentErrors.delegation_changed("Delegation was narrowed or revoked", { key: "workbench.agent-host.error.grant-reduced" });
-      if (this.permissions && current.mode === "automatic") {
+      if (current.mode === "automatic") {
         const decision = this.permissions.check({
           scope: delegationScopeOf(state.subject),
           subject: delegationPermissionSubject(state.subject),
@@ -427,7 +426,7 @@ export class WorkDelegationStore {
   }
   async close(): Promise<void> {
     this.#closed = true;
-    this.#unwatchPermissions?.();
+    this.#unwatchPermissions();
     await Promise.allSettled([...this.#queues.values(), ...this.#lists]); await this.#cancellations.close();
     this.#listeners.clear(); this.#states.clear(); this.#invalid.clear(); this.#blocked.clear(); this.#endAttempts.clear(); this.#fences.clear(); this.#unreadable.clear(); this.#uncertain.clear(); this.#changing.clear();
   }

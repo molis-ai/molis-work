@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MEMORY_KINDS, MEMORY_SOURCES, type MemoryChange, type MemoryHistoryResponse, type MemoryScope, type MemoryLedgerPort, type MemoryManagementItem, type MemoryManagementKind, type MemoryPageRequest, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
@@ -87,7 +88,7 @@ export class MemoryManagementPages {
       const all = this.ports.scopes.scopesFor(caller, scope === "project" ? ["project", "character"] : [scope]);
       return all.filter(where => characterId === undefined || this.ports.ledger.owners(caller.project_id ?? "")
         .some(owner => owner.scope === "character" && owner.owner === where.owner && owner.subject === characterId))
-        .sort((left, right) => Number(right.scope === "project") - Number(left.scope === "project") || left.owner.localeCompare(right.owner));
+        .sort((left, right) => Number(right.scope === "project") - Number(left.scope === "project") || compareCodeUnits(left.owner, right.owner));
     };
     const scopes = targets();
     if (characterId !== undefined && scopes.length === 0) throw memoryErrors.scope("Character does not belong to this project", { key: "workbench.memory.error.character-project" });

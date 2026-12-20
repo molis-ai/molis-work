@@ -399,7 +399,7 @@ export class PluginInstallService {
    */
   async confirm(input: PluginInstallConfirmInput, who: PreviewOwner, caller?: ActionExecutionContext, complete?: () => void): Promise<PluginInstallConfirmResult> {
     const held = requireHeldPreview(this.held.get(input.preview_id), who);
-    if (input.consent !== true && !held.view.already_installed) throw pluginErrors.consent_required("Plugin permissions were not confirmed", { key: "workbench.plugin-install.error.confirm-permissions" });
+    if (input.consent !== true && !held.view.already_installed_here) throw pluginErrors.consent_required("Plugin permissions were not confirmed", { key: "workbench.plugin-install.error.confirm-permissions" });
     this.held.delete(input.preview_id);
     // The agreement covers every permission the preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
     return this.ports.packages.withInstallation(held.pkg.manifest.plugin_uuid, () => this.confirmHeld(held, caller, undefined, complete, input.inherit_predecessor_grants === true));
@@ -460,8 +460,7 @@ export class PluginInstallService {
       if (caller) {
         if (inheritPredecessorGrants && held.pkg.manifest.supersedes && this.ports.inheritPredecessorGrants) {
           assertCurrent();
-          try { await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller); }
-          catch (error) { hostLog.warn("plugins", "predecessor_grants_not_inherited", error, { plugin_id: held.pkg.manifest.plugin_uuid, supersedes: held.pkg.manifest.supersedes }); }
+          await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller);
         }
         assertCurrent();
         try { await this.ports.recordInstallConsent(held.pkg.manifest, runtime_scope === 'home' ? null : held.project_id, caller); }

@@ -90,9 +90,11 @@ test("D0113 rejects unsupported initialization and invalid parameters, and survi
     const reply = await handleMcpMessage({ id: 2, method: "tools/call", params }, ports);
     assert.equal((reply?.error as { code: number }).code, -32602);
   }
-  const broken = { ...ports, get tools(): readonly typeof tools[number][] { throw new Error("private directory detail"); } };
+  const broken = { ...ports, formatToolError: (error: unknown) => (error instanceof Error && error.message === "private directory detail" ? "词典里的话" : assert.fail("another failure formatted")),
+    get tools(): readonly typeof tools[number][] { throw new Error("private directory detail"); } };
   const failed = await handleMcpMessage({ id: 3, method: "tools/list" }, broken);
   assert.equal((failed?.error as { code: number }).code, -32603);
+  assert.equal((failed?.error as { message: string }).message, "词典里的话", "a discovery failure reads in the Host's words, as a call failure does");
   assert.ok(!JSON.stringify(failed).includes("private directory detail"));
   assert.deepEqual(await handleMcpMessage({ id: 4, method: "ping" }, broken), { jsonrpc: "2.0", id: 4, result: {} });
 });

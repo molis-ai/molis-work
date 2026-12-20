@@ -1,4 +1,4 @@
-import { isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { savedRefusal } from "./prologue-refusals.js";
 import type { Effect, Runtime } from "@prologue/sdk";
@@ -77,7 +77,7 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
         if (current.state !== "failed" || dispatch.state !== "not-dispatched" || !receipt?.reconciliation || receipt.effect_uncertain) {
           throw agentErrors.recovery_refused("No confirmed non-execution to undo", { key: "workbench.prologue.error.nothing-to-undo" });
         }
-        if (!input.actor_id.trim()) throw new Error("Missing actor for reconciliation undo");
+        if (!input.actor_id.trim()) throw new ActionError("actions.input_invalid", "Missing actor for reconciliation undo", { text_key: "common.error.invalid" });
         await undoReconciliation(effect.proposal.inputFingerprint, { actor_id: input.actor_id, at: new Date().toISOString() }, control);
         queue.reopenReconciliation(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.prologue.error.recheck-operation" });
       } else {
@@ -85,14 +85,17 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
         if (!receipt || !isUncertain(current, dispatch, receipt)) throw agentErrors.recovery_refused("Operation outcome already settled", { key: "workbench.agent-review.recovery-settled" });
         // SUP-04: reason is optional (AGENTS 不强迫填原因), while observation revision remains enforced (C-08).
         const reason = (input.reason ?? "").trim();
-        if (!input.actor_id.trim()) throw new Error("Missing actor for non-execution confirmation");
+        if (!input.actor_id.trim()) throw new ActionError("actions.input_invalid", "Missing actor for non-execution confirmation", { text_key: "common.error.invalid" });
         const view = await inspect(observe);
         if (!view.can_confirm_not_happened || !input.revision || view.observation?.revision !== input.revision) throw agentErrors.recovery_refused("Reconciliation evidence changed or cannot prove non-execution", { key: "workbench.prologue.error.evidence-changed" });
         const value = { actor_id: input.actor_id, at: new Date().toISOString(), reason };
-        // The actual provenance commit checks the original caller. Only a saved finding can settle its original dispatch.
-        await saveReconciliation(effect.proposal.inputFingerprint, value, control);
+        // Re-observe and re-verify caller authority before writing reconciliation or settling the SDK effect (AP-P1-04).
         const latest = await observe();
         if (latest.revision !== input.revision || !latest.matches_before || latest.matches_after) throw agentErrors.recovery_refused("Evidence changed during reconciliation", { key: "workbench.prologue.error.evidence-unsaved" });
+        control.assertCurrent();
+        // The actual provenance commit checks the original caller. Only a saved finding can settle its original dispatch.
+        await saveReconciliation(effect.proposal.inputFingerprint, value, control);
+        control.assertCurrent();
         if (current.state === "reconcile-required") {
           await runtime.effects.reconcile(effect.ref, { kind: "known-not-happened", why: JSON.stringify({ ...value, revision: latest.revision }) });
         }

@@ -17,6 +17,45 @@ export function reply(body, status = 200) {
   return Response.json(body, {status, headers:{'Cache-Control':'private, no-store'}});
 }
 
+const SENSITIVE_AI_KEYS = new Set([
+  'accesstoken', 'refreshtoken', 'idtoken', 'sessiontoken', 'authtoken',
+  'apikey', 'clientsecret', 'secretkey', 'privatekey', 'password', 'passwd',
+  'token', 'secret', 'authorization', 'authheader', 'cookie', 'setcookie',
+  'bearer', 'credential', 'credentials', 'secretref', 'passcode', 'otp', 'codeverifier',
+  'userid', 'actoruserid', 'owneruserid', 'subjectuserid', 'publisheruserid',
+  'displayname', 'tenantid', 'spaceid', 'role', 'myrole', 'grants', 'permissions',
+  'attachments', 'tools', 'remotedeviceid', 'amount', 'segments', 'owner', 'billing', 'product',
+  'personalmemory', 'personalmemoryref', 'memory', 'memoryref', 'personalkey', 'externalsession',
+]);
+const SENSITIVE_AI_SUBSTRINGS = [
+  'accesstoken', 'refreshtoken', 'idtoken', 'apikey', 'clientsecret',
+  'secretkey', 'privatekey', 'password', 'authorization',
+];
+const SENSITIVE_AI_TOKENS = new Set([
+  'token', 'secret', 'password', 'passwd', 'authorization', 'privatekey',
+  'clientsecret', 'apikey', 'credential', 'credentials', 'cookie', 'bearer', 'passcode', 'otp',
+]);
+
+function isSensitiveTeamAiKey(key) {
+  const compact = key.toLowerCase().replace(/[^a-z0-9]/gu, '');
+  if (SENSITIVE_AI_KEYS.has(compact) || compact.endsWith('proof')) return true;
+  if (SENSITIVE_AI_SUBSTRINGS.some(needle => compact.includes(needle))) return true;
+  const tokens = key
+    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/gu);
+  return tokens.some(token => SENSITIVE_AI_TOKENS.has(token));
+}
+
+function containsSensitiveTeamAiKey(value, depth = 0, seen = new Set()) {
+  if (value === null || typeof value !== 'object') return false;
+  if (depth > 100 || seen.has(value)) return true; // R8: L5 physical recursion bound.
+  seen.add(value);
+  if (Array.isArray(value)) return value.some(item => containsSensitiveTeamAiKey(item, depth + 1, seen));
+  return Object.keys(value).some(key => isSensitiveTeamAiKey(key) || containsSensitiveTeamAiKey(value[key], depth + 1, seen));
+}
+
 async function input(request, cancel) {
   const reader = request.body?.getReader();
   if (!reader) throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
@@ -33,14 +72,21 @@ async function input(request, cancel) {
     text += decoder.decode(chunk.value, {stream:true});
   }
   const value = JSON.parse(text + decoder.decode());
-  if (typeof value?.requestId !== 'string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(value.requestId)
+  const allowed = cancel ? ['requestId'] : ['requestId', 'prompt', 'system', 'maxOutputTokens'];
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+      || typeof value.requestId !== 'string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(value.requestId)
       || (!cancel && (typeof value.prompt !== 'string' || !value.prompt.trim()))
       || (value.system !== undefined && typeof value.system !== 'string')
       || (value.maxOutputTokens !== undefined && !(Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))
-      || Object.keys(value).some(key => key !== 'requestId' && (cancel || !['prompt','system','maxOutputTokens'].includes(key)))) {
+      || Object.keys(value).some(key => !allowed.includes(key) && (isSensitiveTeamAiKey(key) || containsSensitiveTeamAiKey(value[key])))) {
     throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
   }
-  return value;
+  // Tolerate and strip ordinary forward-compatible unknown keys (3C #15).
+  const projected = {};
+  for (const key of allowed) {
+    if (value[key] !== undefined) projected[key] = value[key];
+  }
+  return projected;
 }
 
 export async function teamAI(request, env, admit) {

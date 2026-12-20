@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { PLUGIN_PACKAGE_FILES, PluginWiringError, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, isPluginWiringError, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE, SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginConsentLedger, MemoryPluginWiringRepository, PluginInputGraph, consentSubject, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
@@ -53,7 +53,7 @@ test("BSH-05 a binding reads system.materials; a version on its output that anot
   const versions = new Map<string, ArtifactVersionRecord>();
   const graph = graphOver(versions);
   assert.throws(() => graph.bind({ project_id: PROJECT, actor_id: "owner", target_plugin_id: DIFF, target_port: "before", source_plugin_id: MATERIALS_PROVIDER_ID,
-    source_port: "files", origin: "user" }), (error: unknown) => error instanceof PluginWiringError && error.code === "plugin.port_type_mismatch");
+    source_port: "files", origin: "user" }), (error: unknown) => isPluginWiringError(error) && error.code === "plugin.port_type_mismatch");
   graph.bind({ project_id: PROJECT, actor_id: "owner", target_plugin_id: DIFF, target_port: "before", source_plugin_id: MATERIALS_PROVIDER_ID, source_port: "before", origin: "user" });
   assert.ok(graph.view().plugins[0]?.ports[0]?.candidates.some(candidate => candidate.source_plugin_id === MATERIALS_PROVIDER_ID && candidate.source_port === "before"));
 
@@ -71,7 +71,7 @@ test("BSH-05 a binding reads system.materials; a version on its output that anot
     assert.equal(graph.reference(DIFF, "before"), null, `${id}: not the platform's current registration`);
   }
   assert.throws(() => graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "diagram", reference: { version_uuid: own.version_uuid } }),
-    (error: unknown) => error instanceof PluginWiringError && error.code === "plugin.port_unknown");
+    (error: unknown) => isPluginWiringError(error) && error.code === "plugin.port_unknown");
 });
 
 test("BSH-06 the Host agrees for its build to read system.materials by default only on the target's first install in this Home", () => {

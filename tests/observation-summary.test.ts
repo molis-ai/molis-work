@@ -7,7 +7,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { observationActions, type ObservationFactInput, type ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource, withToolAttempt, type ExitAction, type ExitObservation } from "@molis-ai/molis-work-service-observation";
 import { hostTextGeneration, hostWorkTitler, type HostTextOptions } from "@molis-ai/molis-work-app-local-host";
-import { setLiveObservation } from "../apps/local-host/dist/observation-live.js";
+import { liveObservation, setLiveObservation } from "../apps/local-host/dist/observation-live.js";
 import { observeHostTextUsage, hostTextOrigin } from "../apps/local-host/dist/host-text-observation.js";
 import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
@@ -161,7 +161,7 @@ test("63-1: one request is one request whether it was seen sent, has its receipt
 
 test("63-1: each way of grouping adds up to the same records", async t => {
   const home = observationHome(t), records = home.layer.sink("agent").bind(agentOrigin());
-  const started = (run_id: string, role_id: string, prompts: string[]) => records.record({ fact: "agent.run", stage: "started", outcome: "succeeded", work: { run_id }, detail: { role_id }, conditions: { prompts: prompts.map(key => ({ key, version: "h" })) } });
+  const started = (run_id: string, role_id: string, prompts: string[]) => records.record({ fact: "agent.run", stage: "started", outcome: "succeeded", work: { run_id }, detail: { role_id }, conditions: { prompts: prompts.map(key => ({ key, hash: "h" })) } });
   const skill = (run_id: string, stage: string, ...ids: string[]) => records.record({ fact: "agent.skill", stage, outcome: "succeeded", work: { run_id }, subjects: ids.map(id => ({ kind: "skill", id })) });
   started("run-1", "writer", ["base", "writer"]); started("run-2", "reader", ["base"]);
   skill("run-1", "offered", "x", "y", "z"); skill("run-1", "selected", "x", "y"); skill("run-1", "effective", "x"); skill("run-1", "effective", "x"); skill("run-1", "rejected_over_limit", "y"); skill("run-2", "offered", "x");
@@ -293,7 +293,7 @@ test("63-1: pre-start offered skills carry the round's run_id once started so ru
   const sessionSubjects = [{ kind: "agent_session", id: "session-1" }];
   recorder.record({
     fact: "agent.run", stage: "started", outcome: "succeeded", work: { run_id: "run-offered-1" }, subjects: sessionSubjects,
-    detail: { role_id: "writer" }, conditions: { prompts: [{ key: "writer.base", version: "h1" }] },
+    detail: { role_id: "writer" }, conditions: { prompts: [{ key: "writer.base", hash: "h1" }] },
   });
   flushPendingOfferedSkills(home.home, "call-pre-1", "run-offered-1", recorder, sessionSubjects);
 
@@ -481,4 +481,25 @@ test("75-A: the web panel cannot substitute a different use, replay or untimed r
   }
   await home.web.post("/api/observation/settings/set", { uses: { statistics: false } });
   assert.equal((await post(window)).ok, false);
+});
+
+test("P1-12 liveObservation matches the same Home across a symlinked path", async t => {
+  const { mkdtempSync, rmSync, symlinkSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "molis-obs-symlink-"));
+  const realHome = join(root, "real-home");
+  const linkHome = join(root, "link-home");
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(realHome);
+  symlinkSync(realHome, linkHome, "dir");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const host = { marker: "live" } as never;
+  const unmount = setLiveObservation(realHome, host);
+  t.after(unmount);
+  assert.equal(liveObservation(linkHome), host, "symlinked Home resolves to the same live observation entry");
+  unmount();
+  assert.equal(liveObservation(realHome), undefined);
+  assert.equal(liveObservation(linkHome), undefined);
 });

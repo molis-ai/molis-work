@@ -1013,9 +1013,9 @@ async function convertPlacement(ports: PlacementPorts, access: PlacementInstance
     const receive = views.find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && view.availability.available);
     if (!receive) throw new ActionError("placement.target_unavailable", "No receiver for this content at the target", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
     let url = request.payload?.url;
-    // Only a source verified by its owner can supply a binding in the reserved namespace.
-    if (source.kind === "form" && read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id) {
-      url = "molis-source://form/" + encodeURIComponent(source.id);
+    // Only a source verified by its owner can supply a binding in the reserved namespace (S-placement-conversion-source).
+    if (read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id) {
+      url = "molis-source://" + encodeURIComponent(source.kind) + "/" + encodeURIComponent(source.id);
     } else if (url?.trimStart().toLowerCase().startsWith("molis-source://")) {
       url = undefined;
     }

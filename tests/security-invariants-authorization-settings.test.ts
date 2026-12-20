@@ -7,7 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { BrowserSiteDecisions, commandTierActions, ComputerDesk, ComputerRecords, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, type CommandTierState } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, commandTierActions, ComputerDesk, ComputerRecords, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
@@ -59,6 +59,24 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
   assert.ok(ledger.consents(uuid).every(row => row.revoked_at !== null));
   assert.deepEqual((await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" })).entries, []);
+
+  // Dec 95 / S2A-P1-04: an uninstalled preinstalled plugin UUID must also appear so its retained grant can be revoked.
+  const preinstalledUuid = builtinPluginUuid("todo");
+  const homeStore = openHomePluginStore(f.home);
+  try {
+    const records = pluginInstallRecords(homeStore.db);
+    const active = records.list(preinstalledUuid).filter(row => row.state !== "uninstalled");
+    assert.ok(active.length > 0, "openTestHome reconciles preinstalled todo into home.db");
+    for (const row of active) {
+      records.save({ ...row, state: "uninstalled", retain_private_data: true, uninstalled_at: new Date().toISOString() });
+    }
+  } finally { homeStore.db.close(); }
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${preinstalledUuid}`, capability: "local:network", origin: "explicit_grant", source: "install_consent" });
+  const withPreinstalled = await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" });
+  const preinstalledEntry = withPreinstalled.entries.find(row => row.id === preinstalledUuid);
+  assert.ok(preinstalledEntry, "uninstalled preinstalled plugin must be listed on uninstalled-plugin authorization page");
+  const revokedPreinstalled = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: preinstalledUuid, expected: preinstalledEntry.expected, kind: "revoke" });
+  assert.equal(revokedPreinstalled.status, "revoked");
 });
 test("H1: an old Assistant settings page cannot overwrite the person's newer confirmation choice", { timeout: 30_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Authorization settings", [builtinPluginUuid("todo")]);

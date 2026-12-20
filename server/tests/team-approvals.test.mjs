@@ -57,6 +57,7 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   await refuses(vote('admin', { choice: 'return' }), 'TEAM_VOTE_CONFLICT');
   state.grants['work.approval.decide'].MEMBER = 'ALL';
   assert.deepEqual(await ok(vote('bob')), { userId: 'bob', votes: 3 });
+  assert.deepEqual(await ok(vote('bob', { futureNote: 'v2' })), { userId: 'bob', votes: 3 });
   assert.equal((await ok(vote('bob', { version: 'b'.repeat(64) }))).votes, 1);
   await refuses(vote('bob', { projectId: 'unknown' }), 'TEAM_PROJECT_DENIED');
   state.seat = false;

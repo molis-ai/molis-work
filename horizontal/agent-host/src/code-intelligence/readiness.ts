@@ -9,6 +9,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LanguageServerSpec } from "./lsp-client.js";
 import { installedTool } from "./tool-fetcher.js";
@@ -71,7 +72,7 @@ export async function codeIntelligenceReadiness(input: {
   if (typescript !== undefined && javascript?.command === typescript.command) rows.delete("javascript");
   const languages: AgentRunCodeIntelligence["languages"] = [];
   // By language, so a round reads the same however the folder lists its files.
-  for (const [language, spec] of [...rows].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [language, spec] of [...rows].sort(([a], [b]) => compareCodeUnits(a, b))) {
     const found = await installedLanguageServer(spec, input.findProgram, input.tools);
     languages.push(found ? { language, command: spec.command, state: "ready", source: found.source } : { language, command: spec.command, state: "missing" });
   }

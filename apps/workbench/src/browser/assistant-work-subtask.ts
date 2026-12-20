@@ -133,7 +133,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
       const held = ["stopped", "failed"].includes(work.state) || ["stopped", "cancelled", "failed"].includes(phase);
       const needsConsent = held && !armed.has(target + token);
       const current = binding && result.input_unavailable === undefined && binding.run.run_id === last?.run_id ? binding : undefined;
-      const parked = current && phase === "reconcile-required" && last?.awaiting_input.some(question => question.parked && question.answerable !== false);
+      const parked = current && (phase === "awaiting-input" || phase === "reconcile-required") && last?.awaiting_input.some(question => question.parked && question.answerable !== false);
       const unavailable = result.input_unavailable ?? (!current ? t.text("workbench.subtask-conversation.not-available")
         : parked ? t.text("workbench.assistant-parked-answer.answer-question")
         : phase === "reconcile-required" || phase === "unknown" ? t.text("workbench.subtask-conversation.reconcile")

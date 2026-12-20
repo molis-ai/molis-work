@@ -115,6 +115,12 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
     assert.equal(stale.headers.get('set-cookie'),null,'refusal issues no browser session');
     const fresh=await attachTicket(bob.browserSessionTicket,'fresh-bob-ticket');assert.equal(fresh.status,200);
     assert.equal((await attachTicket(bob.browserSessionTicket,'replayed-bob-ticket')).status,401,'tickets remain single use');
+    // RB-P1-06: a stale page preparation is the cohort's own 403 refusal, never flattened into "account service unavailable".
+    for(const stalePath of ['/api/personal/prepare?action=ack&page=native-main&id=not-the-current-preparation','/api/personal/logout?page=native-main&preparation=not-the-current-preparation']){
+      const refused=await native(stalePath,true);assert.equal(refused.status,403,stalePath);
+      const refusal=await refused.json();assert.equal(refusal.code,'actions.forbidden',stalePath);
+      assert.equal(refusal.text_key,'workbench.account.account-state-changed-go-back-reload-before-continuing',stalePath);
+    }
     const logoutPrepared=await prepareNative('logout');assert.equal((await native('/api/personal/logout?'+logoutPrepared.slice(1),true)).status,200);
     assert.equal((await(await native('/api/personal/status')).json()).identity,null);
     assert.equal(existsSync(join(home,'personal')),false,'login never claims existing local assets');

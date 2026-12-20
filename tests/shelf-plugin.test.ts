@@ -593,7 +593,7 @@ test("C-04 D-19 Shelf requests only the material capabilities it uses and surfac
   }
   await withHome(async home => {
     const refused = new ActionError("material.source.unavailable", "SOCKS", {
-      kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+      kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const store = openTestShelfStore(home, { readWebsite: async () => { throw refused; } });
     const before = (await store.snapshot()).materials;

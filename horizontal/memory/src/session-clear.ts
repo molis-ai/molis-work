@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySessionBinding, MemorySessionClearItem,
@@ -20,8 +21,8 @@ export interface MemorySessionClearPlan {
   groups: Group[]; targets: ClearTarget[]; started: boolean; complete: boolean; done: number;
 }
 const key = (item: Pick<MemorySessionPurgeTarget, "scope" | "owner" | "kind" | "id">) => JSON.stringify([item.scope, item.owner, item.kind, item.id]);
-const order = (a: ClearTarget, b: ClearTarget) => a.scope.localeCompare(b.scope) || a.owner.localeCompare(b.owner)
-  || Number(a.kind !== "memory") - Number(b.kind !== "memory") || a.id.localeCompare(b.id);
+const order = (a: ClearTarget, b: ClearTarget) => compareCodeUnits(a.scope, b.scope) || compareCodeUnits(a.owner, b.owner)
+  || Number(a.kind !== "memory") - Number(b.kind !== "memory") || compareCodeUnits(a.id, b.id);
 const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= 200;
 const fields = (value: object, allowed: readonly string[]) => Object.keys(value).length === allowed.length && Object.keys(value).every(field => allowed.includes(field));
 const selectionFor = (binding: MemorySessionBinding, operation_id: string): MemorySessionPurgeSelection => ({

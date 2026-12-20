@@ -66,6 +66,7 @@ interface FollowUpWork {
   session_id: string | null;
   archived: boolean;
   reply_target?: unknown;
+  scope: { readonly kind: "project"; readonly project_id: string };
 }
 
 /** The person's own actions in their Home, each call already bounded in time by the caller. */
@@ -301,10 +302,12 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   /**
-   * The follow-ups as an owner of runs (specs/proactive-assistant/resident-runtime-design.md §2.1): the times queued in the window, and
-   * the times missed that the person has not decided on. A follow-up's works are the person's own, outside any project.
+   * The follow-ups as an owner of runs (specs/proactive-assistant/resident-runtime-design.md §2.1): the times queued in the window, each
+   * carrying its work's partition (`project_id` or `PERSONAL_SPACE_PROJECT_ID`).
    */
-  runsOverview(window: RunsWindow): RunsOverview { return followUpRuns(this.list(), window); }
+  runsOverview(window: RunsWindow): RunsOverview {
+    return followUpRuns(this.list(), window, workId => whenThere(() => this.ports.work(workId))?.scope.project_id);
+  }
 
   /** Missed follow-ups are never backfilled (User 2026-12-06 §5.3); any decision finds them gone. */
   async decideMissed(_decision: RunDecision): Promise<RunDecided> {
@@ -398,12 +401,15 @@ export function sameLocalTimeLater(at: number, days: number, timeZone: string | 
 }
 
 /** The follow-ups' runs in a window: queued upcoming times only (missed follow-ups are never backfilled, User 2026-12-06 §5.3). */
-function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow): RunsOverview {
+function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow, projectOf: (workId: string) => string | undefined): RunsOverview {
   assertRunsWindow(window);
-  const run = (followUp: AssistantFollowUp, dueAt: string): ScheduledRun => ({ run_id: missedRunId(followUp.followup_id, dueAt), title: followUp.label,
-    due_at: dueAt, project_id: null, open: { surface: "assistant", id: followUp.work_id }, needs: ["model"] });
-  const upcoming = all.filter(item => item.enabled && item.next_at && withinRunsWindow(item.next_at, window)).map(item => run(item, item.next_at!))
-    .sort((a, b) => a.due_at.localeCompare(b.due_at));
+  const run = (followUp: AssistantFollowUp, dueAt: string, projectId: string): ScheduledRun => ({ run_id: missedRunId(followUp.followup_id, dueAt), title: followUp.label,
+    due_at: dueAt, project_id: projectId, open: { surface: "assistant", id: followUp.work_id }, needs: ["model"] });
+  const upcoming = all.flatMap(item => {
+    if (!item.enabled || !item.next_at || !withinRunsWindow(item.next_at, window)) return [];
+    const projectId = projectOf(item.work_id);
+    return projectId ? [run(item, item.next_at, projectId)] : [];
+  }).sort((a, b) => a.due_at.localeCompare(b.due_at));
   // The host page shows this label in the caller's language; a direct call with no text context keeps the Chinese word.
   let title = "助理定时";
   try { const word = uiText.text("workbench.runtime-panel.assistant-source"); if (word !== "workbench.runtime-panel.assistant-source") title = word; } catch { /* no text context */ }

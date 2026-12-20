@@ -257,6 +257,19 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   };
   const head=(key:string)=>Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(key)?.revision??0);
   const cursor=()=>Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
+  const visibleConflicts = (): ReturnType<SyncReplicaAdapter['conflicts']> => {
+    const visible: ReturnType<SyncReplicaAdapter['conflicts']> = [];
+    const eventFor = db.prepare('SELECT event FROM replica_conflicts WHERE key=?');
+    for (const row of db.prepare('SELECT key,reason,waiting FROM replica_conflicts ORDER BY key').all()) {
+      const key = String(row.key);
+      if (!replicaKeyVisible(owner, key)) continue;
+      const saved = eventFor.get(key);
+      if (saved && replicaKeyVisible(owner, key, (serial.read(saved.event, key, 'conflict') as SyncEvent).value)) {
+        visible.push({ key, reason: String(row.reason), waiting: !!row.waiting });
+      }
+    }
+    return visible;
+  };
   const setHead=(event:SyncEvent)=>db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision').run(event.key,event.revision);
   const held=heldScope(owner);
   // Writes a copy into the owner's rows without queuing it as a change of this device.
@@ -345,7 +358,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   });
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),restore,run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
-    cursor,
+    cursor() { owner.authorize(); const value = cursor(); owner.authorize(); return value; },
     head(key){owner.authorize();return head(key);},
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','sync.copy_key_check_missing');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
@@ -417,25 +430,19 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('UPDATE replica_state SET cursor=MAX(cursor,?) WHERE id=1').run(event.revision);
     }); },
     counts() {
+      owner.authorize();
       const pendingRows = db.prepare('SELECT key FROM replica_changes UNION SELECT key FROM replica_outbox').all();
       const pending = owner.canUpload
         ? pendingRows.filter(row => owner.canUpload!(String(row.key)) !== false).length
         : pendingRows.length;
-      const conflicts = Number(db.prepare('SELECT COUNT(*) AS n FROM replica_conflicts').get()!.n);
+      const conflicts = visibleConflicts().length;
+      owner.authorize();
       return { pending, conflicts };
     },
     conflicts() {
       owner.authorize();
-      const visible: ReturnType<SyncReplicaAdapter['conflicts']> = [];
-      const eventFor = db.prepare('SELECT event FROM replica_conflicts WHERE key=?');
-      for (const row of db.prepare('SELECT key,reason,waiting FROM replica_conflicts ORDER BY key').all()) {
-        const key = String(row.key);
-        if (!replicaKeyVisible(owner, key)) continue;
-        const saved = eventFor.get(key);
-        if (saved && replicaKeyVisible(owner, key, (serial.read(saved.event, key, 'conflict') as SyncEvent).value)) {
-          visible.push({ key, reason: String(row.reason), waiting: !!row.waiting });
-        }
-      }
+      const visible = visibleConflicts();
+      owner.authorize();
       return visible;
     },
     retryWaiting(){replicaTransaction(db,()=>{
@@ -455,12 +462,12 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     resolve(key,choice,expectedRevision,expectedState){replicaTransaction(db,()=>{
       owner.authorize();
       const row=db.prepare('SELECT key,event,waiting FROM replica_conflicts WHERE key=?').get(key);
-      if(!row)throw new ActionError('sync.conflict_changed', 'Sync conflict no longer exists', { kind: 'internal', text_key: 'workbench.sync-error.conflict-changed' });
+      if(!row)throw new ActionError('sync.conflict_changed', 'Sync conflict no longer exists', { kind: 'conflict', text_key: 'workbench.sync-error.conflict-changed' });
       if(row.waiting)throw new ActionError('sync.dependency_pending','Sync conflict still waiting for a dependency', { kind: 'conflict', text_key: 'workbench.sync-error.dependency-pending' });
       const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;authorizeReplicaValue(owner,key,event.value);
       if(expectedRevision!==undefined&&event.revision!==expectedRevision)throw syncError('conflict','sync.conflict_version_changed');
       if(expectedState!==undefined&&comparison(key,event,readHeld(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
-      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'Invalid sync conflict resolution choice', { kind: 'internal', text_key: 'workbench.sync-error.conflict-choice-invalid' });
+      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'Invalid sync conflict resolution choice', { kind: 'invalid', text_key: 'workbench.sync-error.conflict-choice-invalid' });
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(readHeld(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
       if(choice==='remote')apply(event,true);
       db.prepare('DELETE FROM replica_changes WHERE key=?').run(key);

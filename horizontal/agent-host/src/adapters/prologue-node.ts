@@ -319,7 +319,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
-    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, repeatNotice,
+    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun, repeatNotice,
     shutdown: async () => {
       await closeMemoryPolicy?.();
       await closeReceipts();

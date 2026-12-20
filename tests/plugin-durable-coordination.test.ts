@@ -282,3 +282,42 @@ test("a port's fixed version and plugin source replace each other durably and le
     db.close();
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("P2-08 SqlitePluginWiringRepository wraps dual-statement writes and deletes in SAVEPOINT", () => {
+  const db = openPluginTestDatabase(":memory:");
+  try {
+    const repository = new SqlitePluginWiringRepository(db);
+    const plugin = {
+      project_id: "b", target_plugin_id: "consumer", target_port: "report",
+      source_plugin_id: "producer", source_port: "report",
+      origin: "default" as const, created_at: "2026-10-04T00:00:00.000Z", updated_at: "2026-10-04T00:00:00.000Z",
+    };
+    const fixed = {
+      project_id: "b", target_plugin_id: "consumer", target_port: "report",
+      version_uuid: "600ccea4-b24e-4d14-b5f6-75147d018ee9", actor_id: "web-user", created_at: "2026-10-04T00:00:00.000Z",
+    };
+
+    repository.saveArtifactBinding(fixed);
+    db.exec("CREATE TRIGGER fail_port_insert BEFORE INSERT ON plugin_port_bindings BEGIN SELECT RAISE(ABORT, 'boom_insert_binding'); END;");
+    assert.throws(() => repository.saveBinding(plugin), /boom_insert_binding/);
+    assert.deepEqual(repository.getArtifactBinding("b", "consumer", "report"), fixed, "failed saveBinding rolls back deleting artifact binding");
+    db.exec("DROP TRIGGER fail_port_insert;");
+
+    repository.saveBinding(plugin);
+    db.exec("CREATE TRIGGER fail_artifact_insert BEFORE INSERT ON plugin_port_artifact_bindings BEGIN SELECT RAISE(ABORT, 'boom_insert_artifact'); END;");
+    assert.throws(() => repository.saveArtifactBinding(fixed), /boom_insert_artifact/);
+    assert.deepEqual(repository.getBinding("b", "consumer", "report"), plugin, "failed saveArtifactBinding rolls back deleting plugin binding");
+    db.exec("DROP TRIGGER fail_artifact_insert;");
+
+    repository.saveBinding(plugin);
+    const secondFixed = { ...fixed, target_port: "other" };
+    repository.saveArtifactBinding(secondFixed);
+    db.exec("CREATE TRIGGER fail_artifact_delete BEFORE DELETE ON plugin_port_artifact_bindings BEGIN SELECT RAISE(ABORT, 'boom_delete_artifact'); END;");
+    assert.throws(() => repository.deleteBindingsForPlugin("b", "consumer"), /boom_delete_artifact/);
+    assert.deepEqual(repository.getBinding("b", "consumer", "report"), plugin, "failed deleteBindingsForPlugin rolls back deleting plugin bindings");
+    assert.deepEqual(repository.getArtifactBinding("b", "consumer", "other"), secondFixed);
+    db.exec("DROP TRIGGER fail_artifact_delete;");
+  } finally {
+    db.close();
+  }
+});

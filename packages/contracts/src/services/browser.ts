@@ -136,7 +136,8 @@ export type BrowserServerMessage =
   | { readonly type: "state"; readonly state: BrowserPageState }
   /** The page's selected text after the person asked to copy; the panel puts it on the person's clipboard. */
   | { readonly type: "copied"; readonly text: string; readonly request_id?: number }
-  | { readonly type: "error"; readonly message: string };
+  /** A refusal: `message` is the sentence in the reader's language, read from the dictionary words `text_key` names (decision 97). */
+  | { readonly type: "error"; readonly code: string; readonly text_key: string; readonly message: string };
 
 /** What "交给助理" takes from the page (spec AC11): the person's selection, or the page's readable text. */
 export interface BrowserPageCapture {

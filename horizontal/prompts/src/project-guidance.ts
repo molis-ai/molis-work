@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ProjectGuidanceEntryRecord } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 
@@ -14,7 +15,7 @@ export type ProjectGuidancePromptEntry = Pick<ProjectGuidanceEntryRecord, "guida
  * inside a boundary the entries cannot close. The one renderer, so the layer's bytes are the same wherever it is sent.
  */
 export function projectGuidancePrompt(entries: readonly ProjectGuidancePromptEntry[]): string {
-  const sorted = [...entries].sort((left, right) => left.position - right.position || left.guidance_id.localeCompare(right.guidance_id));
+  const sorted = [...entries].sort((left, right) => left.position - right.position || compareCodeUnits(left.guidance_id, right.guidance_id));
   const body = sorted.length
     // C-05: only this prompt copy escapes `<` and `>`, so an entry cannot close the boundary; the stored entry stays as written.
     ? sorted.map(entry => `- [${entry.kind}]\n${entry.content.replaceAll("<", "&lt;").replaceAll(">", "&gt;").split("\n").map(line => `  ${line}`).join("\n")}`).join("\n")

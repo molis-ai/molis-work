@@ -172,7 +172,7 @@ test("BL-browser-socket-close-pending-bind: a refused project check still answer
   sendTo(ws, { type: "watch", project_id: "missing" });
   sendTo(ws, { type: "visible", visible: true });
   await until(() => messages.some(message => message.type === "error"), "the refusal");
-  assert.deepEqual(messages.filter(message => message.type === "error"), [{ type: "error", message: readErrorWord("common.error.not-found", "zh") }]);
+  assert.deepEqual(messages.filter(message => message.type === "error"), [{ type: "error", code: "browser.project_missing", text_key: "common.error.not-found", message: readErrorWord("common.error.not-found", "zh") }]);
   await settle();
   assert.equal(h.pages.get("missing"), undefined, "a refused binding drops what follows (S-04)");
   assert.equal(h.host.existingPage("missing"), undefined);

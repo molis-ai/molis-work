@@ -11,6 +11,8 @@ import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import type { PluginPrivateStorage, PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+/** The kind each Runtime refusal carries (P1-20): a denied grant is forbidden, a definition clash a conflict, the rest invalid. */
+const runtimeRefusalKind = (code: string) => code === "plugin.grant_denied" ? "forbidden" : code === "plugin.definition_conflict" ? "conflict" : "invalid";
 
 const storageManifest = parsePluginManifest(declarationManifest({
   permissions: [{ permission: "storage:private", reason: "Save drafts" }],
@@ -46,12 +48,12 @@ test("Plugin private storage persists opaque values, isolates installations and 
     assert.equal(existsSync(join(directory, "outside")), false, "keys are data, not file paths");
     assert.equal(other.storage.get("../../outside"), null);
     other.storage.set("../../outside", "another plugin");
-    assert.throws(() => denied.storage.get("../../outside"), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
+    assert.throws(() => denied.storage.get("../../outside"), (error: unknown) => (error instanceof ActionError && error.kind === "forbidden")
       && error.code === "plugin.grant_denied");
-    assert.throws(() => denied.storage.set("../../outside", "overwrite"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => denied.storage.set("../../outside", "overwrite"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     assert.equal(original.storage.get("../../outside"), value);
     await original.runtime.uninstall(original.installId);
-    assert.throws(() => original.storage.set("../../outside", "stale"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => original.storage.set("../../outside", "stale"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     db.close();
     db = openTestSqlite(file);
     owner = new SqlitePluginPrivateStorage(db);
@@ -223,4 +225,61 @@ test("atomic private storage rejects stale writers across connections without ov
     assert.equal(first.compareAndSet!("empty-string", null, ""), true);
     assert.equal(second.compareAndSet!("empty-string", "", "updated"), true);
   } finally { firstDb.close(); secondDb.close(); rmSync(directory, {recursive:true,force:true}); }
+});
+
+test("P1-09 private storage get() checks assertPluginReadCurrent for active invocation scope", async () => {
+  const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
+  const db = openPluginTestDatabase(":memory:");
+  try {
+    const owner = new SqlitePluginPrivateStorage(db);
+    const manifest = { ...storageManifest, plugin_uuid: "1b343d83-c45b-4ca2-80eb-6dcbca65aeb8" } as PluginManifest;
+    const context = {
+      plugin_id: manifest.plugin_uuid,
+      install_id: "inst-1",
+      installation_generation: "gen-1",
+      requireGrant() {},
+    } as unknown as PluginStartContext;
+    const storage = owner.forPlugin(context, manifest);
+    storage.set("secret", "value");
+
+    const controller = new AbortController();
+    let revoked = false;
+    const scope = {
+      install_id: "inst-1",
+      installation_generation: "gen-1",
+      definition: { capability_id: "example.read", operation: "query", action: { kind: "query", permissions: [], allowed_effects: ["none"] } },
+      caller: {
+        actor_id: "tester",
+        project_id: "p1",
+        audience: "user",
+        permissions: [],
+        signal: controller.signal,
+        assert_authority_current() {
+          if (revoked) throw new ActionError("actions.forbidden", "read revoked", { text_key: "common.error.forbidden" });
+        },
+        beforeEffect: async () => {},
+      },
+    } as unknown as Parameters<typeof runInPluginAction>[0];
+
+    assert.equal(runInPluginAction(scope, () => storage.get("secret")), "value");
+    revoked = true;
+    // Different invocation scope object avoids same-turn read cache.
+    assert.throws(
+      () => runInPluginAction({ ...scope }, () => storage.get("secret")),
+      { code: "actions.forbidden" },
+    );
+    revoked = false;
+    controller.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "common.error.cancelled" }));
+    assert.throws(
+      () => runInPluginAction({ ...scope }, () => storage.get("secret")),
+      { code: "actions.cancelled" },
+    );
+    const liveCaller = { ...scope.caller, signal: new AbortController().signal };
+    assert.throws(
+      () => runInPluginAction({ ...scope, caller: liveCaller, install_id: "other-install" }, () => storage.get("secret")),
+      { code: "actions.forbidden" },
+    );
+  } finally {
+    db.close();
+  }
 });

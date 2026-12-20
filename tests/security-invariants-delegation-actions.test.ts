@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { WorkDelegationStore, reviewProposalVersion, type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
@@ -19,16 +22,27 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 async function fixture(t: TestContext) {
   const records = new Map<string, { version: number; value: unknown }>();
   const faults: { read?: () => Promise<void> } = {}, flags = { action: true, target: true, confirm: false };
+  const memory = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: memory.database, host: { enabled: () => true, holdsPermission: () => true, pathFloor: () => undefined } });
   const storage: WorkDelegationStorage = {
     async read(id) { await faults.read?.(); return structuredClone(records.get(id)?.value); },
     async list() { return [...records.keys()]; },
     async compareAndSet(id, expected, value, control) {
       await control.beforeEffect(); control.assertCurrent();
       assert.equal(records.get(id)?.version ?? 0, expected);
+      const next = value as AgentDelegationState;
+      const current = next.selection_id ? next.selections.find(row => row.id === next.selection_id) : undefined;
+      const automatic = next.lifecycle === "open" && current?.mode === "automatic" && current.revoked_at === null && current.scopes.length > 0;
+      const scope = next.subject.project_id === null ? { kind: "home" as const } : { kind: "partition" as const, partitionId: next.subject.project_id };
+      const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: next.subject.executor.plugin_id as PluginUuid });
+      await permissions.recordGrant(
+        { principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id },
+        { scope, subjectKey, capability: `delegation:${id}`, effect: automatic ? "allow" : "deny", origin: automatic ? "action_as_grant" : "explicit_grant", source: "approval_card", coverage: { state: value } },
+      );
       records.set(id, { version: expected + 1, value: structuredClone(value) });
     },
   };
-  const store = new WorkDelegationStore(storage), work = await store.ensureWork(subject, userControl);
+  const store = new WorkDelegationStore(storage, Date.now, permissions), work = await store.ensureWork(subject, userControl);
   const db = new DatabaseSync(":memory:"); db.exec(PAGES_DATABASE.schema);
   const pages = new PagesStore({ get: (sql, args = []) => db.prepare(sql).get(...args), all: (sql, args = []) => db.prepare(sql).all(...args),
     run: (sql, args = []) => db.prepare(sql).run(...args) }, "a", new Map(), run => {
@@ -40,7 +54,7 @@ async function fixture(t: TestContext) {
     modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }),
     prepareImport: async () => { throw new Error("unused"); },
     promote: async () => assert.fail("a permission decision must not publish a document") }) });
-  t.after(async () => { await store.close(); unregister(); pages.close(); db.close(); });
+  t.after(async () => { await store.close(); memory.close(); unregister(); pages.close(); db.close(); });
   const caller: ActionCallContext = { actor_id: "person", audience: "agent", principal: { kind: "assistant" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS,
     assert_authority_current: () => { if (!flags.action) throw new Error("original action revoked"); } };
   const catalog = await service.discover(caller), doc = pages.create({ title: "Original" });
@@ -63,7 +77,7 @@ async function fixture(t: TestContext) {
   };
   const exact = (p: Proposal): AgentDelegationScope => ({ kind: "action-exact", action: { capability_id: p.view.capability_id, provider_id: provider.provider_id },
     input_json: canonicalJsonText(p.input)! });
-  return { store, work, pages, doc, service, caller, flags, faults, proposal, decide, control, scopes, grant, exact, view, unregister, restart: () => new WorkDelegationStore(storage) };
+  return { store, work, pages, doc, service, caller, flags, faults, proposal, decide, control, scopes, grant, exact, view, unregister, restart: () => new WorkDelegationStore(storage, Date.now, permissions) };
 }
 
 test("APR-07/08: current object scope permits changed content through real Pages, but never adds move or delete", async t => {

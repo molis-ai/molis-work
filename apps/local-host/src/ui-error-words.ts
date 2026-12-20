@@ -125,7 +125,8 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.service_unavailable": "common.error.unavailable",
   "actions.unavailable": "common.error.unavailable",
   "actions.host_closed": "common.error.unavailable",
-  "actions.delivery_unknown": "common.error.upstream",
+  // The request may already have taken effect: the person checks the result before trying again (never "try again in a moment").
+  "actions.delivery_unknown": "common.error.outcome-unknown",
   "actions.outcome_unknown": "common.error.outcome-unknown",
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",

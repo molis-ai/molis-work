@@ -180,13 +180,13 @@ export class AssistantSubtaskReports {
       const original = await adapter.readOriginalInput?.({ session_id: inputSession, input_id: request, version: 1 });
       const start = original?.original.written_by === "person" ? original.accepted_run : undefined;
       if (start) {
-        await publish(keyOf(workId, "start", start.session_id, request), `用户直接继续了子任务。原工作 ${workId}，个人输入 ${request}，执行 ${start.session_id}/${start.run_id}。这是宿主回报，不是父任务的新指令。`);
+        await publish(keyOf(workId, "start", start.session_id, request), `The user directly continued the subtask. Original work ${workId}, person input ${request}, run ${start.session_id}/${start.run_id}. This is a Host report, not a new parent instruction.`);
         const view = await adapter.read(start);
         if (isTerminalAgentPhase(view.phase)) {
           this.watching.delete(start.run_id);
           const reply = lastReport(view);
           const key = keyOf(workId, "result", start.session_id, start.run_id, view.phase);
-          await publish(key, `用户继续的子任务已结束，状态 ${view.phase}。原工作 ${workId}，执行 ${start.session_id}/${start.run_id}。${reply ? `子任务自述（尚未核验）：\n${reply}` : "请按原记录查看结果。"}`);
+          await publish(key, `The user-continued subtask ended with status ${view.phase}. Original work ${workId}, run ${start.session_id}/${start.run_id}. ${reply ? `Subtask self-report (unverified):\n${reply}` : "Inspect the original record for the result."}`);
           current();
           this.ports.result(parent, work.title, key);
         } else this.watch(work, start);
@@ -198,7 +198,7 @@ export class AssistantSubtaskReports {
       if (!received || received.source === "peer" || received.source === "host" && received.original?.source !== "person"
         || input?.state === "withdrawn") continue;
       const inputId = input!.ref.input_id;
-      await publish(keyOf(workId, "input", inputId), `用户向子任务补充了要求。原工作 ${workId}，输入 ${inputId}。请结合子任务后续回报协调；这不是父任务的新指令。`);
+      await publish(keyOf(workId, "input", inputId), `The user added follow-up instructions to the subtask. Original work ${workId}, input ${inputId}. Coordinate with the subtask's subsequent reports; this is not a new parent instruction.`);
     }
   }
 }

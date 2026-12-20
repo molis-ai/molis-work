@@ -525,3 +525,42 @@ for (const stop of ["cancel", "revoke"] as const)
     assert.deepEqual((await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).map(item => item.memory_id), [original.memory_id]);
     assert.deepEqual(ledger.revisions(original.memory_id), snapshot.revisions);
   });
+
+test("P1-04: MemoryService.commit propagates screen() errors across text, said, and stored fields instead of failing open", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-memory-screen-fail-")), home = join(root, "home");
+  const storageOwner = freshMemoryOwner(home);
+  const localHost = new MolisWorkLocalHost({ completeText: null });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    memory: currentMemory(localHost),
+    modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
+  const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
+  const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, executes: () => true, ready: async () => {} });
+  t.after(async () => { memory.close(); await adapter.close(); await localHost.close(); storageOwner.release(); await rm(root, { recursive: true, force: true }); });
+
+  const sdk = adapter.memory!;
+  const original = sdk.screen!;
+  const boom = new Error("screen unavailable");
+  for (const field of ["text", "said", "stored"] as const) {
+    let calls = 0;
+    sdk.screen = async value => {
+      calls++;
+      if (field === "text" && value.includes("boom-text")) throw boom;
+      if (field === "said" && value.includes("boom-said")) throw boom;
+      if (field === "stored" && value.includes("boom-origin")) throw boom;
+      return original(value);
+    };
+    const input = field === "text"
+      ? { scope: "personal" as const, text: "boom-text" }
+      : field === "said"
+      ? { scope: "personal" as const, text: "safe text", said: "boom-said" }
+      : { scope: "personal" as const, text: "safe text", applies: { task: "boom-origin" } };
+    await assert.rejects(
+      memory.service.write(memory.caller(person), input),
+      (error: unknown) => error === boom,
+      `screen failure on ${field} must propagate`,
+    );
+    assert.ok(calls >= 1, `${field} called screen()`);
+  }
+  sdk.screen = original;
+  assert.deepEqual((await memory.service.list(memory.caller(person))).items, [], "no memory was saved after screen() failed");
+});

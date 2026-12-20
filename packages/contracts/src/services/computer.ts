@@ -77,4 +77,5 @@ export type ComputerClientMessage =
 export type ComputerServerMessage =
   | { readonly type: "ready" }
   | { readonly type: "state"; readonly state: ComputerState }
-  | { readonly type: "error"; readonly message: string };
+  /** A refusal: `message` is the sentence in the reader's language, read from the dictionary words `text_key` names (decision 97). */
+  | { readonly type: "error"; readonly code: string; readonly text_key: string; readonly message: string };

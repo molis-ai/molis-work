@@ -35,7 +35,7 @@ const cancelled = /call withdrawn/u;
  * What ends a plugin's call when the Host withdraws what it stood on arrives with the Host's code and kind: the plugin's refusal door passes
  * only words the plugin may name, so the Host's own dictionary key (which the Host attached) does not reach the plugin's caller.
  */
-const revoked = { code: "plugin.grant_denied", kind: "invalid" };
+const revoked = { code: "plugin.grant_denied", kind: "forbidden" };
 const bindingChanged = { code: "connector.request.changed", kind: "conflict" };
 const profile = () => Response.json({ historyId: "1001", emailAddress: "account@example.test", messagesTotal: 0, threadsTotal: 0 });
 const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });

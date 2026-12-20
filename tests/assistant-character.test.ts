@@ -313,11 +313,14 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
     const sent = await service.send({ text: "帮我改改周报开头", character: editor, request_id: "req-character-main-1" }, { project_ref: project });
     assert.deepEqual([sent.work.character?.title, sent.work.title], ["严格的编辑", "帮我改改周报开头"], "named by its first words, like any conversation");
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "completed" && view.rounds.length === 2 ? view : undefined; }, "the Character's conversation and its task hand-back");
-    // The task names no role: it is done by the one the person is talking to, and the board of that conversation has it.
+    // Decision 107 (3C #22): without an explicit `character`, the subtask belongs to the project/partition work line
+    // and keeps only the originating Character's label; it still reports back to the Character's conversation.
     const child = await service.read(done.delegated![0]!.work_id);
-    assert.deepEqual(child.work.character, editorChoice);
-    assert.deepEqual(child.rounds[0]!.character, editorChoice, "the task's round says who carried it");
-    assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions reach the task's model");
+    assert.equal(child.work.character, undefined, "the subtask is not owned by the conversation's Character");
+    assert.equal(child.rounds[0]!.character, undefined, "the subtask's round runs on the work line without inheriting the Character");
+    assert.ok(!JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions are not injected into an unassigned subtask");
+    assert.deepEqual(child.work.delegated_by?.origin_character, { character_id: editorChoice.character_id, title: editorChoice.title }, "the originating Character label stays visible");
+    assert.ok(child.work.origin?.title?.includes(editorChoice.title), "origin.title names the originating Character");
     assert.equal(child.work.delegated_by?.work_id, sent.work.work_id, "it reports back to the Character's conversation");
     // Said with no conversation named: a new one, with nothing of the Character's (there is no standing conversation to find).
     const own = await service.send({ text: "今天有什么要办", request_id: "req-character-main-2" }, { project_ref: project });

@@ -12,7 +12,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, reportedPromptTotal } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { hostTextGeneration, type HostTextReceipt } from "../apps/local-host/dist/host-complete-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cachedAnswer } from "./fixtures/cached-model-answer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -114,12 +114,142 @@ test("the backup keeps its own prompt cache basis when it speaks a different pro
     catalog.models.upsert({ ...catalog.models.get("b-backup")!, api_format: "anthropic-messages" });
   });
   models.confirm(models.backup.origin);
-  const result = await models.generate()("say hello");
+  const receipts: HostTextReceipt[] = [];
+  const result = await models.generate()("say hello", { onReceipt: receipt => receipts.push(receipt) });
   assert.equal(result.value, "from backup");
   assert.equal(result.attempts.at(-1)!.kind, "fallback");
+  assert.equal(result.prompt_includes_cache, false);
+  assert.equal(receipts.at(-1)?.protocol, "anthropic-compatible");
+  assert.equal(receipts.at(-1)?.prompt_includes_cache, false);
   // The default includes the cache in its input, but the backup reports input, reads and writes separately.
   assert.equal(reportedPromptTotal(result.usage.slice(-1), result.prompt_includes_cache!), 30 + 8 + 2);
   assert.equal(reportedPromptTotal([result.attempts.at(-1)!.usage], true), 30 + 8 + 2);
+});
+
+test("cross-protocol Anthropic primary -> OpenAI backup reports OpenAI protocol and cache basis on receipt and result", async t => {
+  const anthropicThrottle: Reply = response => {
+    response.writeHead(429, { "content-type": "application/json", "retry-after": "2200000" });
+    response.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "throttled" } }));
+  };
+  const models = await twoModels(t, () => anthropicThrottle, () => answer("from openai backup"));
+  await withMolisWorkProjectCatalog({ homeDirectory: models.home }, catalog => {
+    catalog.models.upsert({ ...catalog.models.get("a-primary")!, api_format: "anthropic-messages" });
+  });
+  models.confirm(models.backup.origin);
+  const receipts: HostTextReceipt[] = [];
+  const result = await models.generate()("say hello", { onReceipt: receipt => receipts.push(receipt) });
+  assert.equal(result.value, "from openai backup");
+  assert.equal(result.attempts.at(-1)?.kind, "fallback");
+  assert.equal(result.prompt_includes_cache, true);
+  assert.equal(receipts.at(-1)?.protocol, "openai-compatible");
+  assert.equal(receipts.at(-1)?.prompt_includes_cache, true);
+});
+
+test("same-provider primary/fallback (shared credential_ref) and keyless fallback isolate role credentials and validate the answering model", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "host-model-fallback-shared-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const seenModels: string[] = [];
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    request.on("data", chunk => chunks.push(chunk)).on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { model?: string };
+      seenModels.push(body.model ?? "");
+      if (body.model === "m-primary") status(429, 2_200_000)(response);
+      else answer("from shared backup")(response);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const origin = `http://127.0.0.1:${address.port}`, endpoint = `${origin}/v1`;
+  await seedConfiguredModels(home, [{ provider_id: "shared", model_id: "m-primary", display_name: "Shared" }], endpoint, withMolisWorkProjectCatalog);
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const provider = catalog.models.get("shared")!;
+    catalog.models.upsert({ ...provider, api_format: "openai-chat-completions", models: [
+      { model_id: "m-primary", enabled: true }, { model_id: "m-backup", enabled: true },
+    ] });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.fallback.shared", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  t.after(() => adapter.close());
+  const db = openHomeSqliteDatabase(home, "home");
+  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({ provider_id: "shared", model_id: "m-backup", confirmed_origin: origin })); }
+  finally { db.close(); }
+  const result = await hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference })!("hello");
+  assert.equal(result.value, "from shared backup");
+  assert.deepEqual(seenModels, ["m-primary", "m-backup"]);
+  assert.deepEqual(result.attempts.map(attempt => attempt.target), ["primary", "fallback"]);
+  result.validateResult();
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const provider = catalog.models.get("shared")!;
+    catalog.models.upsert({ ...provider, models: [{ model_id: "m-primary", enabled: true }, { model_id: "m-backup", enabled: false }] });
+  });
+  assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
+
+  // Dual keyless (auth_mode: "none") fallback shares empty credential_ref without colliding or failing lookup.
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const provider = catalog.models.get("shared")!;
+    catalog.models.upsert({ ...provider, auth_mode: "none", models: [
+      { model_id: "m-primary", enabled: true }, { model_id: "m-backup", enabled: true },
+    ] });
+  });
+  seenModels.length = 0;
+  const keyless = await hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference })!("hello keyless");
+  assert.equal(keyless.value, "from shared backup");
+  assert.deepEqual(seenModels, ["m-primary", "m-backup"]);
+  assert.deepEqual(keyless.attempts.map(attempt => attempt.target), ["primary", "fallback"]);
+});
+
+test("prologue-inference isolates same-endpoint backup checks from primary and queues duplicate backup target keys", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "prologue-backup-isolation-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const healthyServer = await modelServer(t, () => answer("from healthy primary"));
+  const throttleServer = await modelServer(t, () => status(429, 2_200_000));
+  const sharedBackup = await modelServer(t, () => answer("from backup 2"));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.backup.isolation", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  t.after(() => adapter.close());
+  const keys = new Map([
+    ["cred-primary", "KEY_PRIMARY"],
+    ["cred-b1", "KEY_BACKUP_1_REVOKED"],
+    ["cred-b2", "KEY_BACKUP_2_OK"],
+  ]);
+  const resolveCredential = (ref: string) => keys.get(ref) ?? null;
+
+  // Scene A: healthy primary shares endpoint+model with revoked backup #1 — backup #1's check must never run on attempt.kind === "first".
+  let sceneABackupChecked = 0;
+  const sceneA = await adapter.inference.completeTextResult({
+    protocol: "openai-compatible", endpoint: `${healthyServer.endpoint}/chat/completions`, model: "m", prompt: "hi",
+    credential_ref: "cred-primary", resolveCredential,
+    fallback: [{
+      protocol: "openai-compatible", endpoint: `${healthyServer.endpoint}/chat/completions`, model: "m", credential_ref: "cred-b1",
+      assertCurrent: () => { sceneABackupChecked += 1; throw new Error("BACKUP_1_REVOKED"); },
+    }],
+  });
+  assert.equal(sceneA.value, "from healthy primary");
+  assert.equal(sceneABackupChecked, 0);
+  assert.deepEqual(healthyServer.keys, ["Bearer KEY_PRIMARY"]);
+  assert.deepEqual(sceneA.attempts.map(attempt => attempt.target), ["primary"]);
+
+  // Scene B: backup #1 and backup #2 share endpoint+model; backup #1 is revoked so its key must NEVER leave over HTTP.
+  let b1Checked = 0, b2Checked = 0;
+  await assert.rejects(adapter.inference.completeTextResult({
+    protocol: "openai-compatible", endpoint: `${throttleServer.endpoint}/chat/completions`, model: "m", prompt: "hi",
+    credential_ref: "cred-primary", resolveCredential,
+    fallback: [
+      {
+        protocol: "openai-compatible", endpoint: `${sharedBackup.endpoint}/chat/completions`, model: "m", credential_ref: "cred-b1",
+        assertCurrent: () => { b1Checked += 1; throw new Error("BACKUP_1_REVOKED"); },
+      },
+      {
+        protocol: "openai-compatible", endpoint: `${sharedBackup.endpoint}/chat/completions`, model: "m", credential_ref: "cred-b2",
+        assertCurrent: () => { b2Checked += 1; },
+      },
+    ],
+  }), /BACKUP_1_REVOKED/);
+  assert.equal(b1Checked, 1);
+  assert.equal(b2Checked, 0);
+  assert.deepEqual(sharedBackup.keys, [], "revoked backup #1 key must never be sent");
 });
 
 test("a material read on the backup can be followed by the final answer on the default with the same model id", async t => {

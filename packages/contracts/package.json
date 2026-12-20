@@ -457,6 +457,10 @@
     "./platform/realtime": {
       "types": "./dist/platform/realtime.d.ts",
       "import": "./dist/platform/realtime.js"
+    },
+    "./platform/local-date": {
+      "types": "./dist/platform/local-date.d.ts",
+      "import": "./dist/platform/local-date.js"
     }
   },
   "files": [

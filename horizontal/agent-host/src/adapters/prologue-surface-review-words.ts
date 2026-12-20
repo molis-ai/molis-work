@@ -27,22 +27,40 @@ function pointerVerb(button?: string, clicks = 1): ReviewWord {
   return `${clicks}×${button}`;
 }
 
-function pointerDetail(summary: string, desktop: boolean): SurfaceReviewDetail {
-  const point = /^click \(([1-3])×(left|right|middle)\) at ([-+\d.e]+),([-+\d.e]+)(\. IRREVERSIBLE(?: \([\s\S]*\))?: this cannot be undone)?$/u.exec(summary);
-  if (!point) return unreadable(summary);
-  const verb = pointerVerb(point[2], Number(point[1]));
-  const x = point[3]!, y = point[4]!, warning = point[5] ?? "";
-  return detail(verb, " ", reviewText(desktop ? "workbench.assistant-review.surface.window-position" : "workbench.assistant-review.surface.page-position", { x, y }), ...(warning ? [warning] : []));
+const IRREVERSIBLE_TAIL = /\. IRREVERSIBLE(?: \(([\s\S]*)\))?: this cannot be undone$/u;
+const SIGNED_NUM = "[-+\\d.e]+";
+
+function splitIrreversible(summary: string): { body: string; warning: AgentReviewWords } {
+  const match = IRREVERSIBLE_TAIL.exec(summary);
+  if (!match) return { body: summary, warning: [] };
+  const reason = match[1]?.trim();
+  const text = reason
+    ? reviewText("workbench.assistant-review.surface.irreversible-warning-reason", { reason })
+    : reviewText("workbench.assistant-review.surface.irreversible-warning");
+  return { body: summary.slice(0, match.index), warning: [" · ", text] };
 }
 
-const pointerNode = (summary: string) => /^click node ([\s\S]+) \(([1-3])×(left|right|middle)\); the point is read from the tree at injection(\. IRREVERSIBLE(?: \([\s\S]*\))?: this cannot be undone)?$/u.exec(summary);
+function pointerDetail(summary: string, desktop: boolean): SurfaceReviewDetail {
+  const { body, warning } = splitIrreversible(summary);
+  const point = new RegExp(`^click \\(([1-3])×(left|right|middle)\\) at (${SIGNED_NUM}),(${SIGNED_NUM})$`, "u").exec(body);
+  if (!point) return unreadable(body, ...warning);
+  const verb = pointerVerb(point[2], Number(point[1]));
+  const x = point[3]!, y = point[4]!;
+  return detail(verb, " ", reviewText(desktop ? "workbench.assistant-review.surface.window-position" : "workbench.assistant-review.surface.page-position", { x, y }), ...warning);
+}
+
+function pointerNode(summary: string): { target: string; clicks: number; button: string; warning: AgentReviewWords } | null {
+  const { body, warning } = splitIrreversible(summary);
+  const match = /^click node ([\s\S]+) \(([1-3])×(left|right|middle)\); the point is read from the tree at injection$/u.exec(body);
+  return match ? { target: match[1]!, clicks: Number(match[2]), button: match[3]!, warning } : null;
+}
 
 async function browserPointer(driver: DescribeDriver, summary: string): Promise<SurfaceReviewDetail> {
   // This token is the SDK's labelOf for this effect. It is only used to ask for a display label.
   const node = pointerNode(summary);
   if (!node) return summary.startsWith("click node ") ? unreadable(reviewText("workbench.assistant-review.surface.node-unavailable")) : pointerDetail(summary, false);
-  const verb = pointerVerb(node[3], Number(node[2])), label = await driver?.describeNode?.(node[1]!).catch(() => "");
-  return label ? detail(verb, " ", label) : unreadable(reviewText("workbench.assistant-review.surface.node-unavailable"));
+  const verb = pointerVerb(node.button, node.clicks), label = await driver?.describeNode?.(node.target).catch(() => "");
+  return label ? detail(verb, " ", label, ...node.warning) : unreadable(reviewText("workbench.assistant-review.surface.node-unavailable"));
 }
 
 const followedBy = (key: Parameters<typeof reviewText>[0], original: string) => detail(reviewText(key), " ", original);
@@ -65,26 +83,27 @@ export async function describeBrowserAction(driver: DescribeDriver, action: stri
 }
 
 export async function describeDesktopAction(driver: DescribeDriver, action: string, summary: string, typed?: string): Promise<SurfaceReviewDetail> {
+  const split = splitIrreversible(summary);
   switch (action) {
     case "pointer": {
       const node = pointerNode(summary);
       if (!node) return pointerDetail(summary, true);
-      const verb = pointerVerb(node[3], Number(node[2]));
-      return detail(verb, " ", node[1]!, ...(node[4] ? [node[4]] : []));
+      const verb = pointerVerb(node.button, node.clicks);
+      return detail(verb, " ", node.target, ...node.warning);
     }
     case "key": return followedBy("workbench.assistant-review.surface.press", summary.replace(/^press /u, ""));
     case "text": return typedText(driver, typed);
     case "scroll": {
-      const point = /^scroll by \(([-\d]+), ([-\d]+)\) points at.*$/u.exec(summary);
-      return point ? detail(reviewText("workbench.assistant-review.surface.scroll-points", { x: point[1]!, y: point[2]! })) : detail(summary);
+      const point = new RegExp(`^scroll by \\((${SIGNED_NUM}), (${SIGNED_NUM})\\) points at.*$`, "u").exec(split.body);
+      return point ? detail(reviewText("workbench.assistant-review.surface.scroll-points", { x: point[1]!, y: point[2]! }), ...split.warning) : detail(split.body, ...split.warning);
     }
     case "drag": {
-      const point = /^drag from (\d+),(\d+) to (\d+),(\d+)$/u.exec(summary);
-      return point ? detail(reviewText("workbench.assistant-review.surface.drag-points", { x: point[1]!, y: point[2]!, toX: point[3]!, toY: point[4]! })) : detail(summary);
+      const point = new RegExp(`^drag from (${SIGNED_NUM}),(${SIGNED_NUM}) to (${SIGNED_NUM}),(${SIGNED_NUM})$`, "u").exec(split.body);
+      return point ? detail(reviewText("workbench.assistant-review.surface.drag-points", { x: point[1]!, y: point[2]!, toX: point[3]!, toY: point[4]! }), ...split.warning) : detail(split.body, ...split.warning);
     }
     case "hover": {
-      const point = /^move the pointer to (\d+),(\d+)$/u.exec(summary);
-      return point ? detail(reviewText("workbench.assistant-review.surface.hover-point", { x: point[1]!, y: point[2]! })) : detail(summary);
+      const point = new RegExp(`^move the pointer to (${SIGNED_NUM}),(${SIGNED_NUM})$`, "u").exec(split.body);
+      return point ? detail(reviewText("workbench.assistant-review.surface.hover-point", { x: point[1]!, y: point[2]! }), ...split.warning) : detail(split.body, ...split.warning);
     }
     case "menu": return followedBy("workbench.assistant-review.surface.choose-menu", summary.replace(/^choose menu /u, "").replace(/ > /gu, " › "));
     case "app": return followedBy("workbench.assistant-review.surface.switch-app", summary.replace(/^switch to application /u, "").replace(/ \(launching it if needed\)$/u, ""));

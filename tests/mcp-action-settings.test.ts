@@ -89,7 +89,8 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     assert.deepEqual([entry(enabled).status, entry(enabled).can_revoke], ["public", true], "an ordinary write passes on the space's default once the client is on");
     connected = false;
     assert.equal(entry(await read()).status, "unavailable");
-    assert.equal(entry(await read()).reason, "服务未连接");
+    assert.equal(entry(await read()).reason, pageText("zh")("common.error.unavailable"),
+      "a refusal that names no words reads as the shared sentence, never the owner's developer reason");
     connected = true;
     const page = await fetch(`${origin}/settings/runtimes?client=${input.client_id}&project=${input.project_id}`);
     assert.equal(page.status, 200);

@@ -515,7 +515,7 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
   const read = () => evaluate<{ view: AssistantWorkView; input_unavailable?: string }>(`fetch("${task}/subtask").then(r=>r.json())`);
   const looked = await read();
   const before = looked.view.rounds.at(-1)!;
-  assert.equal(before.phase, "reconcile-required");
+  assert.equal(before.phase, "awaiting-input");
   assert.equal(before.awaiting_input[0]?.parked, true);
   assert.equal(looked.input_unavailable, undefined);
   await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:"${owner}"}}))`);

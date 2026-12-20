@@ -1,10 +1,9 @@
 import { compile, parse, postprocess, preprocess } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
+import { BLOCK_TAG_PATTERN, HELD_CR } from "./constants.js";
 
-export const BLOCK_TAG_PATTERN = /<\/?(?:p|div|h[1-6]|blockquote|ul|ol|li|pre|hr|table|thead|tbody|tr|th|td|details|summary)\b[^>]*>/giu;
+export { BLOCK_TAG_PATTERN, HELD_CR };
 const LEADING_INVISIBLE_PATTERN = /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]+/u;
-/** A carriage return inside a fenced block rides through the sanitizer as NUL; input cannot carry one (Micromark and the HTML parser turn NUL into U+FFFD). */
-export const HELD_CR = "\u0000";
 
 type Event = Parameters<typeof postprocess>[0][number];
 type Token = Event[1];

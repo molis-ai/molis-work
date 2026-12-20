@@ -51,6 +51,12 @@ function capabilityKey(descriptor: RegistryReference): string {
   return JSON.stringify([descriptor.action_provider?.provider_id ?? null, descriptor.capability_id, descriptor.action_provider?.project_id ?? null]);
 }
 const identityKey = (reference: { readonly capability_id: string }) => reference.capability_id;
+function compareOptionalCodeUnits(left: string | null | undefined, right: string | null | undefined): number {
+  if (left == null && right == null) return 0;
+  if (left == null) return -1;
+  if (right == null) return 1;
+  return compareCodeUnits(left, right);
+}
 
 /** Provider-neutral registry. It owns routing, never business facts. */
 export class CapabilityRegistry<Context> {
@@ -170,8 +176,12 @@ export class CapabilityRegistry<Context> {
    */
   descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean, registrations: "offered" | "refused" = "offered", projectId?: string | null): HostCapabilityDescriptor[] {
     // Capability first, then provider and scope, so one capability's providers sit together in the directory.
-    this.ordered ??= [...this.entries.entries()].map(([key, entry]) => [`${identityKey(entry.descriptor)}${key}`, entry.descriptor] as const)
-      .sort(([left], [right]) => compareCodeUnits(left, right)).map(([, descriptor]) => descriptor);
+    this.ordered ??= [...this.entries.entries()]
+      .sort(([, left], [, right]) =>
+        compareCodeUnits(identityKey(left.descriptor), identityKey(right.descriptor))
+        || compareOptionalCodeUnits(left.descriptor.action_provider?.provider_id, right.descriptor.action_provider?.provider_id)
+        || compareOptionalCodeUnits(left.descriptor.action_provider?.project_id, right.descriptor.action_provider?.project_id))
+      .map(([, entry]) => entry.descriptor);
     return this.ordered.filter(descriptor => (!projectId || !this.homeOnly.has(descriptor)) && (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
   }
 

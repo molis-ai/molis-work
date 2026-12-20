@@ -67,7 +67,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     if (!await load()) return;
     while (cards.length < Math.min(had, total)) if (!await load(true)) break;
   }
-  const writing = () => { const detail = list.querySelector("[data-knowledge-detail]"); return !!detail && (detail.contains(document.activeElement) || detail.hasAttribute("data-knowledge-dirty")); };
+  const writing = () => { const detail = list.querySelector?.("[data-knowledge-detail]"); return !!detail && (detail.contains(document.activeElement) || detail.hasAttribute("data-knowledge-dirty")); };
   // Event-driven updates via the single shell event stream + visibility catch-up (no fixed polling timer).
   // An open card the person is writing in is not redrawn under them; a deferred refresh runs when they close it or return to the tab.
   const refreshIfIdle = () => {
@@ -106,6 +106,11 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
   const lastRead = (card: KnowledgeCardRecord) => recent.find(receipt => subjectKey(receipt.subject) === subjectKey(card.subject));
 
   function drawList() {
+    const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
+    const focusedRow = active?.closest<HTMLElement>("[data-knowledge-subject]");
+    const keepFocus = focusedRow?.dataset.knowledgeSubject
+      ? { subject: focusedRow.dataset.knowledgeSubject, kind: active?.matches("input[type=checkbox]") ? "checkbox" : active?.matches(".knowledge-title") ? "title" : null }
+      : null;
     const shown = visible();
     const counts = { all: cards.length, ready: 0, pending: 0, failed: 0 };
     for (const card of cards) if (card.state === "ready" || card.state === "failed" || waiting(card)) counts[card.state as "ready" | "pending" | "failed"] += 1;
@@ -114,6 +119,10 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
       : backendState() ? uiText.text("workbench.settings-page.count", { count: total })
       : uiText.text("workbench.settings-page.total-total-ready-organized-pending-waiting-failed-failed", { total, ready: counts.ready, pending: counts.pending, failed: counts.failed });
     list.replaceChildren(...(shown.length ? shown.map(row) : [el("li", "settings-muted knowledge-empty", cards.length ? uiText.text("workbench.settings-page.no-pieces-match-filter") : uiText.text("workbench.settings-page.nothing-here-yet"))]));
+    if (keepFocus?.kind) {
+      const targetRow = list.querySelector?.<HTMLElement>(`[data-knowledge-subject="${CSS.escape(keepFocus.subject)}"]`);
+      targetRow?.querySelector<HTMLElement>(keepFocus.kind === "checkbox" ? "input[type=checkbox]" : ".knowledge-title")?.focus({ preventScroll: true });
+    }
     $("[data-knowledge-more]").hidden = cards.length >= total;
     $(".knowledge-select-all").hidden = !shown.length;
     $("[data-knowledge-organize-all]").hidden = !cards.some(card => !card.excluded && (card.state === "failed" || card.state === "over_quota"));

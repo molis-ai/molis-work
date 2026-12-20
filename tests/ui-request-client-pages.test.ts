@@ -8,7 +8,7 @@ import nodeTest from "node:test";
 import ts from "typescript";
 import { transformSync } from "esbuild";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { renderHomePluginPage, renderPluginDocumentShell, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
@@ -129,6 +129,7 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
 
 test("Home and side plugin documents carry the shared field, roving, floating and tip programs", () => {
   const programs = [FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT];
+  const frameMarkers = ["textarea[data-fit]", "molisFit", "[role^=menuitem]", "^(absolute|fixed)$", ".mw-capsule__state"];
   const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
   const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
@@ -136,8 +137,14 @@ test("Home and side plugin documents carry the shared field, roving, floating an
       resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
         mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
   assert.ok(side, "the side view is served");
+  const frameScript = renderPluginFrameClientScript();
+  const framePos = home.indexOf('<script src="/assets/molis-work-plugin-frame.js"></script>');
+  assert.ok(framePos >= 0, "the Home plugin page loads the cached plugin frame runtime");
+  assert.ok(home.indexOf("globalThis.molisFrameUi()", framePos) > framePos, "the Home plugin page installs shared controls through molisFrameUi()");
+  for (const marker of frameMarkers) {
+    assert.ok(frameScript.includes(marker), `the cached plugin frame runtime carries ${marker}`);
+  }
   for (const program of programs) {
-    assert.ok(home.includes(program), "the Home plugin page carries every shared program");
     assert.ok(side!.includes(program), "the side view carries every shared program");
   }
 });
@@ -152,8 +159,13 @@ test("every shell that carries the copy buttons' program also carries the feedba
       resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
         mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
   assert.ok(side, "the side view is served");
+  const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
+  const frameScript = renderPluginFrameClientScript();
+  assert.ok(home.includes('<script src="/assets/molis-work-plugin-frame.js"></script>'), "home loads the cached frame runtime");
+  assert.ok(home.includes("globalThis.molisFrameUi()"), "home installs controls through molisFrameUi()");
+  assert.ok(frameScript.includes("molisCopy"), "the cached frame runtime carries the copy program");
+  assert.ok(frameScript.includes("molisAnnounce"), "the cached frame runtime carries the feedback program with it");
   const pages = {
-    home: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }),
     side,
     pluginDocument: renderPluginDocumentShell({ plugin_id: "p", title: "P", lang: "zh", project_id: "p1", route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "scope" } }),
     visualFoundation: VISUAL_FOUNDATION_CLIENT_SCRIPT,

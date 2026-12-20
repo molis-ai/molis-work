@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectsSqliteDatabase } from "./sqlite.js";
 
 /** A draft refers to a project event and disappears when its outgoing change is acknowledged. */
@@ -11,7 +12,7 @@ export function createTeamProjectTitleDraftSchema(db: Pick<ProjectsSqliteDatabas
 export function markTeamProjectTitleDraft(db: Pick<ProjectsSqliteDatabase, "prepare">, projectId: string, eventId: string): void {
   const result = db.prepare(`INSERT INTO team_project_title_drafts (change_seq,event_id)
     SELECT seq, ? FROM project_catalog_replica_changes WHERE key=? ORDER BY seq DESC LIMIT 1`).run(eventId, projectId);
-  if (!result.changes) throw new Error("TEAM_DRAFT_QUEUE_MISSING");
+  if (!result.changes) throw new ActionError("projects.team_draft_queue_missing", "TEAM_DRAFT_QUEUE_MISSING", { kind: "internal", text_key: "common.error.internal" });
 }
 
 interface PendingTeamProjectTitle {

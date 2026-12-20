@@ -244,7 +244,11 @@ export function mountHome(host: HomeHost) {
     async readData(query, signal) {
       if (query && typeof query === "object" && (query as { refresh?: unknown }).refresh === true) {
         const fresh = await host.read<SurfaceHomeDisplay>("", {}, signal);
-        return { groups: fresh.groups, rows: fresh.display.rows, owners: fresh.display.owners };
+        try {
+          return { groups: fresh.groups, rows: fresh.display.rows, owners: fresh.display.owners };
+        } finally {
+          releaseText(fresh);
+        }
       }
       return { groups: display?.groups ?? [], rows: display?.display.rows ?? [], owners: display?.display.owners ?? {} };
     },

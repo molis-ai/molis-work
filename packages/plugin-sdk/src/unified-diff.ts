@@ -56,7 +56,7 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
     const sawAfter = current.rows.filter((row) => row.kind !== "delete").length;
     if (sawBefore !== expectedBefore || sawAfter !== expectedAfter) {
       throw unifiedErrors.count_mismatch("Diff hunk line counts do not match its header", {
-        key: "workbench.diff.error.incomplete", args: { expectedBefore, expectedAfter, sawBefore, sawAfter },
+        key: "common.error.diff-incomplete", args: { expectedBefore, expectedAfter, sawBefore, sawAfter },
       });
     }
     hunks.push({
@@ -75,7 +75,7 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
       close();
       const header = HEADER.exec(line);
       if (header === null) {
-        throw unifiedErrors.bad_header("Malformed unified diff hunk header", { key: "workbench.diff.error.unreadable" });
+        throw unifiedErrors.bad_header("Malformed unified diff hunk header", { key: "common.error.diff-unreadable" });
       }
       current = {
         header,
@@ -113,7 +113,7 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
   }
   close();
   if (hunks.length === 0) {
-    throw unifiedErrors.no_hunks("Unified diff contains no hunks", { key: "workbench.diff.error.unreadable" });
+    throw unifiedErrors.no_hunks("Unified diff contains no hunks", { key: "common.error.diff-unreadable" });
   }
   return hunks;
 }

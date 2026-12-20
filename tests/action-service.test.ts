@@ -207,7 +207,7 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   const unmarked = structuredClone(judgment);
   Reflect.deleteProperty(unmarked.action, "effect");
   assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
-    (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /要写明 effect/u.test(problem)));
+    (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /must declare effect/u.test(problem)));
   assert.deepEqual(service.discover(context), []);
 });
 
@@ -391,7 +391,7 @@ test("single capability lookups keep metadata and project isolation without copy
   const read: ActionDefinition = { capability_id: "lookup.note.read", operation: "query", action: {
     title: "Original title", description: "Read this project's record", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["note"],
     input_schema: { type: "object" }, output_schema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] } } };
-  const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id }] } };
+  const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, effect: "local_write" as const, required_actions: [{ capability_id: read.capability_id }] } };
   const register = (project: string) => service.registerProvider({ provider: { provider_id: "notes-" + project, title: "Notes", kind: "plugin", project_id: project },
     definitions: [read, write], handlers: [{ ...read, handle: () => ({ project }) }, { ...write, handle: () => ({ project }) }] });
   const stopA = register("a"), stopB = register("b");
@@ -610,7 +610,7 @@ test("invalid execution policies cannot enter the action directory", () => {
     const service = new ActionService();
     const definition = { ...judgment, action: { ...judgment.action, execution } } as unknown as ActionDefinition;
     assert.throws(() => service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => ({ follow_up: false }) }] }),
-      (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /执行策略无效/u.test(problem)));
+      (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /execution policy is invalid/u.test(problem)));
     assert.deepEqual(service.discover(context), []);
   }
 });
@@ -1439,7 +1439,7 @@ test("P1-25 C-02: ActionService failure settlement redacts secrets BEFORE 200-ch
       title: "Secret error probe",
       description: "Throws an error whose secret crosses the 200-char boundary",
       kind: "operation",
-      effect: "read",
+      effect: "local_write",
       scope: "project",
       audiences: ["user"],
       permissions: [],

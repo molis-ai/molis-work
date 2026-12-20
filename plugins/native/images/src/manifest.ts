@@ -71,7 +71,7 @@ export const imagesManifest: PluginManifest = {
     },
     contributions: [IMAGES_UI_CONTRIBUTION_ID],
     search_row: { selector: "[data-images-job]", id_dataset: "imagesJob" },
-    views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make", accepts_objects: true,
+    views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", order: 60, group: "make", accepts_objects: true,
       refresh: { revalidate_on_visible: true } }],
   },
 };

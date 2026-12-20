@@ -1,4 +1,5 @@
 import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
@@ -93,9 +94,25 @@ interface ScopeInternalState {
   dirDirty: boolean;
   permitFilter: string;
   overlayMode: boolean;
+  loading: boolean;
+  loadFailed: boolean;
+  openSeq: number;
   readonly notes: Map<string, MwPermitNote>;
   readonly pendingPermits: Set<string>;
   readonly listeners: Array<(next: SessionScopeWithMeta) => void>;
+}
+
+function showScopeAlert(target: HTMLElement, error: unknown, fallback: string, retry: () => void, steps?: { retry_save?: () => void }): void {
+  target.setAttribute?.("role", "alert");
+  molisWorkRequest.show(target, error, fallback, { retry, ...steps });
+  if (!stepOf(error)) {
+    const btn = target.ownerDocument.createElement("button");
+    btn.type = "button";
+    btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
+    btn.textContent = uiText.text("common.control.retry");
+    btn.addEventListener("click", retry);
+    target.append(" ", btn);
+  }
 }
 
 async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, pid: string, nextAllowed: boolean): Promise<void> {
@@ -117,7 +134,11 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
   const setNote = (note: MwPermitNote) => {
     st.notes.set(pid, note);
     const noteEl = dlg.querySelector<HTMLElement>(`[data-permit-project="${CSS.escape(pid)}"] .mw-permit__note`);
-    if (noteEl) { noteEl.dataset.kind = note.kind; noteEl.innerHTML = renderPermitNote(note); }
+    if (noteEl) {
+      noteEl.setAttribute?.("role", "status");
+      noteEl.dataset.kind = note.kind;
+      noteEl.innerHTML = renderPermitNote(note);
+    }
   };
   setNote({ kind: "saving", label: uiText.text("workbench.sessions.permit-saving") });
   try {
@@ -133,10 +154,28 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
       : { kind: "off", status: uiText.text("workbench.sessions.permit-off"), text: uiText.text("workbench.sessions.permit-off-note") });
     const retBtn = dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-return]");
     if (retBtn && st.overlayMode && pid === currentProjectId() && updated.allowed) retBtn.hidden = false;
-  } catch {
+  } catch (err) {
     const currentSw = switchEl();
     if (currentSw) currentSw.checked = row.allowed;
-    setNote({ kind: "failed", text: uiText.text("workbench.sessions.permit-failed"), retry: uiText.text("common.control.retry"), retryAttrs: { "data-permit-retry": pid, "data-permit-want": String(nextAllowed) } });
+    const fallback = uiText.text("workbench.sessions.permit-failed");
+    const text = typeof molisWorkRequest.text === "function" ? molisWorkRequest.text(err, fallback) : (err instanceof Error && err.message ? err.message : fallback);
+    st.notes.set(pid, { kind: "failed", text, retry: uiText.text("common.control.retry"), retryAttrs: { "data-permit-retry": pid, "data-permit-want": String(nextAllowed) } });
+    const noteEl = dlg.querySelector<HTMLElement>(`[data-permit-project="${CSS.escape(pid)}"] .mw-permit__note`);
+    if (noteEl) {
+      noteEl.dataset.kind = "failed";
+      noteEl.setAttribute?.("role", "alert");
+      const retry = () => void runPermitToggle(dlg, st, pid, nextAllowed);
+      molisWorkRequest.show(noteEl, err, uiText.text("workbench.sessions.permit-failed"), { retry });
+      if (!stepOf(err)) {
+        const btn = dlg.ownerDocument.createElement("button");
+        btn.type = "button";
+        btn.className = "mw-btn mw-btn--ghost mw-btn--sm";
+        btn.dataset.permitRetry = pid;
+        btn.dataset.permitWant = String(nextAllowed);
+        btn.textContent = uiText.text("common.control.retry");
+        noteEl.append(" ", btn);
+      }
+    }
   } finally {
     st.pendingPermits.delete(pid);
     const currentSw = switchEl();
@@ -145,7 +184,7 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
 }
 
 async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState, repaint: () => void): Promise<void> {
-  if (!st.scope) return;
+  if (!st.scope || st.loading || st.loadFailed) return;
   const notice = dlg.querySelector<HTMLElement>("[data-sessions-scope-notice]");
   const payload = [...selectedToolSources(st.scope).values()].filter((s) => s.adapter === "available").map((src) => {
     const check = dlg.querySelector<HTMLInputElement>(`[data-scope-allow="${CSS.escape(src.entry_id)}"]`);
@@ -157,16 +196,35 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
   try {
     const saved = await sessionsApi.scopeSet({ sources: payload });
     st.scope = saved;
-    if (notice) notice.textContent = uiText.text("workbench.sessions.scope-saved");
+    if (notice) {
+      notice.setAttribute?.("role", "status");
+      notice.textContent = uiText.text("workbench.sessions.scope-saved");
+    }
     for (const fn of st.listeners) fn(saved);
     dlg.close();
   } catch (err) {
     if ((err as { code?: string })?.code === "sessions.scope_conflict") {
-      st.scope = await sessionsApi.scopeRead(true);
-      repaint();
-      if (notice) notice.textContent = uiText.text("workbench.sessions.scope-conflict-reloaded");
+      const reloadAfterConflict = async (): Promise<void> => {
+        try {
+          st.scope = await sessionsApi.scopeRead(true);
+          st.loadFailed = false;
+          repaint();
+          if (notice) {
+            notice.setAttribute?.("role", "status");
+            notice.textContent = uiText.text("workbench.sessions.scope-conflict-reloaded");
+          }
+        } catch (reloadErr) {
+          st.loadFailed = true;
+          const saveBtn = dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-save]");
+          if (saveBtn) saveBtn.disabled = true;
+          if (notice) {
+            showScopeAlert(notice, reloadErr, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), () => void reloadAfterConflict());
+          }
+        }
+      };
+      await reloadAfterConflict();
     } else if (notice) {
-      molisWorkRequest.show(notice, err, uiText.text("workbench.sessions.scope-save-failed"));
+      showScopeAlert(notice, err, uiText.text("workbench.sessions.scope-save-failed"), () => void runSaveToolsScope(dlg, st, repaint), { retry_save: () => void runSaveToolsScope(dlg, st, repaint) });
     }
   }
 }
@@ -206,7 +264,7 @@ function bindScopeDialogEvents(dlg: HTMLDialogElement, st: ScopeInternalState, s
 }
 
 export function createSessionsScopeSheet(): ScopeSheetController {
-  const st: ScopeInternalState = { scope: null, activeTab: "tools", dirMode: "linked_projects", dirDirty: false, permitFilter: "", overlayMode: false, notes: new Map(), pendingPermits: new Set(), listeners: [] };
+  const st: ScopeInternalState = { scope: null, activeTab: "tools", dirMode: "linked_projects", dirDirty: false, permitFilter: "", overlayMode: false, loading: false, loadFailed: false, openSeq: 0, notes: new Map(), pendingPermits: new Set(), listeners: [] };
   let wired = false;
   const dialog = () => document.querySelector<HTMLDialogElement>("[data-sessions-scope-sheet]");
 
@@ -221,7 +279,10 @@ export function createSessionsScopeSheet(): ScopeSheetController {
     });
     dlg.querySelectorAll<HTMLElement>("[data-sessions-scope-panel]").forEach((p) => { p.hidden = p.dataset.sessionsScopePanel !== st.activeTab; });
     const saveBtn = dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-save]");
-    if (saveBtn) saveBtn.hidden = st.activeTab !== "tools";
+    if (saveBtn) {
+      saveBtn.hidden = st.activeTab !== "tools";
+      saveBtn.disabled = !st.scope || st.loading || st.loadFailed;
+    }
   };
 
   const paint = () => {
@@ -234,24 +295,63 @@ export function createSessionsScopeSheet(): ScopeSheetController {
     syncTabs();
   };
 
-  return {
-    async open(tab = "tools", options = {}) {
-      const dlg = dialog();
-      if (!dlg) return;
-      if (!wired) { wired = true; bindScopeDialogEvents(dlg, st, syncTabs, paint); }
-      st.activeTab = tab;
-      st.overlayMode = Boolean(options.overlay);
-      st.dirDirty = false;
-      dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-return]")?.setAttribute("hidden", "");
-      const notice = dlg.querySelector<HTMLElement>("[data-sessions-scope-notice]");
-      if (notice) notice.textContent = "";
-      st.scope = await sessionsApi.scopeRead(true);
+  const open = async (tab: ScopeTabId = "tools", options: { overlay?: boolean } = {}) => {
+    const dlg = dialog();
+    if (!dlg) return;
+    if (!wired) {
+      wired = true;
+      bindScopeDialogEvents(dlg, st, syncTabs, paint);
+      dlg.addEventListener("close", () => { if (!dlg.open) st.openSeq++; });
+    }
+    const seq = ++st.openSeq;
+    st.activeTab = tab;
+    st.overlayMode = Boolean(options.overlay);
+    st.dirDirty = false;
+    st.loading = true;
+    st.loadFailed = false;
+    dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-return]")?.setAttribute("hidden", "");
+    const notice = dlg.querySelector<HTMLElement>("[data-sessions-scope-notice]");
+    const toolsEl = dlg.querySelector<HTMLElement>('[data-sessions-scope-panel="tools"]');
+    const aiEl = dlg.querySelector<HTMLElement>('[data-sessions-scope-panel="project_ai_read"]');
+    if (!st.scope) {
+      const loadingHtml = `<p class="mw-loading" role="status">${uiText("workbench.assistant-tabs.loading")}</p>`;
+      if (toolsEl) toolsEl.innerHTML = loadingHtml;
+      if (aiEl) aiEl.innerHTML = loadingHtml;
+      if (notice) { notice.setAttribute?.("role", "status"); notice.textContent = ""; }
+    } else if (notice) {
+      notice.setAttribute?.("role", "status");
+      notice.textContent = uiText.text("workbench.assistant-tabs.loading");
+    }
+    syncTabs();
+    if (!dlg.open) dlg.showModal();
+    try {
+      const loaded = await sessionsApi.scopeRead(true);
+      if (seq !== st.openSeq) return;
+      st.scope = loaded;
+      st.loading = false;
+      st.loadFailed = false;
       const refDir = (st.scope.sources.find((s) => s.allowed) ?? st.scope.sources[0])?.directories.mode;
       st.dirMode = refDir === "all" ? "all" : "linked_projects";
+      if (notice) { notice.setAttribute?.("role", "status"); notice.textContent = ""; }
       paint();
-      if (!dlg.open) dlg.showModal();
       if (tab === "project_ai_read") requestAnimationFrame(() => dlg.querySelector<HTMLElement>(".mw-permit.is-current [data-permit-switch]")?.focus());
-    },
+    } catch (err) {
+      if (seq !== st.openSeq) return;
+      st.loading = false;
+      st.loadFailed = true;
+      if (!st.scope) {
+        if (toolsEl) toolsEl.replaceChildren();
+        if (aiEl) aiEl.replaceChildren();
+      }
+      syncTabs();
+      if (notice) {
+        showScopeAlert(notice, err, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), () => void open(st.activeTab, { overlay: st.overlayMode }));
+      }
+    }
+  };
+
+  return {
+    open,
     onSaved(listener) { st.listeners.push(listener); },
   };
 }

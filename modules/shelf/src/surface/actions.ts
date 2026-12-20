@@ -111,7 +111,7 @@ export const shelfActions = {
   clip: define<{ clip: ShelfClipboardRecord | null }>()("clipboard.add", "记录剪贴板",
     "记录本机剪贴板；密码等标记为隐藏的内容不会保存", "local_write",
     clipInput,
-    object({ clip: { anyOf: [record(["clip_id", "kind", "title", "body"]), { type: "null" }] } }), write, LOCAL),
+    object({ clip: { anyOf: [record(["clip_id", "kind", "body"]), { type: "null" }] } }), write, LOCAL),
   deleteClip: define<{ deleted: true }>()("clipboard.delete", "删除剪贴板记录", "删除一条剪贴板历史", "destructive", object({ clip_id: id }), object({ deleted: { const: true } }), write, LOCAL),
   clipToMaterial: define<{ item: ShelfItemRecord }>()("clipboard.material", "剪贴板放进 Shelf", "把一条剪贴板历史放进置物架", "local_write", object({ clip_id: id }), object({ item }),
     [...write, "materials:read", "materials:fetch", "materials:fetch_local"], LOCAL),
@@ -143,7 +143,7 @@ export interface ShelfActionPorts {
   admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl, options?: { sensitive?: boolean }): Promise<ShelfItemRecord>;
   captureUrl(url: string, control?: ShelfCaptureControl): Promise<ShelfWebsiteReceipt>;
   claimOriginal(itemId: string): Promise<void>;
-  admitFolder(input: ShelfAdmitFolderInput): ShelfItemRecord | Promise<ShelfItemRecord>;
+  admitFolder(input: ShelfAdmitFolderInput, control?: ShelfExecutionControl): ShelfItemRecord | Promise<ShelfItemRecord>;
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer };
   seedSample(): ShelfItemRecord | Promise<ShelfItemRecord>;
   hide(itemId: string): void | Promise<void>;
@@ -199,10 +199,10 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
   };
   return [
     bindActionHandler(shelfActions.snapshot, async (_input, caller) => {
-      const snap = await ports.snapshot();
-      if (isDirectShelfHuman(caller)) return snap;
-      const sanitize = (entry: ShelfItemRecord) => entry.sensitive ? { ...entry, preview_text: null } : entry;
-      return { ...snap, materials: snap.materials.map(sanitize), results: snap.results.map(sanitize) };
+      if (!isDirectShelfHuman(caller)) {
+        throw shelfErrors.forbidden("Only the owner can read the Shelf panel snapshot", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
+      }
+      return await ports.snapshot();
     }),
     bindActionHandler(shelfActions.list, async (_input, caller) => {
       const { materials, results, running_jobs } = await ports.snapshot();
@@ -231,7 +231,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       return { name: found.item.name, mime: found.item.mime, bytes_base64: found.bytes.toString("base64") };
     }),
     bindActionHandler(shelfActions.admit, async (input, caller) => {
-      const control = { signal: caller.signal, beforeEffect: () => caller.beforeEffect() };
+      const control = { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() };
       // A link stays a link here: fetching its page is `capture`'s, under its own permissions.
       const typed = input.text?.trim();
       if (typed) {
@@ -251,7 +251,10 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       if (!filename || !input.bytes_base64) throw shelfErrors.invalid("No file selected", { key: "workbench.shelf.error.file-required" });
       return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
     }),
-    bindActionHandler(shelfActions.admitFolder, async input => {
+    bindActionHandler(shelfActions.admitFolder, async (input, caller) => {
+      const control: ShelfExecutionControl = { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() };
+      control.signal?.throwIfAborted();
+      control.assertCurrent?.();
       if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: MAX_FOLDER_ENTRIES } });
       let totalBytes = 0;
       const entries = input.entries.map(entry => {
@@ -260,7 +263,9 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         if (totalBytes > 32 * 1024 * 1024) throw shelfErrors.too_large("Folder exceeds the 32 MB limit", { key: "workbench.desktop-shelf.folder-too-large" });
         return { relative: entry.relative, bytes: decoded, mime: entry.mime || undefined };
       });
-      return { item: await ports.admitFolder({ name: input.name.trim(), entries, ...(input.sensitive === true ? { sensitive: true } : {}) }) };
+      await control.beforeEffect?.();
+      control.signal?.throwIfAborted();
+      return { item: await ports.admitFolder({ name: input.name.trim(), entries, ...(input.sensitive === true ? { sensitive: true } : {}) }, control) };
     }),
     bindActionHandler(shelfActions.capture, async (input, caller) => {
       if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("Expected an HTTP or HTTPS URL", { key: "workbench.shelf.error.url-required" });

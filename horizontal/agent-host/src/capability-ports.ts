@@ -1,5 +1,6 @@
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { AgentMcpLibrary, AgentRunRef, AgentSessionRef, AgentSessionView, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 
@@ -31,7 +32,7 @@ export interface AgentCallPorts<C extends Call> {
   /** After an owner's MCP servers changed: republished for that owner alone, never undoing the change. */
   mcpChanged(call: C, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner): Promise<void>;
   /** One answer from the configured model, read from the material alone. */
-  answerAside(call: C, aside: AsideMaterial): Promise<string>;
+  answerAside(call: C, aside: AsideMaterial): Promise<AgentConversationAskResult>;
   /** The session is in this project and is the caller's own (its plugin, installation and person). */
   readScopedSession(call: C, session: AgentSessionRef): Promise<AgentSessionView>;
   /** As readScopedSession, and the round is one of that session's own. */

@@ -14,7 +14,8 @@ import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
  * Node runs this file directly from scripts/, so it keeps to syntax that type stripping can erase.
  */
 export const needsNothing = (view: ActionView) => view.operation === "query"
-  && view.action.input_schema?.type === "object" && !((view.action.input_schema.required as unknown[] | undefined)?.length);
+  && view.action.input_schema?.type === "object" && !((view.action.input_schema.required as unknown[] | undefined)?.length)
+  && !view.action.input_schema.oneOf && !view.action.input_schema.anyOf;
 
 // These fixtures deliberately contain neither model settings nor a managed workspace.
 // Match the exact capability AND code; unknown exceptions still fail the gate.
@@ -48,6 +49,8 @@ const accountReadsRequiringConfiguration = new Set([
 /** These reads are advertised to the person, but execute only inside their authenticated page. */
 const protectedReads: Readonly<Record<string, (projectId: string) => { path: string; method: "GET" }>> = {
   "agent.authorizations.list": projectId => ({ path: `/api/settings/authorizations?project=${encodeURIComponent(projectId)}`, method: "GET" }),
+  "project.approvals.rules.read": projectId => ({ path: `/api/settings/authorizations/project-rules?project=${encodeURIComponent(projectId)}`, method: "GET" }),
+  "settings.command_tier.read": projectId => ({ path: `/api/settings/authorizations/command-tier?project=${encodeURIComponent(projectId)}`, method: "GET" }),
   "automation.recommendations.scan": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
   "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
 };

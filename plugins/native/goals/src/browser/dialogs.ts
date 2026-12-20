@@ -34,7 +34,7 @@ const textField = (form: HTMLFormElement | null, name: string) => {
 
 /** The create and trash dialogs of the Goals page. */
 export function dialogsClient(host: DialogsHost) {
-  const { dialog, form, route, refreshBoard, updateRelationPreviews, clearCollectionUiState, clearCurrentGoalUiState, navigate, showToast } = host;
+  const { dialog, form, route, refreshBoard, updateRelationPreviews, clearCollectionUiState, clearCurrentGoalUiState, showToast } = host;
   const formError = document.querySelector<HTMLElement>("[data-create-error]");
   const trashDialog = document.querySelector<HTMLDialogElement>("[data-goal-trash-dialog]");
   const trashForm = document.querySelector<HTMLFormElement>("[data-goal-trash-form]");
@@ -160,7 +160,6 @@ export function dialogsClient(host: DialogsHost) {
     trashError.hidden = true;
     const intent = { ...trashIntent };
     setTrashPending(true);
-    let redirecting = false;
     try {
       const result = await molisWorkRequest<{ status?: string }>(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(intent.goalId) + "/trash"), {
         method: "POST",
@@ -168,17 +167,18 @@ export function dialogsClient(host: DialogsHost) {
         fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
       });
       if (!["trashed", "already_trashed"].includes(String(result?.status))) throw new Error(globalThis.t.text("goals.dialogs-client.molis-work-returned-unrecognized-trash-state"));
-      redirecting = true;
-      // Navigation replaces the page, so the trigger is dropped here and no focus is restored on the way out.
+      // Close and refresh in place so side-panel / [data-surface-host] views never lock on dropped navigate-own messages (129-2).
       trashTrigger = null;
       trashDialog?.close();
+      trashIntent = null;
       clearCollectionUiState();
-      navigate(route("/trash/goals/" + encodeURIComponent(intent.goalId)));
+      host.restored(intent.goalId);
+      void refreshBoard(true);
     } catch (error) {
       molisWorkRequest.show(trashError, error, globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"));
       trashError.hidden = false;
     } finally {
-      if (!redirecting) setTrashPending(false);
+      setTrashPending(false);
     }
   };
 
@@ -348,20 +348,23 @@ export function dialogsClient(host: DialogsHost) {
       try {
         const key = form.dataset.idempotencyKey || (globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random()));
         form.dataset.idempotencyKey = key;
-        const result = await molisWorkRequest<{ goal_path: string }>(route(GOALS_PLUGIN_API + "/goals"), {
+        await molisWorkRequest<{ goal_path: string }>(route(GOALS_PLUGIN_API + "/goals"), {
           method: "POST",
           body: { ...payload, idempotency_key: key },
           fallback: globalThis.t.text("goals.dialogs-client.create-failed"),
         });
         delete form.dataset.idempotencyKey;
         clearCurrentGoalUiState();
-        // The reply names the Goal inside Goals' own pages; the project prefix is the page's to join (BL-386).
-        navigate(route(result.goal_path));
+        form.reset();
+        syncExample();
+        dialog?.close();
+        void refreshBoard(true);
       } catch (error) {
         if (formError) {
           molisWorkRequest.show(formError, error, globalThis.t.text("goals.dialogs-client.create-failed-retry"));
           formError.hidden = false;
         }
+      } finally {
         if (submit) submit.disabled = false;
       }
     });

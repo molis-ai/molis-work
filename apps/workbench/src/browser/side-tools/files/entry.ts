@@ -40,6 +40,7 @@ export function mountFiles(host: FilesHost) {
   let states = new Map<string, CardStatus>(),
     modelReady = true;
   let found: SearchResult | null = null,
+    searchError: unknown = null,
     searchTimer: ReturnType<typeof setTimeout> | undefined,
     searchId = 0;
   const get = <T>(path: string) =>
@@ -126,8 +127,9 @@ export function mountFiles(host: FilesHost) {
       paint();
     }
   };
-  const paint = () =>
-    paintFileList(list, filter.value.trim(), {
+  const paint = () => {
+    const query = filter.value.trim();
+    paintFileList(list, query, {
       sources,
       entries,
       current,
@@ -135,6 +137,16 @@ export function mountFiles(host: FilesHost) {
       fileIcon,
       status: (kind, id) => cardStatus(stateOf(kind, id)),
     });
+    if (query && found && found.query === query && found.error) {
+      const alert = list.querySelector?.<HTMLElement>('p[role="alert"]');
+      const retryButton = alert?.querySelector<HTMLElement>('[data-side-files-action="retry-search"]');
+      if (alert && retryButton) {
+        const message = document.createElement("span");
+        molisWorkRequest.show(message, searchError, globalThis.t.text("workbench.side-panel-files.search-error"));
+        alert.replaceChildren(message, " ", retryButton);
+      }
+    }
+  };
   const find = (source: string, kind: string, id: string) =>
     (entries.get(source)?.items || []).find((item) => item.subject.kind === kind && item.subject.id === id);
   const show = (on: boolean) => {
@@ -383,7 +395,7 @@ export function mountFiles(host: FilesHost) {
       paintHandlers(null);
       closePreview();
       paint();
-      list.querySelector<HTMLElement>("[data-side-file]")?.focus();
+      list.querySelector?.<HTMLElement>("[data-side-file]")?.focus();
       return;
     }
     if (action === "open" && openButton.dataset.surface) {
@@ -423,17 +435,24 @@ export function mountFiles(host: FilesHost) {
       query = filter.value.trim();
     clearTimeout(searchTimer);
     found = null;
+    searchError = null;
     paint();
     if (!query) return;
     searchTimer = setTimeout(async () => {
       try {
-        const result = await get<KnowledgeSearchResponse>("/api/knowledge/search?q=" + encodeURIComponent(query));
+        const result = await molisWorkRequest<KnowledgeSearchResponse>(
+          host.route("/api/knowledge/search?q=" + encodeURIComponent(query)),
+          { fallback: globalThis.t.text("workbench.side-panel-files.search-error") },
+        );
         if (searchId === id && filter.value.trim() === query) {
+          searchError = null;
           found = { query, cards: result.cards || [] };
           paint();
         }
-      } catch {
+      } catch (error) {
         if (searchId === id && filter.value.trim() === query) {
+          if ((error as { name?: string } | null)?.name === "AbortError") return;
+          searchError = error;
           found = { query, cards: [], error: true };
           paint();
         }

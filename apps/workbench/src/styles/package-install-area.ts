@@ -75,6 +75,8 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-tile__tag{flex:none;height:16px;padding:0 6px;border-radius:999px;font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-sheet__strip{display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden}
 .install-sheet__strip svg{flex:none;width:14px;height:14px}.install-sheet__strip span{overflow:hidden;text-overflow:ellipsis}
+.install-sheet__prompt>summary{cursor:pointer;list-style:none}.install-sheet__prompt>summary::-webkit-details-marker{display:none}
+.install-sheet__prompt-body{margin:4px 4px 8px 26px;padding:8px 10px;border-radius:6px;background:var(--rail);color:var(--ink-soft);font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .install-sheet__foot{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;min-width:0;height:60px;padding:0 20px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--rail) 45%,var(--paper))}
 .install-sheet__sum{min-width:0;overflow:hidden;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
 .install-sheet__sum.is-note{color:var(--ink)}

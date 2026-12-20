@@ -74,7 +74,10 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
     if (now.length !== carried.length || now.some((one, index) => one !== carried[index])) { carried = now; options.onMaterials?.(); }
   };
   const retained = retainComposer(c, state), drafts = composerDrafts(c, retained, edits), menus = composerMenus(c), sender = composerSender(c, drafts, retained);
+  state.save = () => drafts.save();
+  if (retained.recovered) drafts.save();
   drafts.load();
+  root.addEventListener("molis-work:composer-check", () => { void sender.confirm(); }, { signal: c.signal });
 
   const files = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
   if (options.attachments?.accept) files.accept = options.attachments.accept;

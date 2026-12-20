@@ -166,7 +166,7 @@ test("a response round-trips into the same code, kind and details", () => {
     assert.deepEqual([rebuilt.code, rebuilt.message, rebuilt.kind, rebuilt.details], ["owner.reason", "说明", kind, { n: 1 }], kind);
   }
   // A status with no kind of its own falls to the class of the number; a body that is not ours still gives a usable error.
-  assert.equal(actionErrorFromResponse(401, { error: "未登录", code: "owner.auth" }).kind, "invalid");
+  assert.equal(actionErrorFromResponse(401, { error: "未登录", code: "owner.auth" }).kind, "forbidden");
   assert.equal(actionErrorFromResponse(418, {}).kind, "invalid");
   assert.equal(actionErrorFromResponse(520, "<html>").kind, "internal");
   // A body whose code is not ours is read as no code, the same way the edge writes it.
@@ -322,7 +322,7 @@ test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 
   assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.text_key], [400, "actions.input_invalid", "common.error.invalid"]);
   const tooLarge = await request(items, { method: "POST", raw: JSON.stringify({ padding: " ".repeat(1_100_000) }) });
   const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number }; text_key: string; text_args: { limit: number } };
-  assert.deepEqual([tooLargeBody.text_key, tooLargeBody.text_args], ["workbench.http.error.request-too-large", { limit: 1_000_000 }]);
+  assert.deepEqual([tooLargeBody.text_key, tooLargeBody.text_args], ["common.error.request-too-large", { limit: 1_000_000 }]);
   assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
 });
 

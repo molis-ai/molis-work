@@ -19,6 +19,31 @@ export function say(scope: ParentNode, selector: string, error?: unknown): void 
   if (node.hidden) node.textContent = ""; else molisWorkRequest.show(node, error, uiText.text("shelf.settings.save-failed"));
 }
 
+export function clearSettingsLoadError(scope: ParentNode): void {
+  const node = scope.querySelector<HTMLElement>("[data-shelf-settings-error]");
+  if (!node) return;
+  node.hidden = true;
+  node.textContent = "";
+}
+
+export function showSettingsLoadError(scope: ParentNode, error: unknown, retry?: () => void): void {
+  if (isAbort(error)) return;
+  let node = scope.querySelector<HTMLElement>("[data-shelf-settings-error]");
+  if (!node) {
+    node = document.createElement("p");
+    node.className = "shelf-settings-line";
+    node.dataset.shelfSettingsError = "";
+    node.setAttribute("role", "alert");
+    const heading = scope.querySelector(".settings-heading");
+    const body = scope.querySelector(".shelf-settings-body");
+    if (heading) heading.after(node);
+    else if (body) body.before(node);
+    else (scope as Element).prepend(node);
+  }
+  node.hidden = false;
+  molisWorkRequest.show(node, error, uiText.text("shelf.settings.load-failed"), retry ? { retry } : undefined);
+}
+
 /** Puts a hotkey row's button and reset back as the chord says. */
 export function paintChord(page: SettingsPage, row: HTMLElement, chord: Chord | undefined): void {
   const button = row.querySelector<HTMLElement>("[data-shelf-hotkey-record]");
@@ -48,7 +73,10 @@ function paintOccupied(_page: SettingsPage, root: ParentNode, status: Record<str
 
 /** Asks the desktop which of the chords another program holds, and marks them. */
 export function markOccupied(page: SettingsPage, root: ParentNode): void {
-  invoke("shelf_hotkey_status").then((status) => paintOccupied(page, root, status as Record<string, boolean> | null)).catch(() => undefined);
+  invoke("shelf_hotkey_status").then((status) => {
+    if (!page.scope.alive) return;
+    paintOccupied(page, root, status as Record<string, boolean> | null);
+  }).catch(() => undefined);
 }
 
 export function paintPanelKeys(page: SettingsPage, scope: ParentNode): void {
@@ -92,14 +120,16 @@ export function stopRecording(page: SettingsPage): void {
 
 /** One save of a patch: paints what came back and hands the new hotkeys to the desktop. */
 export async function savePatch(page: SettingsPage, root: ParentNode, patch: ShelfSettingsPatch): Promise<Settings> {
-  if (!page.settings && !await refreshSettings(page, root)) throw new Error(uiText.text("shelf.settings.save-failed"));
+  if (!page.settings) await refreshSettings(page, root);
   const [key] = (Object.keys(SHELF_PREFERENCE_FIELDS) as ShelfPreferenceKey[]).filter(key =>
     SHELF_PREFERENCE_FIELDS[key].some(field => Object.hasOwn(patch, field)));
   const before = key && page.preferences.get(key);
   if (!key || before?.state !== "ok") throw new Error(uiText.text("shelf.settings.save-failed"));
   const change = deviceChange(page.settings!, key, patch);
   const response = await molisWorkRequest<SettingsValues>(page.api + "/preferences/write", { method: "POST",
-    body: { key, layer: "personal", expected_revision: before.revision, request_id: crypto.randomUUID(), change }, fallback: uiText.text("shelf.settings.save-failed") });
+    body: { key, layer: "personal", expected_revision: before.revision, request_id: crypto.randomUUID(), change },
+    scope: page.scope, fallback: uiText.text("shelf.settings.save-failed") });
+  page.scope.assertCurrent();
   const saved = response.values[0];
   if (saved?.state !== "ok" || saved.key !== key) throw new Error(uiText.text("shelf.settings.save-failed"));
   page.preferences.set(key, saved);
@@ -111,13 +141,21 @@ export async function savePatch(page: SettingsPage, root: ParentNode, patch: She
   return body;
 }
 
-export async function refreshSettings(page: SettingsPage, scope: ParentNode): Promise<Settings | null> {
-  const read = await Promise.all([molisWorkRequest<Settings>(page.api + "/settings"),
-    molisWorkRequest<SettingsValues>(page.api + "/preferences/read", { method: "POST", body: { keys: Object.keys(SHELF_PREFERENCE_FIELDS) } })]).catch(() => null);
-  if (read) {
-    for (const item of read[1].values) page.preferences.set(item.key, item);
-    page.settings = applyDeviceValues(read[0], read[1]);
-  }
+export async function refreshSettings(page: SettingsPage, scope: ParentNode): Promise<Settings> {
+  const fallback = uiText.text("shelf.settings.load-failed");
+  const read = await Promise.all([
+    molisWorkRequest<Settings>(page.api + "/settings", { scope: page.scope, fallback }),
+    molisWorkRequest<SettingsValues>(page.api + "/preferences/read", {
+      method: "POST",
+      body: { keys: Object.keys(SHELF_PREFERENCE_FIELDS) },
+      scope: page.scope,
+      fallback,
+    }),
+  ]);
+  page.scope.assertCurrent();
+  for (const item of read[1].values) page.preferences.set(item.key, item);
+  page.settings = applyDeviceValues(read[0], read[1]);
+  clearSettingsLoadError(scope);
   paintPanes(page, scope);
   return page.settings;
 }

@@ -382,26 +382,30 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   });
   const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
   const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId);
+  const refreshBoardSafely = (force?: boolean) => refresh.refreshBoard(force).catch((error) => {
+    if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true);
+  });
+  const onGoalLeftView = (goalId: string) => {
+    if (page.selected !== goalId) return;
+    // The Goal left this page's list: back to the list, with nothing selected that a refresh would follow away from here.
+    leaveDocument();
+    page.selected = "";
+    setWorkspaceMode("graph", false);
+    host.replaceOwnUrl?.(route(trashView ? "/trash" : localPathname()));
+    lastOwnPath = localPathname();
+    lastOwnHash = currentHash();
+    requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
+  };
   const dialogs = dialogsClient({
     dialog, form, route,
-    refreshBoard: () => refresh.refreshBoard().catch((error) => { if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true); }),
+    refreshBoard: refreshBoardSafely,
     updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { try { sessionStorage.removeItem(storageKey()); } catch { /* ignore storage failure */ } },
     clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(storageKey("current")); } catch { /* ignore storage failure */ } },
     navigate, showToast, showError,
-    restored: (goalId) => {
-      if (page.selected !== goalId) return;
-      // The Goal left this page's list: back to the list, with nothing selected that a refresh would follow away from here.
-      leaveDocument();
-      page.selected = "";
-      setWorkspaceMode("graph", false);
-      host.replaceOwnUrl?.(route(trashView ? "/trash" : localPathname()));
-      lastOwnPath = localPathname();
-      lastOwnHash = currentHash();
-      requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
-    },
+    restored: onGoalLeftView,
   });
-  const lifecycle = lifecycleClient({ route, showError, navigate });
+  const lifecycle = lifecycleClient({ route, showError, navigate, refreshBoard: refreshBoardSafely, restored: onGoalLeftView });
   const momentum = momentumClient({
     workspace: root, documentCollection, readGoalView,
     selectGoal: (goalId) => openFromBoard(goalId),

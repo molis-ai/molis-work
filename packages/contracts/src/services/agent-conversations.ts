@@ -47,6 +47,16 @@ export interface AgentGoalCheckResult { status: "met" | "continue" | "park" | "s
 /** A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept. */
 export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }> }
 
+/** Whether an aside answer finished normally or stopped early at the model's output limit. */
+export type AgentConversationAskKept = "complete" | "truncated";
+export const AGENT_CONVERSATION_ASK_KEPT: readonly AgentConversationAskKept[] = ["complete", "truncated"];
+
+/** One answer beside a conversation, preserving whether the model's output was truncated. */
+export interface AgentConversationAskResult {
+  answer: string;
+  kept: AgentConversationAskKept;
+}
+
 /** The runtime's side; its caller has checked whose conversation it is. */
 export interface AgentConversationCapability {
   read(session: AgentSessionRef): Promise<AgentConversationState>;
@@ -132,6 +142,6 @@ export const agentConversationActions = {
       kind: "query", effect: "read", scheduling: "concurrent", execution: { cost: "metered" }, ...own, permissions: ["model:invoke"],
       input_schema: inputSchemaFor<AgentAsideInput>()({ type: "object", required: ["session", "question"], properties: { session, question: text,
         earlier: { type: "array", items: { type: "object", required: ["question", "answer"], properties: { question: text, answer: { type: "string" } } } } } }),
-      output_schema: { type: "object", required: ["answer"], properties: { answer: { type: "string" } } } },
-  } as ActionDefinition<AgentAsideInput, { answer: string }>,
+      output_schema: { type: "object", required: ["answer", "kept"], properties: { answer: { type: "string" }, kept: { enum: [...AGENT_CONVERSATION_ASK_KEPT] } } } },
+  } as ActionDefinition<AgentAsideInput, AgentConversationAskResult>,
 } as const;

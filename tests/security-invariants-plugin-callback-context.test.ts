@@ -214,7 +214,7 @@ test("113 N C-09 S-18 switching off a plugin that delegated a call through its a
   const probe = (name: string, permissions: readonly string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
     const id = testPluginUuid(`com.example.nested-${name}`);
     const action: ActionDefinition = { capability_id: `nested${name}.run`, operation: "command", action: { title: name, description: "Wait for the nested call",
-      kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+      kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Delegate the call" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },

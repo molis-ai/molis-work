@@ -33,11 +33,21 @@ function shortened(text: string): string {
   return text.length <= OUTSIDE_TEXT_UNITS ? text : `${cutHead(text, OUTSIDE_TEXT_UNITS)}…`;
 }
 
-/** Refuse with every problem: `details.problems` carries each file and reason for the preview. */
+/** Refuse with every problem: `details.problems` carries English developer reasons and optional `code`/`text_key` for localized UIs. */
 export function refuseDeclarations(problems: ReadonlyArray<string | PluginDeclarationProblem>): never {
-  const all = problems.map(problem => typeof problem === "string" ? { reason: problem }
+  const all: PluginDeclarationProblem[] = problems.map(problem => typeof problem === "string"
+    ? { code: "plugin.declaration.invalid", reason: problem }
     : problem.path === undefined ? problem : { ...problem, path: shortened(problem.path) });
-  const listed = all.length <= LISTED_PROBLEMS ? all : [...all.slice(0, LISTED_PROBLEMS), { reason: `另有 ${all.length - LISTED_PROBLEMS} 项` }];
+  const overflow = all.length - LISTED_PROBLEMS;
+  const listed = all.length <= LISTED_PROBLEMS ? all : [
+    ...all.slice(0, LISTED_PROBLEMS),
+    {
+      code: "plugin.declaration.more_problems",
+      reason: `${overflow} more problems`,
+      text_key: "common.plugin-declaration.more-problems",
+      text_args: { count: overflow },
+    },
+  ];
   const paths = listed.flatMap(problem => problem.path === undefined ? [] : [JSON.stringify(problem.path)]);
   const message = paths.length ? `Invalid plugin declarations in ${paths.join(", ")}` : "Invalid plugin declarations";
   throw pluginErrors.declaration_invalid(message, { key: "common.error.invalid" }, { problems: listed });

@@ -29,6 +29,7 @@ export interface CloudMessage {
   createdAt: number;
   quoteId: string | null;
   sharedMessageId: string | null;
+  retractedAt?: number | null;
 }
 export interface CloudThread {
   id: string;
@@ -107,7 +108,10 @@ export class CloudImCache {
   save(room: string, messages: CloudMessage[], threads: CloudThread[], cursor?: number) {
     const message = this.db.prepare(`INSERT INTO cloud_im_messages VALUES(?,?,?,?,?)
       ON CONFLICT(room,id) DO UPDATE SET thread=excluded.thread,seq=excluded.seq,data=excluded.data
-      WHERE excluded.seq >= cloud_im_messages.seq`);
+      WHERE excluded.seq > cloud_im_messages.seq
+        OR (excluded.seq = cloud_im_messages.seq
+          AND (json_extract(cloud_im_messages.data,'$.retractedAt') IS NULL
+            OR json_extract(excluded.data,'$.retractedAt') IS NOT NULL))`);
     const thread = this.db.prepare("INSERT OR REPLACE INTO cloud_im_threads VALUES(?,?,?)");
     for (const m of messages) message.run(room, m.id, m.threadId ?? "", m.sequence, JSON.stringify(m));
     for (const t of threads) thread.run(room, t.id, JSON.stringify(t));

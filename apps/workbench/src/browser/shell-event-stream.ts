@@ -113,9 +113,11 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       const openingProject = project();
       const signal = AbortSignal.any([holding, controller.signal]);
       let heard = false;
+      let opened = false;
+      let cursor: string | undefined;
       try {
         // A new leader which joined after the last frame can recover its predecessor's cursor too.
-        let cursor = last ?? atRender;
+        cursor = last ?? atRender;
         if (cursor === undefined && channel) try {
           const saved = localStorage.getItem(key);
           if (saved !== null) cursor = saved;
@@ -132,6 +134,7 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
           return;
         }
         if (!response.ok || !response.body) throw new Error("Stream unavailable");
+        opened = true;
         channel?.postMessage("open"); status("open");
         const stream = response.body.getReader(), decoder = new TextDecoder();
         let buffer = "";
@@ -156,7 +159,7 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       finally {
         if (!signal.aborted) {
           if (!lost) { lost = true; status("lost"); channel?.postMessage("lost"); }
-          if (!heard) delay = Math.max(delay, 30_000);
+          if (!heard && !(opened && cursor !== undefined)) delay = Math.max(delay, 30_000);
           retry = setTimeout(() => void connect(holding), delay);
           delay = Math.min(delay * 2, 120_000);
         }

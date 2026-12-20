@@ -5,11 +5,13 @@ export interface LifecycleHost {
   readonly route: Route;
   readonly showError: (fallback: string, error: unknown) => void;
   readonly navigate: (url: string) => void;
+  readonly refreshBoard?: (force?: boolean) => Promise<unknown> | unknown;
+  readonly restored?: (goalId: string) => void;
 }
 
 /** Archiving and restoring a Goal from its page. */
 export function lifecycleClient(host: LifecycleHost) {
-  const { route, showError, navigate } = host;
+  const { route, showError, navigate, refreshBoard, restored } = host;
   const handleMatchedLifecycleClick = async (target: Element) => {
     const archiveAction = target.closest<HTMLButtonElement>("[data-goal-archive]");
     if (!archiveAction) return;
@@ -23,10 +25,16 @@ export function lifecycleClient(host: LifecycleHost) {
         body: { archived },
         fallback: actionFailed(),
       });
-      navigate(route((archived ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId)));
+      if (refreshBoard) {
+        restored?.(goalId);
+        await refreshBoard(true);
+      } else {
+        navigate(route((archived ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId)));
+      }
     } catch (error) {
-      archiveAction.disabled = false;
       showError(actionFailed(), error);
+    } finally {
+      archiveAction.disabled = false;
     }
   };
   const handleGoalLifecycleClick = (target: Element) => target.closest("[data-goal-archive]")

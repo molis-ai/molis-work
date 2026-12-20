@@ -163,7 +163,7 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
     // A local write, so the last one wins (Decision 88 / D6): no revision is compared.
     setStatus(entryId: string, status: AttentionStatus) {
       const current = read(entryId);
-      if (!current) throw attentionErrors.entry_not_found("Attention entry not found", { key: "workbench.attention.error.entry-missing" });
+      if (!current) throw attentionErrors.entry_not_found("Attention entry not found", { key: "common.error.attention-entry-missing" });
       assertAttentionTransition(current.status, status);
       const revision = current.revision + 1;
       if (!Number.isSafeInteger(revision)) throw attentionErrors.revision_conflict("Attention revision exceeds the safe integer range", { key: "common.error.conflict" });

@@ -42,6 +42,7 @@ import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host
 import { readDerivedDirectories } from "./plugin-vcs-derived.js";
 import { draftText } from "./model-draft.js";
 import { answerAside } from "./conversation-aside.js";
+import { hostTextOrigin } from "./host-text-observation.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -229,8 +230,17 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
       projectId: (runtime) => runtime.project_id,
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
-      answerAside: (_runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
-        { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect() }),
+      answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
+        {
+          signal: invocation.signal,
+          beforeDispatch: () => invocation.beforeEffect(),
+          origin: hostTextOrigin({
+            project_id: invocation.plugin?.project_id ?? runtime.project_id,
+            ...(invocation.plugin?.actor_id ? { actor_id: invocation.plugin.actor_id } : {}),
+            ...(invocation.plugin?.install_id ? { install_id: invocation.plugin.install_id } : {}),
+            ...(invocation.call_id ? { call_id: invocation.call_id } : {}),
+          }),
+        }),
       writeCheckers: async (runtime) => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(prologue) }),
     },
   );

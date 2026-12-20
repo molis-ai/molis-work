@@ -526,6 +526,8 @@ export const createGlobalSearch = (host: SearchHost) => {
   // For opaque `srcdoc` plugin frames, ask the frame over its MessagePort (`molis-work:locate-text`, BLIND-21) instead of probing its DOM.
   // `report(stage)`: the surface came into view, the words were brought into view, or, after five seconds, only the surface or nothing.
   const locate = (surface: string, text: string, report: Report) => {
+    cancelLocate();
+    const mine = locateSeq;
     const current = destination(surface);
     const needle = String(text || "")
       .trim()
@@ -533,14 +535,22 @@ export const createGlobalSearch = (host: SearchHost) => {
     const started = Date.now();
     let seen = false;
     let inFlight = false;
+    let tickTimer: ReturnType<typeof setTimeout> | undefined;
+    let replyTimer: ReturnType<typeof setTimeout> | undefined;
+    stopLocate = () => {
+      clearTimeout(tickTimer);
+      clearTimeout(replyTimer);
+    };
     const scheduleNext = () => {
+      if (mine !== locateSeq) return;
       if (Date.now() - started > 5000) {
         report(seen ? "degraded" : "failed");
         return;
       }
-      setTimeout(tick, 150);
+      tickTimer = setTimeout(tick, 150);
     };
     const attempt = () => {
+      if (mine !== locateSeq) return "done";
       const root = current?.();
       if (!root) return "done";
       if (root.getClientRects().length) {
@@ -575,9 +585,11 @@ export const createGlobalSearch = (host: SearchHost) => {
                 "::highlight(molis-search-hit){background:color-mix(in srgb, var(--hue-yellow-fill) 55%, transparent);color:inherit}";
               document.head.append(style);
             }
+            highlightOwner = mine;
             view.CSS.highlights.set("molis-search-hit", new view.Highlight(range));
             document.documentElement.dataset.searchHit = needle;
             setTimeout(() => {
+              if (highlightOwner !== mine) return;
               view.CSS.highlights.delete("molis-search-hit");
               delete document.documentElement.dataset.searchHit;
             }, 6000);
@@ -592,11 +604,10 @@ export const createGlobalSearch = (host: SearchHost) => {
       }
       if (needle && !inFlight) {
         let replied = false;
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
         const reply = (found: boolean) => {
-          if (replied) return;
+          if (replied || mine !== locateSeq) return;
           replied = true;
-          clearTimeout(timeoutId);
+          clearTimeout(replyTimer);
           inFlight = false;
           if (!seen) {
             seen = true;
@@ -617,7 +628,7 @@ export const createGlobalSearch = (host: SearchHost) => {
         if (claimed) {
           if (!replied) {
             inFlight = true;
-            timeoutId = setTimeout(() => reply(false), Math.max(150, 5000 - (Date.now() - started)));
+            replyTimer = setTimeout(() => reply(false), Math.max(150, 5000 - (Date.now() - started)));
           }
           return "pending";
         }
@@ -625,11 +636,12 @@ export const createGlobalSearch = (host: SearchHost) => {
       return "retry";
     };
     const tick = () => {
+      if (mine !== locateSeq) return;
       const outcome = attempt();
       if (outcome === "done" || outcome === "pending") return;
       scheduleNext();
     };
-    setTimeout(tick, 120);
+    tickTimer = setTimeout(tick, 120);
   };
   const openTarget = (target: SearchOpenTarget, _kind: string, title?: string) => {
     const surface = target.surface,
@@ -642,6 +654,7 @@ export const createGlobalSearch = (host: SearchHost) => {
     mobileDocument();
   };
   let locateSeq = 0;
+  let highlightOwner = 0;
   let stopLocate: (() => void) | null = null;
   const cancelLocate = () => {
     locateSeq += 1;

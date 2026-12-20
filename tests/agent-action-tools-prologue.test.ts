@@ -355,7 +355,7 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
   // finished speaking, so a query that declares a write, and any command, go through the change path.
   const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'local_write' } };
-  const command: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.command', operation: 'command', action: { ...definitions[0]!.action, kind: 'operation', effect: 'read' } };
+  const command: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.command', operation: 'command', action: { ...definitions[0]!.action, kind: 'operation', effect: 'local_write' } };
   service.registerProvider({ provider: { provider_id: 'fixture-effects', title: 'fixture', kind: 'system' }, definitions: [writes, command],
     handlers: [writes, command].map(definition => ({ ...definition, handle: () => ({}) })) });
   const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, Number.MAX_SAFE_INTEGER).tools[0]!.registration.effectKind;

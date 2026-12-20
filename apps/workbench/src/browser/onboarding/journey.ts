@@ -48,10 +48,14 @@ export function createJourney(host: JourneyHost) {
   let timer = 0,
     authTimer = 0,
     pollGen = 0,
-    authGen = 0;
+    authGen = 0,
+    pausedPoll = false,
+    pausedAuth = false;
   const stopPolling = () => {
     pollGen += 1;
     authGen += 1;
+    pausedPoll = false;
+    pausedAuth = false;
     clearTimeout(timer);
     clearTimeout(authTimer);
     timer = 0;
@@ -80,6 +84,9 @@ export function createJourney(host: JourneyHost) {
   }
   const schedulePoll = (ms: number) => {
     clearTimeout(timer);
+    timer = 0;
+    if (document.hidden) { pausedPoll = true; return; }
+    pausedPoll = false;
     const gen = ++pollGen;
     timer = window.setTimeout(() => {
       if (gen === pollGen) void poll(gen);
@@ -87,11 +94,28 @@ export function createJourney(host: JourneyHost) {
   };
   const scheduleAuth = (ms: number) => {
     clearTimeout(authTimer);
+    authTimer = 0;
+    if (document.hidden) { pausedAuth = true; return; }
+    pausedAuth = false;
     const gen = ++authGen;
     authTimer = window.setTimeout(() => {
       if (gen === authGen) void pollAuthorization(gen);
     }, ms);
   };
+  const pauseTimers = () => {
+    if (timer) { clearTimeout(timer); timer = 0; pausedPoll = true; pollGen += 1; }
+    if (authTimer) { clearTimeout(authTimer); authTimer = 0; pausedAuth = true; authGen += 1; }
+  };
+  const resumeTimers = () => {
+    if (document.hidden) return;
+    if (pausedPoll && (selection.journey?.phase === "reading" || selection.journey?.phase === "adopting")) schedulePoll(0);
+    else pausedPoll = false;
+    if (pausedAuth && selection.journey?.oauth_status === "pending") scheduleAuth(0);
+    else pausedAuth = false;
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseTimers(); else resumeTimers(); });
+  window.addEventListener("pagehide", pauseTimers);
+  window.addEventListener("pageshow", resumeTimers);
   async function poll(gen = ++pollGen) {
     clearTimeout(timer);
     timer = 0;

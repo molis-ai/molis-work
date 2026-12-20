@@ -37,7 +37,7 @@ export interface PackageInstallSheet {
   auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change (the settings sheet's
    * 带来的角色说明). Publisher text. */
-  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
+  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; body?: string; change?: "added" | "body_changed" | "removed" }>;
   /** Present when the package declares `supersedes` (S14): predecessor whose data this package may read once installed. */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
 }
@@ -260,10 +260,14 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   };
   const asked = packageInstallTiles(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
-  // Each Agent prompt it brings is one line, its title and the opening of its body (the whole on hover), as the settings page's sheet lists them.
+  // Each Agent prompt it brings is one line, its title and the opening of its body, expandable on demand when the full body is supplied.
   const changes = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" } as const;
-  const prompts = (sheet.agent_prompts ?? []).map(prompt => strip("sparkles", (prompt.change ? `${t(changes[prompt.change])} · ` : "")
-    + t("workbench.package-install-card.role-instruction", { title: prompt.title, excerpt: prompt.excerpt }))).join("");
+  const prompts = (sheet.agent_prompts ?? []).map(prompt => {
+    const label = (prompt.change ? `${t(changes[prompt.change])} · ` : "")
+      + t("workbench.package-install-card.role-instruction", { title: prompt.title, excerpt: prompt.excerpt });
+    if (!prompt.body || prompt.body === prompt.excerpt) return strip("sparkles", label);
+    return `<details class="${PART}prompt"><summary class="${PART}strip">${icon("sparkles")}<span title="${escape(label)}">${escape(label)}</span></summary><pre class="${PART}prompt-body">${escape(prompt.body)}</pre></details>`;
+  }).join("");
   const artifactReads = sheet.artifact_reads?.length ? strip("file-text", uiText.text("workbench.package-install-card.artifact-reads", {
     types: listArg(sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`)),
   })) : "";

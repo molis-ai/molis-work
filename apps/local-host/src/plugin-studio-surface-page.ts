@@ -64,3 +64,10 @@ export function ensurePluginStudioPageActivation(homeDirectory: string, localHos
   };
   registered.set(localHost, { release });
 }
+
+export function releasePluginStudioPageActivation(localHost: MolisWorkLocalHost): void {
+  const entry = registered.get(localHost);
+  if (!entry) return;
+  registered.delete(localHost);
+  entry.release();
+}

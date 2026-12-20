@@ -51,6 +51,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
   const state: State = { allowed: null, rounds: [], against: null, own: [], ownResults: {}, tries: [], openSet: null, openTry: null, model: null,
     scope: JSON.stringify({ kind: "all" }), times: 1, busy: false, unreadable: { rounds: 0, own: 0, tries: 0 }, loaded: false };
   let reading = 0;
+  let pendingDraft: string | null = root.dataset.evDraft || null;
 
   /** The rounds, newest first, a page at a time until the latest whole ones are in or there are no more. */
   const allRounds = async () => {
@@ -89,6 +90,11 @@ export function mountEvaluation(root: HTMLElement): () => void {
         ownResults: own.results ?? {}, tries: tries.experiments, loaded: true,
         unreadable: { rounds: rounds.unreadable, own: own.unreadable_rows ?? 0, tries: tries.unreadable_rows ?? 0 } });
       draw();
+      if (pendingDraft && state.allowed === true) {
+        const draft = pendingDraft;
+        pendingDraft = null;
+        openForm(root, { mode: "from", draft }, read);
+      }
     } catch (error) {
       if (ticket !== reading) return;
       // Nothing read yet: the page says so where it would have been, with the way to try again; the toast says what failed.
@@ -124,16 +130,23 @@ export function mountEvaluation(root: HTMLElement): () => void {
   const chosenModel = () => state.model === null ? undefined : models.find(option => modelKey(option) === state.model);
   const timesLabel = (times: 1 | 3) => readText(times === 1 ? "workbench.settings-evaluation.times-once" : "workbench.settings-evaluation.times-thrice");
   const againstRound = () => state.rounds.find(round => round.round_id === (state.latest?.against?.round.round_id ?? state.against));
+  const comparableRounds = () => state.rounds.filter(round => finishedAll(round) && round.round_id !== state.latest?.round.round_id);
   const roundLine = (round: EvaluationRoundView) => readText("workbench.settings-evaluation.round-line", { version: round.platform_version, model: round.model.provider_name ?? round.model.model_id });
+  const usageMissing = (usage: EvaluationRoundView["usage"]) => usage.requests_without_usage >= usage.model_requests;
+  const partialMark = () => readText("workbench.assistant-side-context.coverage-mark", { mark: readText("workbench.assistant-side-context.partial") });
 
   /** 用…做…，每题…，和…比。 */
   const how = () => {
-    const token = (name: string, label: string) => `<button type="button" class="ev-token" data-ev-pick="${name}" aria-haspopup="menu">${esc(label)}</button>`;
+    const token = (name: string, label: string, emptyNote?: string) => emptyNote !== undefined
+      ? `<button type="button" class="ev-token" data-ev-pick="${name}" disabled title="${esc(emptyNote)}">${esc(label)}</button>`
+      : `<button type="button" class="ev-token" data-ev-pick="${name}" aria-haspopup="menu">${esc(label)}</button>`;
     const model = chosenModel() ?? models.find(option => option.default), scope = chosenScope(), base = againstRound();
     const tokens = {
-      model: token("model", model ? model.provider_name + " · " + model.model_id : readText("workbench.settings-evaluation.model-default")),
+      model: token("model", model ? model.provider_name + " · " + model.model_id : readText("workbench.settings-evaluation.model-default"),
+        models.length ? undefined : readText("workbench.settings-evaluation.model-none-note")),
       scope: token("scope", scope.label), times: token("times", timesLabel(state.times)),
-      against: token("against", base ? when(base.started_at, "month-day") : readText("workbench.settings-evaluation.against-none")),
+      against: token("against", base ? when(base.started_at, "month-day") : readText("workbench.settings-evaluation.against-none"),
+        comparableRounds().length ? undefined : readText("workbench.settings-evaluation.against-none-note")),
     };
     // The sentence is the dictionary's, with a slot for each choice; each slot becomes the button that changes it.
     const marked = esc(readText("workbench.settings-evaluation.how", { model: "\u0001model\u0001", scope: "\u0001scope\u0001", times: "\u0001times\u0001", against: "\u0001against\u0001" }));
@@ -141,8 +154,14 @@ export function mountEvaluation(root: HTMLElement): () => void {
   };
   const go = () => {
     const same = state.rounds.find(round => round.state === "completed" && JSON.stringify(round.scope) === JSON.stringify(chosenScope().scope) && round.times === state.times);
-    const cost = same?.usage.elapsed_ms != null
-      ? readText("workbench.settings-evaluation.cost-last", { minutes: number(Math.max(1, Math.round(same.usage.elapsed_ms / 60_000))), tokens: tokens(same.usage.input_tokens + same.usage.output_tokens) })
+    const minutes = same?.usage.elapsed_ms != null ? number(Math.max(1, Math.round(same.usage.elapsed_ms / 60_000))) : null;
+    const cost = same && minutes !== null
+      ? usageMissing(same.usage)
+        ? readText("workbench.settings-evaluation.cost-last-no-usage", { minutes })
+        : readText("workbench.settings-evaluation.cost-last", {
+            minutes,
+            tokens: tokens(same.usage.input_tokens + same.usage.output_tokens) + (same.usage.requests_without_usage > 0 ? partialMark() : ""),
+          })
       : readText("workbench.settings-evaluation.cost-first");
     return `<div class="ev-go">${renderButton({ label: readText("workbench.settings-evaluation.start"), attrs: { "data-ev-start": "" }, disabled: state.busy })}<span class="ev-low">${esc(cost)}</span></div>`;
   };
@@ -217,8 +236,12 @@ export function mountEvaluation(root: HTMLElement): () => void {
     const before = detail.against?.round, now = detail.round;
     const per = (round: EvaluationRoundView) => {
       const done = Math.max(1, round.tally.passed + round.tally.failed + round.tally.unknown);
+      const missing = usageMissing(round.usage);
+      const tokenText = missing
+        ? "–"
+        : tokens(Math.round((round.usage.input_tokens + round.usage.output_tokens) / done)) + (round.usage.requests_without_usage > 0 ? partialMark() : "");
       return [seconds(round.usage.elapsed_ms === null || !round.usage.timed_runs ? null : round.usage.elapsed_ms / round.usage.timed_runs),
-        tokens(Math.round((round.usage.input_tokens + round.usage.output_tokens) / done)), percent(round.usage.cache_read_tokens, round.usage.input_tokens),
+        tokenText, missing ? "–" : percent(round.usage.cache_read_tokens, round.usage.input_tokens),
         readText("workbench.settings-evaluation.count-questions", { count: number(round.usage.requests_without_usage) })];
     };
     const labels = ["workbench.settings-evaluation.cost-time", "workbench.settings-evaluation.cost-tokens", "workbench.settings-evaluation.cost-cache", "workbench.settings-evaluation.cost-unreported"] as const;
@@ -299,6 +322,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
       const sample_id = data.evQuestion, own = state.own.find(sample => sample.sample_id === sample_id);
       openQuestion(root, { sample_id, latest: state.latest, own, results: state.ownResults?.[sample_id] ?? [], edit: (start: FormStart) => openForm(root, start, read) }, read);
     } else if (data.evPick !== undefined) {
+      if (target.hasAttribute("disabled")) return;
       const pick = data.evPick;
       const shown = chosenModel() ?? models.find(option => option.default);
       const options = pick === "model" ? models.map(model => ({ label: model.provider_name + " · " + model.model_id, ...(model.default ? { note: readText("workbench.settings-evaluation.model-default-note") } : {}),
@@ -307,9 +331,9 @@ export function mountEvaluation(root: HTMLElement): () => void {
           choose: () => { state.scope = JSON.stringify(scope.scope); } }))
         : pick === "times" ? ([1, 3] as const).map(times => ({ label: timesLabel(times), note: readText(times === 1 ? "workbench.settings-evaluation.times-once-note" : "workbench.settings-evaluation.times-thrice-note"),
           chosen: state.times === times, choose: () => { state.times = times; } }))
-        : state.rounds.filter(round => finishedAll(round) && round.round_id !== state.latest?.round.round_id).map(round => ({ label: when(round.started_at, "month-day"), note: roundLine(round),
+        : comparableRounds().map(round => ({ label: when(round.started_at, "month-day"), note: roundLine(round),
           chosen: round.round_id === state.latest?.against?.round.round_id, choose: () => { state.against = round.round_id; void read(); } }));
-      openMenu(target, options, draw, () => { if (pending) { pending = false; refresh(); } });
+      openMenu(target, options, draw, () => { if (pending) { pending = false; refresh(); } }, event);
     }
   });
 
@@ -327,9 +351,6 @@ export function mountEvaluation(root: HTMLElement): () => void {
   });
   function stop() { stream?.close(); }
   globalThis.addEventListener?.("pagehide", stop, { once: true });
-  void read().then(() => {
-    const draft = root.dataset.evDraft;
-    if (draft) openForm(root, { mode: "from", draft }, read);
-  });
+  void read();
   return () => { if (!root.isConnected) stop(); else { pending = false; void read(); } };
 }

@@ -110,9 +110,12 @@ export type ComposerUp =
   | { type: "composer-attach"; id: number; files: File[]; replacing?: ComposerFileFact[] }
   /** The page pressed its own send (a way back from settings finishing the send the person began): the bar's send, if it is front. */
   | { type: "composer-send"; id: number }
+  /** The page's own read settled an in-doubt send: ask the bar to run the draft's check now. */
+  | { type: "composer-check"; id: number }
   /** The target's late receipt for one earlier submit call; grants no send or access to another selection. */
   | { type: "composer-acknowledge"; id: number; call: number }
-  | { type: "composer-destroy"; id: number }
+  /** `keep`: the page switched away from a draft-backed mount; drop the bar receiver without discarding the retained draft slot. */
+  | { type: "composer-destroy"; id: number; keep?: true }
   | { type: "composer-answer"; id: number; call: number; value?: unknown; error?: string };
 export type ComposerDown =
   | ComposerSourcePickerDown

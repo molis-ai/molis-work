@@ -129,9 +129,9 @@ export async function startRound(page: Page, id: string, input: string | Materia
   const task = typeof input === "object" ? input.text : input;
   // A round that carries a digest waits for the model to write it first; say so rather than look stuck.
   if (id === s.current && s.lastData?.next_history?.history === "digest") status(page, uiText.text("coding.digest.writing"));
-  let started: StartedRound | null;
+  let started: (StartedRound & { readonly run?: { readonly ref?: { readonly run_id?: string } } }) | null;
   try {
-    started = await page.refs.inputReceipts.start<StartedRound | null>(id, {
+    started = await page.refs.inputReceipts.start<typeof started>(id, {
       ...extra, task, ...(typeof input === "object" ? noticeFields(input.material_notice_offsets) : {}), intent, provider_id, model_id, ...composerModels.effort(), workspace_id: selection.workspace_id, skills: selection.skills,
       // The naming envelope the Host takes off before Coding reads the request: resending the session's Skills names them (§2.3).
       named_skills: selection.skills,
@@ -146,6 +146,7 @@ export async function startRound(page: Page, id: string, input: string | Materia
     throw error;
   }
   if (id === s.current) showMaterialRecovery(page, id, null);
+  if (id === s.current && started?.run?.ref?.run_id) s.freshRuns?.add(started.run.ref.run_id);
   if (task !== undefined) page.refs.inputEditor.accepted(id, started?.cleared_input_revision, task);
   if (id === s.current) digestNote(page, started);
 }

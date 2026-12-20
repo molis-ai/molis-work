@@ -32,6 +32,7 @@ export const TOAST_STYLES = `
     background: var(--tip-ink); color: var(--tip-bg);
     &:hover { background: color-mix(in srgb, var(--tip-ink) 86%, var(--tip-bg)); }
   }
+  @media (pointer: coarse) { .mw-date-clear, .mw-toast__action { min-width: 44px; min-height: 44px; } .mw-date-wrap > .mw-date-input { padding-inline-end: 48px; } }
   @keyframes mw-toast-in { from { opacity: 0; transform: translateY(12px) scale(.97); } }
   @keyframes mw-toast-nudge { 0%, 100% { translate: 0; } 25% { translate: -4px; } 50% { translate: 3px; } 75% { translate: -2px; } }
 `;

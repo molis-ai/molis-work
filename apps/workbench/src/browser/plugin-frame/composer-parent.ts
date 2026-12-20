@@ -252,7 +252,16 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   // Each mount's draft, for as long as the page keeps that mount: the bar's composer holds a draft's files and revisions by its adapter, so
   // a refresh of the same mount, or one that takes the bar back from a later mount, finds them. What it was asked is answered meanwhile too.
   const drafts = new Map<number, ComposerDraftAdapter>();
+  // Checks asked by the page before the bar finishes binding that draft slot run as soon as its composer is ready.
+  const pendingChecks = new Set<number>();
   const post = (message: ComposerDown) => port.postMessage(message);
+  const triggerCheck = (mine: number, handle: ComposerHandle, box: HTMLTextAreaElement | null) => {
+    void handle.ready().then(() => {
+      if (bound === handle && id === mine && box) {
+        box.closest(".mw-composer")?.parentElement?.dispatchEvent(new CustomEvent("molis-work:composer-check"));
+      }
+    }, () => undefined);
+  };
   const readiness = parentComposerReadiness(post, () => ({ id, handle: bound, visible: Boolean(selected?.()), alive: scope.alive }));
   // The bar's text, as the page last heard it; sent again after anything that may have changed it without an input event.
   const down = () => { if (field && bound && field.value !== text) { text = field.value; post({ type: "composer-text", id, text }); } };
@@ -350,7 +359,9 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
         field?.addEventListener("input", typed);
         const input = field?.closest<HTMLElement>(".mw-composer");
         if (input) { measure.observe(input.closest(".work-line-input") ?? input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
-        text = field?.value ?? ""; apply();
+        text = ""; down(); apply();
+        post({ type: "composer-materials", id, materials: handle.materials().filter(item => item.kind === "attachment"), files: handle.files().map(({ name, size, type, lastModified }) => ({ name, size, type, lastModified })) });
+        if (pendingChecks.delete(id)) triggerCheck(id, handle, field);
       },
     };
     receivers.add(receiver); watch(); named = Boolean(at.receiver); changed();
@@ -364,7 +375,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     if (receiver) { receivers.delete(receiver); receiver = null; watch(); changed(); }
     bound = null; field = null; snapshot = null; retitle = selected = undefined;
   };
-  scope.own(() => { drop(); forget(); });
+  scope.own(() => { drop(); forget(); drafts.clear(); pendingChecks.clear(); });
   // Shown or hidden (another tab, another pane), the bar may have to change hands.
   scope.whenVisible(() => { changed(); return changed; });
   return (message: ComposerUp) => {
@@ -383,7 +394,17 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
       if (message.id !== id) post({ ...message, ready: false }); else readiness.request(message);
       return;
     }
-    if (message.type === "composer-destroy") { drafts.delete(message.id); forget(message.id); if (message.id === id) { drop(); id = 0; } return; }
+    if (message.type === "composer-destroy") {
+      if (!message.keep) { drafts.delete(message.id); pendingChecks.delete(message.id); forget(message.id); }
+      if (message.id === id) { drop(); id = 0; }
+      return;
+    }
+    if (message.type === "composer-check") {
+      if (!drafts.has(message.id)) return;
+      if (message.id === id && bound && field) triggerCheck(message.id, bound, field);
+      else pendingChecks.add(message.id);
+      return;
+    }
     // A mount is answered for what it was asked, in front or not.
     if (message.type === "composer-acknowledge") {
       const receipt = receipts.get(message.id);

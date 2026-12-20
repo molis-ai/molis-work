@@ -382,7 +382,7 @@ test("runScene requireCompatibleAsync uses async non-blocking discovery inside i
   const judgmentDef: ActionDefinition = {
     capability_id: "notes.judge", operation: "command",
     action: {
-      title: "判断", description: "判断", kind: "judgment", effect: "read", scope: "project", audiences: ["user"], permissions: [],
+      title: "判断", description: "判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [],
       subject_kinds: ["note"], input_schema: { type: "object" },
       output_type: "molis.behavior-recommendation.v1",
       output_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: [choiceKey] } } }, required: ["suggested_behavior_ids"] },

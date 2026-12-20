@@ -4,7 +4,7 @@ import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui
 import { escapeHtml, icon, listArg, renderButton, renderCheckbox, renderSkeleton, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginTitles } from "../../client-directory.js";
 import type { PublishingFlow } from "./personal.js";
-import type { PublishingHost, PublishingRequest } from "./ports.js";
+import { latestRead, type PublishingHost, type PublishingRequest } from "./ports.js";
 import { sameSubject, type PublishSubject, type ToPublish, type ToPublishItem } from "./to-publish.js";
 import { versionHeading, versionName } from "./words.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
@@ -44,7 +44,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     hadAll: readonly ToPublishItem[] = [],
     startedAt = "",
     look: PushPreview | null = null,
-    looking: AbortController | null = null,
+    reads = latestRead(),
     asked = "",
     problem: unknown = null,
     unfinished: Unfinished[] = [],
@@ -83,10 +83,10 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
       key = JSON.stringify([items.map(({ kind, id }) => [kind, id]), left.map(({ latest }) => latest.version.asset_uuid)]);
     if (!again && key === asked) return;
     asked = key;
-    looking?.abort();
-    const { signal } = (looking = new AbortController());
+    const { signal, isCurrent } = reads.begin();
     try {
       const next = await ask<PushPreview>("preview", { subjects: items.map(({ kind, id }) => ({ kind, id })) }, { signal, look: true });
+      if (!isCurrent()) return;
       const targets = await Promise.all(
         left.map(async ({ subject, latest }) =>
           (await ask<{ targets: PushTargetView[] }>("targets", { subject }, { signal, look: true })).targets
@@ -94,13 +94,14 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
             .map((target) => ({ title: latest.version.snapshot.title, target })),
         ),
       );
+      if (!isCurrent()) return;
       look = next;
       unfinished = targets.flat();
       problem = null;
       // Which can go is known only now: what a project lacks is asked for those alone.
       if (going().length !== items.length) return void read();
     } catch (error) {
-      if (signal.aborted) return;
+      if (!isCurrent()) return;
       asked = "";
       problem = error;
     }
@@ -303,6 +304,9 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
       : going().length > 1
         ? t.text("workbench.publishing.publish-n", { n: going().length })
         : t.text("workbench.publishing.publish");
+    const problemBlock = problem
+      ? `<p class="publish-note" data-publish-problem role="alert"></p>${button(t.text("common.control.retry"), "again")}`
+      : "";
     return `<h2>${escapeHtml(t.text("workbench.publishing.waiting"))}</h2>${
       unfinished.length
         ? `<h3>${escapeHtml(t.text("workbench.publishing.left-over"))}</h3>${unfinished
@@ -334,12 +338,12 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
             look ? look.projects.map(projectRow).join("") : problem ? "" : renderSkeleton({ className: "publish-sk" }).repeat(3)
           }</div>${
             problem
-              ? `<p class="publish-note" role="alert"></p>${button(t.text("common.control.retry"), "again")}`
+              ? problemBlock
               : naming
                 ? `<form data-publish-name><input class="mw-input" placeholder="${escapeHtml(t.text("workbench.publishing.project-name"))}" aria-label="${escapeHtml(t.text("workbench.publishing.project-name"))}" autocomplete="off"></form>`
                 : quiet(t.text("workbench.publishing.new-project"), "name", "plus")
           }<p class="publish-note">${escapeHtml(t.text(look?.projects.length && look.projects.every(settled) ? "workbench.publishing.all-have-it" : "workbench.publishing.read-only-there"))}</p><footer>${button(label, "send", { variant: "primary", size: "md", disabled: !targets.length || !going().length })}</footer>`
-        : ""
+        : problemBlock
     }`;
   };
   const landed = ({ item, project, version }: Delivery) => {
@@ -405,7 +409,8 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
       scroll = root.scrollTop;
     root.innerHTML = drawn = html;
     root.scrollTop = scroll;
-    if (problem && step === "choosing") molisWorkRequest.show(root.querySelector<HTMLElement>(".publish-note")!, problem, t.text("workbench.publishing.could-not-read"));
+    const problemNote = root.querySelector<HTMLElement>("[data-publish-problem]");
+    if (problem && step === "choosing" && problemNote) molisWorkRequest.show(problemNote, problem, t.text("workbench.publishing.could-not-read"));
     const name = root.querySelector<HTMLInputElement>("[data-publish-name] input");
     if (name && typed) name.value = typed;
     drawFound();
@@ -520,7 +525,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
       if (step === "choosing") void read(true);
     },
     closed() {
-      looking?.abort();
+      reads.abort();
       asked = "";
       if (step === "sent") {
         if (missing() && syncing) settleAfterSync(deliveries, syncing);

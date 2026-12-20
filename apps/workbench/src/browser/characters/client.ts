@@ -74,14 +74,29 @@ class RolesPage {
   private request = <T>(method: Method, path: string, body?: unknown): Promise<T> =>
     pageRequest()<T>(this.api + path, { method, body, fallback: uiText.text("workbench.characters.request-failed") });
 
+  private noticeTarget(): { box: HTMLElement; inDrawer: boolean } {
+    const drawer = this.root.querySelector<HTMLDialogElement>("[data-character-drawer]");
+    const inner = drawer?.open ? drawer.querySelector<HTMLElement>("[data-character-drawer-notice]") : null;
+    return inner ? { box: inner, inDrawer: true } : { box: this.q("notice"), inDrawer: false };
+  }
+
   private failure(error: unknown): void {
     this.pendingNotice = false;
-    molisWorkRequest.show(this.q("notice"), error, say("workbench.characters.failure-kept"));
+    const { box, inDrawer } = this.noticeTarget();
+    if (inDrawer) {
+      delete box.dataset.tone;
+      box.setAttribute("role", "alert");
+    }
+    molisWorkRequest.show(box, error, say("workbench.characters.failure-kept"));
   }
 
   private note(text: string, undo?: () => Promise<void>): void {
     this.pendingNotice = false;
-    const box = this.q("notice");
+    const { box, inDrawer } = this.noticeTarget();
+    if (inDrawer) {
+      box.dataset.tone = "info";
+      box.setAttribute("role", "status");
+    }
     box.replaceChildren();
     if (!text) return;
     box.append(document.createTextNode(text));

@@ -3,7 +3,7 @@ import { renderRecordPath, renderRecordTabs, t as uiText } from "@molis-ai/molis
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionTitle } from "../session-title.js";
 import { subtaskRecord } from "../subtask-conversation.js";
-import { drawBoardTab, tasksOf, tellColumn } from "./board.js";
+import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
 import { controls } from "./controls.js";
 import { following } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -16,8 +16,18 @@ export type RecordTarget =
   | { readonly kind: "round" | "plan"; readonly run: string }
   | { readonly kind: "board" };
 
-/** One tab beside the conversation's own: what it shows, the task (and the plan's step) it was opened for, what in the conversation it was opened from, and where the reader was in it. */
-export interface RecordTab { readonly key: string; readonly title: string; readonly target: RecordTarget; readonly task?: string; readonly step?: string; readonly from?: HTMLElement; top?: number }
+/** One tab beside the conversation's own: what it shows, the task (and its verified binding / plan step) it was opened for, what in the conversation it was opened from, and where the reader was in it. */
+export interface RecordTab { readonly key: string; readonly title: string; readonly target: RecordTarget; readonly task?: string; readonly binding?: string; readonly step?: string; readonly from?: HTMLElement; top?: number }
+
+const taskBinding = (task: AgentBoardTask) => JSON.stringify([
+  task.generation,
+  task.holder?.kind === "session" ? [task.holder.session_id, task.holder.relation === "subtask" ? task.holder.subagent_id : undefined] : task.holder,
+  task.attempt?.session_id,
+  task.attempt?.run_id,
+]);
+// A child can continue across attempts or finish and return to the parent while keeping the same subtask record.
+const childIdOf = (task: AgentBoardTask): string | undefined =>
+  task.holder?.kind === "session" && task.holder.relation === "subtask" ? task.holder.subagent_id : task.returned_by?.subagent_id;
 
 // Tasks done in one round, or steps of one plan, each have a tab: what they share is only where they are read.
 const keyOf = (target: RecordTarget, task?: string) => JSON.stringify([target, target.kind === "child" ? undefined : task]);
@@ -73,10 +83,23 @@ export function drawRecords(page: Page) {
   drawTabs(page);
   drawPath(page, tab);
   root.dataset.codingShowing = target?.kind ?? "";
+  const verified = boardVerified(page);
+  const task = tab?.task ? tasksOf(page).find(one => one.id === tab.task) : undefined;
+  const blocked = Boolean(tab?.task && !verified);
+  const missing = Boolean(tab?.task && verified && !task);
+  const sameChild = target?.kind === "child" && task ? childIdOf(task) === target.child : false;
+  const stale = Boolean(tab?.task && verified && task && (target?.kind === "child" ? !sameChild : tab.binding !== undefined && taskBinding(task) !== tab.binding));
+  const disabled = blocked || missing || stale;
+  root.toggleAttribute("data-record-blocked", disabled);
+  const childBox = page.q("[data-coding-record-child]");
+  const recordBox = page.q("[data-coding-record]");
+  childBox.inert = target?.kind === "child" && disabled;
+  recordBox.inert = target?.kind === "plan" && disabled;
+  turns.inert = target?.kind === "round" && disabled;
   for (const block of turns.querySelectorAll<HTMLElement>(":scope > [data-run]")) block.toggleAttribute("data-record-item", target?.kind === "round" && block.dataset.run === target.run);
-  const child = target?.kind === "child" ? target : undefined;
+  const child = target?.kind === "child" && !missing && !stale ? target : undefined;
   refs.subtaskRecord.show(child ? { session: s.current, run: child.run, child: child.child } : null);
-  const place = page.q("[data-coding-record]"), step = target?.kind === "plan" ? tab?.step : undefined, run = target?.kind === "plan" ? s.allRuns.find(item => item.ref.run_id === target.run) : undefined;
+  const place = recordBox, step = target?.kind === "plan" ? tab?.step : undefined, run = target?.kind === "plan" ? s.allRuns.find(item => item.ref.run_id === target.run) : undefined;
   if (run && target?.kind === "plan") {
     const entry = s.planEntries.find(item => item.run_id === target.run), last = run === s.allRuns.at(-1);
     const later = s.allRuns.slice(s.allRuns.indexOf(run) + 1), latest = later.every(item => isTerminalOrReconcilingAgentPhase(item.phase) && !s.planEntries.some(plan => plan.run_id === item.ref.run_id));
@@ -126,7 +149,13 @@ export function closeRecord(page: Page, key: string) {
 /** Opens a record in its own tab of the conversation, or brings back the tab it already has. `of` names the task, and the plan's step, it is of. */
 export async function openRecord(page: Page, target: RecordTarget, title: string, of: { readonly task?: string; readonly step?: string } = {}) {
   const { s, turns } = page, key = keyOf(target, of.task), from = document.activeElement;
-  if (!s.records.some(tab => tab.key === key)) s.records = [...s.records, { key, title, target, ...of, ...(from instanceof HTMLElement && turns.contains(from) ? { from } : {}) }];
+  const bound = of.task ? tasksOf(page).find(one => one.id === of.task) : undefined;
+  const binding = bound ? taskBinding(bound) : undefined;
+  if (s.records.some(tab => tab.key === key)) {
+    s.records = s.records.map(tab => tab.key === key ? { ...tab, title, ...(binding !== undefined ? { binding } : {}) } : tab);
+  } else {
+    s.records = [...s.records, { key, title, target, ...of, ...(binding !== undefined ? { binding } : {}), ...(from instanceof HTMLElement && turns.contains(from) ? { from } : {}) }];
+  }
   showRecord(page, key);
 }
 

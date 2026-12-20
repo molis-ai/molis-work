@@ -74,7 +74,7 @@ export function requireMcpRuntimeContextHost(
   callContext: MolisWorkMcpToolCallContext = EMPTY_TOOL_CALL_CONTEXT,
 ): MolisWorkRuntimeContextHost {
   if (!state.runtimeContextHost) {
-    throw mcpErrors.context_host_missing("Missing MCP runtime context host", { key: "common.error.invalid" });
+    throw mcpErrors.context_host_missing("Missing MCP runtime context host (MOLIS_WORK_RUNTIME_ID is not set; connect this tool from Settings -> External AI Tools)", { key: "workbench.mcp-access.error.context-host-missing" });
   }
   if (!callContext.runtimeSessionId) return state.runtimeContextHost;
   return {

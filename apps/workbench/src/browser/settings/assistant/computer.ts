@@ -61,7 +61,7 @@ export function bindComputer(root: HTMLElement) {
       }
       const userSet = new Set(currentForbidden.map((app) => app.bundle_id));
       const list = el("ul", "mw-setting-list");
-      filtered.slice(0, 60).forEach((app) => {
+      filtered.forEach((app) => {
         const item = el("li");
         item.dataset.computerAppId = app.bundle_id;
         const isUserForbidden = userSet.has(app.bundle_id);

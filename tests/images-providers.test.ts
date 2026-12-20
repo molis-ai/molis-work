@@ -379,7 +379,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   };
 
   await submitForm();
-  assert.match(getNode("[data-images-note]").textContent, /提交结果未确认/u);
+  assert.match(getNode("[data-images-note]").textContent, /不知道这次操作有没有完成|提交结果未确认/u);
   const storedAfterFirst = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: { request_id: string; fingerprint: string } | null };
   assert.ok(storedAfterFirst.pending?.request_id && storedAfterFirst.pending?.fingerprint,
     "both retry credentials remain in sessionStorage after malformed 200 JSON");

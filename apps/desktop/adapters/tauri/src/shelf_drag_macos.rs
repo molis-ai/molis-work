@@ -103,13 +103,19 @@ pub fn begin(app: &AppHandle, paths: &[String], item_ids: &[String]) -> Result<(
 
 /// A copied file is a file URL on the system pasteboard, including multi-select.
 pub fn copy_files(paths: &[String]) -> Result<(), String> {
-    copy_files_under_home(
-        &crate::web_service::molis_work_home(),
-        paths,
-        &NSPasteboard::generalPasteboard(),
-    )
+    let urls = resolve_plugin_file_urls(&crate::web_service::molis_work_home(), paths)?;
+    let board = NSPasteboard::generalPasteboard();
+    let before = board.changeCount();
+    let _pause = crate::clipboard_watch_macos::pause_scope();
+    let result = write_file_urls(&board, &urls);
+    let after = board.changeCount();
+    if after != before {
+        crate::clipboard_watch_macos::acknowledge_change_count(after);
+    }
+    result
 }
 
+#[cfg(test)]
 fn copy_files_under_home(
     home: &Path,
     paths: &[String],

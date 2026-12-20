@@ -10,6 +10,7 @@
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
+import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
 import { renderButton, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPlaceMenu, renderTaskCard, renderTaskDecision, renderTaskRow, type TaskRowView } from "../work-line-parts.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
@@ -112,17 +113,19 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
 
 /** In a decision's field Enter sends the words and Escape puts the field away, neither reaching the dialog or the float; elsewhere Escape closes the float before the conversation (`close` says whether it was open). */
 function installDecisionKeys(close: () => boolean): void {
+  const imeTail = compositionTail();
+  imeTail.bind(document);
   document.addEventListener("keydown", event => {
     // In a decision's field: Enter sends the words, Escape puts the field away; neither reaches the dialog or the panel.
     const note = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-decision-note]") : null, part = note?.closest<HTMLElement>("[data-task-decision]");
-    if (note && part && !event.isComposing && (event.key === "Escape" || event.key === "Enter" && !event.shiftKey)) {
+    if (note && part && !imeTail.isComposing(event) && (event.key === "Escape" || event.key === "Enter" && !event.shiftKey)) {
       event.preventDefault();
       event.stopPropagation();
       part.querySelector<HTMLElement>(event.key === "Escape" ? "[data-decision-cancel]" : "[data-decision-send]")?.click();
     }
   }, true);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && close()) {
+    if (event.key === "Escape" && !imeTail.isComposing(event) && !event.defaultPrevented && close()) {
       event.preventDefault();
       event.stopPropagation();
     }

@@ -153,6 +153,22 @@ export function isStartupCodeVariable(name: string): boolean {
   return startupCodeGroup(name) !== null;
 }
 
+/**
+ * Whether a plugin declaration (CLI or stdio MCP) is forbidden from setting `name` in a child environment (`C-06` / `C-02`).
+ * Unlike inherited user settings in {@link startupCodeGroup}, declarations may never override proxies, CA/TLS trust, `SHELL`, or `MOLIS_WORK_*`.
+ */
+export function isForbiddenDeclaredEnvKey(name: string): boolean {
+  if (isStartupCodeVariable(name)) return true;
+  const upper = name.toUpperCase();
+  return upper.endsWith("_PROXY")
+    || upper.startsWith("SSL_CERT_")
+    || upper.endsWith("_CA_BUNDLE")
+    || upper === "NODE_EXTRA_CA_CERTS"
+    || upper === "NODE_TLS_REJECT_UNAUTHORIZED"
+    || upper === "SHELL"
+    || upper.startsWith("MOLIS_WORK_");
+}
+
 /** How the search path is written on the machine the program starts on. */
 export interface SearchPathSyntax {
   /** `:` on macOS and Linux, `;` on Windows (`path.delimiter`). */

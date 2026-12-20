@@ -9,6 +9,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { renderAcceptanceOverview, renderRequirementColumn, type RequirementColumnUi } from "../work-acceptance-parts.js";
+import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -166,10 +167,12 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     else if (target.matches("[data-acceptance-return]")) { ui = { ...ui, returning: one.id, editing: null, adding: false, error: "" }; draw(); }
     else if (target.matches("[data-acceptance-edit]")) { ui = { ...ui, editing: one.id, returning: null, adding: false, error: "" }; draw(); }
   });
+  const imeTail = compositionTail();
+  imeTail.bind(column);
   column.addEventListener("keydown", event => {
     const field = event.target instanceof HTMLTextAreaElement ? event.target : null;
-    if (event.key === "Escape") { event.stopPropagation(); if (ui.returning || ui.editing || ui.adding) { ui = { ...ui, returning: null, editing: null, adding: false }; draw(); } else show(null); }
-    else if (field && event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (field.matches("[data-acceptance-new]")) add(field); else send(field); }
+    if (event.key === "Escape") { if (imeTail.isComposing(event)) return; event.stopPropagation(); if (ui.returning || ui.editing || ui.adding) { ui = { ...ui, returning: null, editing: null, adding: false }; draw(); } else show(null); }
+    else if (field && event.key === "Enter" && !event.shiftKey && !imeTail.isComposing(event)) { event.preventDefault(); if (field.matches("[data-acceptance-new]")) add(field); else send(field); }
   });
   document.addEventListener("click", event => {
     const from = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-acceptance-open]") : null;

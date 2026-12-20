@@ -1,4 +1,4 @@
-import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { type ShelfArtifactPreview, type ShelfItemRecord, type ShelfSnapshot } from "../contract.js";
@@ -48,24 +48,37 @@ const refused = async <T>(run: () => T | Promise<T>): Promise<T> => {
  * Owner-bound: the results land in the local user's personal Shelf. The 成果库 read is the caller's project's (`services.artifacts` of a
  * Home-level part), and the producer's text comes through its declared document or preview role.
  */
-export function shelfRuntimeActionHandlers(context: PluginStartContext, store: () => Pick<ShelfService, "admit" | "snapshot">): ActionHandlerBinding[] {
+export function shelfRuntimeActionHandlers(
+  context: PluginStartContext,
+  store: () => Pick<ShelfService, "admit"> & { snapshot(): ShelfSnapshot | Promise<ShelfSnapshot> },
+): ActionHandlerBinding[] {
   const services = context.services, dependencies = services?.actions?.dependencies;
   // The version is read here, as this plugin; its text is discovered from the producer's declared document or preview role (Audit #10).
   // `projectId` is the caller's: Shelf has no project of its own.
-  const read = async (ref: ArtifactReference, projectId: string | null | undefined) => {
+  const controlOf = (caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => ({
+    signal: caller.signal,
+    beforeEffect: () => caller.beforeEffect(),
+    ...(caller.assert_authority_current ? { assert_authority_current: () => caller.assert_authority_current!() } : {}),
+  });
+  const read = async (ref: ArtifactReference, projectId: string | null | undefined, caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => {
+    const control = controlOf(caller);
+    control.signal?.throwIfAborted();
+    control.assert_authority_current?.();
     const record = await refused(() => services?.artifacts?.read(ref));
     if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "workbench.shelf.error.artifact-unavailable" });
     if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
+    control.signal?.throwIfAborted();
+    control.assert_authority_current?.();
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
-      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref })), ref);
+      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref }, control)), ref);
       return shelfCopyOf(record, document, { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
     }
     const previewAction = owned.find(view => isArtifactPreviewAction(view.action));
     if (previewAction) {
-      const preview = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, provider_id: previewAction.provider.provider_id }, { artifact: record }));
+      const preview = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, provider_id: previewAction.provider.provider_id }, { artifact: record }, control));
       return shelfCopyOf(record, documentFromPreview(record, preview), { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
     }
     throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "workbench.shelf.error.artifact-unreadable" });
@@ -82,10 +95,10 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
       return { results: listed.filter(row => readable.has(row.producer_plugin_id))
         .map(row => ({ reference: { version_uuid: row.version_uuid }, version: row.version, title: row.title || row.artifact_id })) };
     }),
-    bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id)),
+    bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id, caller)),
     // The owner binding confirms a command before it runs; the reads above wait on the producer, so the call is confirmed once more right before the write.
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
-      const value = await read(input.reference, caller.project_id);
+      const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
       if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "workbench.shelf.error.artifact-changed" });
       await beforeWrite();
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });

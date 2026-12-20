@@ -221,7 +221,12 @@ async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
     // The session came, its rounds could not be read: that is a read to try again, never a session without them.
     end = data.unreadable ? "failed" : "read";
     // Back on a conversation left with words in doubt: this read is the check.
-    if (fresh && end === "read") page.refs.inputReceipts.settled(id, Boolean(data.session.submitting));
+    if (fresh && end === "read" && page.refs.inputReceipts.reconcile(id, Boolean(data.session.submitting)) === "not-sent") {
+      // Hand "not-sent" back to the composer so it restores unsent words and attachments instead of stranding "查一下".
+      const box = page.q("[data-coding-input]");
+      if (box.hasAttribute("data-composer-remote")) box.dispatchEvent(new CustomEvent("molis-work:composer-check"));
+      else void page.refs.composer.ready().then(() => { if (page.s.current === id) box.dispatchEvent(new CustomEvent("molis-work:composer-check")); }, () => undefined);
+    }
   } catch (error) {
     if (!lifetime.alive) return end;
     if (s.current === id && ticket === s.generation) end = failRead(page, id, error);

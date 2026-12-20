@@ -66,7 +66,7 @@ export async function handleMcpMessage(
       jsonrpc: "2.0", id: msgId,
       result: {
         protocolVersion: "2025-03-26",
-        capabilities: { tools: {}, resources: { subscribe: false, listChanged: false } },
+        capabilities: { tools: { listChanged: true }, resources: { subscribe: false, listChanged: false } },
         serverInfo: ports.serverInfo,
       },
     };

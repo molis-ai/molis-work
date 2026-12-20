@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
+import { assertShelfTextBuffer } from "./clipboard.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
-import { SHELF_TEXT_MAX_CHARACTERS } from "./action-schema.js";
 import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
@@ -79,8 +79,8 @@ export class ShelfCopies {
   }
 
   async writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> {
-    // L5-16: Shelf text copy edit is held whole in memory and written atomically (2M chars / 32 MiB ceiling).
-    if (text.length > SHELF_TEXT_MAX_CHARACTERS) throw shelfErrors.too_large("Edited copy exceeds the Shelf character limit", { key: "workbench.shelf.error.text-too-long", args: { limit: SHELF_TEXT_MAX_CHARACTERS } });
+    // L5-16: Shelf text copy edit is held whole in memory and written atomically (2M Unicode chars / 32 MiB ceiling).
+    assertShelfTextBuffer(text);
     const bytes = Buffer.from(text, "utf8");
     if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
     return this.files.write((writer) => {

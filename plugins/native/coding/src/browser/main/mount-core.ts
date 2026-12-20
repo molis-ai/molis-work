@@ -5,6 +5,7 @@ import { CODING_SESSION_MARKS } from "../../session-marks.js";
 import { roleNames } from "../subtask-words.js";
 import { codingTranscript } from "../transcript.js";
 import { changeTally } from "./change-tally.js";
+import { codingHistoryFolds } from "./history-folds.js";
 import type { CodingHost } from "./host.js";
 import type { Page, Refs, State } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -32,6 +33,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "actions", "character", "delegate"], composerDrawn: "", composerSending: false,
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
     directoryClaimed: false, directoryGroups: new Map(), directoryRows: new Map(), earlierFingerprint: "", earlierRuns: [],
+    freshRuns: new Set(), freshSentText: new Set(),
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
     indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpChoices: [], mcpSelections: new Map(), mcpSourceChoices: [], mcpSourceSelections: new Map(),
@@ -109,6 +111,8 @@ export function mountFoundations(page: Page) {
   page.refs.turnChanges = turnChanges;
   lifetime.poll(() => page.refs.timeline.tick(turns), 1000);
   followConversation(page);
+  page.refs.historyFolds = codingHistoryFolds(() => s.follow.release());
+  lifetime.own(() => page.refs.historyFolds.reset());
   mountRoundHeights(page);
 }
 

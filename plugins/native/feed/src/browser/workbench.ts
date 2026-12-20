@@ -394,7 +394,7 @@ function renderSourceDetail(source: FeedUiSource, selected: boolean, model: Feed
   const p = model.primitives;
   const sourceId = p.escape(source.source_id);
   const messages = source.messages.length ? `<ul class="feed-source-messages">${source.messages.map((message) => `<li>${p.icon("rss")}<strong>${p.escape(message)}</strong></li>`).join("")}</ul>` : `<p class="mw-settings-section__note">${uiText("feed.ui.no-source-messages-yet")}</p>`;
-  const latest = renderSettingsSection({ title: uiText.text("feed.ui.latest-source"), action: `<button class="mw-btn mw-btn--link" type="button" data-work-surface-open="${FEED_PLUGIN_ID}" data-feed-preset="feed" data-feed-source="${p.escape(source.name)}">${uiText("feed.ui.view-feed")}${p.icon("chevron-right")}</button>`,
+  const latest = renderSettingsSection({ title: uiText.text("feed.ui.latest-source"), action: `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${sourceId}">${uiText("feed.ui.view-feed")}${p.icon("chevron-right")}</button>`,
     body: `<div class="mw-settings-section__block">${messages}</div>` });
   return `<article class="source-detail" data-source-detail="${sourceId}" data-real-source-id="${sourceId}"${selected ? "" : " hidden"}><header class="source-detail-header"><span class="source-detail-mark" aria-hidden="true">${p.icon(sourceIconName(source.ui_kind))}</span><div><small>${p.escape(source.type_label)}</small><h1>${p.escape(source.name)}</h1>${source.description ? `<p>${p.escape(source.description)}</p>` : ""}</div></header>${renderSourceFacts(source, p)}${renderSourceSettings(source, model)}${latest}</article>`;
 }

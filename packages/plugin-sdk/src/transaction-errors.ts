@@ -3,7 +3,10 @@ export function rollbackPreservingError(original: unknown, rollback: () => unkno
   try { rollback(); }
   catch (rollbackError) {
     // Preserve the original identity and any existing cause. Frozen errors and primitive throws remain unchanged.
-    if (original instanceof Error && Object.isExtensible(original)) {
+    const isErrorLike = original !== null && typeof original === "object"
+      && typeof (original as { message?: unknown }).message === "string"
+      && typeof (original as { name?: unknown }).name === "string";
+    if (isErrorLike && Object.isExtensible(original)) {
       try { Object.defineProperty(original, "rollbackError", { value: rollbackError, configurable: true }); }
       catch { /* Diagnostic attachment must not replace the original error either. */ }
     }

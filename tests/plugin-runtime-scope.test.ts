@@ -32,14 +32,14 @@ test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the 
   assert.equal(parsePluginManifest(manifest(undefined)).runtime, undefined, "a project plugin writes nothing");
   assert.deepEqual(parsePluginManifest(manifest({ scope: "home" })).runtime, { scope: "home" });
   for (const [runtime, mentions] of [
-    ["home", /runtime 必须为对象/u],
-    [[], /runtime 必须为对象/u],
-    [{}, /runtime\.scope 只能写 "home"/u],
-    [{ scope: "project" }, /runtime\.scope 只能写 "home"/u],
-    [{ scope: "platform" }, /runtime\.scope 只能写 "home"/u],
-    [{ scope: "home", dual_instance: true }, /runtime 不认这些字段：dual_instance/u],
-    [{ dual_instance: true }, /runtime\.scope 只能写 "home"/u],
-    [{ scope: "home", trust: "host" }, /runtime 不认这些字段：trust/u],
+    ["home", /runtime must be an object/u],
+    [[], /runtime must be an object/u],
+    [{}, /runtime\.scope must be "home"/u],
+    [{ scope: "project" }, /runtime\.scope must be "home"/u],
+    [{ scope: "platform" }, /runtime\.scope must be "home"/u],
+    [{ scope: "home", dual_instance: true }, /Unknown fields in runtime: dual_instance/u],
+    [{ dual_instance: true }, /runtime\.scope must be "home"/u],
+    [{ scope: "home", trust: "host" }, /Unknown fields in runtime: trust/u],
   ] as const) {
     assert.throws(() => parsePluginManifest(manifest(runtime)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(runtime));
   }

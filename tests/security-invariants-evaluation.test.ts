@@ -774,6 +774,121 @@ test("S-evaluation-isolation C-02: evaluation.samples.put redacts secrets in mat
   assert.equal(repeatRedacted.sample.frozen_digest, first.sample.frozen_digest);
 });
 
+test("S-evaluation-isolation C-02: evaluation.samples.put redacts secrets in task.setup[].input and material.title while preserving task.turns verbatim", async (t) => {
+  const { service, directory } = setupHarness(t);
+  // Assemble synthetic token shapes at runtime so git history never contains literal credential shapes (`secrets:check`).
+  const turnSecret = ["sk", "ant", "setupTurnFixture1234567890abcd"].join("-");
+  const setupApiKey = ["sk", "proj", "setupKeyFixture1234567890abcd"].join("-");
+  const setupNestedToken = ["ghp", "setupNestedFixture1234567890abcd"].join("_");
+  const setupBearer = ["fixture", "setup", "bearer", "123456789"].join("-");
+  const setupDoubleEncodedToken = ["sk", "setupDoubleFixture1234567890abcd"].join("-");
+  const setupPasswordVal = ["fixture", "pass", "987654321"].join("-");
+  const materialTitleToken = ["ghp", "materialTitleFixture1234567890abcd"].join("_");
+
+  // 1. Setup-only task (materials & capabilities both absent — ensures no early-return bypass).
+  const setupOnlyInput: EvaluationSampleInput = {
+    sample_id: "own-setup-secret-redaction",
+    version: 1,
+    title: "仅含前置步骤的密钥脱敏样本",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "验证前置步骤输入脱敏",
+    query: {},
+    origin: { kind: "written" },
+    task: {
+      turns: [`请检查 ${turnSecret} 对应的初始化数据`],
+      setup: [{
+        capability_id: "notes.create",
+        provider_id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d11",
+        input: {
+          title: "初始记录",
+          api_key: setupApiKey,
+          headers: { authorization: `Bearer ${setupBearer}` },
+          items: [{ note: `leaked ${setupNestedToken}` }],
+          payload: JSON.stringify({ password: setupPasswordVal, token: setupDoubleEncodedToken }),
+        },
+      }],
+    },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "确认结果",
+      source: "evaluator",
+      rule: { evaluator_id: "own-setup-secret-redaction", evaluator_version: "1", rubric: "核对结果", points: [{ point_id: "p0", requirement: "完成" }] },
+    }],
+  };
+
+  const first = await service.invoke(person(), evaluationActions.samplesPut, setupOnlyInput);
+  assert.equal(first.created, true);
+  // Decision 91: user's own words in task.turns stay verbatim.
+  assert.deepEqual(first.sample.task?.turns, setupOnlyInput.task!.turns);
+
+  const storedStepInput = first.sample.task?.setup?.[0]?.input;
+  assert.ok(storedStepInput && typeof storedStepInput === "object" && !Array.isArray(storedStepInput));
+  assert.equal(storedStepInput.title, "初始记录");
+  assert.equal(storedStepInput.api_key, "[REDACTED]");
+  assert.equal((storedStepInput.headers as { authorization?: string }).authorization, "[REDACTED]");
+  const storedSetupJson = JSON.stringify(storedStepInput);
+  for (const secret of [setupApiKey, setupNestedToken, setupBearer, setupDoubleEncodedToken, setupPasswordVal]) {
+    assert.equal(storedSetupJson.includes(secret), false, `returned setup input must redact: ${secret}`);
+  }
+  assert.match(storedSetupJson, /\[REDACTED/u);
+
+  // 2. Material title redaction (while preserving material body & task.turns).
+  const titleSecretInput: EvaluationSampleInput = {
+    sample_id: "own-material-title-redaction",
+    version: 1,
+    title: "含密钥标题的材料样本",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "验证材料标题脱敏",
+    query: {},
+    origin: { kind: "written" },
+    task: {
+      turns: [`查看材料 ${turnSecret}`],
+      materials: [{ title: `凭据日志 ${materialTitleToken}`, text: "普通正文" }],
+    },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "确认结果",
+      source: "evaluator",
+      rule: { evaluator_id: "own-material-title-redaction", evaluator_version: "1", rubric: "核对结果", points: [{ point_id: "p0", requirement: "完成" }] },
+    }],
+  };
+  const titleResult = await service.invoke(person(), evaluationActions.samplesPut, titleSecretInput);
+  assert.equal(titleResult.created, true);
+  assert.deepEqual(titleResult.sample.task?.turns, titleSecretInput.task!.turns);
+  assert.equal(titleResult.sample.task?.materials?.[0]?.title.includes(materialTitleToken), false);
+  assert.match(titleResult.sample.task?.materials?.[0]?.title ?? "", /\[REDACTED TOKEN\]/u);
+  assert.equal(titleResult.sample.task?.materials?.[0]?.text, "普通正文");
+
+  const db = new DatabaseSync(join(directory, "observation", "observation.db"));
+  try {
+    const setupRow = db.prepare("SELECT spec_json FROM evaluation_samples WHERE sample_id = ?").get("own-setup-secret-redaction") as { spec_json: string };
+    for (const secret of [setupApiKey, setupNestedToken, setupBearer, setupDoubleEncodedToken, setupPasswordVal]) {
+      assert.equal(setupRow.spec_json.includes(secret), false, `spec_json must not persist plaintext setup secret: ${secret}`);
+    }
+    assert.equal(setupRow.spec_json.includes(turnSecret), true, "task.turns must remain verbatim in storage (Decision 91)");
+
+    const titleRow = db.prepare("SELECT spec_json FROM evaluation_samples WHERE sample_id = ?").get("own-material-title-redaction") as { spec_json: string };
+    assert.equal(titleRow.spec_json.includes(materialTitleToken), false, "spec_json must not persist plaintext secret in material.title");
+    assert.equal(titleRow.spec_json.includes(turnSecret), true, "task.turns must remain verbatim in storage (Decision 91)");
+  } finally {
+    db.close();
+  }
+
+  // Re-putting the raw or already-redacted setup sample stays idempotent with the same frozen_digest.
+  const repeatRaw = await service.invoke(person(), evaluationActions.samplesPut, setupOnlyInput);
+  assert.equal(repeatRaw.created, false);
+  assert.equal(repeatRaw.sample.frozen_digest, first.sample.frozen_digest);
+
+  const { frozen_digest: _sd, hold_id: _sh, held_record_count: _sc, created_at: _st, ...redactedSetupInput } = first.sample;
+  const repeatRedacted = await service.invoke(person(), evaluationActions.samplesPut, redactedSetupInput);
+  assert.equal(repeatRedacted.created, false);
+  assert.equal(repeatRedacted.sample.frozen_digest, first.sample.frozen_digest);
+});
+
 test("S-evaluation-isolation C-09: rounds.start and rounds.resume re-check beforeEffect and AbortSignal after async model resolution before writing or launching work", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "sec-eval-rounds-c09-"));
   const observation = createHostObservation(directory);

@@ -7,7 +7,7 @@ This package composes the public `@molis-ai/molis-work-module-local-collab`, the
 
 For the full start-up, first authorization, HTTPS phone entry, asset recovery and verification, see [Local collaboration](../../modules/local-collab/README.md).
 
-The `@molis-ai/molis-work-app-desktop` dependency is used only for the existing `withMolisWorkProjectCatalog` adapter: it opens the one Catalog, and the call starts no desktop window or native bridge. The retired panel table is no longer created. Recovery does not copy the Catalog, does not create another artifact store, and does not initialize the full Action provider. core does not depend on this package or on desktop, so the existing local-host → core embedding does not form a cycle.
+The `@molis-ai/molis-work-app-desktop` dependency (in `apps/desktop/launchers/cli`, injected via `runServer` ports) supplies the existing `withMolisWorkProjectCatalog` adapter: it opens the one Catalog, and the call starts no desktop window or native bridge. The retired panel table is no longer created. Recovery does not copy the Catalog, does not create another artifact store, and does not initialize the full Action provider. `server` core does not depend on this package or on desktop, so the existing local-host → core embedding does not form a cycle.
 
 An explicit local recovery creates a separate target project id. `continuity/<source-project-id>.json` stores the source mapping and the target digest. Each artifact in the configuration is selected by `version_uuid`. An asset package keeps the artifact line, its sequence on the line, the content digest and the producer. When a plugin or a source credential is missing, a hint is kept. The target history and completed acceptance are not forged as migrated.
 

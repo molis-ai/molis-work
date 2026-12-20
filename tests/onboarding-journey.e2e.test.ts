@@ -201,6 +201,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await evaluate("window.molisWorkPreferences = window.savedPreferences; delete window.savedPreferences");
   await click(".welcome-options [data-theme-option=dark]");
   assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), "dark", "a theme takes hold the moment it is chosen");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#cx-exit')).visibility"), "visible", "appearance step keeps an exit button");
   await assertLayoutClean(evaluate, "appearance, dark");
   await click(".welcome-options [data-theme-option=light]");
   // The option just chosen has the focus, so Enter would choose it again; the button in the bar goes on.
@@ -255,14 +256,16 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   assert.equal(await evaluate("document.querySelector('.ob-right .mw-file-group')?.dataset.group"), "directory", "only the folder is left");
   assert.equal(await evaluate("document.getElementById('cx-browser-text')?.value ?? ''"), "", "the removed text is not shown again");
 
-  // Confirm the scope: the next step is the model, and the file list is the step behind it.
+  // Confirm the scope: sources advances sequentially to scope/preview, then to model, and model-back returns to preview.
   await click("[data-action=prepare]");
-  await waitFor(`${obView("model")} && !!document.querySelector('[data-action=model-back]')`);
+  await waitFor(obView("preview"));
   // What is taken on is the folder alone: the removed page text is neither chosen nor kept in the saved selection.
   const journeyId = new URL(await evaluate<string>("location.href")).searchParams.get("journey")!;
   const taken = withContextJourneys(journey.homeDirectory, store => store.get(journeyId)).sources;
   assert.deepEqual(taken.filter(s => s.selected).map(s => s.kind), ["directory"]);
   assert.equal(taken.find(s => s.kind === "browser")?.text, undefined, "the removed page text is not kept");
+  await click("[data-action=model]");
+  await waitFor(`${obView("model")} && !!document.querySelector('[data-action=model-back]')`);
   assert.equal(await evaluate("(document.querySelector('.ob-right')?.textContent || '').includes('首版功能范围')"), false, "the model step does not list the files");
   await click("[data-action=model-back]");
   await waitFor(obView("preview"));
@@ -288,6 +291,8 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await waitFor(obView("sources"));
   assert.equal(await evaluate("document.querySelectorAll('.ob-right .mw-file-group').length"), 1, "going back keeps what was added");
   await click("[data-action=prepare]");
+  await waitFor(obView("preview"));
+  await click("[data-action=model]");
   await waitFor(`${obView("model")} && !!document.querySelector('[data-action=start]')`);
 
   // No model is connected in this Home: the materials are kept, and the person names the project they begin.
@@ -374,6 +379,8 @@ test("ONB-MODEL-01 connecting a text model is its own journey step and returns t
   await waitFor("!!document.querySelector('.arrival')");
   await evaluate("localStorage.setItem('molis-work:onboarding-intro','done')");
   await go(`/onboarding?journey=${id}`);
+  await waitFor(`${obView("preview")} && location.pathname === '/onboarding' && location.search.includes(${JSON.stringify(id)})`, 20_000);
+  await click("[data-action=model]");
   await waitFor(`${obView("model")} && location.pathname === '/onboarding' && location.search.includes(${JSON.stringify(id)}) && !!document.querySelector('[data-ob-template=deepseek]')`, 20_000);
   const step = await evaluate<{ settings: boolean; files: boolean; title: string; back: string; choices: string }>(`(() => ({
     settings: !!document.querySelector('.settings-navigation, .project-preferences-chrome, [data-model-settings]'),
@@ -415,6 +422,8 @@ test("ONB-FIX-01 connected provider and model text stays literal in the real jou
   for (const [width, scheme] of [[1440, "light"], [390, "dark"]] as const) {
     await journey.view(width, width === 390 ? 844 : 900, scheme);
     await journey.go(`/onboarding?journey=${id}`);
+    await journey.waitFor(obView("preview"), 20_000);
+    await journey.click("[data-action=model]");
     await journey.waitFor(`${obView("model")} && !!document.querySelector('.ob-stage-head span') && !!document.querySelector('[data-ob-template=deepseek]')`, 20_000);
     const configuration: { model: string } = await journey.evaluate<{ model: string }>("(async () => (await fetch('/api/onboarding/context')).json())()");
     assert.ok(configuration.model.includes(provider)); assert.ok(configuration.model.includes(model));
@@ -471,8 +480,6 @@ test("ONB-FOLDER-01 folder places are a vertical list and more than one can be i
   await waitFor("document.querySelector('[data-pick=downloads]')?.getAttribute('aria-pressed') === 'false' && document.querySelector('[data-pick=documents]')?.getAttribute('aria-pressed') === 'true'");
   // FSS-37: the real confirmation page draws ranges for metadata from the existing native bridge.
   await click("[data-action=prepare]");
-  await waitFor(`${obView("model")} && !!document.querySelector('[data-action=model-back]')`);
-  await click("[data-action=model-back]");
   await waitFor(`${obView("preview")} && document.querySelectorAll('[data-range=documents]').length === 4`);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-range=documents]')].map(button => [button.dataset.days, button.textContent.trim()])"),
     [["7", "7 天"], ["30", "30 天"], ["90", "90 天"], ["0", "全部时间"]]);
@@ -662,7 +669,7 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
   return [
     ["sources, nothing added", "/onboarding?mode=new-project", obView("sources")],
     ["sources, materials added", `/onboarding?mode=new-project&journey=${added}`, `${obView("sources")} && document.querySelectorAll('.ob-right .mw-file-group').length === 2`],
-    ["scope, long names", `/onboarding?mode=new-project&journey=${scope}`, `${obView("model")} && !!document.querySelector('[data-action=model-back]')`],
+    ["scope, long names", `/onboarding?mode=new-project&journey=${scope}`, `${obView("preview")} && document.querySelectorAll('.mw-file-row').length > 20`],
     ["reading, interrupted", `/onboarding?mode=new-project&journey=${interrupted}`, obView("reading")],
     ["reading, a long queue interrupted", `/onboarding?mode=new-project&journey=${longQueue}`, `${obView("reading")} && document.querySelectorAll('.ob-phase').length === 3 && /120\\D+300/.test(document.querySelector('.ob-phases').textContent) && ${summaryProgress}.test(document.querySelectorAll('.ob-phase')[1].textContent) && ${todoProgress}.test(document.querySelectorAll('.ob-phase')[2].textContent) && /48\\.0 MB \\/ 120\\.0 MB/.test(document.querySelector('.ob-phases').textContent) && document.querySelector('.ob-right [role=progressbar]').getAttribute('aria-valuenow') === '48000000' && document.querySelectorAll('.ob-phase [role=progressbar]').length === 2`],
     ["materials ready", `/onboarding?mode=new-project&journey=${needsModel}`, obView("materials")],
@@ -689,10 +696,6 @@ test("every screen of the journey lays out cleanly at every width, in light and 
       for (const [state, path, ready] of states) {
         await go(path);
         await waitFor(ready, 10_000);
-        if (state === "scope, long names") {
-          await click("[data-action=model-back]");
-          await waitFor(`${obView("preview")} && document.querySelectorAll('.mw-file-row').length > 20`, 10_000);
-        }
         await assertLayoutClean(evaluate, `${state} · ${name} · ${scheme}`);
         if (state === "reading, interrupted") {
           // RING-05: keep the source failure distinct from retained materials, with no activity after interruption.
@@ -717,7 +720,7 @@ test("every screen of the journey lays out cleanly at every width, in light and 
 test("in English every screen of the journey lays out cleanly too: longer words, the same room", { timeout: 300_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
-  const { view, go, evaluate, waitFor, click, command, sessionId, origin } = journey;
+  const { view, go, evaluate, waitFor, command, sessionId, origin } = journey;
   await markWideWindowNative(command, sessionId);
   await command("Network.enable", {}, sessionId);
   await command("Network.setCookie", { name: "molis_work_locale", value: "en", url: origin }, sessionId);
@@ -727,10 +730,6 @@ test("in English every screen of the journey lays out cleanly too: longer words,
     for (const [state, path, ready] of states) {
       await go(path);
       await waitFor(ready, 10_000);
-      if (state === "scope, long names") {
-        await click("[data-action=model-back]");
-        await waitFor(`${obView("preview")} && document.querySelectorAll('.mw-file-row').length > 20`, 10_000);
-      }
       await assertLayoutClean(evaluate, `${state} · ${name} · English`);
     }
   }
@@ -866,6 +865,8 @@ test("files and a whole folder chosen before reload reach the Host with their or
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(listed);
   await click("[data-action=prepare]");
+  await waitFor(obView("preview"));
+  await click("[data-action=model]");
   await waitFor(obView("model"));
   await click("[data-action=start]");
   await waitFor(obView("materials"), 20_000);
@@ -922,8 +923,6 @@ test("a dropped folder resumes both sides of a paused scan after reload", { time
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor("document.querySelector('.ob-right [data-group=directory] .mw-file-row')");
   await click("[data-action=prepare]");
-  await waitFor(obView("model"));
-  await click("[data-action=model-back]");
   await waitFor("document.querySelector('[data-continue-upload=directory]')");
   await click("[data-continue-upload=directory]");
   await waitFor("document.querySelectorAll('[data-file=directory]').length === 2 && !document.querySelector('[data-continue-upload]')");

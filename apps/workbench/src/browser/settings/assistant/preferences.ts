@@ -39,10 +39,14 @@ export function readMemorySummary(root: HTMLElement, project: string) {
         personal.prefs && personal.prefs.consumers ? personal.prefs : personal.prefs && personal.prefs.prefs;
       if (prefs && prefs.consumers && prefs.consumers.assistant === false)
         parts.push(globalThis.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"));
+      memorySummary.removeAttribute("role");
       memorySummary.textContent = parts.join(" · ");
-    } catch {
-      memorySummary.textContent = globalThis.t.text(
-        "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly",
+    } catch (failure) {
+      memorySummary.setAttribute("role", "alert");
+      molisWorkRequest.show(
+        memorySummary,
+        failure,
+        globalThis.t.text("workbench.settings-assistant.memory-not-ready-yet-look-again-shortly"),
       );
     }
   })();
@@ -81,7 +85,7 @@ export function bindPreferences(root: HTMLElement) {
     count = rangeForm.querySelector<HTMLInputElement>("[data-lookback-count]")!,
     unit = rangeForm.querySelector<HTMLSelectElement>("[data-lookback-unit]")!;
   const rangeError = root.querySelector<HTMLElement>("[data-lookback-error]")!;
-  const fields = new Map<string, (item: Preference) => void>();
+  const fields = new Map<string, (item: Preference, options?: { preserveDraft?: boolean }) => void>();
   function preference<T>(
     key: string,
     form: HTMLFormElement,
@@ -95,23 +99,46 @@ export function bindPreferences(root: HTMLElement) {
     let latest: Preference | undefined,
       pending: { change: SettingLayerChange<T>; expected_revision: string; request_id: string } | undefined;
     save.disabled = true;
-    const render = (item: Preference) => {
+    const markClean = () => {
+      for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+        field.defaultValue = field.value;
+        if ("checked" in field) field.defaultChecked = field.checked;
+      }
+      for (const select of form.querySelectorAll<HTMLSelectElement>("select")) {
+        for (const option of select.options) option.defaultSelected = option.selected;
+      }
+    };
+    const isDirty = () => {
+      for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+        if ("checked" in field && (field.type === "checkbox" || field.type === "radio")) {
+          if (field.checked !== field.defaultChecked) return true;
+        } else if (field.value !== field.defaultValue) return true;
+      }
+      for (const select of form.querySelectorAll<HTMLSelectElement>("select")) {
+        for (const option of select.options) {
+          if (option.selected !== option.defaultSelected) return true;
+        }
+      }
+      return false;
+    };
+    const render = (item: Preference, options?: { preserveDraft?: boolean }) => {
       latest = item;
       if (item.state !== "ok") {
         save.disabled = true;
         reset.hidden = true;
+        error.setAttribute("role", "alert");
         error.hidden = false;
         error.textContent = item.reason;
         return;
       }
-      paint(item.value as T);
+      const keepDraft = Boolean(options?.preserveDraft && isDirty());
+      if (!keepDraft) {
+        paint(item.value as T);
+        // What is saved is what the fields start from: a language switch in another window then does not take it for unsaved typing.
+        markClean();
+      }
       save.disabled = false;
       reset.hidden = item.source === "provider_default";
-      // What is saved is what the fields start from: a language switch in another window then does not take it for unsaved typing.
-      for (const field of form.querySelectorAll<HTMLInputElement>("input, textarea")) {
-        field.defaultValue = field.value;
-        field.defaultChecked = field.checked;
-      }
       source.textContent = globalThis.t.text(
         item.source === "provider_default"
           ? "workbench.settings-assistant.provider-default"
@@ -120,10 +147,7 @@ export function bindPreferences(root: HTMLElement) {
     };
     fields.set(key, render);
     const write = async (change: SettingLayerChange<T>) => {
-      if (!latest || latest.state !== "ok" || save.disabled) {
-        if (latest?.state === "ok") paint(latest.value as T);
-        return;
-      }
+      if (!latest || latest.state !== "ok" || save.disabled) return;
       const request = { key, layer: "personal", expected_revision: latest.revision, change };
       if (
         !pending ||
@@ -139,12 +163,15 @@ export function bindPreferences(root: HTMLElement) {
         pending = undefined;
         render(result.values[0]);
       } catch (failure) {
-        if (latest?.state === "ok") paint(latest.value as T);
-        molisWorkRequest.show(error, failure);
+        error.setAttribute("role", "alert");
+        molisWorkRequest.show(error, failure, undefined, {
+          retry_save: () => void write(change),
+          retry: () => void write(change),
+        });
         error.hidden = false;
         if ((failure as UiRequestFailure).code === "assistant.setting_conflict") {
           pending = undefined;
-          await loadPreferences();
+          await loadPreferences({ preserveDraft: true });
         }
       } finally {
         save.disabled = latest?.state !== "ok";
@@ -246,11 +273,12 @@ export function bindPreferences(root: HTMLElement) {
       reportFields();
     },
   );
-  async function loadPreferences() {
+  async function loadPreferences(options?: { preserveDraft?: boolean }) {
     try {
-      for (const item of (await preferences()).values) fields.get(item.key)?.(item);
+      for (const item of (await preferences()).values) fields.get(item.key)?.(item, options);
     } catch (failure) {
       for (const error of [rangeError, reportError, idleError, budgetError]) {
+        error.setAttribute("role", "alert");
         molisWorkRequest.show(error, failure);
         error.hidden = false;
       }

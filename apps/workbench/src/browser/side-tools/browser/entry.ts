@@ -16,7 +16,7 @@ function mountBrowser() {
   if (!root || !projectId) return;
   const readText = globalThis.t.text;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const { view, address, picker, cover, sheet, fileInput, tool, say, render, renderSheet, renderControl, markDownloadSeen } =
+  const { view, address, picker, cover, sheet, fileInput, tool, say, showError, render, renderSheet, renderControl, markDownloadSeen } =
     createBrowserView(root, projectId);
   const canvas = $<HTMLCanvasElement>("[data-browser-canvas]"),
     keys = $<HTMLTextAreaElement>("[data-browser-keys]");
@@ -26,6 +26,7 @@ function mountBrowser() {
     state: BrowserPageState | null = null;
   let shown = false,
     retry = 0,
+    reconnectPending = false,
     retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
     drawing = false;
@@ -103,7 +104,7 @@ function mountBrowser() {
       }
       if (message.type === "error") {
         invalidateCopy();
-        fail(message);
+        fail(new Error(message.message));
       }
     });
     socket.addEventListener("close", () => {
@@ -111,7 +112,12 @@ function mountBrowser() {
       socket = null;
       ready = false;
       attached = false;
-      retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
+      if (document.visibilityState === "visible") {
+        reconnectPending = false;
+        retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
+      } else {
+        reconnectPending = true;
+      }
     });
   };
   // Listening starts with the workbench; the browser itself starts only when the tab is first shown.
@@ -149,7 +155,7 @@ function mountBrowser() {
       body: body || {},
       fallback: globalThis.t.text("workbench.side-panel-browser.that-did-not-finish"),
     });
-  const fail = (error: unknown) => say(molisWorkRequest.text(error), true);
+  const fail = (error: unknown, fallback?: string) => showError(error, fallback);
   const current = () => state;
   const { follow, watchReview, decide } = bindBrowserReviews({ routePrefix, approval, tool, visible, current, say, fail });
   root.addEventListener("submit", (event) => {
@@ -310,7 +316,7 @@ function mountBrowser() {
       return;
     }
   });
-  const { renderSites, toggle } = bindSites(sitesBox, current, say);
+  const { renderSites, toggle } = bindSites(sitesBox, current, say, fail);
   fileInput.addEventListener("change", async () => {
     const files = [...(fileInput.files || [])],
       choice = fileChoice;
@@ -346,7 +352,7 @@ function mountBrowser() {
     current,
     connected: () => ready && socket?.readyState === 1,
     sendRaw,
-    say,
+    fail,
   });
   // Size and visibility follow the panel.
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -358,6 +364,14 @@ function mountBrowser() {
     }, 120);
   }).observe(view);
   const syncVisible = () => {
+    if (document.visibilityState === "visible" && reconnectPending && !socket) {
+      reconnectPending = false;
+      connect();
+    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      reconnectPending = true;
+    }
     sendRaw({ type: "visible", visible: visible() });
     watchReview();
   };

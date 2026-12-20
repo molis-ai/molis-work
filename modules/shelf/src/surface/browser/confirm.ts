@@ -73,14 +73,41 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
     };
     return;
   }
+  if (!seg.dataset.shelfSegKeys) {
+    seg.dataset.shelfSegKeys = "1";
+    page.lifetime.listen(seg, "keydown", (event) => {
+      const key = event as KeyboardEvent;
+      if (key.isComposing || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || !page.pending) return;
+      const radios = [...seg.querySelectorAll<HTMLButtonElement>('button[role="radio"][data-shelf-choice-id]')];
+      if (!radios.length) return;
+      const currentIdx = Math.max(0, radios.indexOf(key.target as HTMLButtonElement));
+      let nextIdx = -1;
+      if (key.key === "ArrowRight" || key.key === "ArrowDown") nextIdx = (currentIdx + 1) % radios.length;
+      else if (key.key === "ArrowLeft" || key.key === "ArrowUp") nextIdx = (currentIdx - 1 + radios.length) % radios.length;
+      else if (key.key === "Home") nextIdx = 0;
+      else if (key.key === "End") nextIdx = radios.length - 1;
+      if (nextIdx < 0) return;
+      key.preventDefault();
+      const target = radios[nextIdx]!;
+      const option = target.dataset.shelfChoiceId ?? null;
+      page.pending = { ...page.pending, option };
+      page.choices[page.pending.recipe] = option ?? "";
+      fillConfirm(page);
+      target.focus();
+    });
+  }
   const rebuild = seg.dataset.shelfRecipe !== recipe.recipe;
   if (rebuild) {
     seg.dataset.shelfRecipe = recipe.recipe;
     seg.innerHTML = '<span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span>' + list.map((choice) =>
-      '<span class="shelf-seg-item" role="radio" tabindex="0" data-shelf-choice-id="' + escapeAttr(choice.id) + '">' + escText(choice.title) + "</span>").join("");
+      '<button type="button" class="shelf-seg-item" role="radio" tabindex="-1" data-shelf-choice-id="' + escapeAttr(choice.id) + '">' + escText(choice.title) + "</button>").join("");
   }
-  seg.querySelectorAll<HTMLElement>("[data-shelf-choice-id]").forEach((item) => {
-    item.setAttribute("aria-checked", String(item.dataset.shelfChoiceId === current));
+  const items = [...seg.querySelectorAll<HTMLButtonElement>("[data-shelf-choice-id]")];
+  const hasChecked = items.some((item) => item.dataset.shelfChoiceId === current);
+  items.forEach((item, index) => {
+    const checked = item.dataset.shelfChoiceId === current;
+    item.setAttribute("aria-checked", String(checked));
+    item.tabIndex = checked || (!hasChecked && index === 0) ? 0 : -1;
   });
   movePlate(page, seg, rebuild);
 }

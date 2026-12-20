@@ -128,14 +128,13 @@ export function teamMemoryPanel(teamId: string, name: string, readOnly: boolean,
     publish.hidden = true;
     panel.append(draft, publish);
   }
-  let events: ReturnType<typeof subscribeShellEvents> | undefined, poll: number | undefined;
-  const stop = () => { events?.close(); events = undefined; window.clearInterval(poll); clear(); };
+  let events: ReturnType<typeof subscribeShellEvents> | undefined;
+  const stop = () => { events?.close(); events = undefined; clear(); };
   panel.addEventListener('toggle', () => {
     stop();
     if (!panel.open || signal.aborted) return;
     void refresh();
     events = subscribeShellEvents({frame(event) { if ((event.kind === 'platform' && event.topic === 'sync') || event.kind === 'reset') void refresh(); }});
-    poll = window.setInterval(() => void refresh(), 5000);
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); else void refresh(); }, {signal});
   window.addEventListener('offline', clear, {signal});

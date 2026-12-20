@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
+  actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMessage, installTextForTest, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -160,4 +160,48 @@ test("Assistant rule and repeat choices compile under strict validation and show
   assert.equal(actionFieldValue("repeat", "weekly", repeat), "Weekly");
   const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
   assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
+});
+
+test("P2-2d: actionFieldChoiceKey and actionFieldChoiceTextRef resolve allowlisted oneOf/anyOf/nullable i18n choices only", () => {
+  const oneOf = {
+    type: "string",
+    oneOf: [
+      { const: "weekly", title: "每周", $comment: "i18n:workbench.assistant-choice.weekly" },
+      { const: "daily", title: "每天", $comment: "i18n:workbench.assistant-choice.daily" },
+    ],
+  };
+  const anyOf = {
+    type: "string",
+    anyOf: [
+      { const: "quiet", title: "静音", $comment: "i18n:workbench.assistant-choice.quiet" },
+      { const: "pause", title: "暂停", $comment: "i18n:workbench.assistant-choice.pause" },
+    ],
+  };
+  const nullableNested = { anyOf: [oneOf, { type: "null" }] };
+  const nullableDirect = { anyOf: [{ const: "none", title: "一次", $comment: "i18n:workbench.assistant-choice.once" }, { type: "null" }] };
+  const nullableArray = { anyOf: [{ type: "array", items: { type: "string", oneOf: [{ const: "failed", title: "一轮失败", $comment: "i18n:workbench.assistant-choice.failed" }] } }, { type: "null" }] };
+
+  assert.equal(actionFieldChoiceKey("weekly", oneOf), "workbench.assistant-choice.weekly");
+  assert.deepEqual(actionFieldChoiceTextRef("weekly", oneOf), { owner: "workbench", key: "workbench.assistant-choice.weekly" });
+  assert.equal(actionFieldChoiceKey("pause", anyOf), "workbench.assistant-choice.pause");
+  assert.deepEqual(actionFieldChoiceTextRef("daily", nullableNested), { owner: "workbench", key: "workbench.assistant-choice.daily" });
+  assert.deepEqual(actionFieldChoiceTextRef("none", nullableDirect), { owner: "workbench", key: "workbench.assistant-choice.once" });
+  assert.equal(actionFieldChoiceKey("failed", actionFieldItemsSchema(nullableArray)), "workbench.assistant-choice.failed");
+  assert.equal(actionFieldValue("except", ["failed"], nullableArray, key => key === "workbench.assistant-choice.failed" ? "A turn failed" : undefined), "A turn failed");
+
+  // Unknown values, unannotated choices, plain enums, prototype names, and non-allowlisted $comment keys are refused.
+  assert.equal(actionFieldChoiceKey("monthly", oneOf), undefined);
+  assert.equal(actionFieldChoiceKey("__proto__", oneOf), undefined);
+  assert.equal(actionFieldChoiceKey("project", { oneOf: [{ const: "project", title: "当前项目" }] }), undefined);
+  assert.equal(actionFieldChoiceKey("weekly", { enum: ["weekly", "daily"] }), undefined);
+  const arbitrary = {
+    oneOf: [
+      { const: "bad", title: "Bad", $comment: "i18n:workbench.agent-review.unreadable" },
+      { const: "plugin", title: "Plugin", $comment: "i18n:todo.item.title" },
+      { const: "note", title: "Note", $comment: "implementation note" },
+    ],
+  };
+  assert.equal(actionFieldChoiceKey("bad", arbitrary), undefined);
+  assert.equal(actionFieldChoiceTextRef("plugin", arbitrary), undefined);
+  assert.equal(actionFieldChoiceKey("note", arbitrary), undefined);
 });

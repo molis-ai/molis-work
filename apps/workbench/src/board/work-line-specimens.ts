@@ -1,5 +1,4 @@
 import { catalogBoardSay } from "./board-text.js";
-import { renderComposerNotice } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderButton, renderComposer, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
 
@@ -78,22 +77,34 @@ function input(options: { readonly over?: string; readonly to?: string } = {}): 
     placeholder: uiText.text("workbench.assistant-island.say"), ...(options.to ? { receiver: { label: options.to, icon: "sparkles", open: true } } : {}) })}</div></div>`;
 }
 
-/** A page in front takes the words, and its one choice stands beside its name; while the next send changes nothing there is a lock on it. */
+/** Use the same first screen and mounted page composer as the workbench. Only the facts belong to the board. */
+function pageSample(way: ReturnType<typeof catalogBoardSay>) {
+  const mode = { kind: "select", id: "way", label: way("workbench.catalog-board.line.page-way"), value: "look", icon: "message", options: [
+    { value: "look", label: way("workbench.catalog-board.line.page-look") }, { value: "change", label: way("workbench.catalog-board.line.page-change") },
+  ] } as const;
+  return {
+    labels: assistantComposerLabels(uiText.text, true), mode, destination: OWNER.workshop.name,
+    placeholder: way("workbench.catalog-board.line.page-asks"), notice: way("workbench.catalog-board.line.page-holds"),
+    requirement: { text: way("workbench.catalog-board.line.page-model"), label: uiText.text("common.recovery.open-model-settings") },
+  };
+}
+export type PageSample = ReturnType<typeof pageSample>;
+
 function pageInput(way: ReturnType<typeof catalogBoardSay>): string {
-  return `<div class="bar-center mw-capsule" data-assistant-island data-receiver="page"><div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true),
-    placeholder: way("workbench.catalog-board.line.page-asks"), receiver: { label: OWNER.workshop.name, icon: "code", open: true },
-    controls: [{ kind: "select", id: "way", label: way("workbench.catalog-board.line.page-way"), value: "look", options: [
-      { value: "look", label: way("workbench.catalog-board.line.page-look") }, { value: "change", label: way("workbench.catalog-board.line.page-change") }] }] })}</div></div>`
-    .replace('<div class="mw-composer" ', '<div class="mw-composer" data-notice="readonly" ').replace('<div class="mw-composer__box"', `${renderComposerNotice("wl-page-notice", { tone: "readonly", text: way("workbench.catalog-board.line.page-holds") })}<div class="mw-composer__box"`)
-    .replace("<textarea ", '<textarea aria-describedby="wl-page-notice" ');
+  const sample = pageSample(way);
+  const first = renderComposer({ kind: "ai", labels: sample.labels, placeholder: sample.placeholder,
+    receiver: { label: sample.destination, icon: "code", open: true }, controls: [sample.mode], add: false });
+  return `<div class="bar-center mw-capsule" data-assistant-island data-receiver="page"><div class="assistant-composer" data-wl-page="${escapeHtml(JSON.stringify(sample))}">${first}</div></div>`;
 }
 
 const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant") });
 
 /** The input with the circle that says how things stand (decision 101), as a read leaves it; while something waits, with what the circle opens. */
-function line(kind: "ok" | "wait" | "empty"): string {
+function line(kind: "ok" | "wait" | "empty", page?: string): string {
   const e = events(), now = workState(kind === "wait" ? 3 : 0, kind === "empty" ? 0 : 2);
-  const foot = `<div class="workbench-bar" data-work-bar${kind === "wait" ? " data-open" : ""}>${renderWorkLine({ slot: input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
+  const pop = `wl-pop-${page ? "page" : kind}`;
+  const foot = `<div class="workbench-bar" data-work-bar${kind === "wait" ? " data-open" : ""}>${renderWorkLine({ slot: page ?? input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
+    .replace('id="work-pop"', `id="${pop}"`).replace('aria-controls="work-pop"', `aria-controls="${pop}"`)
     .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph))
     .replaceAll(`"${escapeHtml(workState(0, 0).label)}"`, `"${escapeHtml(now.label)}"`);
   if (kind !== "wait") return foot;
@@ -294,7 +305,7 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     `<div class="mw-wls__hand">${input({ over: handStrip(), to: assistant().name })}</div><button type="button" data-wl-restore hidden>${escapeHtml(text("workbench.catalog-board.line.restore"))}</button>`);
   const whole = specimen("wl-line", text("workbench.catalog-board.line.bar"), text("workbench.catalog-board.line.bar-note"), [
     [uiText.text("workbench.work-line-specimens.ok"), line("ok")], [text("workbench.catalog-board.line.inbox"), line("wait")], [text("workbench.catalog-board.line.quiet"), line("empty")],
-    [text("workbench.catalog-board.line.takes"), `<div class="workbench-bar">${pageInput(text)}</div>`],
+    [text("workbench.catalog-board.line.takes"), line("empty", pageInput(text))],
   ], 1);
   const dialogs = specimen("wl-dialog", uiText.text("workbench.work-line-specimens.dialog-composed"), uiText.text("workbench.work-line-specimens.dialog-composed-note"), [
     [uiText.text("workbench.work-line-specimens.conversation-new"), dialog("new", proposal)], [text("workbench.catalog-board.line.list"), dialog("list", proposal)], [text("workbench.catalog-board.line.event"), dialog("event", proposal)],

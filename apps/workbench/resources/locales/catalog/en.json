@@ -2742,6 +2742,7 @@
     "workbench.catalog-board.line.page-change": "Edit files",
     "workbench.catalog-board.line.page-holds": "This turn changes no files",
     "workbench.catalog-board.line.page-look": "Look",
+    "workbench.catalog-board.line.page-model": "Choose an available model first",
     "workbench.catalog-board.line.page-way": "Way of working",
     "workbench.catalog-board.line.offline": "Offline",
     "workbench.catalog-board.line.question": "Go with the first offer at 42,000 for delivery in two weeks?",

@@ -2718,6 +2718,7 @@
     "workbench.catalog-board.line.page-change": "改文件",
     "workbench.catalog-board.line.page-holds": "这一次不改文件",
     "workbench.catalog-board.line.page-look": "只看",
+    "workbench.catalog-board.line.page-model": "请先选择可用的模型",
     "workbench.catalog-board.line.page-way": "方式",
     "workbench.catalog-board.line.offline": "断开连接",
     "workbench.catalog-board.line.question": "选第一家，4.2 万，两周交付，可以吗？",

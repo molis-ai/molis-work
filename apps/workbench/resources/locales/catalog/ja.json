@@ -2688,6 +2688,7 @@
     "workbench.catalog-board.line.page-change": "ファイルを編集",
     "workbench.catalog-board.line.page-holds": "このターンではファイルを変更しません",
     "workbench.catalog-board.line.page-look": "閲覧",
+    "workbench.catalog-board.line.page-model": "利用可能なモデルを選択してください",
     "workbench.catalog-board.line.page-way": "進め方",
     "workbench.catalog-board.line.offline": "オフライン",
     "workbench.catalog-board.line.question": "1 社目の 4.2 万、2 週間での納品で進めますか？",

@@ -1,3 +1,35 @@
+import type { PageSample } from "../work-line-specimens.js";
+
+/** The board changes only this example. No drafts, attachments, model configuration or sends leave the frame. */
+function mountPageInput(board: HTMLElement, open: () => void) {
+  const root = board.querySelector<HTMLElement>("[data-wl-page]");
+  if (!root || !window.molisComposer) return;
+  const sample: PageSample = JSON.parse(root.dataset.wlPage!);
+  const field = root.querySelector("textarea")!;
+  let looking = true, needsModel = true;
+  const handle = window.molisComposer(root, {
+    kind: "ai", entry: "work-line-sample", labels: sample.labels, sources: false,
+    receiver: () => ({ label: sample.destination, icon: "code", open }),
+    get controls() {
+      return [{ ...sample.mode, value: looking ? "look" : "change", icon: looking ? "message" : "edit",
+        change(value: string) {
+          looking = value === "look";
+          field.placeholder = looking ? sample.placeholder : "";
+          handle.refresh();
+          handle.focus();
+        } }] as const;
+    },
+    notice: () => looking ? { tone: "readonly", text: sample.notice } : null,
+    required: () => needsModel ? { ...sample.requirement, run() {
+      needsModel = false;
+      handle.refresh("lines");
+      handle.focus();
+    } } : null,
+    submit: async () => ({ state: "sent" }),
+  });
+  window.addEventListener("pagehide", event => { if (!event.persisted) handle.destroy(); });
+}
+
 /** A choice changes only the current sample. The original controls remain available for undo. */
 function wireDecisions(board: HTMLElement): void {
   const template = (name: string) => board.querySelector<HTMLTemplateElement>(`template[data-wl-${name}]`)!.content;
@@ -124,6 +156,8 @@ export function installWorkLineGallery(board: HTMLElement): void {
     (board.hasAttribute("data-all") && example ? example : item).scrollIntoView({ block: "start" });
     return destination;
   };
+
+  mountPageInput(board, () => reveal("wl-dialog", 3, ".assistant-page-takes button"));
 
   board.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");

@@ -6,7 +6,7 @@ import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { studio } from "./board-skin.js";
 import { WORK_LINE_FRAME_STYLES } from "./work-line-gallery-styles.js";
 import { renderWorkLineSpecimens } from "./work-line-specimens.js";
-import { THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
+import { COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 
 /**
  * The page the component board's 事项线 section loads, in the board's language: a workbench page (`body.immersive-workbench` with the
@@ -29,7 +29,7 @@ export function renderMolisWorkLineSpecimen(htmlLang: string, appearance?: Workb
 <body class="immersive-workbench mw-wls-page" data-ui-skin="${studio.scope}">
   ${renderIconSprite()}
   <main class="mw-wls" data-wl-board>${renderWorkLineSpecimens(htmlLang)}</main>
-  <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${FRAME_SCRIPT}</script>
+  <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${FRAME_SCRIPT}</script>
 </body>
 </html>`;
 }

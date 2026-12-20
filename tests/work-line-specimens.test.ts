@@ -72,20 +72,24 @@ test("POLISH-43 (the parts): the card stack's card answers one question in place
 test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the work state opens an overview; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N", () => {
   const html = main(frame("zh"));
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
-  assert.equal(lines.length, 3);
-  // A page in front takes the words: its one choice stands beside its name and wears the lock of a send that changes nothing.
-  assert.match(part(html, "wl-line"), /data-receiver="page"[^]*data-notice="readonly"[^]*data-composer-control="way"/u);
+  assert.equal(lines.length, 4);
+  // The page specimen gets the same history/expand keys. Its mounted state is exercised in the gallery browser test.
+  assert.match(lines[3]!, /data-receiver="page"[^]*data-composer-control="way"/u);
+  const popovers = new Set<string>();
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);
     const state = tags(line, /<button[^>]*data-work-state[^>]*>/gu);
     assert.equal(state.length, 1);
     assert.ok(attr(state[0]!, "aria-label"), "the work state has an accessible name");
     assert.equal(attr(state[0]!, "aria-expanded"), "false");
-    assert.ok(line.includes(`id="${attr(state[0]!, "aria-controls")}"`));
+    const target = attr(state[0]!, "aria-controls");
+    assert.ok(target && line.includes(`id="${target}"`));
+    assert.ok(!popovers.has(target), "each example's history button identifies its own panel");
+    popovers.add(target);
     assert.doesNotMatch(line, /class="work-lists"|data-work-lists\b/u, "POLISH-69: the foot holds no list of its own; the lists are the information column's");
   }
   // POLISH-20 / 第九节: the expand key shows one dot for a reply that came while closed; a conversation that waits on you is on the line, so no words stay above the input.
-  assert.deepEqual(lines.map(line => /data-work-expand-dot hidden/u.test(line)), [true, true, true]);
+  assert.deepEqual(lines.map(line => /data-work-expand-dot hidden/u.test(line)), [true, true, true, true]);
   for (const line of lines) assert.doesNotMatch(line, /work-reply-mini|work-reply-peek|data-task-mark/u);
   // The disconnected conversation shows 在办 with a source that cannot be read.
   const offline = part(html, "wl-dialog").split('<section class="assistant-panel"').at(-1)!;

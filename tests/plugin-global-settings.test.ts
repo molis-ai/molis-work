@@ -1236,6 +1236,8 @@ test("RB-P1-06 a plugin settings write keeps the projects store's own refusal", 
   const req = new IncomingMessage(new Socket());
   req.method = "POST";
   req.url = "/api/settings/plugin-entries/write";
+  // No HTTP parser drives this fixture. End-of-body on an incomplete IncomingMessage signals an aborted request.
+  req.complete = true;
   req.headers = { host: "127.0.0.1", "content-type": "application/json" };
   req.push(JSON.stringify({ plugin_id: "5e08d574-ba8b-4fc7-9650-27eda74735c5", scope: "home", key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }));
   req.push(null);

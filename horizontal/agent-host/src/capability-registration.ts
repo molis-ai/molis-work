@@ -11,6 +11,7 @@ import { registerRunActions } from "./run-actions.js";
 import { registerSessionActions } from "./session-actions.js";
 import { registerWriteCheckerActions } from "./write-checker-actions.js";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentHostCapabilities, isTerminalAgentPhase, type AgentMcpLibrary, type AgentSessionRef, type AgentSessionView, type AgentRunRef, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 
@@ -57,7 +58,7 @@ export interface AgentCapabilityPorts<Context> {
    */
   mcpChanged?(context: Context, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check: () => void): void | Promise<void>;
   /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
-  answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<string>;
+  answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
   /** The project's workspaces as the catalog reads them now, and where the runtime keeps their after-write checkers. */
   writeCheckers?(context: Context): Promise<{ workspaces: readonly ProjectWorkspaceRef[]; store: AgentWriteCheckerStore }>;
 }

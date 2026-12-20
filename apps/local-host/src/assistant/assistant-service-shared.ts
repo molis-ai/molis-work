@@ -37,9 +37,9 @@ export const RUNTIME = "prologue";
 
 /** A hold stops automatic continuation immediately. It does not settle the active round (PWA-134). */
 export function pendingAssistantControl(work: StoredWork, state: AssistantWorkState): AssistantWork["pending_control"] {
-  if (work.executor.kind !== "assistant") return;
-  if (work.continuation_hold === "stopped" && assistantRoundOpen(state)) return "stopping";
-  if (work.continuation_hold === "paused" && state === "running") return "pausing";
+  if (work.executor.kind !== "assistant" || !assistantRoundOpen(state)) return;
+  if (work.continuation_hold === "stopped") return "stopping";
+  if (work.continuation_hold === "paused" && state !== "paused") return "pausing";
 }
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {

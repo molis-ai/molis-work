@@ -110,7 +110,8 @@ export class AssistantContinuations {
     }
     // The hold blocks a stale continuation, but a failed first start has no turn to pause (ASC-34).
     if (hold === "input" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
-    if (hold) return hold === "input" ? "paused" : hold;
+    if (hold === "input") return "paused";
+    if (hold === "stopped") return "stopped";
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";
     if (!["completed", "idle"].includes(fallback)) return fallback;
@@ -119,8 +120,9 @@ export class AssistantContinuations {
       let state: AssistantWorkState = fallback;
       if (next?.state === "blocked" || next?.state === "needs-reconciliation") state = "needs-check";
       else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
-        state = "waiting-input";
-        if (view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
+        // A final answer can beat Pause. Only a real continuation is then left to resume.
+        state = hold === "paused" ? "paused" : "waiting-input";
+        if (state !== "paused" && view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
           // The parent wakes on a result or a question. Only the current board knows which child needs a person.
           const board = await (await this.ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
           if (!board) return "unreadable";

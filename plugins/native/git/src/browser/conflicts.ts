@@ -5,7 +5,6 @@ import { conflictBlocks } from "../conflict-blocks.js";
 import { begin, fit, inFolder, noteFailure, request } from "./page.js";
 import type { GitPage } from "./page.js";
 import { drawPath } from "./diff.js";
-import { markOpenRow } from "./list.js";
 import { prepare } from "./source.js";
 import type { ConflictAnswer } from "./types.js";
 
@@ -134,7 +133,6 @@ export async function openConflict(page: GitPage, path: string, options: ShowOpt
   const current = () => currentResult(page, selection);
   states.set(page, fresh());
   drawPath(page, path);
-  markOpenRow(page);
   conflictText.value = "";
   conflictText.hidden = true;
   q("[data-git-conflict-places]").replaceChildren();

@@ -59,7 +59,7 @@ iframe{position:absolute;inset:52px 10px 88px;width:calc(100% - 20px);height:cal
 .phone .sheet{mask-image:linear-gradient(#000 calc(100% - 148px),transparent calc(100% - 116px))}
 .mid .tools i:nth-child(n+3):not(:last-child){display:none}
 .was{position:absolute;inset:0;z-index:9;width:100%;height:100%;object-fit:contain;object-position:top;background:var(--page)}
-.dir a,.dir h3,.dir h4{margin-left:-12px!important;padding-left:12px!important}.dir a{position:relative}
+.dir a.top,.dir h3{display:flex;align-items:center;gap:7px}.dir a.top svg{flex:none;width:14px;height:14px}.dir h4{margin-left:21px!important}.dir a:not(.top){margin-left:21px;padding-left:12px!important}
 </style></head>
 <body>
 <!--sprite-->
@@ -92,7 +92,7 @@ function show(scene){if(scene)cur=scene;const s=all.find(x=>x[0]===cur);$("#scen
 document.querySelectorAll("[data-was]").forEach(b=>b.setAttribute("aria-pressed",String((b.dataset.was==="1")===was)));document.querySelectorAll(".seg [data-w]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.w===st.w)));document.querySelectorAll("[data-th]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.th===st.th)));document.querySelectorAll("[data-lg]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.lg===st.lg)));
 $(".desk").dataset.w=st.w;$("#app").classList.toggle("open",st.dr==="1");document.querySelectorAll("[data-dr]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.dr===st.dr)));drawDir();document.documentElement.dataset.resolvedTheme=st.th;size();if(scene)send({theme:st.th,lang:st.lg,scene});else send({theme:st.th,lang:st.lg});}
 const esc=t=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function drawDir(){const z=st.lg==="zh";$("#dir").innerHTML=`<a>${z?"项目主页":"Project home"}</a><a>${z?"灵光":"Sparks"}</a><a>${z?"待办":"To-dos"}</a><h3 data-go="home"><svg><use href="#icon-git-branch"></use></svg>Git</h3>`+dir.map(([t,rows])=>`<h4>${t}</h4>`+rows.map(r=>`<a data-go="${r.id}" title="${esc(r.name)}"${r.cur?' aria-current="true"':""}>${esc(r.name)}</a>`).join("")).join("");}
+function drawDir(){const z=st.lg==="zh";$("#dir").innerHTML=`${[["home",z?"项目主页":"Project home"],["idea",z?"灵光":"Sparks"],["list",z?"待办":"To-dos"]].map(([i,n])=>`<a class="top"><svg><use href="#icon-${i}"></use></svg>${n}</a>`).join("")}<h3 data-go="home"><svg><use href="#icon-git-branch"></use></svg>Git</h3>`+dir.map(([t,rows])=>`<h4>${t}</h4>`+rows.map(r=>`<a data-go="${r.id}" title="${esc(r.name)}"${r.cur?' aria-current="true"':""}>${esc(r.name.split("/").at(-1))}${r.name.includes("/")?" · "+esc(r.name.slice(0,r.name.lastIndexOf("/"))):""}</a>`).join("")).join("");}
 $("#dir").addEventListener("click",e=>{const a=e.target.closest("[data-go]");if(!a)return;send({open:a.dataset.go});if($("#app").classList.contains("phone")){st.dr="0";show();}});
 $("#strip").addEventListener("click",e=>{if(e.target.closest("i")===$("#strip").firstElementChild){st.dr=st.dr==="1"?"0":"1";show();}});
 addEventListener("message",e=>{if(e.data?.dir){dir=e.data.dir;drawDir();}if(e.data?.ready){show(location.hash.slice(1).split("&")[0]||cur);}if("dim" in (e.data??{}))$("#app").classList.toggle("dim",e.data.dim);});

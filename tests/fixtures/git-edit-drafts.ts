@@ -37,17 +37,22 @@ export async function gitEditor(t: TestContext, conflicts = false, chrome?: Shar
   const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, root);
   const frame = await pluginFrameBrowser(t, browser, builtinPluginUuid("git"));
   const show = async () => {
-    await frame.waitFor("document.querySelector('[data-git-browser]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
+    // The list, or the file that was open in its place.
+    await frame.waitFor("['browser', 'results'].some(part => document.querySelector('[data-git-' + part + ']')?.checkVisibility()) && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   };
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
   await show();
   return { browser, frame, root, show, git, workspace };
 }
 
-/** Use the visible Back control when the compact result covers the directory. */
+/** The list, from wherever the page is. */
+export async function toList(frame: NonNullable<Awaited<ReturnType<typeof gitEditor>>>["frame"]) {
+  if (!await frame.evaluate("document.querySelector('[data-git-browser]').checkVisibility()")) await frame.click("[data-git-close]");
+  await frame.waitFor("document.querySelector('[data-git-browser]').checkVisibility()");
+}
 export async function chooseConflict(frame: NonNullable<Awaited<ReturnType<typeof gitEditor>>>["frame"], position: number) {
   const selector = `[data-git-group=conflicts] [data-git-path]:nth-child(${position})`;
-  if (!await frame.evaluate(`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`)) await frame.click("[data-git-close]");
+  await toList(frame);
   await frame.click(selector);
 }
 

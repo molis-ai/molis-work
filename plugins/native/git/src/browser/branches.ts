@@ -1,5 +1,6 @@
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GitPage } from "./page.js";
+import { bindPopover } from "./popover.js";
 import { prepare } from "./source.js";
 
 const uiText = globalThis.t;
@@ -26,44 +27,17 @@ export function paintBranches(page: GitPage): void {
   page.q("[data-git-branch-list]").innerHTML = rows.join("");
 }
 
-function toggle(page: GitPage, open: boolean, focus = true): void {
-  const box = page.q("[data-git-branches]"), button = page.q("[data-git-branch-toggle]"), field = page.q<HTMLInputElement>("[data-git-branch-name]");
-  if (box.hidden === !open) return;
-  box.hidden = !open;
-  button.setAttribute("aria-expanded", String(open));
-  field.value = "";
-  if (open) {
-    // Under the branch it is about, wherever the list stands.
-    const frame = page.host.root.getBoundingClientRect(), at = button.getBoundingClientRect();
-    box.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - 368)) + "px";
-    box.style.top = at.bottom - frame.top + 4 + "px";
-    paintBranches(page); field.focus({ preventScroll: true });
-  } else if (focus) button.focus({ preventScroll: true });
-}
-
 export function installBranches(page: GitPage): void {
   const { lifetime } = page, box = page.q("[data-git-branches]"), button = page.q("[data-git-branch-toggle]"), field = page.q<HTMLInputElement>("[data-git-branch-name]");
-  lifetime.listen(button, "click", () => toggle(page, box.hidden));
+  const popover = bindPopover(page, box, button, ".git-b > button:first-child:not(:disabled)", () => { field.value = ""; paintBranches(page); field.focus({ preventScroll: true }); });
   lifetime.listen(field, "input", () => paintBranches(page));
   lifetime.listen(box, "click", event => {
     const at = (selector: string) => (event.target as Element).closest<HTMLButtonElement>(selector), name = field.value.trim();
     const go = at("[data-git-branch-switch]"), merge = at("[data-git-merge]"), make = at("[data-git-branch-create]"), only = at("[data-git-branch-only]");
     if (!go && !merge && !make && !only) return;
-    toggle(page, false, false);
+    popover.toggle(false, false);
     if (go) { const to = go.dataset.gitBranchSwitch!; void prepare(page, { action: "branch-switch", name: to }, uiText.text("git.op.switch-to", { name: to }), button); }
     else if (merge) { const branch = merge.dataset.gitMerge!; void prepare(page, { action: "merge", branch }, uiText.text("git.op.merge-branch", { branch }), button); }
     else void prepare(page, { action: "branch-create", name, checkout: !only }, uiText.text("git.op.create-branch", { name }), button);
   });
-  lifetime.listen(box, "keydown", event => {
-    const key = event as KeyboardEvent, choices = [...box.querySelectorAll<HTMLButtonElement>(".git-b > button:first-child:not(:disabled)")];
-    if (key.isComposing) return;
-    if (key.key === "Escape") { key.preventDefault(); key.stopPropagation(); toggle(page, false); }
-    else if (key.key === "Enter" && key.target === field) { key.preventDefault(); choices[0]?.click(); }
-    else if (key.key === "ArrowDown" || key.key === "ArrowUp") {
-      key.preventDefault();
-      const at = choices.indexOf(document.activeElement as HTMLButtonElement), to = at + (key.key === "ArrowDown" ? 1 : -1);
-      (to < 0 ? field : choices[Math.min(to, choices.length - 1)])?.focus();
-    }
-  });
-  lifetime.listen(page.host.root, "pointerdown", event => { const target = event.target as Element; if (!box.hidden && !box.contains(target) && !button.contains(target)) toggle(page, false, false); });
 }

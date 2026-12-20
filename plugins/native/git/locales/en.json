@@ -69,7 +69,6 @@
     "git.draft.failed": "Couldn’t save your edits. Keep this page open and try again.",
     "git.draft.not-ready": "Wait for the saved edits to finish loading.",
     "git.error.workspace-unreadable": "Couldn’t read the project folder",
-    "git.group.changes": "Changes",
     "git.group.conflicts": "Conflicts",
     "git.group.staged": "Staged",
     "git.group.unstaged": "Not staged",
@@ -138,6 +137,17 @@
     "git.op.pr-create": "Open a PR",
     "git.op.pull": "Pull",
     "git.op.push": "Push",
+    "git.op.push-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Push {count} commit",
+        "other": "Push {count} commits"
+      }
+    },
+    "git.pager.label": "Move between changed files",
+    "git.pager.previous": "Previous file",
+    "git.pager.next": "Next file",
+    "git.pager.files": "All changed files",
     "git.op.rejected": "“{op}” was rejected. The repository is unchanged.",
     "git.op.resolve-file": "Resolve the conflict: {path}",
     "git.op.review": "“{op}” is waiting for your approval.",
@@ -572,8 +582,6 @@
     "git.done.commit": "Committed",
     "git.done.push": "Pushed",
     "git.done.pr": "PR created",
-    "git.done.rest": "See the remaining changes",
-    "git.done.list": "Back to the list",
     "git.history.keep": "Keep a copy",
     "git.history.kept": "Kept as v{version}",
     "git.history.open": "Open",
@@ -602,7 +610,6 @@
     "git.pr.body-hint": "What changed and how to try it",
     "git.pr.check": "Check again",
     "git.stage.clean-body": "Files you change show up here.",
-    "git.stage.files": "Changed files",
     "git.stage.not-repository": "{name} is not a Git repository",
     "git.sync.merging": "Merging {branch}",
     "git.sync.merging-any": "Merging",

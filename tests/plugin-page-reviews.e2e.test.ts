@@ -85,8 +85,9 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.click("[data-directories-list] [data-directory-row]:has([title$='/review-repo']) [data-act=set-default]");
   await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/review-repo')");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
-  // Wide enough, the page opens the one change by itself.
-  await browser.surfaceReady(builtinPluginUuid("git")); await child.waitFor("!document.querySelector('[data-git-index-action]').hidden"); await child.click("[data-git-index-action]");
+  // The page starts at its list of changes; the one file is opened from it.
+  await browser.surfaceReady(builtinPluginUuid("git")); await child.waitFor("document.querySelector('[data-git-path]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled"); await child.click("[data-git-path]");
+  await child.waitFor("!document.querySelector('[data-git-index-action]').hidden"); await child.click("[data-git-index-action]");
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.getClientRects().length");
   assert.equal(await child.evaluate("document.querySelector('[data-agent-review-approve]')"), null, "the review DOM never enters the child");
   const reviewId = await browser.evaluate<string>("document.querySelector('[data-agent-review-approve]').dataset.agentReviewApprove");
@@ -117,7 +118,8 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && [...document.querySelectorAll('[data-git-path]')].some(node=>JSON.parse(node.dataset.gitPath)[1]==='index')");
   assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "real confirmation stages the exact requested file");
   await stagedRead.promise;
-  // With nothing left to stage, the page goes on to the staged file itself.
+  // With nothing left to stage, the page is back at its list, where the staged file stands in its new group.
+  await child.waitFor("document.querySelector('[data-git-group=staged] [data-git-path]')?.checkVisibility()"); await child.click("[data-git-group=staged] [data-git-path]");
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && document.querySelector('[data-git-index-action]').textContent==='取消暂存' && !document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled");
   try { await child.click("[data-git-index-action]"); } catch(error){t.diagnostic(await child.evaluate("document.querySelector('[data-git-notice]').textContent"));throw error;}
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-reject]')?.getClientRects().length");
@@ -134,7 +136,8 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     browser.server.on("request", request => { if (request.method === "GET" && request.url?.includes("/api/agent/reviews")) reviewReads++; });
     await child.evaluate(`window.__reviewGate.held.length = 0; window.__reviewGate.mode = "hold-layout";`);
   }
-  await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && !document.querySelector('[data-git-commit]').disabled");
+  await child.click("[data-git-close]");
+  await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && !document.querySelector('[data-git-commit]').disabled && document.querySelector('[data-git-commit]').checkVisibility()");
   await child.evaluate("const field=document.querySelector('[data-git-commit-message]');field.value='reviewed commit';field.dispatchEvent(new Event('input',{bubbles:true}))");
   const visibleApprove = "[...document.querySelectorAll('[data-host-review-slot]')].some(s => !s.hidden && getComputedStyle(s).visibility !== 'hidden' && s.getBoundingClientRect().height > 0 && s.querySelector('[data-agent-review-approve]'))";
   if (!holdLayout) {

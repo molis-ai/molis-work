@@ -49,6 +49,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
       front = host.front();
     const top: TextDirectoryRow[] = [home, ...personal].map((place) => ({
       label: place.name,
+      icon: (place.icon ?? "package") as PluginIconName,
       current: front.plugin === place.surface && !front.item,
       attrs: { "data-directory-place": place.surface },
     }));
@@ -62,7 +63,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
           if (section.title && section.rows.length) rows.push({ label: section.title, as: "heading" });
           rows.push(...section.rows.map((row) => rowOf(place.surface, row, front.plugin === place.surface && front.item === row.id)));
         }
-        if (answer.more) rows.push({ label: t.text("workbench.directory.more-n", { n: answer.more }), attrs: { "data-directory-place": place.surface } });
+        if (answer.more) rows.push({ label: t.text("workbench.directory.more-n", { n: answer.more }), whole: true, attrs: { "data-directory-place": place.surface } });
         if (!rows.length) rows.push({ label: t.text("workbench.directory.empty"), as: "note" });
       }
       return { label: place.name, icon: place.icon as PluginIconName, attrs: { "data-directory-place": place.surface }, rows };

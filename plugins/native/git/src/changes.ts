@@ -4,7 +4,7 @@ import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-
 export const changeGroups = [
   { kind: "conflicts", title_text: { key: "git.group.conflicts" }, state: "conflict" },
   { kind: "staged", title_text: { key: "git.group.staged" }, state: "staged" },
-  { kind: "changes", title_text: { key: "git.group.changes" }, state: "unstaged" },
+  { kind: "changes", title_text: { key: "git.group.unstaged" }, state: "unstaged" },
 ] as const;
 
 export type GitListKind = typeof changeGroups[number]["kind"];

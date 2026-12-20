@@ -75,6 +75,9 @@ export function pageGitChanges(projection: GitView, request: PageRequest): Page<
   return { ...page, view: { ...view, counts: { conflicts: conflicts.length, staged: staged.length, changes: changes.length } } };
 }
 
+/** The file's own name first: the directory is narrow, and a cut-off path loses the part that tells two files apart. */
+const rowTitle = (path: readonly string[]) => [path.at(-1), path.slice(0, -1).join("/")].filter(Boolean).join(" · ");
+
 /** Give the SDK the full page order, including untracked paths among the other working-tree changes. */
 export function gitDirectorySections(view: GitView) {
   const size = view.conflicts.length + view.staged.length + view.changes.length;
@@ -82,7 +85,7 @@ export function gitDirectorySections(view: GitView) {
   const { items } = pageGitChanges(view, { page_size: size });
   return changeGroups.map(({ kind, title_text }) => ({
     title_text,
-    rows: items.filter(item => item.kind === kind).map(({ path }) => ({ id: changeId(path, sideOf(kind)), title: pathLabel(path) })),
+    rows: items.filter(item => item.kind === kind).map(({ path }) => ({ id: changeId(path, sideOf(kind)), title: rowTitle(path) })),
   }));
 }
 

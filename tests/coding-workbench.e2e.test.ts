@@ -231,13 +231,12 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
   const staged = await evaluate<string>(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`);
   assert.match(staged, /first/); assert.match(staged, /staged/, "Git reads the actual HEAD→index change");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-list] .is-open').length`), 1);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-close]`);
   await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=changes] [data-git-path]`);
-  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=changes] .is-open')`);
   await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent.includes('second')`);
   assert.match(await evaluate<string>(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`), /staged/,
     "the worktree comparison reads the actual index→worktree change");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-list] .is-open').length`), 1, "same path on two Git sides has only one selected row");
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-position]').textContent`), "2 / 2", "the same path on two Git sides is two files to read");
   await capture("git-desktop");
 
   await showCodingFiles();

@@ -20,7 +20,7 @@ export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspa
     route: page.route,
     open: () => page.workspace.dataset.directory !== "closed" && page.treePane.dataset.desktopDirectory === "root",
     places: () => ({
-      home: { surface: "home", name: page.tabWorkspace?.homeName() ?? "" },
+      home: { surface: "home", name: page.tabWorkspace?.homeName() ?? "", icon: "home" },
       personal: personal(),
       groups: (page.tabWorkspace?.shownPlugins() ?? []).filter((surface) => surface !== "home").map(place),
     }),

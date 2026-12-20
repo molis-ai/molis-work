@@ -2,7 +2,6 @@ import { selectResult, currentResult, fitAll } from "./result-selection.js";
 import { branchesOf } from "./branches.js";
 import { setOptions } from "./dom.js";
 import { rememberForm } from "./form-drafts.js";
-import { markOpenRow } from "./list.js";
 import { fit, inFolder, request } from "./page.js";
 import type { GitPage } from "./page.js";
 import { paintSource, prepare } from "./source.js";
@@ -59,7 +58,6 @@ export async function openPullRequest(page: GitPage, source?: HTMLElement | null
   q("[data-git-title]").textContent = uiText.text("git.op.pr-create");
   if (!title.value) { title.value = page.summary?.branch ?? ""; rememberForm(page); }
   fitAll(page, ["[data-git-pr-title]", "[data-git-pr-body]"]);
-  markOpenRow(page);
   paintSource(page);
   await check(page);
 }

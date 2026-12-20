@@ -142,6 +142,7 @@ ${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6p
 ${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
 ${PAGE} .settings-directory .settings-directory-group{margin:0;padding:14px 0 0;color:var(--ink);font-size:13px;font-weight:var(--weight-title,600);line-height:28px;letter-spacing:0;text-transform:none}
 ${PAGE} .settings-directory .mw-dir-row{position:relative;overflow:visible;display:inline-flex;align-items:center;width:auto;max-width:100%;height:auto;min-height:26px;margin:0;padding:0;border:0;border-radius:5px;background:none;box-shadow:none;color:var(--muted);transition:color ${HOVER}}
+${PAGE} .settings-directory .settings-directory-group~.mw-dir-row{margin-inline-start:12px;max-width:calc(100% - 12px)}
 ${PAGE} .settings-directory .mw-dir-row[hidden]{display:none}
 ${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
 ${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}

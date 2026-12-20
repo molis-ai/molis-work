@@ -1,5 +1,7 @@
-import { fit, note, wide, type GitPage } from "./page.js";
+import { fit, note, showPage, type GitPage } from "./page.js";
+import { paintPager } from "./pager.js";
 import { paintFoot } from "./source.js";
+import { changeId } from "../changes.js";
 import type { Selected } from "./types.js";
 
 /** What can be open, by name: enough to open it again after a decision or a visit elsewhere. */
@@ -9,15 +11,20 @@ export type Place = { readonly kind: "list" } | { readonly kind: "history" } | {
 
 export interface DiffResult { readonly kind: "diff"; readonly path: readonly string[]; readonly side: Selected["side"]; item: Selected | null }
 export type ResultContent = DiffResult | { readonly kind: "conflict"; readonly path: string }
-  | { readonly kind: "history" } | { readonly kind: "pr" } | { readonly kind: "done" } | { readonly kind: "review"; readonly back: Place };
+  | { readonly kind: "history" } | { readonly kind: "pr" } | { readonly kind: "review"; readonly back: Place };
 /** `opened` names one opening: a page hidden and shown again keeps it, opening anything else does not. */
 type ResultContext = { readonly workspace: string; readonly signal: AbortSignal | undefined; readonly opened: object };
 export type ResultSelection = (ResultContent & ResultContext) | { readonly kind: "list" };
 
+/** The list's name for the file that is open. */
+export function openKey(page: GitPage): string | null {
+  const selection = page.resultSelection;
+  return selection.kind === "diff" ? changeId(selection.path, selection.side) : selection.kind === "conflict" ? changeId(selection.path.split("/"), "worktree") : null;
+}
+
 /** Where the person is: what to come back to when they leave it for an answer. */
 export function placeOf(page: GitPage): Place {
   const selection = page.resultSelection;
-  if (page.stage.dataset.stageView === "list") return { kind: "list" };
   switch (selection.kind) {
     case "diff": return { kind: "diff", path: selection.path, side: selection.side };
     case "conflict": return { kind: "conflict", path: selection.path };
@@ -30,21 +37,27 @@ export function placeOf(page: GitPage): Place {
 export interface ShowOptions {
   /** The control to give focus back to. */
   readonly source?: HTMLElement | null;
-  /** Opened on the person's behalf: a narrow stage stays on its list, and focus stays where it is. */
+  /** Opened on the person's behalf, or from inside the open item: focus stays where it is while that is still on the page. */
   readonly quiet?: boolean;
+  /** Nobody chose this file, it was the next one: if there is nothing in it to compare, go on to one of these. */
+  readonly following?: readonly string[];
 }
 
 /** One selection owns the open item. Refreshing the list does not change it. */
 export function selectResult<T extends ResultContent>(page: GitPage, content: T, options: ShowOptions = {}): T & ResultContext {
   page.directoryItem = undefined;
   page.host.root.removeAttribute("data-assistant-context");
-  const selected = { ...content, workspace: page.workspace, signal: page.viewSignal, opened: {} };
+  const held = document.activeElement, selected = { ...content, workspace: page.workspace, signal: page.viewSignal, opened: {} };
   page.resultSelection = selected;
   page.conflictDraft = null;
   page.conflictText.disabled = true;
   page.comparison = null;
   page.action.hidden = true;
-  page.host.root.querySelectorAll<HTMLElement>("[data-git-for]").forEach(part => { part.hidden = part.dataset.gitFor !== selected.kind; });
+  page.host.root.querySelectorAll<HTMLElement>("[data-git-for]").forEach(part => { part.hidden = !part.dataset.gitFor!.split(" ").includes(selected.kind); });
+  const key = openKey(page);
+  // The open file is named to the platform: the directory marks it, and an assistant knows what is being read.
+  if (key) page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git",
+    object: { kind: "git", id: key, title: selected.kind === "diff" ? selected.path.join("/") : (selected as { path: string }).path } }));
   page.q("[data-git-title]").textContent = "";
   page.q("[data-git-counts]").replaceChildren();
   page.q("[data-git-diff]").replaceChildren();
@@ -55,11 +68,11 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
   note(page, "");
   page.body.scrollTop = 0;
   if (options.source !== undefined) page.opener = options.source;
-  page.stage.toggleAttribute("data-empty", false);
-  if (!options.quiet || wide(page)) page.stage.dataset.stageView = "detail";
+  showPage(page, "item");
+  paintPager(page);
   paintFoot(page);
   // A selection from the workbench directory leaves focus with its controls.
-  if (!options.quiet && !wide(page) && document.hasFocus()) page.q("[data-git-close]").focus({ preventScroll: true });
+  if (document.hasFocus() && !(options.quiet && held && page.detail.contains(held) && held.checkVisibility())) page.q("[data-git-close]").focus({ preventScroll: true });
   return selected;
 }
 
@@ -82,7 +95,7 @@ export function clearResultSelection(page: GitPage): void {
   page.comparison = null;
   page.action.hidden = true;
   page.detail.setAttribute("aria-busy", "false");
-  page.stage.dataset.stageView = "list";
+  showPage(page, "list");
   paintFoot(page);
 }
 

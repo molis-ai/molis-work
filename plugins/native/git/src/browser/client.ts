@@ -7,6 +7,7 @@ import { installDiff } from "./diff.js";
 import { installHistory } from "./history.js";
 import { installList, openDirectoryItem, refresh } from "./list.js";
 import { type GitPage, reading } from "./page.js";
+import { installPager } from "./pager.js";
 import { installPullRequest } from "./pull-request.js";
 import { installSource, refreshPrepared } from "./source.js";
 
@@ -20,6 +21,7 @@ export function gitClient(page: GitPage): void {
   installSource(page);
   installBranches(page);
   installPullRequest(page);
+  installPager(page);
   installList(page);
   lifetime.listen(host.root, "molis-work:select-item", event => {
     const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;

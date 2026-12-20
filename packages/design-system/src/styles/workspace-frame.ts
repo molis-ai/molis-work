@@ -21,6 +21,10 @@ export const WORKSPACE_FRAME_STYLES = `
     [aria-current] { font-weight: var(--weight-control, 500); }
     [aria-current]::before { content: ""; position: absolute; inset-inline-start: -12px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); }
   }
+  /* A group's items stand in under its name, past the glyph (14 + 7); those under a heading one step further. The dot of the current one keeps to its own row. */
+  .mw-text-dir section > .mw-text-dir__group ~ * { --in: 21px; margin-inline-start: var(--in); max-width: calc(100% - var(--in)); }
+  .mw-text-dir section > .mw-text-dir__heading ~ :is(.mw-text-dir__row, .mw-text-dir__line):not([data-whole]) { --in: 33px; }
+  .mw-text-dir .mw-text-dir__row > svg { flex: none; width: 14px; height: 14px; margin-inline-end: 1px; color: var(--hue-gray); }
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }
   .mw-text-dir .mw-text-dir__group { gap: 7px; min-height: 28px; font-weight: var(--weight-title, 600); svg { flex: none; width: 14px; height: 14px; color: var(--group); } }
   .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 12px; font-weight: 400; &[data-news] { color: var(--accent); } }

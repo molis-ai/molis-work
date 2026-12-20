@@ -1,12 +1,12 @@
-import { clearResultSelection, currentResult, placeOf, selectResult, stillOpen, type DiffResult, type ShowOptions } from "./result-selection.js";
+import { clearResultSelection, currentResult, openKey, placeOf, selectResult, stillOpen, type DiffResult, type ShowOptions } from "./result-selection.js";
 import { drawComparison, patchOf } from "./comparison.js";
 import { bindDiffFolds, codeOf, isAbort, revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { changeId, sideOf } from "../changes.js";
-import { begin, diffState, note, noteFailure, request, reviewAsked, sayRefusal, wasRefused, wide } from "./page.js";
+import { changeId } from "../changes.js";
+import { begin, diffState, note, noteFailure, request, reviewAsked, sayRefusal, wasRefused } from "./page.js";
 import type { GitPage } from "./page.js";
-import { home, markOpenRow, nextItem, rowElement } from "./list.js";
+import { followingOf, home, openNext, openPlace, rowElement } from "./list.js";
 import { indexTitle } from "./history.js";
-import { openReview, paintSource, remember, sayAtFoot } from "./source.js";
+import { clearOutcome, openReview, paintSource, refusedElsewhere, remember, tell } from "./source.js";
 import type { DiffAnswer, Selected } from "./types.js";
 import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 
@@ -62,18 +62,16 @@ export function paintIndexAction(page: GitPage): void {
 export async function open(page: GitPage, path: readonly string[], side: Selected["side"], options: ShowOptions = {}): Promise<void> {
   const name = path.join("/"), key = changeId(path, side), end = begin(page);
   const selection = selectResult<DiffResult>(page, { kind: "diff", path, side, item: null }, options);
-  page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git",
-    object: { kind: "git", id: key, title: name } }));
   page.detail.setAttribute("aria-busy", "true");
   opened.set(page, new Set());
-  markOpenRow(page);
   drawPath(page, name);
   // Said only when it takes long enough to wonder.
   const said = page.q("[data-git-reading]"), slow = setTimeout(() => { if (currentResult(page, selection)) said.textContent = uiText.text("git.diff.reading"); }, 400);
   try {
     const value = await request<DiffAnswer>(page, "/diff", "POST", { workspace_id: page.workspace, path, side });
     if (!currentResult(page, selection)) return;
-    if (value.result.outcome !== "diff") { if (!cannotShow(page, key, value.result, options)) return; home(page); return; }
+    if (value.result.outcome !== "diff") { cannotShow(page, key, value.result, options); return; }
+    page.unshown.delete(key);
     const comparison = await diffState<{ view: DiffView }>(page, value.selected.reference);
     if (!currentResult(page, selection)) return;
     selection.item = value.selected;
@@ -92,16 +90,12 @@ export async function open(page: GitPage, path: readonly string[], side: Selecte
   }
 }
 
-/**
- * A file with nothing to compare line by line: why, and where it can still be handled. True when nobody asked for this file and there is
- * another one to show instead.
- */
-function cannotShow(page: GitPage, key: string, result: DiffAnswer["result"], options: ShowOptions): boolean {
+/** A file with nothing to compare line by line: why, and where it can still be handled. One nobody chose gives way to the next, or to the list. */
+function cannotShow(page: GitPage, key: string, result: DiffAnswer["result"], options: ShowOptions): void {
   note(page, "");
   const terminal = ["binary", "too-large", "unsupported"].includes(result.outcome);
   if (terminal) page.unshown.add(key);
-  const other = terminal && options.quiet && !page.busy ? nextItem(page) : undefined;
-  if (other && !page.unshown.has(changeId(other.path, sideOf(other.kind)))) return true;
+  if (terminal && options.following) { if (!openNext(page, options.following)) home(page); return; }
   const box = document.createElement("div"), why = document.createElement("strong"), help = document.createElement("p");
   box.className = "mw-empty git-blank";
   if (terminal) why.textContent = result.message ?? uiText.text("git.error.diff.read-failed");
@@ -109,7 +103,6 @@ function cannotShow(page: GitPage, key: string, result: DiffAnswer["result"], op
   help.textContent = terminal ? uiText.text("git.diff.in-terminal") : "";
   box.append(why, help);
   page.q("[data-git-diff]").replaceChildren(box);
-  return false;
 }
 
 /**
@@ -127,6 +120,7 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
   const here = () => page.workspace === workspace && page.lifetime.alive && page.lifetime.visible && stillOpen(page, selection);
   const end = begin(page), back = placeOf(page);
   page.busy = true;
+  clearOutcome(page);
   paintSource(page);
   let shown = false;
   let first = "";
@@ -135,7 +129,7 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
     const rows = covered.map(name => changeId(name.split("/"), side));
     first = rows[0] ?? "";
     page.indexAttempt = null;
-    shown = remember(page, { operationId, action, reviewId, title: indexTitle(action, covered), back, rows }, workspace) && here();
+    shown = remember(page, { operationId, action, reviewId, title: indexTitle(action, covered), back, rows, ...(item ? { following: followingOf(page, first) } : {}) }, workspace) && here();
   };
   try {
     const answer = await request<{ review_id: string; paths: string[] }>(page, "/prepare-index", "POST", { workspace_id: workspace, action, operation_id: operationId, ...(files ? { files } : {}) });
@@ -148,13 +142,13 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
     if (codeOf(error) === "reviews.conflict") page.indexAttempt = null;
     if (!here()) {
       // Whoever has moved on still hears that it did not happen.
-      if (page.workspace === workspace && page.lifetime.alive && !isAbort(error)) sayAtFoot(page, error);
+      if (page.workspace === workspace && page.lifetime.alive && !isAbort(error)) refusedElsewhere(page, indexTitle(action, paths?.map(path => path.join("/")) ?? page.changeRows.filter(row => row.kind === (action === "stage" ? "changes" : "staged")).map(row => row.path.join("/"))), error);
     } else {
       if (item) {
         // The file moved since it was opened: nothing was staged, and the way on is to look at it as it is now.
         if (codeOf(error) === "git.changed") note(page, uiText.text("git.diff.moved"), true);
         else noteFailure(page, target => sayRefusal(page, target, error, workspace, () => { if (here()) { note(page, ""); void stageFiles(page, action, paths, item); } }));
-      } else { page.scStatus.classList.remove("mw-sr-only"); sayRefusal(page, page.scStatus, error, workspace, () => { if (here()) { page.scStatus.textContent = ""; void stageFiles(page, action, paths); } }); }
+      } else sayRefusal(page, page.scStatus, error, workspace, () => { if (here()) { tell(page, ""); void stageFiles(page, action, paths); } });
     }
     }
   } finally {
@@ -196,13 +190,11 @@ export function installDiff(page: GitPage): void {
   });
 }
 
-/** The way back to the list, with the keyboard on the row it was opened from. */
+/** The way back: from a review to the file it was asked from, otherwise to the list, with the keyboard on the row that was open. */
 export function closeResult(page: GitPage): void {
-  const selection = page.resultSelection;
-  if (wide(page)) return;
-  const key = selection.kind === "diff" ? changeId(selection.path, selection.side) : selection.kind === "conflict" ? changeId(selection.path.split("/"), "worktree") : null;
+  const selection = page.resultSelection, key = openKey(page);
+  if (selection.kind === "review" && selection.back.kind !== "list") { void openPlace(page, selection.back); return; }
   clearResultSelection(page);
-  markOpenRow(page);
-  const back = page.opener?.isConnected && page.opener.checkVisibility() ? page.opener : key ? rowElement(page, key) : null;
+  const back = key ? rowElement(page, key) : page.opener?.isConnected && page.opener.checkVisibility() ? page.opener : null;
   (back ?? page.q("[data-git-branch-toggle]")).focus({ preventScroll: true });
 }

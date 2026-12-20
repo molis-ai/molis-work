@@ -20,14 +20,17 @@ export interface Prepared {
   readonly back: Place;
   /** Staging only: the rows it was asked for, as `changeId` names them. */
   readonly rows?: readonly string[];
+  /** What is left to go on to when it was asked for from an open file: the rest of that file's group, from the one after it. */
+  readonly following?: readonly string[];
 }
 
 /** Everything one mounted Git page holds: its elements, and the state every part reads and moves. */
 export interface GitPage {
   readonly host: GitHost;
   readonly lifetime: GitLifetime;
-  /** The list and its open item; hidden while there is no repository to show. */
-  readonly stage: HTMLElement;
+  /** The list of changes with the message and the commit under it. */
+  readonly home: HTMLElement;
+  /** The open item, in the list's place. */
   readonly detail: HTMLElement;
   readonly body: HTMLElement;
   readonly status: HTMLElement;
@@ -37,6 +40,8 @@ export interface GitPage {
   readonly notice: HTMLElement;
   readonly message: HTMLTextAreaElement;
   readonly scStatus: HTMLElement;
+  /** What the page itself already shows, said for a screen reader wherever the person is. */
+  readonly heard: HTMLElement;
   readonly operations: HTMLElement;
   readonly conflictText: HTMLTextAreaElement;
   /** An element of the page's own markup. */
@@ -64,7 +69,9 @@ export interface GitPage {
   /** Rows a finished staging just moved, marked once. */
   landed: ReadonlySet<string>;
   /** Rows that turned out to hold nothing a comparison can show: not opened again on the person's behalf. */
-  unshown: Set<string>;
+  readonly unshown: Set<string>;
+  /** The step the last finished operation offers at the foot: the head does not offer the same one beside it. */
+  nextStep: "push" | "pr" | null;
   directoryItem?: ReturnType<typeof readChangeId>;
   records: OperationRecord[];
   operationsCursor: string | null;
@@ -88,19 +95,24 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
   const q = <E extends HTMLElement = HTMLElement>(selector: string) => required<E>(host.root, selector);
   return {
     host, lifetime, q,
-    stage: q("[data-git-browser]"), detail: q("[data-git-results]"), body: q("[data-git-body]"), status: q("[data-git-status]"),
+    home: q("[data-git-browser]"), detail: q("[data-git-results]"), body: q("[data-git-body]"), status: q("[data-git-status]"),
     refreshButton: q("[data-git-refresh]"), action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), notice: q("[data-git-notice]"),
-    message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
+    message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
-    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(),
+    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null,
     records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, waiting: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }
 
-/** The list stands beside the open item from this width (the `list-stage` style feature's own step). */
-export const wide = (page: GitPage): boolean => page.host.root.clientWidth >= 960;
+/** The list or the open item: one page at a time, at every width. With no repository to show it is neither. */
+export function showPage(page: GitPage, which: "list" | "item" | "none"): void {
+  page.host.root.dataset.expanded = String(which === "item");
+  page.home.hidden = which !== "list";
+  page.detail.hidden = which !== "item";
+}
+export const inItem = (page: GitPage): boolean => page.host.root.dataset.expanded === "true";
 
 /** This read is still the one on show: the page lives, is visible and has not moved to another workspace or refresh since. */
 export const active = (page: GitPage, epoch: number): boolean =>

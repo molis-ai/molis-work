@@ -172,7 +172,7 @@ function show(v, side = "detail") { S.view = v; S.side = side; S.raw = false; wh
 /* 全局目录由工作台画，内容是 Git 报上去的：分组和文件名，哪个开着、哪个在等你 */
 function tell() {
   const cur = S.side === "detail" && S.view.k === "file" ? S.view.id : null, rows = side => of(side).map(f => ({ id: f.id, name: f.path, cur: f.id === cur, wait: !!S.review?.ids?.includes(f.id) }));
-  parent.postMessage({ dir: S.load === "ok" ? [[L("冲突", "Conflicts"), rows("conflicts")], [L("已暂存", "Staged"), rows("staged")], [L("改动", "Changes"), rows("changes")]].filter(([, r]) => r.length) : [] }, "*");
+  parent.postMessage({ dir: S.load === "ok" ? [[L("冲突", "Conflicts"), rows("conflicts")], [L("已暂存", "Staged"), rows("staged")], [L("未暂存", "Not staged"), rows("changes")]].filter(([, r]) => r.length) : [] }, "*");
 }
 function open(id) { const f = file(id); if (!f) return; show({ k: "file", id }); if (f.side === "conflicts") requestAnimationFrame(() => jump(0)); }
 let place = 1;

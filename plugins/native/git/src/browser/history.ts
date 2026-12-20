@@ -4,8 +4,7 @@ import type { StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentResult, selectResult } from "./result-selection.js";
 import { active, noteFailure, readHistory, request } from "./page.js";
 import type { GitPage } from "./page.js";
-import { markOpenRow } from "./list.js";
-import { linked, openReview } from "./source.js";
+import { linked, openReview, tell } from "./source.js";
 import type { OperationRecord } from "./types.js";
 
 const uiText = globalThis.t;
@@ -103,10 +102,9 @@ export function drawRecent(page: GitPage): void {
 }
 
 export async function openHistory(page: GitPage, source?: HTMLElement | null): Promise<void> {
-  if (source && !page.waiting) page.scStatus.textContent = "";
+  if (source && !page.waiting) tell(page, "");
   selectResult(page, { kind: "history" }, { source });
   page.q("[data-git-title]").textContent = uiText.text("git.history.title");
-  markOpenRow(page);
   drawHistory(page);
 }
 

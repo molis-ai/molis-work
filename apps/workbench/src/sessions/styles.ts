@@ -33,6 +33,9 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-filter-row :is(input,select){font:inherit;color:var(--ink);min-width:0;border:0;background:none;padding:0;height:36px}
 .sessions-filter-row input{flex:1;outline:none}
 .sessions-filter-row select{max-width:38%;font-size:12px;color:var(--ink-soft);padding-left:10px;cursor:pointer;border-radius:0;border-inline-start:1px solid var(--line);height:20px}
+.sessions-filter-row .mw-select-picker{width:auto;max-width:38%;flex:none}
+.sessions-filter-row .mw-select-picker__trigger.mw-select{min-height:24px;height:24px;border:0;border-left:1px solid var(--line);border-radius:0;box-shadow:none;padding-left:12px;background-color:transparent;color:var(--ink-soft);font-size:12px}
+.sessions-filter-row [data-mw-select-label]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sessions-droid-bar{flex-wrap:wrap;padding-block:8px;justify-content:space-between}
 .sessions-day{color:var(--muted);font-size:12px;font-weight:var(--weight-control);margin:24px 0 7px}
 .sessions-axis .sessions-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24% 64px;text-align:left;gap:16px;width:calc(100% + 20px);margin-inline:-10px;padding:9px 10px;min-height:51px;border-radius:var(--r-row)}
@@ -75,7 +78,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-unfiled-card details{font-size:12px;color:var(--muted);margin:3px 0 10px}
 .sessions-unfiled-card summary{padding-block:5px}
 .sessions-unfiled-controls{justify-content:flex-end;gap:8px}
-.sessions-unfiled-controls select{max-width:220px}
+.sessions-unfiled-controls :is(select,.mw-select-picker){width:auto;max-width:220px}
 .sessions-detail-top{justify-content:flex-end;gap:4px;margin-inline:-6px;color:var(--muted);font-size:12px}
 .sessions-detail-top button[data-sessions-back]{margin-inline-end:auto}
 .sessions-detail-top [data-detail-find]{margin-inline-start:8px}
@@ -151,7 +154,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
   .sessions-first-tool label{gap:7px}
   .sessions-first-tool small{font-size:11px}
   .sessions-detail .mw-turn[data-who="you"] .mw-turn__body{max-width:90%}
-  .sessions-unfiled-controls select{max-width:100%}
+  .sessions-unfiled-controls :is(select,.mw-select-picker){max-width:100%}
   .sessions-detail-search button:not(.mw-btn){padding-inline:3px}
 }
 @media(pointer:coarse){

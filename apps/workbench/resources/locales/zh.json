@@ -10747,6 +10747,7 @@
     "workbench.sessions.why": "查看归类依据",
     "workbench.sessions.yesterday": "昨天",
     "workbench.sessions.more-tools": "其他工具（{count}）",
+    "workbench.sessions.load-more": "显示更多会话",
     "workbench.sessions.view-all": "全部会话",
     "workbench.sessions.view-group": "会话范围视图",
     "workbench.sessions.view-project": "当前项目",

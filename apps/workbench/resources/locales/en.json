@@ -11468,6 +11468,7 @@
     "workbench.sessions.why": "Why this project?",
     "workbench.sessions.yesterday": "Yesterday",
     "workbench.sessions.more-tools": "More tools ({count})",
+    "workbench.sessions.load-more": "Show more sessions",
     "workbench.sessions.view-all": "All sessions",
     "workbench.sessions.view-group": "Session views",
     "workbench.sessions.view-project": "This project",

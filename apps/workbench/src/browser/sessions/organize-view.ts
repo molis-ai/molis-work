@@ -35,16 +35,19 @@ export function eligible(row: ExternalSessionRow, project: string) {
 }
 
 export const pickLabel = (count: number) => t.text("workbench.sessions.organize-start", { count });
-export function pickRows(rows: ExternalSessionRow[], selected: Set<string>, project: string, allowed: boolean, model: boolean) {
-  const choices = rows.map(row => `<label class="mw-check-row so-pick">
+export function pickChoices(rows: ExternalSessionRow[], selected: Set<string>) {
+  return rows.map(row => `<label class="mw-check-row so-pick">
     <input class="mw-check" type="checkbox" data-org="${esc(row.session_key)}"${selected.has(row.session_key) ? " checked" : ""}>
     ${sessionMark(row.tool.entry_id)}<span>${esc(row.title?.trim() || row.tool.display_name)}<small>${esc(row.tool.display_name)}</small></span>
-    <time>${esc(formatActivityTime(row.last_activity_at))}</time></label>`);
+    <time>${esc(formatActivityTime(row.last_activity_at))}</time></label>`).join("");
+}
+
+export function pickRows(rows: ExternalSessionRow[], selected: Set<string>, project: string, allowed: boolean, model: boolean) {
   return `<p class="so-hint">${t("workbench.sessions.organize-pick", { project })}</p>
     ${allowed ? "" : `<div class="so-allow"><div><strong>${t("workbench.sessions.organize-no-permit")}</strong>
       <p class="so-hint">${t("workbench.sessions.organize-scope", { project })}</p></div>${button("grant", t.text("workbench.sessions.organize-settings"))}</div>`}
     ${model ? "" : `<div class="so-allow"><a href="/settings/models" target="_blank" rel="noopener">${t("workbench.context-onboarding.connect-text-model")}</a>${button("refresh", t.text("common.control.retry"))}</div>`}
-    <div>${choices.join("")}</div>`;
+    <div data-org-list>${pickChoices(rows, selected)}</div>`;
 }
 
 function who(item: SessionItem) {

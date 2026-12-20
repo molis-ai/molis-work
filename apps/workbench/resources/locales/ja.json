@@ -10602,6 +10602,7 @@
     "workbench.sessions.why": "分類の根拠",
     "workbench.sessions.yesterday": "昨日",
     "workbench.sessions.more-tools": "その他のツール（{count}）",
+    "workbench.sessions.load-more": "ほかのセッションを表示",
     "workbench.sessions.view-all": "すべてのセッション",
     "workbench.sessions.view-group": "セッション表示範囲",
     "workbench.sessions.view-project": "このプロジェクト",

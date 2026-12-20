@@ -132,7 +132,7 @@ function prepareTranscript(container: HTMLElement, state: DetailViewState) {
   }
 }
 
-export function renderDetailPane(container: HTMLElement, state: DetailViewState | null, rows: readonly ExternalSessionRow[] = [], loading = false): void {
+export function renderDetailPane(container: HTMLElement, state: DetailViewState | null, index: number, count: number, loading = false): void {
   if (!state) {
     container.hidden = !loading;
     container.removeAttribute("data-assistant-context");
@@ -168,7 +168,6 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     });
   const attr = row.attribution;
   const canOrganize = (attr.state === "confirmed" || attr.state === "automatic") && attr.project.project_id === currentProjectId();
-  const index = rows.findIndex(s => s.session_key === row.session_key);
   const iconButton = (action: string, glyph: Parameters<typeof icon>[0], name: string, disabled = false) =>
     `<button type="button" data-detail-${action} aria-label="${name}" title="${name}"${disabled ? " disabled" : ""}>${icon(glyph)}</button>`;
   const previous = uiText("workbench.sessions.prev-session"), next = uiText("workbench.sessions.next-session");
@@ -176,7 +175,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
   const incomplete = state.history?.search?.scanned_all === false;
   container.innerHTML = `<div class="sessions-axis"><header class="sessions-detail-head">
     <div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
-      ${index < 0 ? "" : `${iconButton("prev", "chevron-left", previous, !index)}<span>${index + 1} / ${rows.length}</span>${iconButton("next", "chevron-right", next, index === rows.length - 1)}`}
+      ${index < 0 ? "" : `${iconButton("prev", "chevron-left", previous, !index)}<span>${index + 1} / ${count}</span>${iconButton("next", "chevron-right", next, index + 1 >= count)}`}
       ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}

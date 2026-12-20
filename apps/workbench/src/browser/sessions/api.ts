@@ -1,3 +1,4 @@
+import { announceSessionWrite } from "./changes.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
@@ -69,11 +70,11 @@ export const sessionsApi = {
   history: (input: ExternalSessionHistoryInput) => post<PersonSessionHistoryOutput>("/api/sessions/history", input),
   scopeRead: (includeCounts = true) =>
     req()(endpoint(`/api/sessions/scope${includeCounts ? "" : "?counts=0"}`), { method: "GET" }) as Promise<SessionScopeWithMeta>,
-  scopeSet: (input: ExternalSessionScopeSetInput) => post<SessionScopeWithMeta>("/api/sessions/scope", input),
+  scopeSet: (input: ExternalSessionScopeSetInput) => post<SessionScopeWithMeta>("/api/sessions/scope", input).then(scope => announceSessionWrite("scope", scope)),
   projectAiReadSet: (projectId: string, input: ExternalSessionProjectAiReadSetInput) =>
-    post<ExternalSessionProjectAiRead>("/api/sessions/project-ai-read", input, projectId && projectId !== currentProjectId() ? projectId : undefined),
+    post<ExternalSessionProjectAiRead>("/api/sessions/project-ai-read", input, projectId && projectId !== currentProjectId() ? projectId : undefined).then(permit => announceSessionWrite("permit", permit)),
   discoveryRun: (input: ExternalSessionDiscoveryRunInput = {}) => post<ExternalSessionDiscoveryRunOutput>("/api/sessions/discovery", input),
-  attributionSet: (input: ExternalSessionAttributionInput) => post<ExternalSessionRow>("/api/sessions/attribution", input),
+  attributionSet: (input: ExternalSessionAttributionInput) => post<ExternalSessionRow>("/api/sessions/attribution", input).then(row => announceSessionWrite("scope", row)),
   attributionSuggest: (input: ExternalSessionAttributionSuggestInput) => post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", input),
   toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => post<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, undefined, signal),
 };

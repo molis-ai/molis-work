@@ -31,7 +31,8 @@ export interface SessionsSurfaceMutable {
 export interface SessionsClientActions {
   loadList(withSuggest?: boolean): Promise<void>;
   retryList(): Promise<void>;
-  loadPage(page: "next" | "previous"): Promise<void>;
+  refresh(): void;
+  loadPage(page: "next" | "previous", fromReader?: boolean): Promise<void>;
   searchTool(): Promise<void>;
   paintList(): void;
   openSession(sessionKey: string, query?: string): Promise<void>;
@@ -149,6 +150,7 @@ function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActio
     const i = rows.findIndex(r => r.session_key === ctx.detail!.row.session_key);
     const row = rows[i + (target.closest("[data-detail-prev]") ? -1 : 1)];
     if (i >= 0 && row) act.select(row);
+    else if (i >= 0 && !ctx.droidRows) void act.loadPage(target.closest("[data-detail-prev]") ? "previous" : "next", true);
     return;
   }
   if (target.closest("[data-detail-origin]")) {
@@ -175,7 +177,10 @@ function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActio
     return;
   }
   if (target.closest("[data-detail-load-earlier]")) { void act.loadEarlier(); return; }
-  if (target.closest("[data-detail-retry]") && detail) { void act.openSession(detail.row.session_key, detail.query); return; }
+  if (target.closest("[data-detail-retry]") && detail) {
+    if (detail.retry) detail.retry(); else void act.openSession(detail.row.session_key, detail.query);
+    return;
+  }
   if (target.closest("[data-detail-search-run]") && detail) {
     void act.openSession(detail.row.session_key, ctx.detailEl.querySelector<HTMLInputElement>("[data-detail-query]")?.value.trim() ?? "");
   }
@@ -273,7 +278,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     });
   }, { signal });
 
-  ctx.root.addEventListener("molis-work:view-refresh", () => { void act.loadList(); });
+  ctx.root.addEventListener("molis-work:view-refresh", act.refresh);
   ctx.root.addEventListener("molis-work:select-item", (event) => {
     const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string }>).detail;
     if (d?.panel === "unfiled" || d?.panel === "all" || d?.panel === "project") {

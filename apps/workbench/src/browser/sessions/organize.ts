@@ -5,11 +5,12 @@ import { api, contextPath } from "../onboarding/api.js";
 import { runBusy } from "../busy.js";
 import { currentProjectId, sessionsApi } from "./api.js";
 import { editNote, noteInput, roundPath } from "./organize-draft.js";
-import { button, eligible, pickLabel, pickRows, showNote, transcript, type SessionConfig, type SessionJourney } from "./organize-view.js";
+import { button, eligible, pickLabel, pickRows, pickChoices, showNote, transcript, type SessionConfig, type SessionJourney } from "./organize-view.js";
 
 interface Options {
   projectId: string;
   rows: () => readonly ExternalSessionRow[];
+  more: () => (() => Promise<{ rows: ExternalSessionRow[]; more: boolean; revision: number }>) | undefined;
   reloadScope: () => Promise<void>;
   changed: () => void;
 }
@@ -64,6 +65,8 @@ export function createSessionOrganizer(root: HTMLElement, options: Options) {
 
   function openDialog(single?: ExternalSessionRow, resumeId?: string) {
     const trigger = document.activeElement;
+    const available = new Map((single ? [single] : options.rows()).map(row => [row.session_key, row]));
+    let more = single ? undefined : options.more();
     const dialog = document.createElement("dialog");
     dialog.className = "mw-dialog mw-dialog--form sessions-organizer";
     dialog.dataset.sessionsOrganizer = "";
@@ -185,7 +188,7 @@ export function createSessionOrganizer(root: HTMLElement, options: Options) {
         project = permit.project.display_name;
         const inScope = (row: ExternalSessionRow) => eligible(row, projectId) &&
           scope.sources.some(s => s.allowed && s.entry_id === row.identity.entry_id && s.location_key === row.identity.location_key);
-        const rows = new Map((single ? [single] : options.rows()).filter(inScope).map(row => [row.session_key, row]));
+        const rows = new Map([...available].filter(([, row]) => inScope(row)));
         // On resume the previous selection may be outside today's search or list page. Read only project metadata.
         if (resumeId && !single && selection?.size) {
           const missing = new Set([...selection].filter(key => !rows.has(key)));
@@ -210,8 +213,32 @@ export function createSessionOrganizer(root: HTMLElement, options: Options) {
         retry = previous;
         const chosen = selection;
         const ready = () => !!chosen.size && permit.allowed && settings.ai_available;
-        const form = screen(heading(), pickRows([...rows.values()], chosen, project, permit.allowed, settings.ai_available),
-          cancelButton() + button("run", pickLabel(chosen.size), true, !ready()), { grant, run: () => start(permit.revision, scope.scope_revision), refresh: () => pick(previous) });
+        const form = screen(heading(), pickRows([...rows.values()], chosen, project, permit.allowed, settings.ai_available) +
+          (more ? button("more", t.text("workbench.sessions.load-more")) : ""),
+          cancelButton() + button("run", pickLabel(chosen.size), true, !ready()), {
+            grant, run: () => start(permit.revision, scope.scope_revision, rows),
+            refresh: () => pick(previous),
+            more: btn => runBusy(btn, async () => {
+              if (!more) return;
+              const page = await more();
+              if (!form.visible()) return;
+              if (page.revision !== scope.scope_revision) {
+                invalidate();
+                void refresh();
+                return;
+              }
+              const extra = page.rows.filter(row => !available.has(row.session_key) && inScope(row));
+              for (const row of extra) {
+                rows.set(row.session_key, row);
+                available.set(row.session_key, row);
+              }
+              const list = form.shell.querySelector<HTMLElement>("[data-org-list]")!;
+              const first = list.children.length;
+              list.insertAdjacentHTML("beforeend", pickChoices(extra, chosen));
+              list.children[first]?.querySelector("input")?.focus();
+              if (!page.more) { more = undefined; btn.remove(); }
+            }),
+          });
         if (warning) form.problem(warning);
         form.shell.onchange = event => {
           const box = event.target;
@@ -250,7 +277,7 @@ export function createSessionOrganizer(root: HTMLElement, options: Options) {
         button("abort", t.text("workbench.sessions.organize-stop")), { abort: cancel }, () => void cancel());
     }
 
-    async function start(revision: number, scopeRevision: number) {
+    async function start(revision: number, scopeRevision: number, rows: ReadonlyMap<string, ExternalSessionRow>) {
       const keys = [...selection!];
       if (!keys.length || !settings.ai_available) return;
       const view = progress(false);
@@ -266,7 +293,11 @@ export function createSessionOrganizer(root: HTMLElement, options: Options) {
         if (!resume) {
           await api(contextPath, { id, project_id: projectId });
           if (!view.visible()) return;
-          await api(roundPath(id) + "/selection", { sources: [{ kind: "sessions", selected: true }], session_keys: keys });
+          await api(roundPath(id) + "/selection", {
+            sources: [{ kind: "sessions", selected: true }], session_keys: keys,
+            session_selection: { scope_revision: scopeRevision, permit_revision: revision,
+              attribution_revisions: keys.map(key => rows.get(key)!.attribution_revision) },
+          });
           if (!view.visible()) return;
         }
         reading = id;

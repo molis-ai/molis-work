@@ -1,4 +1,4 @@
-import type { ExternalSessionHistoryOutput, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_DEFAULT, type ExternalSessionHistoryOutput, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { sessionsApi } from "./api.js";
 import { type DetailViewState, renderDetailPane } from "./detail-view.js";
 
@@ -7,11 +7,16 @@ interface Reader {
   detail: DetailViewState | null;
   detailSeq: number;
   rows: ExternalSessionRow[];
+  pageCursors: Array<string | null>;
+  total: number;
   droidRows: ExternalSessionRow[] | null;
 }
 
 export function paintReader(ctx: Reader, loading = false) {
-  renderDetailPane(ctx.detailEl, ctx.detail, ctx.droidRows ?? ctx.rows, loading);
+  const rows = ctx.droidRows ?? ctx.rows;
+  const index = rows.findIndex(row => row.session_key === ctx.detail?.row.session_key);
+  const offset = ctx.droidRows ? 0 : (ctx.pageCursors.length - 1) * EXTERNAL_SESSION_LIST_DEFAULT;
+  renderDetailPane(ctx.detailEl, ctx.detail, index < 0 ? -1 : offset + index, ctx.droidRows?.length ?? ctx.total, loading);
 }
 
 export async function readHistory(key: string, query: string, current: () => boolean) {
@@ -50,11 +55,21 @@ export async function stepHit(ctx: Reader, direction: number) {
   const position = hitPosition(hist, hit);
   if (!position) return;
   const seq = ++ctx.detailSeq;
-  if (detail.entries.some(e => e.position === position)) ctx.detail = { ...detail, hit };
+  if (detail.entries.some(e => e.position === position)) ctx.detail = { ...detail, hit, loadingEarlier: false };
   else {
-    const next = await sessionsApi.history({ session_key: detail.row.session_key, from: { around: position } });
-    if (seq !== ctx.detailSeq) return;
-    ctx.detail = { ...detail, hit, entries: next.entries, olderCursor: next.older_cursor, history: { ...next, matches: hist.matches, search: hist.search } };
+    try {
+      const next = await sessionsApi.history({ session_key: detail.row.session_key, from: { around: position } });
+      if (seq !== ctx.detailSeq) return;
+      ctx.detail = { ...detail, hit, loadingEarlier: false, entries: next.entries, olderCursor: next.older_cursor, history: { ...next, matches: hist.matches, search: hist.search } };
+    } catch (error) {
+      if (seq !== ctx.detailSeq) return;
+      ctx.detail = { ...detail, loadingEarlier: false, error, retry: () => {
+        if (seq === ctx.detailSeq) {
+          ctx.detail = { ...detail, loadingEarlier: false, error: null };
+          void stepHit(ctx, direction);
+        }
+      } };
+    }
   }
   paintReader(ctx);
 }

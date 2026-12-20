@@ -33,7 +33,7 @@ after(async () => {
 // SRB-01..SRB-16: Real Chrome E2E verification of the Workbench Sessions surface, Read Scope Sheet (both tabs + overlay),
 // Unfiled view, Droid search bar, Project Settings tool-brought folder confirmation, and Assistant untrusted context strip.
 
-async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number } = {}) {
+async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number; withGemini?: boolean } = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Sessions Workbench E2E"); return null; }
   const rawRoot = await mkdtemp(path.join(os.tmpdir(), "swb-e2e-"));
@@ -63,6 +63,17 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     path.join(claudeDir, "sess-unfiled.jsonl"),
     `${JSON.stringify({ sessionId: "sess-unfiled", cwd: unfiledDir, timestamp: "2026-11-12T11:00:00Z", message: { role: "user", content: "Investigate standalone spike" } })}\n`,
   );
+  if (options.withGemini) {
+    const directory = path.join(userHome, ".gemini", "tmp", "alpha", "chats");
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, "session-a.json"), JSON.stringify({
+      sessionId: "gem-a", cwd: alphaDir, summary: "Review mobile spacing",
+      messages: [
+        { type: "user", timestamp: "2026-11-10T02:00:00Z", content: "Review mobile spacing" },
+        { type: "gemini", timestamp: "2026-11-10T02:01:00Z", content: "The search field fits at 390 px." },
+      ],
+    }));
+  }
   for (let index = 0; index < (options.olderSessions ?? 0); index++) {
     const sessionId = `archive-${index}`, title = index === 0 ? "ArchiveNeedleOldest" : `Archive item ${index}`;
     await writeFile(path.join(claudeDir, `${sessionId}.jsonl`), [
@@ -97,54 +108,58 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
 
   const harness = await getSessionsChrome(chrome);
   context = await harness.context();
-  const targetId = await context.createTarget("about:blank");
-  const { sessionId } = await harness.command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
-  await harness.command("Page.enable", {}, sessionId);
-  await harness.command("Network.enable", {}, sessionId);
-  await harness.command("Page.addScriptToEvaluateOnNewDocument", {
-    source: `{
-      const orig = window.fetch.bind(window), origin = ${JSON.stringify(home.origin)};
-      window.fetch = (input, init) => {
-        const req = input instanceof Request ? input : null;
-        const u = new URL(req ? req.url : String(input), location.href);
-        const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
-        if (u.origin === origin && m === 'GET') {
-          if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
-          if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
-        }
-        return orig(input, init);
-      };
-    }`,
-  }, sessionId);
+  async function page(context: ChromeContext) {
+    const targetId = await context.createTarget("about:blank");
+    const { sessionId } = await harness.command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+    await harness.command("Page.enable", {}, sessionId);
+    await harness.command("Network.enable", {}, sessionId);
+    await harness.command("Page.addScriptToEvaluateOnNewDocument", {
+      source: `{
+        const orig = window.fetch.bind(window), origin = ${JSON.stringify(home.origin)};
+        window.fetch = (input, init) => {
+          const req = input instanceof Request ? input : null;
+          const u = new URL(req ? req.url : String(input), location.href);
+          const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
+          if (u.origin === origin && m === 'GET') {
+            if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
+            if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
+          }
+          return orig(input, init);
+        };
+      }`,
+    }, sessionId);
 
-  const cdp = harness;
-  const evaluate = async <T = unknown>(expression: string): Promise<T> => {
-    const res = await cdp.command<{ result: { value: T }; exceptionDetails?: unknown }>(
-      "Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId,
-    );
-    assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
-    return res.result.value;
-  };
-  const waitFor = async (expression: string, timeoutMs = 25_000): Promise<void> => {
-    const res = await cdp.command<{ exceptionDetails?: unknown }>("Runtime.evaluate", {
-      expression: `new Promise((resolve, reject) => {
-        const deadline = Date.now() + ${timeoutMs};
-        const tick = () => { if (${expression}) resolve(true); else if (Date.now() >= deadline) reject(new Error('Timeout: ' + ${JSON.stringify(expression)})); else setTimeout(tick, 25); };
-        tick();
-      })`,
-      awaitPromise: true,
-      returnByValue: true,
-    }, sessionId, timeoutMs + 5_000);
-    assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
-  };
-  const goto = async (urlPath: string, width = 1440, height = 900, locale: "zh" | "en" = "zh") => {
-    await cdp.command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 480 }, sessionId);
-    await cdp.command("Network.setCookie", { name: "molis_work_locale", value: locale, url: home.origin }, sessionId);
-    await cdp.command("Page.navigate", { url: home.origin + urlPath }, sessionId, 60_000);
-    await waitFor("document.readyState === 'complete'");
-  };
+    const cdp = harness;
+    const evaluate = async <T = unknown>(expression: string): Promise<T> => {
+      const res = await cdp.command<{ result: { value: T }; exceptionDetails?: unknown }>(
+        "Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId,
+      );
+      assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
+      return res.result.value;
+    };
+    const waitFor = async (expression: string, timeoutMs = 25_000): Promise<void> => {
+      const res = await cdp.command<{ exceptionDetails?: unknown }>("Runtime.evaluate", {
+        expression: `new Promise((resolve, reject) => {
+          const deadline = Date.now() + ${timeoutMs};
+          const tick = () => { if (${expression}) resolve(true); else if (Date.now() >= deadline) reject(new Error('Timeout: ' + ${JSON.stringify(expression)})); else setTimeout(tick, 25); };
+          tick();
+        })`,
+        awaitPromise: true,
+        returnByValue: true,
+      }, sessionId, timeoutMs + 5_000);
+      assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
+    };
+    const goto = async (urlPath: string, width = 1440, height = 900, locale: "zh" | "en" | "ja" = "zh") => {
+      await cdp.command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 480 }, sessionId);
+      await cdp.command("Network.setCookie", { name: "molis_work_locale", value: locale, url: home.origin }, sessionId);
+      await cdp.command("Page.navigate", { url: home.origin + urlPath }, sessionId, 60_000);
+      await waitFor("document.readyState === 'complete'");
+    };
 
-  return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
+    return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
+  }
+  const shared = context;
+  return { ...await page(shared), anotherPage: () => page(shared) };
 }
 
 test("SRB-19: the directory and reader share a record, find reveals folded hits and Escape restores the filter", { timeout: 120_000 }, async t => {
@@ -290,6 +305,79 @@ test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reop
   assert.equal(await evaluate("document.querySelector('[data-sessions-organizer] .mw-form__body').scrollWidth <= document.querySelector('[data-sessions-organizer] .mw-form__body').clientWidth"), true);
 });
 
+test("SRB-19: two sources remain readable through a timeout, a single-source retry, path search and split view", { timeout: 120_000 }, async t => {
+  const calls: string[] = [];
+  const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { run: async entry => {
+    calls.push(entry);
+    if (calls.length === 1) throw sessionSourceFailure("timed_out", "Discovery timed out", true);
+    return { exit_code: 0, stderr: "", stdout: "[]" };
+  } } } });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "ja");
+  await waitFor("document.querySelector('[data-first-read]')?.checkVisibility()");
+  await evaluate("document.querySelector('.sessions-more-tools summary').click()");
+  for (const id of ["claude-code", "gemini-cli", "droid"]) {
+    await evaluate(`document.querySelector('[data-first-allow="${id}"]').click()`);
+  }
+  await evaluate("document.querySelector('[data-first-read]').click()");
+  const retry = "document.querySelector('[data-sessions-attention] [data-source-retry=droid]')";
+  await waitFor(`${retry}?.checkVisibility() && document.querySelectorAll('[data-session-key]').length === 2`);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.sessions-row-title'), el => el.textContent)"),
+    ["Fix contrast token in dark mode 预算复核", "Review mobile spacing"]);
+  await evaluate(`${retry}.click()`);
+  await waitFor(`!${retry} && document.querySelectorAll('[data-session-key]').length === 2`);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  assert.deepEqual(calls, ["droid", "droid"]);
+  await evaluate(`(() => {
+    const input = document.querySelector('[data-sessions-search]');
+    input.value = 'alpha-repo';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor("Array.from(document.querySelectorAll('.sessions-row-head small')).filter(node => node.textContent.includes('alpha-repo')).length === 2");
+  await evaluate("document.querySelector('[data-directory-toggle]').click()");
+  await waitFor("document.querySelectorAll('[data-directory-plugin=sessions]').length === 2");
+  await evaluate("document.querySelectorAll('[data-directory-plugin=sessions]')[1].dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,altKey:true}))");
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelector('.mw-transcript')?.checkVisibility()");
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('[data-tab-pane] .sessions-layout')).every(el => el.scrollWidth <= el.clientWidth)"));
+});
+
+test("SRB-19/20: a second window revokes AI and source access while the reader is still open", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const base = `/projects/${alpha.project_id}`;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
+  } })).ok);
+  assert.ok((await home.request(base + "/api/sessions/project-ai-read", { method: "POST", body: { allowed: true } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(base + "/?openPlugin=sessions", 700, 800, "ja");
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  await waitFor("document.querySelector('[data-detail-cite]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-detail-cite]').click()");
+  await evaluate("document.querySelector('.sessions-detail-top summary').click()");
+  await evaluate("document.querySelector('.sessions-detail [data-session-organize]').click()");
+  await waitFor("document.querySelector('[data-org]:checked')?.checkVisibility()");
+  const other = await ctx.anotherPage();
+  await other.goto(base + "/?openPlugin=sessions");
+  await other.waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await other.evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
+  await other.waitFor("document.querySelector('[data-permit-project].is-current [data-permit-switch]')?.checked");
+  await other.evaluate("document.querySelector('[data-permit-project].is-current [data-permit-switch]').click()");
+  await waitFor("!document.querySelector('[data-sessions-organizer]')");
+  assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context] .mw-transcript')"), true);
+  await other.evaluate("document.querySelector('[data-sessions-scope-close]').click()");
+  await other.evaluate("document.querySelector('.sessions-head [data-sessions-open-scope]').click()");
+  await other.waitFor("document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=claude-code]')?.checked");
+  await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
+  await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
+  await waitFor("!!document.querySelector('[data-first-read]')");
+  assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')"), false);
+  assert.equal(await evaluate("document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')"), false);
+});
+
 for (const entry of ["paging", "list-search", "system-search"] as const) {
   test(`QEA-30: ${entry} opens a real session older than the first 50 rows`, { timeout: 120_000 }, async t => {
     const ctx = await setupSessionsBrowser(t, { olderSessions: 50 });
@@ -315,6 +403,14 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
       await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 50");
       if (entry === "paging") {
         assert.ok(await evaluate("Boolean(document.querySelector('[data-sessions-page=next]:not(:disabled)'))"));
+        await evaluate("document.querySelector('.sessions-head [data-session-organize]').click()");
+        await waitFor("document.querySelectorAll('[data-org]').length === 50");
+        await evaluate("document.querySelector('[data-org]').click()");
+        await evaluate("document.querySelector('[data-organize=more]').click()");
+        await waitFor("document.querySelectorAll('[data-org]').length === 51");
+        await evaluate("document.querySelectorAll('[data-org]')[50].click()");
+        assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-org]:checked'), input => input.closest('label').textContent.includes('ArchiveNeedleOldest'))"), [false, true]);
+        await evaluate("document.querySelector('[data-sessions-organizer] [data-organize=close]').click()");
         await evaluate("document.querySelector('[data-sessions-page=next]').click()");
       } else await evaluate(`(() => { const input = document.querySelector('[data-sessions-search]'); input.value = 'archiveneedleoldest'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`document.querySelector('[data-sessions-body]')?.textContent.includes('ArchiveNeedleOldest') && document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1`);
@@ -322,6 +418,10 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     }
     await waitFor(`document.querySelector('[data-sessions-detail]')?.textContent.includes('Body of ArchiveNeedleOldest')`);
     if (entry === "paging") {
+      await evaluate("document.querySelector('[data-detail-prev]').click()");
+      await waitFor("document.querySelector('.sessions-detail-title')?.textContent === 'Archive item 1'");
+      await evaluate("document.querySelector('[data-detail-next]').click()");
+      await waitFor("document.querySelector('[data-sessions-detail]')?.textContent.includes('Body of ArchiveNeedleOldest')");
       await evaluate("document.querySelector('[data-sessions-page=previous]').click()");
       await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 50");
       assert.equal(await evaluate("document.querySelector('[data-sessions-detail]').textContent.includes('Body of ArchiveNeedleOldest')"), true,
@@ -658,19 +758,18 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await evaluate("document.querySelector('[data-sessions-attr-cancel]').click()");
 
   await evaluate("document.querySelector('[data-sessions-back]').click()");
-  await waitFor("document.querySelector('[data-sessions-tool-filter]')?.checkVisibility()");
-  // Filtering to `droid` reveals the Droid search bar.
-  await evaluate(`(() => {
-    const sel = document.querySelector('[data-sessions-tool-filter]');
-    sel.value = 'droid';
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  const chooseTool = async (tool: string) => {
+    const trigger = "document.querySelector('.sessions-filter-row [data-mw-select-trigger]')";
+    await waitFor(`${trigger}?.checkVisibility()`);
+    await evaluate(`${trigger}.click()`);
+    const option = `document.querySelector('.sessions-filter-row [role=listbox] [data-value="${tool}"]')`;
+    await waitFor(`${option}?.checkVisibility()`);
+    await evaluate(`${option}.click()`);
+    assert.equal(await evaluate("document.querySelector('[data-sessions-tool-filter]').value"), tool);
+  };
+  await chooseTool("droid");
   await waitFor("document.querySelector('[data-sessions-droid-bar]')?.hidden === false");
-  await evaluate(`(() => {
-    const sel = document.querySelector('[data-sessions-tool-filter]');
-    sel.value = '';
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await chooseTool("");
 
   // Responsive widths (1440, 1024, 390) + mobile back button + light/dark themes: zero horizontal overflow.
   // QEA-30: the reset tool filter is an owner query, not a synchronous filter of the first page.

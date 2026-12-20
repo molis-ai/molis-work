@@ -477,6 +477,9 @@
     "deps-2026-12-17-62-2-srv-9|115,SRV-9": "338c4379bfc25e35",
     "deps-2026-12-17-62-2-srv-9|115,124,62": "1375073229c1cb99",
     "deps-2026-12-17-62-2-srv-9|65,SRV-9": "e85a21716eb7f55f",
+    "deps-2026-12-20-sessions-workbench|115,117,118,131": "900f4b630e6b0850",
+    "deps-2026-12-20-sessions-workbench|131": "9aac5da0a8d1b4c9",
+    "deps-2026-12-20-sessions-workbench|131,34,35,91B": "693d77240cf81c74",
     "deps-2026-12-14-conversation-board|91": "28a518348ae1a676",
     "deps-2026-12-14-conversation-board|91A": "2ae3c75a50926813"
   },

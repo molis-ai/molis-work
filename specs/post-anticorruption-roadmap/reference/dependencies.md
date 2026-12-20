@@ -1239,3 +1239,11 @@ flowchart LR
 | `115` 其余各步、`124-2` 及以后 | 共同前置去掉 `62-2/3` | [115](batches/115.md)、[124](batches/124.md) |
 | `121-3` | 只等 `62-3` | [121](batches/121.md#batch-121-item-3) |
 | `65-0` | 分工不变：命令沙箱的出网归它，宿主侧局域网放行归 `SRV-9` | [65](batches/65.md#batch-65-item-0) |
+
+<a id="deps-2026-12-20-sessions-workbench"></a>
+
+### 第 131 批 · 外部会话页面与工作台内整理
+
+[131-1](batches/131.md#batch-131-item-1) 复用 [34](batches/34.md#batch-34-item-1) 的历史、搜索和归属，[35-1](batches/35.md#batch-35-item-1) 的授权与资料采用，[91B-1](batches/91b.md#batch-91b-item-1) 的全局目录和对象导航。这三项是直接前置。页面与整理同批验收。
+
+[131-1](batches/131.md#batch-131-item-1) 按[已定分工](decisions.md#policy-sessions-workbench)独立排期。与 [115](batches/115.md#batch-115-item-6) 的控制、交接与持续跟进，以及 [118-2](batches/118.md#batch-118-item-2) 的引导底座改造均不互等。保留 [115-6 → 117-7](batches/117.md#batch-117-item-7) 原顺序。

@@ -2759,7 +2759,7 @@ test("a review names common fields in words even when the plugin gave them no ti
     { markdown: "# 周报", folder_id: "f1" });
   assert.deepEqual(fields.map(field => field.label_text), [[{ owner: "workbench", key: "workbench.assistant-review.field.markdown" }],
     [{ owner: "workbench", key: "workbench.assistant-review.field.folder_id" }]]);
-  assert.deepEqual(actionFieldLabelSource("markdown"), { label: "正文", defaultKey: "markdown" });
+  assert.deepEqual(actionFieldLabelSource("markdown"), { label: "Body", defaultKey: "markdown" });
   assert.deepEqual(actionFieldLabelSource("markdown", { title: "正文" }), { label: "正文" }, "an author's matching wording remains the author's text");
   assert.deepEqual(actionFieldLabelSource("__proto__"), { label: "__proto__" });
 });

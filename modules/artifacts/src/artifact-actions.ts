@@ -48,7 +48,7 @@ const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plug
 /** System search: the newest available version of each Artifact, by title and the text inside its payload. */
 const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts", glyph: "package" }], "project artifacts", read);
 /** The side panel's file tab (specs/archive/side-panel): the newest available version of each Artifact; previews read `subject`. */
-const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts" }], "project artifacts", read);
+const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts" }], "项目成果", read);
 /**
  * The text of a payload that a person can read under a search hit. Producers keep ids, node types, encodings and
  * references in the same payload, so only these fields count, wherever they sit in it. A `cells` object is a table row

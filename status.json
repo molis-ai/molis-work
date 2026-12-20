@@ -1,6 +1,6 @@
 {
   "revision": "949ab279b58fabcd9f706d48792ec893ec38c867",
-  "generatedAt": "2026-12-20T08:59:26Z",
+  "generatedAt": "2026-12-20T09:02:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9976,6 +9976,10 @@
     {
       "number": 3540,
       "title": "fix(security): credential list covers every Prologue SDK hard-sensitive path"
+    },
+    {
+      "number": 3541,
+      "title": "fix(inbox): 整页刷新时同步部分来源不可用提示（BL-inbox-partial-refresh）"
     }
   ]
 }

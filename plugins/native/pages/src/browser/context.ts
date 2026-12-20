@@ -149,7 +149,7 @@ export function syncEditorChrome(page: PagesPage) {
   if (starEditor) {
     starEditor.classList.toggle("is-on", Boolean(sel.starred));
     starEditor.setAttribute("aria-label", sel.starred ? uiText.text("pages.star.remove") : uiText.text("pages.star.add"));
-    starEditor.title = sel.starred ? uiText.text("pages.star.remove") : uiText.text("pages.star.add");
+    starEditor.setAttribute("aria-pressed", String(Boolean(sel.starred)));
   }
   fillGoalSelect(page);
   const artifactBar = page.el("[data-pages-artifact-bar]");

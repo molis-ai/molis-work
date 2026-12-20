@@ -97,18 +97,20 @@ export const createPlacement = (host: PlacementHost) => {
     return spaces;
   };
   const cache = new Map<string, { at: number; value: PlacementDescription }>();
+  let painted = new WeakMap<HTMLElement, { signature: string; page: string | undefined }>();
   const keyOf = (object: PlacedObject) => object.kind + ":" + object.id + ":" + (object.project_id || "");
-  const describe = async (object: PlacedObject, fresh: boolean, page?: string) => {
+  const describe = async (object: PlacedObject, fresh: boolean, page?: string, current = () => true) => {
     const key = (page || "") + keyOf(object),
       held = cache.get(key);
     if (!fresh && held && Date.now() - held.at < 15000) return held.value;
     const value = page
       ? await molisWorkRequest<PlacementDescription>(route("/api/placement/describe"), {
           body: { object },
+          readOnly: true,
           headers: { "x-molis-plugin-page": page },
         })
       : await api<PlacementDescription>("describe", { object });
-    cache.set(key, { at: Date.now(), value });
+    if (current()) cache.set(key, { at: Date.now(), value });
     return value;
   };
   let relatedAt = 0,
@@ -116,9 +118,7 @@ export const createPlacement = (host: PlacementHost) => {
   const invalidate = () => {
     cache.clear();
     relatedAt = 0;
-    document.querySelectorAll<HTMLElement>("[data-placement-slot]").forEach((slot) => {
-      delete slot.dataset.placementPainted;
-    });
+    painted = new WeakMap();
   };
 
   /* ---- The personal space is not a project: its home says so ---- */
@@ -444,12 +444,18 @@ export const createPlacement = (host: PlacementHost) => {
     context && context.object && context.object.id && here()
       ? { kind: context.object.kind, id: context.object.id, project_id: here()! }
       : null;
-  const paintBar = async (slot: HTMLElement) => {
+  const pageOf = (slot: HTMLElement) => slot.closest<HTMLElement>("[data-plugin-page]")?.dataset.pluginPage;
+  const paintBar = async (slot: HTMLElement, fresh = false) => {
     const context = contextOf(slot),
       object = objectOf(context);
     const signature = object ? keyOf(object) + ":" + (context.object.version || "") + ":" + (context.unsaved ? 1 : 0) : "";
-    if (slot.dataset.placementPainted === signature) return;
-    slot.dataset.placementPainted = signature;
+    const page = pageOf(slot);
+    const previous = painted.get(slot);
+    if (!fresh && previous?.signature === signature && previous.page === page) return;
+    // Reopening the same version can give it a new page grant. Only the latest read may update this slot.
+    const request = { signature, page };
+    painted.set(slot, request);
+    const current = () => slot.isConnected && painted.get(slot) === request && pageOf(slot) === page;
     slot.textContent = "";
     host.publishing?.()?.mark(slot, null);
     if (!object) return;
@@ -473,17 +479,23 @@ export const createPlacement = (host: PlacementHost) => {
     slot.append(bar);
     let view = null;
     try {
-      view = await describe(object, false, slot.closest<HTMLElement>("[data-plugin-page]")?.dataset.pluginPage);
+      view = await describe(object, fresh, page, current);
     } catch (error) {
-      if (slot.isConnected && slot.dataset.placementPainted === signature) {
+      if (current()) {
         where.textContent = readText("workbench.placement.location-unavailable");
+        bar.append(node("span", readText("common.control.retry"), "placement-bar-retry"));
+        bar.onclick = (event) => {
+          event.stopPropagation();
+          if (current()) void paintBar(slot, true);
+        };
         const note = node("p", undefined, "placement-read-error");
+        note.setAttribute("role", "status");
         molisWorkRequest.show(note, error);
         slot.append(note);
       }
       return;
     }
-    if (slot.dataset.placementPainted !== signature) return;
+    if (!current()) return;
     if (view.state === "ok") host.publishing?.()?.mark(slot, { kind: view.object.kind, id: view.object.id, title: view.title });
     const location = view.location;
     // A long place name is shortened on screen only: hovering shows it whole, the panel the bar opens names it in full.
@@ -1704,7 +1716,7 @@ export const createPlacement = (host: PlacementHost) => {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["data-assistant-context", "hidden", "data-expanded"],
+      attributeFilter: ["data-assistant-context", "data-plugin-page", "hidden", "data-expanded"],
     });
   }
   document.addEventListener("molis-work:place-changed", scheduleRepaint);

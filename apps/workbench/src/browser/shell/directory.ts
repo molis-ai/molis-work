@@ -166,6 +166,14 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
       }
     },
   });
+  // A read scope or filing changed. Clear that owner's cached titles even when the directory is closed.
+  document.addEventListener("molis-work:directory-invalidated", event => {
+    const surface = (event as CustomEvent<{surface: string}>).detail?.surface;
+    if (!surface) return;
+    invalidateClosed(surface);
+    list.querySelectorAll<HTMLElement>(`[data-directory-plugin="${CSS.escape(surface)}"]`).forEach(row => row.remove());
+    refresh();
+  });
   document.addEventListener("molis-work:place-changed", () => refresh());
   document.addEventListener("molis-work:plugins-changed", () => {
     if (!host.open()) invalidateClosed();

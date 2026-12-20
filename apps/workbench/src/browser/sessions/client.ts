@@ -1,12 +1,16 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { toastFailure } from "../failure-toast.js";
-import { escapeHtml, renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ExternalSessionRow, ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
-import { currentProjectId, formatActivityTime, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
+import { currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
 import { createDiscoveryPoller, type DiscoveryPoller } from "./poll.js";
-import { bindSourcesEvents, renderSourcesSection } from "./sources-bar.js";
+import { bindSourcesEvents, renderSourcesSection, renderSourceRow } from "./sources-bar.js";
 import { pickSuggestBatchKeys, renderUnfiledList } from "./unfiled-view.js";
-import { ensureAttributionDialog, renderDetailPane } from "./detail-view.js";
+import { createSessionOrganizer } from "./organize.js";
+import { firstRead } from "./first-view.js";
+import { renderSessionRows, emptyResults } from "./list-view.js";
+import { paintReader, stepHit, readHistory } from "./reader.js";
+import { ensureAttributionDialog } from "./detail-view.js";
 import { bindSessionsClientEvents, type SessionsSurfaceMutable } from "./client-events.js";
 import type { ScopeSheetController } from "./scope-sheet.js";
 
@@ -16,7 +20,9 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   readonly sourcesEl: HTMLDialogElement;
   readonly sourceButton: HTMLButtonElement;
   readonly bodyEl: HTMLElement;
-  readonly detailEmptyEl: HTMLElement;
+  scope: SessionScopeWithMeta | null;
+  scopeSeq: number;
+  saved: (next: SessionScopeWithMeta) => void;
   readonly droidBar: HTMLElement;
   readonly unfiledBadge: HTMLElement;
   poller: DiscoveryPoller;
@@ -29,30 +35,28 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
 }
 
+const invalidateDirectory = () => document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: "sessions" } }));
+
 const showError = (error: unknown) => toastFailure(error, uiText.text("workbench.sessions.read-failed"));
 
-function renderSessionRows(rows: readonly ExternalSessionRow[], selectedKey: string | null, showProjectBadge: boolean): string {
-  const items = rows.map((row) => {
-    const title = row.title?.trim() || row.tool.display_name;
-    const active = row.session_key === selectedKey ? " is-selected" : "";
-    const projBadge = showProjectBadge && (row.attribution.state === "confirmed" || row.attribution.state === "automatic" || row.attribution.state === "reported")
-      ? renderBadge({ label: row.attribution.project.display_name })
-      : row.attribution.state === "unfiled"
-        ? renderBadge({ label: uiText.text("workbench.sessions.view-unfiled") })
-        : "";
-    return `<button class="sessions-row${active}" type="button" role="listitem" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><span class="sessions-row-title">${escapeHtml(title)}</span><time class="sessions-row-time">${escapeHtml(formatActivityTime(row.last_activity_at))}</time></span><span class="sessions-row-meta"><span>${escapeHtml(row.tool.display_name)}</span>${projBadge}${row.directory ? `<span class="sessions-row-dir">${escapeHtml(row.directory)}</span>` : ""}</span></button>`;
-  }).join("");
-  return `<div class="sessions-row-list" role="list">${items}</div>`;
-}
-
 function paintSurfaceList(ctx: SurfaceCtx): void {
+  ctx.root.dataset.sessionsActive = ctx.view;
+  const allowed = ctx.sources.some(s => s.state !== "not_allowed" && s.state !== "unsupported");
+  for (const el of ctx.root.querySelectorAll<HTMLElement>("[data-sessions-index]")) el.hidden = !allowed;
+  ctx.root.querySelector<HTMLElement>("[data-sessions-intro-help]")!.hidden = allowed;
+  const organize = ctx.root.querySelector<HTMLButtonElement>(".sessions-head [data-session-organize]");
+  if (organize) {
+    organize.hidden = ctx.view !== "project";
+    organize.disabled = ctx.listRead?.state !== "ready" || !(ctx.droidRows ?? ctx.rows).length;
+  }
   ctx.root.querySelectorAll<HTMLButtonElement>("[data-sessions-view]").forEach((btn) => {
     const on = btn.dataset.sessionsView === ctx.view;
     btn.classList.toggle("is-current", on);
     btn.setAttribute("aria-selected", String(on));
     btn.tabIndex = on ? 0 : -1;
   });
-  ctx.bodyEl.setAttribute("aria-labelledby", `sessions-tab-${ctx.view}`);
+  if (allowed) ctx.bodyEl.setAttribute("aria-labelledby", `sessions-tab-${ctx.view}`);
+  else ctx.bodyEl.removeAttribute("aria-labelledby");
   ctx.droidBar.hidden = !ctx.toolMeta.find((m) => m.id === ctx.toolFilter)?.can_tool_search;
   if (ctx.listRead?.state === "failed" && ctx.rows.length === 0) {
     ctx.bodyEl.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p></p><div><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-retry>${uiText("common.control.retry")}</button></div></div>`;
@@ -65,16 +69,23 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
     ctx.bodyEl.innerHTML = `<p role="status" class="mw-loading">${uiText("workbench.sessions.source-reading")}</p>`;
     return;
   }
-  if (!ctx.sources.some((s) => s.state !== "not_allowed" && s.state !== "unsupported")) {
-    ctx.bodyEl.innerHTML = `<div class="sessions-empty-card"><strong>${uiText("workbench.sessions.onboarding-title")}</strong><span>${uiText("workbench.sessions.onboarding-body")}</span><div><button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.choose-read-scope")}</button></div></div>`;
+  if (!allowed) {
+    if (!ctx.scope) {
+      ctx.bodyEl.innerHTML = `<button type="button" class="mw-btn" data-sessions-retry>${uiText("common.control.retry")}</button>`;
+    } else if (!ctx.bodyEl.querySelector(".sessions-first")) firstRead(ctx.bodyEl, ctx.scope, ctx.saved);
     return;
   }
   const shown = ctx.droidRows ?? ctx.rows;
+  const filtered = Boolean(ctx.searchQuery.trim() || ctx.toolFilter);
+  if (filtered && !shown.length) {
+    ctx.bodyEl.innerHTML = emptyResults(true, false);
+    return;
+  }
   if (ctx.view === "unfiled") {
     ctx.bodyEl.innerHTML = renderUnfiledList({ rows: shown, projects: ctx.projects, dirtyChoices: ctx.dirtyChoices, liveSuggestions: ctx.liveSuggestions, selectedKey: ctx.selectedKey });
-  } else ctx.bodyEl.innerHTML = shown.length === 0
-    ? `<div class="sessions-empty-card"><strong>${uiText("workbench.sessions.empty-list-title")}</strong><span>${uiText("workbench.sessions.empty-list-body")}</span></div>`
-    : renderSessionRows(shown, ctx.selectedKey, ctx.view === "all");
+  } else ctx.bodyEl.innerHTML = shown.length ? renderSessionRows(shown, ctx.selectedKey, ctx.view === "all", ctx.searchQuery.trim())
+    : ctx.sources.some(s => s.state === "reading") ? `<p role="status" class="mw-loading">${uiText("workbench.sessions.source-reading")}</p>`
+    : ctx.sources.some(s => s.state === "complete") ? emptyResults(false, ctx.view === "project") : "";
   if (!ctx.droidRows && (ctx.pageCursors.length > 1 || ctx.nextCursor)) {
     const busy = ctx.listRead?.state === "loading";
     ctx.bodyEl.innerHTML += `<div class="sessions-head-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-page="previous"${busy || ctx.pageCursors.length === 1 ? " disabled" : ""}>${uiText("workbench.sessions.previous-page")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-page="next"${busy || !ctx.nextCursor ? " disabled" : ""}>${uiText("workbench.sessions.next-page")}</button></div>`;
@@ -82,6 +93,7 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
 }
 
 function applySurfaceScopeMeta(ctx: SurfaceCtx, sc: SessionScopeWithMeta): void {
+    ctx.scope = sc;
     ctx.toolMeta = sc.tool_meta;
     ctx.projects = sc.project_ai_reads.map((r) => r.project);
     ctx.toolSelect.innerHTML = `<option value="">${uiText("workbench.sessions.all-tools")}</option>` + ctx.toolMeta.filter((m) => m.group === "connected")
@@ -89,8 +101,10 @@ function applySurfaceScopeMeta(ctx: SurfaceCtx, sc: SessionScopeWithMeta): void 
 }
 
 async function loadSurfaceScopeMeta(ctx: SurfaceCtx): Promise<void> {
+  const seq = ++ctx.scopeSeq;
   try {
-    applySurfaceScopeMeta(ctx, await sessionsApi.scopeRead(false));
+    const next = await sessionsApi.scopeRead(false);
+    if (seq === ctx.scopeSeq) applySurfaceScopeMeta(ctx, next);
   } catch (err) {
     showError(err);
   }
@@ -114,12 +128,21 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
     ctx.pageCursors = pageCursors;
     ctx.nextCursor = out.next_cursor;
     ctx.rows = out.sessions;
+    const discovered = ctx.sources.some(s => s.state === "reading") && !out.sources.some(s => s.state === "reading");
     ctx.sources = out.sources;
+    if (discovered) invalidateDirectory();
     renderSourcesSection(ctx.sourcesEl, ctx.sources, ctx.sourceButton);
+    ctx.root.querySelector<HTMLElement>("[data-sessions-attention]")!.innerHTML = ctx.sources
+      .filter(s => s.state === "failed" || s.state === "version_unreadable" || s.state === "needs_login")
+      .map(renderSourceRow).join("");
     ctx.unfiledBadge.hidden = !out.unfiled_count;
     if (out.unfiled_count) ctx.unfiledBadge.textContent = String(out.unfiled_count);
     const fresh = ctx.selectedKey ? ctx.rows.find((r) => r.session_key === ctx.selectedKey) : undefined;
-    if (fresh && ctx.detail) { ctx.detail = { ...ctx.detail, row: fresh }; renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail); }
+    if (fresh && ctx.detail && (ctx.detailEl.querySelector("[data-detail-prev]") === null ||
+        fresh.attribution_revision !== ctx.detail.row.attribution_revision || fresh.title !== ctx.detail.row.title)) {
+      ctx.detail = { ...ctx.detail, row: fresh };
+      paintReader(ctx);
+    }
     read.state = "ready";
     if (ctx.sources.some((s) => s.state === "reading")) ctx.poller.kick(false); else ctx.poller.stop();
     if (withSuggest && ctx.view === "unfiled") {
@@ -150,15 +173,20 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
   ctx.selectedKey = sessionKey;
   ctx.root.dataset.expanded = "true";
   ctx.detail = null;
-  renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, null, true);
+  paintReader(ctx, true);
+  ctx.detailEl.scrollTop = 0;
   for (const row of ctx.bodyEl.querySelectorAll<HTMLElement>("[data-session-key]")) {
     row.classList.toggle("is-selected", row.dataset.sessionKey === sessionKey);
   }
   ctx.detailEl.focus({ preventScroll: true });
   try {
-    const hist = await sessionsApi.history({ session_key: sessionKey, ...(query ? { query } : {}) });
+    const hist = await readHistory(sessionKey, query, () => seq === ctx.detailSeq);
     if (seq !== ctx.detailSeq) return;
     ctx.detail = { row: hist.session, entries: hist.entries, olderCursor: hist.older_cursor, loadingEarlier: false, query, history: hist, error: null };
+    if (query && hist.matches.length) {
+      await stepHit(ctx, 0).catch(showError);
+      if (ctx.detail?.hit !== undefined || seq !== ctx.detailSeq) return;
+    }
   } catch (err) {
     if (seq !== ctx.detailSeq) return;
     if (!knownRow && !revalidate) {
@@ -187,7 +215,7 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
     }
     if (revalidate) ctx.root.removeAttribute("data-session-item");
   }
-  renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail);
+  paintReader(ctx);
 }
 
 async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
@@ -225,7 +253,7 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
   const seq = ctx.detailSeq;
   const key = ctx.detail.row.session_key;
   ctx.detail = { ...ctx.detail, loadingEarlier: true };
-  renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail);
+  paintReader(ctx);
   try {
     const hist = await sessionsApi.history({ session_key: key, from: { before: olderCursor } });
     if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== key) return;
@@ -235,13 +263,15 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
     ctx.detail = { ...ctx.detail, loadingEarlier: false };
     showError(err);
   }
-  renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail);
+  paintReader(ctx);
 }
 
 export function mountSessionsSurface(
   root: HTMLElement,
   scopeSheet: ScopeSheetController,
   showToast?: (msg: string, isError?: boolean) => void,
+  signal?: AbortSignal,
+  host?: { openPlugin?: (plugin: string) => void; openItem?: (plugin: string, id: string, title?: string) => void },
 ): void {
   const q = <T extends HTMLElement = HTMLElement>(sel: string): T => root.querySelector<T>(sel)!;
   let ctx: SurfaceCtx;
@@ -251,7 +281,7 @@ export function mountSessionsSurface(
   });
   ctx = {
     root, sourcesEl: q("[data-sessions-sources]"), sourceButton: q("[data-sources-toggle]"), bodyEl: q("[data-sessions-body]"),
-    detailEl: q("[data-sessions-detail]"), detailEmptyEl: q("[data-sessions-detail-empty]"),
+    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, saved: next => scopeSheet.notify(next),
     toolSelect: q("[data-sessions-tool-filter]"), searchInput: q("[data-sessions-search]"),
     droidBar: q("[data-sessions-droid-bar]"), droidHint: q("[data-sessions-droid-hint]"),
     unfiledBadge: q("[data-sessions-unfiled-count]"),
@@ -263,7 +293,7 @@ export function mountSessionsSurface(
   };
   const retryingEntries = new Set<string>();
   ctx.sourceButton.onclick = () => ctx.sourcesEl.showModal();
-  bindSourcesEvents(ctx.sourcesEl, {
+  bindSourcesEvents(root, {
     onRetry: (entryId) => {
       if (retryingEntries.has(entryId)) return;
       retryingEntries.add(entryId);
@@ -273,7 +303,36 @@ export function mountSessionsSurface(
         .finally(() => { retryingEntries.delete(entryId); });
     },
   });
+  const organizer = createSessionOrganizer(root, {
+    projectId: currentProjectId(), rows: () => ctx.view === "project" ? ctx.droidRows ?? ctx.rows : [],
+    reloadScope: () => loadSurfaceScopeMeta(ctx),
+    changed: () => void organizer.refresh(),
+  });
+  document.addEventListener("molis-work:sessions-permit-revoked", () => {
+    organizer.invalidate();
+    void organizer.refresh();
+  }, { signal });
+  signal?.addEventListener("abort", () => {
+    ctx.listRead?.controller.abort();
+    ++ctx.scopeSeq;
+    ++ctx.detailSeq;
+    ctx.poller.stop();
+    organizer.dispose();
+  });
   bindSessionsClientEvents(ctx, {
+    organize: () => organizer.open(ctx.detail?.row),
+    select: row => {
+      if (!ctx.detail && host?.openItem) host.openItem("sessions", row.session_key, row.title ?? row.tool.display_name);
+      else {
+        document.dispatchEvent(new CustomEvent("molis-work:record-selected", { detail: {
+          plugin: "sessions", itemId: row.session_key, title: row.title ?? row.tool.display_name,
+          paneId: root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane, paneTab: root.dataset.paneTab,
+        } }));
+        void openSurfaceSession(ctx, row.session_key);
+      }
+    },
+    back: () => host?.openPlugin?.("sessions"),
+    stepHit: direction => void stepHit(ctx, direction).catch(showError),
     loadList: (w) => loadSurfaceList(ctx, w),
     retryList: () => loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx)),
     paintList: () => paintSurfaceList(ctx),
@@ -286,33 +345,73 @@ export function mountSessionsSurface(
       ctx.selectedKey = null;
       ctx.detail = null;
       root.dataset.expanded = "false";
-      renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, null);
+      paintReader(ctx);
       if (!selected) return;
       const row = ctx.bodyEl.querySelector<HTMLElement>(`[data-session-key="${CSS.escape(selected)}"]`);
       row?.classList.remove("is-selected");
       (row ?? ctx.searchInput).focus({ preventScroll: true });
     },
     applyAttribution: async (row, decision) => {
+      const revision = ctx.scopeSeq;
       const updated = await sessionsApi.attributionSet({ session_key: row.session_key, decision });
+      invalidateDirectory();
+      if (revision !== ctx.scopeSeq || signal?.aborted) return;
       ctx.dirtyChoices.delete(row.session_key);
-      if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: updated }; renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail); }
+      ctx.liveSuggestions.delete(row.session_key);
+      organizer.invalidate();
+      void organizer.refresh();
+      const undo = q("[data-sessions-undo]");
+      undo.replaceChildren();
+      if (decision.kind === "project" && updated.attribution.state === "confirmed") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = uiText.text("workbench.sessions.undo-attribution");
+        button.onclick = () => {
+          button.disabled = true;
+          void sessionsApi.attributionSet({ session_key: row.session_key, decision: { kind: "undo" } }).then(result => {
+            invalidateDirectory();
+            if (revision !== ctx.scopeSeq || signal?.aborted) return;
+            undo.replaceChildren();
+            organizer.invalidate();
+            void organizer.refresh();
+            if (ctx.detail?.row.session_key === result.session_key) { ctx.detail = { ...ctx.detail, row: result }; paintReader(ctx); }
+            return loadSurfaceList(ctx);
+          }).catch(error => { button.disabled = false; showError(error); });
+        };
+        undo.append(uiText.text("workbench.sessions.filed", { project: updated.attribution.project.display_name }), button);
+      }
+      if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: updated }; paintReader(ctx); }
       await loadSurfaceList(ctx);
     },
     kickPoller: () => ctx.poller.kick(true), toast: (msg, err) => showToast?.(msg, err),
-  });
-  scopeSheet.onSaved(scope => {
+  }, signal);
+  function scopeSaved(scope: SessionScopeWithMeta) {
+    invalidateDirectory();
+    ++ctx.scopeSeq;
+    organizer.invalidate();
+    void organizer.refresh();
+    q("[data-sessions-undo]").replaceChildren();
+    q("[data-sessions-attention]").replaceChildren();
+    ctx.sources = [];
+    ctx.sourcesEl.close();
+    ctx.sourcesEl.querySelector("[data-sources-list]")!.replaceChildren();
+    ctx.toolFilter = ctx.searchQuery = ctx.searchInput.value = "";
+    ctx.droidHint.textContent = uiText.text("workbench.sessions.droid-search-hint");
+    ctx.root.dataset.expanded = "false";
     const selected = ctx.selectedKey, query = ctx.detail?.query ?? "", seq = ++ctx.detailSeq;
     ctx.listRead?.controller.abort();
     ctx.listRead = null;
     ctx.rows = []; ctx.droidRows = null; ctx.selectedKey = null; ctx.detail = null;
     ctx.pageCursors = [null]; ctx.nextCursor = null;
     ctx.liveSuggestions.clear(); ctx.dirtyChoices.clear();
-    renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, null);
+    paintReader(ctx);
     applySurfaceScopeMeta(ctx, scope);
     void loadSurfaceList(ctx).then(() => {
       if (selected && seq === ctx.detailSeq) return openSurfaceSession(ctx, selected, query, true);
     });
-  });
+  }
+  scopeSheet.onSaved(scopeSaved, signal);
+  void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));
 }

@@ -15,7 +15,7 @@ const TOP = `${PAGE} .workbench-header.immersive-titlebar`;
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
 const SETTINGS = `${STAGE} .settings-stage>.settings-content`;
-const READING = `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
+const READING = `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
 const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';

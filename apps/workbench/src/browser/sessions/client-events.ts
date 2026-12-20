@@ -1,6 +1,7 @@
 import { toastFailure } from "../failure-toast.js";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ExternalSessionAttributionInput, ExternalSessionRow, ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
+import { closeReaderLayer, revealSearch } from "./reader.js";
 import { sessionsApi } from "./api.js";
 import { populateAttributionDialog, type DetailViewState } from "./detail-view.js";
 import { nextRovingTab } from "./poll.js";
@@ -35,6 +36,10 @@ export interface SessionsClientActions {
   paintList(): void;
   openSession(sessionKey: string, query?: string): Promise<void>;
   clearDetail(): void;
+  stepHit(direction: number): void;
+  select(row: ExternalSessionRow): void;
+  back(): void;
+  organize(): void;
   loadEarlier(): Promise<void>;
   applyAttribution(
     row: ExternalSessionRow,
@@ -69,6 +74,14 @@ function runAttributionAction(
 }
 
 function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActions, guards: EventGuards, target: HTMLElement): void {
+  if (target.closest("[data-session-organize]")) { act.organize(); return; }
+  if (target.closest("[data-sessions-clear]")) {
+    ctx.toolFilter = ctx.toolSelect.value = ctx.searchQuery = ctx.searchInput.value = "";
+    ctx.droidRows = null;
+    void act.loadList();
+    ctx.searchInput.focus();
+    return;
+  }
   const page = target.closest<HTMLElement>("[data-sessions-page]")?.dataset.sessionsPage;
   if (page === "next" || page === "previous") { void act.loadPage(page); return; }
   const viewBtn = target.closest<HTMLElement>("[data-sessions-view]");
@@ -115,12 +128,35 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
     return;
   }
   const rowBtn = target.closest<HTMLElement>("[data-session-key]");
-  if (rowBtn?.dataset.sessionKey) { void act.openSession(rowBtn.dataset.sessionKey); return; }
-  if (target.closest("[data-sessions-back]")) { act.clearDetail(); return; }
+  if (rowBtn?.dataset.sessionKey) {
+    const row = (ctx.droidRows ?? ctx.rows).find(r => r.session_key === rowBtn.dataset.sessionKey);
+    if (row) act.select(row);
+    return;
+  }
+  if (target.closest("[data-sessions-back]")) { act.clearDetail(); act.back(); return; }
   handleDetailClick(ctx, act, guards, target);
 }
 
 function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActions, guards: EventGuards, target: HTMLElement): void {
+  if (target.closest("[data-detail-find]")) { revealSearch(ctx.detailEl); return; }
+  if (target.closest("[data-detail-dismiss]")) { closeReaderLayer(ctx.detailEl); return; }
+  if (target.closest("[data-detail-hit-prev], [data-detail-hit-next]")) {
+    act.stepHit(target.closest("[data-detail-hit-prev]") ? -1 : 1);
+    return;
+  }
+  if (target.closest("[data-detail-prev], [data-detail-next]") && ctx.detail) {
+    const rows = ctx.droidRows ?? ctx.rows;
+    const i = rows.findIndex(r => r.session_key === ctx.detail!.row.session_key);
+    const row = rows[i + (target.closest("[data-detail-prev]") ? -1 : 1)];
+    if (i >= 0 && row) act.select(row);
+    return;
+  }
+  if (target.closest("[data-detail-origin]")) {
+    const origin = ctx.detailEl.querySelector<HTMLElement>(".sessions-origin")!;
+    origin.hidden = !origin.hidden;
+    if (!origin.hidden) origin.focus();
+    return;
+  }
   const copyResume = target.closest<HTMLElement>("[data-detail-copy-resume]");
   if (copyResume?.dataset.detailCopyResume) {
     void window.molisCopy!(copyResume, copyResume.dataset.detailCopyResume, { done: uiText.text("workbench.sessions.copied-command") });
@@ -128,6 +164,7 @@ function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActio
   }
   const detail = ctx.detail;
   if (target.closest("[data-detail-change-attr]") && detail) {
+    ctx.attrDialog.dataset.owner = ctx.root.dataset.paneTab ?? "";
     populateAttributionDialog(ctx.attrDialog, detail.row, ctx.projects);
     ctx.attrDialog.showModal();
     return;
@@ -140,12 +177,18 @@ function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActio
   if (target.closest("[data-detail-load-earlier]")) { void act.loadEarlier(); return; }
   if (target.closest("[data-detail-retry]") && detail) { void act.openSession(detail.row.session_key, detail.query); return; }
   if (target.closest("[data-detail-search-run]") && detail) {
-    void act.openSession(detail.row.session_key, ctx.detailEl.querySelector<HTMLInputElement>("[data-detail-query]")?.value ?? "");
+    void act.openSession(detail.row.session_key, ctx.detailEl.querySelector<HTMLInputElement>("[data-detail-query]")?.value.trim() ?? "");
   }
 }
 
-export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: SessionsClientActions): void {
+export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: SessionsClientActions, signal?: AbortSignal): void {
   const guards: EventGuards = { refreshing: false, busyAttr: new Set() };
+  document.addEventListener("click", event => {
+    const node = event.target as Element;
+    for (const menu of ctx.root.querySelectorAll<HTMLDetailsElement>(".sessions-menu[open]")) {
+      if (!menu.querySelector("summary")?.contains(node)) menu.open = false;
+    }
+  }, { signal });
   ctx.root.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     if (target) handleSurfaceClick(ctx, act, guards, target);
@@ -168,9 +211,24 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     if (event.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement | null;
     if (!target) return;
+    if (target.closest("dialog[open]")) return;
+    if (event.key === "Escape") {
+      const menu = ctx.root.querySelector<HTMLDetailsElement>(".sessions-menu[open]");
+      if (menu) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      } else if (ctx.root.dataset.expanded === "true") {
+        if (!closeReaderLayer(ctx.detailEl)) { act.clearDetail(); act.back(); }
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Enter" && target.hasAttribute("data-detail-query")) {
       event.preventDefault();
-      if (ctx.detail) void act.openSession(ctx.detail.row.session_key, (target as HTMLInputElement).value);
+      const value = (target as HTMLInputElement).value.trim();
+      if (ctx.detail?.query && ctx.detail.query === value) act.stepHit(event.shiftKey ? -1 : 1);
+      else if (ctx.detail) void act.openSession(ctx.detail.row.session_key, value);
       return;
     }
     if (event.key === "Enter" && target === ctx.searchInput && !ctx.root.querySelector<HTMLElement>("[data-sessions-droid-bar]")?.hidden) {
@@ -195,9 +253,10 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     void act.loadList();
   });
 
-  ctx.attrDialog.querySelector("[data-sessions-attr-cancel]")?.addEventListener("click", () => ctx.attrDialog.close());
+  ctx.attrDialog.querySelector("[data-sessions-attr-cancel]")?.addEventListener("click", () => ctx.attrDialog.close(), { signal });
   ctx.attrDialog.querySelector("[data-sessions-attr-form]")?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (signal?.aborted || ctx.attrDialog.dataset.owner !== (ctx.root.dataset.paneTab ?? "")) return;
     const detail = ctx.detail;
     const submitBtn = ctx.attrDialog.querySelector<HTMLButtonElement>("[data-sessions-attr-submit]");
     if (!detail || guards.busyAttr.has(detail.row.session_key) || submitBtn?.disabled) return;
@@ -212,7 +271,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
       guards.busyAttr.delete(detail.row.session_key);
       if (submitBtn) submitBtn.disabled = false;
     });
-  });
+  }, { signal });
 
   ctx.root.addEventListener("molis-work:view-refresh", () => { void act.loadList(); });
   ctx.root.addEventListener("molis-work:select-item", (event) => {

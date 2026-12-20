@@ -1,6 +1,7 @@
 import { listArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import { EXTERNAL_SESSION_SUGGEST_MAX_GROUPS, EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS, type ExternalSessionRow, type ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
+import { sessionMark } from "./list-view.js";
 import { formatActivityTime } from "./api.js";
 
 const uiText = globalThis.t;
@@ -65,7 +66,10 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
   const options = input.projects.map((proj) =>
     `<option value="${escapeHtml(proj.project_id)}"${proj.project_id === selectedProject ? " selected" : ""}>${escapeHtml(proj.display_name)}</option>`).join("");
   const active = input.selectedKey === row.session_key ? " is-selected" : "";
-  return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}" data-suggested-project="${escapeHtml(suggestedId)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><span class="sessions-row-title">${escapeHtml(title)}</span><time class="sessions-row-time">${escapeHtml(formatActivityTime(row.last_activity_at))}</time></span><span class="sessions-row-meta"><span>${escapeHtml(row.tool.display_name)}</span>${row.directory ? `<span class="sessions-row-dir">${escapeHtml(row.directory)}</span>` : ""}</span></button>${suggestLine}<div class="sessions-unfiled-controls"><select class="mw-select" data-unfiled-select="${escapeHtml(row.session_key)}" aria-label="${uiText("workbench.sessions.target-project")}"${input.projects.length === 0 ? " disabled" : ""}>${options}</select><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-unfiled-file="${escapeHtml(row.session_key)}"${!selectedProject ? " disabled" : ""}>${uiText("workbench.sessions.file-to-project")}</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-unfiled-keep="${escapeHtml(row.session_key)}">${uiText("workbench.sessions.keep-unfiled")}</button></div></article>`;
+  return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}" data-suggested-project="${escapeHtml(suggestedId)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><strong class="sessions-row-title">${escapeHtml(title)}</strong>${row.directory ? `<small>${escapeHtml(row.directory)}</small>` : ""}</span>
+    <span class="sessions-tool">${sessionMark(row.tool.entry_id)}<span>${escapeHtml(row.tool.display_name)}</span></span><time title="${escapeHtml(formatActivityTime(row.last_activity_at))}">${escapeHtml(globalThis.format.date(row.last_activity_at, "date"))}</time></button>
+    <details><summary>${uiText("workbench.sessions.why")}</summary>${suggestLine}</details>
+    <div class="sessions-unfiled-controls"><select class="mw-select" data-unfiled-select="${escapeHtml(row.session_key)}" aria-label="${uiText("workbench.sessions.target-project")}"${input.projects.length === 0 ? " disabled" : ""}>${options}</select><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-unfiled-keep="${escapeHtml(row.session_key)}">${uiText("workbench.sessions.keep-unfiled")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-unfiled-file="${escapeHtml(row.session_key)}"${!selectedProject ? " disabled" : ""}>${uiText("workbench.sessions.file-to-project")}</button></div></article>`;
 }
 
 export function renderUnfiledList(input: UnfiledRenderInput): string {

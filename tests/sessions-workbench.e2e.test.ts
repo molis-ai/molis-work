@@ -10,6 +10,7 @@ import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/m
 import { sessionSourceFailure } from "@molis-ai/molis-work-service-sessions";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -49,6 +50,12 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     path.join(claudeDir, "sess-alpha.jsonl"),
     [
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: "Fix contrast token in dark mode 预算复核" } }),
+      JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:20Z", message: { role: "assistant", content: [
+        { type: "tool_use", name: "Read", id: "local-read", input: { file: "palette.ts" } },
+      ] } }),
+      JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:30Z", message: { role: "user", content: [
+        { type: "tool_result", tool_use_id: "local-read", content: "Checked palette colors" },
+      ] } }),
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:01:00Z", message: { role: "assistant", content: "Updated contrast token cleanly" } }),
     ].join("\n") + "\n",
   );
@@ -139,6 +146,149 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
 
   return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
 }
+
+test("SRB-19: the directory and reader share a record, find reveals folded hits and Escape restores the filter", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { olderSessions: 2 });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const saved = await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } });
+  assert.ok(saved.ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  const click = async (selector: string) => {
+    const node = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${node}?.checkVisibility() && !${node}.disabled`);
+    await evaluate(`${node}.click()`);
+  };
+  const query = (value: string) => evaluate(`(() => {
+    const input = document.querySelector('[data-sessions-search]');
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor("document.querySelectorAll('[data-session-key]').length === 3");
+  const left = await evaluate<number>("document.querySelector('.sessions-head').getBoundingClientRect().left");
+  await click("[data-directory-toggle]");
+  await waitFor(`document.querySelectorAll('[data-directory-plugin=sessions]').length === 3`);
+  assert.ok(Math.abs((await evaluate<number>("document.querySelector('.sessions-head').getBoundingClientRect().left")) - left) < 2);
+  await query("Archive");
+  await waitFor("document.querySelectorAll('[data-session-key]').length === 2");
+  await click("[data-session-key]");
+  await waitFor("document.querySelector('.sessions-detail-title')?.textContent === 'Archive item 1'");
+  await click("[data-detail-next]");
+  await waitFor("document.querySelector('.sessions-detail-title')?.textContent === 'ArchiveNeedleOldest'");
+  await click("[data-sessions-back]");
+  await waitFor("document.querySelector('[data-sessions-search]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-search]').value"), "Archive");
+  assert.equal(await evaluate("document.activeElement.dataset.sessionKey === document.querySelectorAll('[data-session-key]')[1].dataset.sessionKey"), true);
+  await query("contrast");
+  await waitFor("document.querySelectorAll('[data-session-key]').length === 1");
+  await click("[data-directory-plugin=sessions]");
+  await waitFor("document.querySelector('.sessions-detail-title')?.textContent.includes('Fix contrast')");
+  assert.equal(await evaluate("document.querySelector('.sessions-list-pane').checkVisibility()"), false);
+  assert.equal(await evaluate("document.querySelector('.mw-step details').open"), false);
+  await click("[data-detail-find]");
+  await evaluate("document.querySelector('[data-detail-query]').value = 'palette'");
+  await click("[data-detail-search-run]");
+  await waitFor("document.querySelector('.mw-step details[open] mark[aria-current]')?.textContent === 'palette'");
+  await click("[data-detail-hit-next]");
+  await waitFor("document.querySelector('.sessions-detail-search output')?.textContent === '2/2'");
+  const escape = () => evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  await escape();
+  assert.equal(await evaluate("document.querySelector('[data-detail-query]').checkVisibility()"), false);
+  await click(".sessions-detail-top summary");
+  await click(".sessions-detail [data-session-organize]");
+  await waitFor("document.querySelectorAll('[data-org]:checked').length === 1");
+  assert.equal(await evaluate("document.querySelectorAll('[data-org]').length"), 1);
+  await click("[data-sessions-organizer] [data-organize=close]");
+  await click("[data-detail-cite]");
+  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
+  await evaluate("document.querySelector('[data-detail-find]').focus()");
+  await escape();
+  await waitFor("document.querySelector('[data-sessions-search]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-search]').value"), "contrast");
+  await click(".sessions-head [data-sessions-open-scope]");
+  await click('[data-scope-allow="claude-code"]');
+  await click("[data-sessions-scope-save]");
+  await waitFor("document.querySelector('[data-first-read]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-directory-plugin=sessions],[data-session-key],.mw-transcript').length"), 0);
+});
+
+test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reopen the saved selection without leaving the workbench", { timeout: 180_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { olderSessions: 2 });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const quote = "Fix contrast token in dark mode";
+  const model = await startModelStandIn("fixture-key", "", { tool: () => ({ name: "submit_answer", input: {
+    title: "Dark mode review",
+    items: [
+      { kind: "decision", text: "Adjust contrast", label: "S1", quote },
+      { kind: "next", text: "Read the archive", label: "S2", quote: "Body of ArchiveNeedleOldest" },
+    ],
+  } }) });
+  t.after(() => model.close());
+  const config = await home.request("/api/settings/models/b131", { method: "POST", body: {
+    display_name: "Review fixture", base_url: model.baseUrl, api_format: "openai-chat-completions", prompt_cache: "off",
+    enabled: true, api_key: "fixture-key", models: [{ model_id: "fixture", enabled: true }],
+  } });
+  assert.ok(config.ok, await config.text());
+  const url = `/projects/${alpha.project_id}/?openPlugin=sessions`;
+  const click = async (selector: string) => {
+    const control = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${control}?.checkVisibility() && !${control}.disabled`);
+    await evaluate(`${control}.click()`);
+  };
+  await goto(url);
+  await waitFor("document.querySelector('[data-first-read]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-first-read]').disabled && !document.querySelector('[data-first-allow]:checked') && !!document.querySelector('input[name=sessions-initial][value=linked_projects]:checked')"), true);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-search]').checkVisibility() || document.querySelector('[data-sessions-detail]').checkVisibility()"), false);
+  await click('[data-first-allow="claude-code"]');
+  await click("[data-first-read]");
+  await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 3");
+  const scope = (await (await home.request("/api/sessions/scope?counts=0")).json()) as ExternalSessionScopeView;
+  assert.deepEqual(scope.sources.filter(s => s.allowed).map(s => [s.entry_id, s.directories.mode]), [["claude-code", "linked_projects"]]);
+  assert.equal(scope.project_ai_reads.find(r => r.project.project_id === alpha.project_id)?.allowed, false);
+  await click(".sessions-head [data-session-organize]");
+  await waitFor("document.querySelectorAll('[data-org]').length === 3");
+  await evaluate(`(() => {
+    for (const box of document.querySelectorAll('[data-org]')) {
+      const text = box.closest('label').textContent;
+      if (box.checked !== (text.includes('Fix contrast') || text.includes('ArchiveNeedleOldest'))) box.click();
+    }
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-organize=run]').disabled"), true);
+  assert.equal(model.bodies.some(body => body.includes(quote)), false);
+  await click("[data-organize=grant]");
+  await click("[data-organize=permit]");
+  await waitFor("document.querySelector('[data-organize=run]')?.disabled === false");
+  assert.equal(await evaluate("document.querySelectorAll('[data-org]:checked').length"), 2);
+  await click("[data-organize=run]");
+  await waitFor("document.querySelectorAll('[data-keep]').length === 2", 45_000);
+  assert.ok(model.bodies.some(body => body.includes(quote) && body.includes("Body of ArchiveNeedleOldest")));
+  assert.ok(model.bodies.every(body => !body.includes("Body of Archive item 1") && !body.includes("Investigate standalone spike")));
+  await evaluate(`(() => {
+    const edit = document.querySelector('[data-edit="0"]');
+    edit.value = 'Keep the darker border';
+    edit.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-keep="1"]').click();
+    document.querySelector('input[name=documents-taker]')?.click();
+  })()`);
+  await click('[data-organize=proof][data-index="0"]');
+  await waitFor("document.querySelector('[data-sessions-organizer] mark')?.textContent === 'Fix contrast token in dark mode'");
+  await click("[data-organize=back]");
+  assert.equal(await evaluate(`document.querySelector('[data-edit="0"]').value`), "Keep the darker border");
+  assert.equal(await evaluate(`document.querySelector('[data-keep="1"]').checked`), false);
+  await click("[data-organize=save]");
+  await waitFor("!document.querySelector('[data-sessions-organizer]') && document.querySelector('[data-organize=saved]')?.checkVisibility()");
+  assert.equal(await evaluate("location.pathname"), `/projects/${alpha.project_id}/`);
+  await goto(url, 390, 844);
+  await click("[data-organize=saved]");
+  await waitFor("document.querySelector('[data-sessions-organizer] .so-content')?.textContent === 'Keep the darker border'");
+  assert.equal(await evaluate("document.querySelectorAll('[data-sessions-organizer] .so-content').length"), 1);
+  assert.equal(await evaluate("!!document.querySelector('[data-keep], [data-organize=save], [data-edit]')"), false);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-organizer] .mw-form__body').scrollWidth <= document.querySelector('[data-sessions-organizer] .mw-form__body').clientWidth"), true);
+});
 
 for (const entry of ["paging", "list-search", "system-search"] as const) {
   test(`QEA-30: ${entry} opens a real session older than the first 50 rows`, { timeout: 120_000 }, async t => {
@@ -458,7 +608,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await goto(`/projects/${alpha.project_id}/`, 1440, 900, "zh");
   assert.deepEqual(await evaluate(sessionPrograms), []);
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "zh");
-  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"]:not([hidden]) [data-sessions-body] .sessions-empty-card'))");
+  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"]:not([hidden]) [data-sessions-body] .sessions-first'))");
 
   assert.deepEqual(await evaluate(sessionPrograms), ["/assets/platform/sessions.js"]);
   // Open Read Scope Sheet, inspect 3 groups (10 / 2 / 38), enable claude-code & droid across all directories, save.
@@ -494,6 +644,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   assert.match(detailInfo.codeText, /claude/u);
 
   await evaluate(`(() => {
+    document.querySelector('[data-detail-find]').click();
     const input = document.querySelector('[data-detail-query]');
     input.value = 'contrast';
     document.querySelector('[data-detail-search-run]').click();
@@ -506,6 +657,8 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   assert.match(attrText, /它连着的工具调用仍落在旧项目/u);
   await evaluate("document.querySelector('[data-sessions-attr-cancel]').click()");
 
+  await evaluate("document.querySelector('[data-sessions-back]').click()");
+  await waitFor("document.querySelector('[data-sessions-tool-filter]')?.checkVisibility()");
   // Filtering to `droid` reveals the Droid search bar.
   await evaluate(`(() => {
     const sel = document.querySelector('[data-sessions-tool-filter]');
@@ -554,7 +707,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await waitFor("Boolean(document.querySelector('[data-sessions-body] .sessions-empty-card'))");
-  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-empty-card strong').textContent"), "No external sessions");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-empty-card strong').textContent"), "No matching sessions");
 });
 
 test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay return, Project Settings tool-brought confirmation, and Assistant untrusted strip", { timeout: 180_000 }, async (t) => {
@@ -582,6 +735,11 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
     document.querySelector('[data-unfiled-file]').click();
   })()`);
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 0");
+
+  await waitFor("document.querySelector('[data-sessions-undo] button')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-sessions-undo] button').click()");
+  await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
+  assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike");
 
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.
   await evaluate("globalThis.molisOpenSessionsScope('project_ai_read', { overlay: true })");
@@ -633,7 +791,7 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   const scope = await (await ctx.home.request("/api/sessions/scope")).json() as { scope_revision: number };
   // The cloud row is visible and its connection can be selected; save enables discovery.
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "zh");
-  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"] .sessions-empty-card'))");
+  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"] .sessions-first'))");
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=\"copilot-coding-agent\"]'))");
   await evaluate(`(() => {
@@ -644,7 +802,8 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   })()`);
   await waitFor("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent.includes('gh auth refresh')");
   assert.equal(await evaluate("document.querySelector('[data-sessions-sources]').open"), false);
-  await evaluate("document.querySelector('[data-sources-toggle]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-attention] [data-source-retry]').checkVisibility()"), true);
+  await evaluate("document.querySelector('.sessions-head .sessions-menu summary').click(); document.querySelector('[data-sources-toggle]').click()");
   await waitFor("document.querySelector('[data-sessions-sources][open] [data-source-retry]')?.checkVisibility()");
   // Retry after the terminal account changed: the source becomes account_changed and both exits are visible.
   mode = "account_changed";

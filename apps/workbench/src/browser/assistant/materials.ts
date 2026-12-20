@@ -170,6 +170,17 @@ export function createMaterials({
       add: () => { tray.joined.add(key); paintMats(); } };
   };
 
+  // An explicit click uses the same one-send material as the composer’s + action.
+  document.addEventListener("click", event => {
+    const control = event.target instanceof Element && event.target.closest("[data-detail-cite]");
+    if (!control || !control.closest('[data-work-surface="sessions"] [data-assistant-context]')) return;
+    noteSurface(control);
+    const page = pageObject();
+    if (!page?.externalSession || !visible(lastSurface)) return;
+    pageToAdd(page)?.add();
+    input.focus({ preventScroll: true });
+  }, { signal: session.signal });
+
   /** The materials this Send would carry, each named and removable; page items are marked as coming from the page. */
   const materialsNow = () => {
     const ctx = pageCtx();

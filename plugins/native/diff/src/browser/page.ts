@@ -85,6 +85,10 @@ export function diffPage(host: Host): void {
       let group = chosen, at = index;
       let state = await ask(group, at);
       if (!state) return;
+      if (chosen && !state.sources?.some(source => source.group === chosen && source.ready)) {
+        chosen = undefined;
+        at = 0;
+      }
       const latest = [...state.sources ?? []].filter(source => source.ready).sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""))[0]?.group;
       if (!chosen && latest && latest !== state.view.group) {
         group = latest;
@@ -120,7 +124,7 @@ export function diffPage(host: Host): void {
     draw();
     tools?.querySelector<HTMLElement>(`[data-diff-layout="${layout}"]`)?.focus({ preventScroll: true });
   };
-  bindDiffFolds(body, { onReveal: fold => opened.add(fold) });
+  bindDiffFolds(body, { signal: lifetime.signal, onReveal: fold => opened.add(fold) });
   lifetime.listen(root, "click", event => {
     const at = (selector: string) => (event.target as Element).closest<HTMLElement>(selector);
     const file = at('[data-action="code.show-file"]'), source = at("[data-diff-source]"), mode = at("[data-diff-layout]"), copy = at("[data-diff-copy]");

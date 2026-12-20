@@ -1,6 +1,7 @@
 import type { Pane, Tab } from "./tabs.js";
 import type { Workspace } from "./tab-workspace.js";
 import { requestTransfer } from "./spatial-transfer.js";
+import { accountTransition } from "../account-transition.js";
 
 type Selection = { surface?: string; id?: string; panel?: string; intent?: "open" | "select" | "restore"; file?: unknown };
 interface HomeDestination {
@@ -251,8 +252,33 @@ export function createOpenings(
     node.dataset.paneKey = tab.item ? workspace.ops.tabKey({ kind: "item", plugin: surface, itemId: tab.item }) : "plugin:" + surface;
     node.dataset.paneView = tab.view || "";
   };
-  const moveToSide = (paneId: string, tabId?: string) => {
-    const moved = workspace.ops.moveToSide(workspace.state, paneId, tabId);
+  const pendingMoves = new WeakSet<HTMLElement>();
+  const canReopen = async (node: HTMLElement) => {
+    if (pendingMoves.has(node)) return false;
+    pendingMoves.add(node);
+    const { state } = workspace;
+    const pane = workspace.ops.focused(state);
+    const { activeTabId, viewPlugin } = pane;
+    const key = node.dataset.paneTab;
+    const parent = node.parentElement;
+    try {
+      const saved = await accountTransition().saveBeforeMove(node).catch(() => false);
+      if (!node.isConnected || node.parentElement !== parent || node.dataset.paneTab !== key || workspace.state !== state ||
+          state.exclusive || workspace.ops.focused(state) !== pane || pane.activeTabId !== activeTabId || pane.viewPlugin !== viewPlugin) return false;
+      if (!saved) workspace.showToast?.(globalThis.t.text("common.parent.draft-could-not-be-saved-return-page-try"), true);
+      return saved;
+    } finally {
+      pendingMoves.delete(node);
+    }
+  };
+  const moveToSide = async (paneId: string, tabId?: string) => {
+    const tab = workspace.ops.movable(workspace.state, paneId, tabId);
+    if (!tab) return;
+    if (!workspace.panes.canMove) {
+      const node = workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane-body] > [data-pane-tab="' + CSS.escape(tab.id) + '"]');
+      if (node && !await canReopen(node)) return;
+    }
+    const moved = workspace.ops.moveToSide(workspace.state, paneId, tab.id);
     if (!moved) return;
     workspace.column = "side";
     workspace.sidePane!.open(moved.itemId!);
@@ -260,10 +286,12 @@ export function createOpenings(
     workspace.panes.persist();
     sideRoot(moved.id)?.dispatchEvent(new Event("molis-work:focus-object"));
   };
-  const moveToMain = (tabId?: string) => {
-    const tab = workspace.ops.moveToMain(workspace.state, tabId!);
+  const moveToMain = async (tabId: string) => {
+    const source = sideRoot(tabId);
+    if (source && !workspace.panes.canMove && !await canReopen(source)) return;
+    const tab = workspace.ops.moveToMain(workspace.state, tabId);
     if (!tab) return;
-    const node = workspace.panes.canMove && tab.id === tabId && sideRoot(tabId);
+    const node = workspace.panes.canMove && tab.id === tabId && source;
     const body = node && workspace.panesEl.querySelector<HTMLElement>(
       '[data-tab-pane="' + workspace.state.focusedPaneId + '"] [data-tab-pane-body]',
     );

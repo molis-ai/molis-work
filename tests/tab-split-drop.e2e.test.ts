@@ -296,28 +296,52 @@ test("PTG-11 switching tabs after returning from the side panel keeps the main p
   if (!start) return;
   const { b, id } = start;
   const record = `[data-tab-id="${id}"] .tab-item-trigger`;
-  const checkPage = async (container: string) => {
+  const checkPage = async (container: string, title: string) => {
     const selector = `${container} [data-pane-tab="${id}"] > iframe[data-plugin-frame="${pages}"]`;
     await b.wait(selector);
     const frame = await pluginFrameBrowser(t, b, pages, undefined, selector);
     await frame.waitFor("document.querySelector('.ProseMirror')?.textContent.includes('Programme for our next meeting.')");
+    assert.equal(await frame.evaluate("document.querySelector('[data-pages-title]').value"), title);
+    return frame;
   };
-  await checkPage(focused);
+  const editTitle = (frame: Awaited<ReturnType<typeof checkPage>>, next: string) => frame.evaluate(`(() => {
+    const title = document.querySelector('[data-pages-title]');
+    title.value = ${JSON.stringify(next)};
+    title.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  })()`);
+  const editor = await checkPage(focused, "Programme");
+  const item = await b.evaluate<string>(`document.querySelector('${currentItem}').dataset.itemId`);
+  await editTitle(editor, "Updated programme");
   await moveTabToSide(b, id);
   const back = "[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]";
   await b.wait(back);
-  await checkPage("#side-panel");
+  const side = await checkPage("#side-panel", "Updated programme");
   await b.wait(focused + ` [data-work-surface="${pages}"] > iframe`);
   await b.settle();
+  // A failed save must leave the live editor in place and able to accept another edit.
+  await b.evaluate(`(() => {
+    const path = "/projects/${b.projectId}/api/plugins/${pages}/pages/${item}";
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => new URL(input instanceof Request ? input.url : input, location.href).pathname === path &&
+      (init?.method || input.method) === 'POST' ? Promise.resolve(new Response('{}', {status:503,headers:{'Content-Type':'application/json'}})) : original(input, init);
+    window.restoreSave = () => { window.fetch = original; };
+  })()`);
+  await editTitle(side, "Recoverable edit");
+  await b.click(back);
+  await side.waitFor("!document.body.inert && document.querySelector('[data-pages-editor-status]').dataset.mwState === 'failed'");
+  assert.equal(await b.count(record), 0);
+  assert.equal(await side.evaluate("document.querySelector('[data-pages-title]').value"), "Recoverable edit");
+  await b.evaluate("restoreSave()");
+  await editTitle(side, "Revised programme");
   await b.click(back);
   await b.wait(record);
-  await checkPage(focused);
+  await checkPage(focused, "Revised programme");
   await b.click(tab(pages));
   await b.settle();
   assert.equal(await b.count(focused), 1);
   await b.wait(focused + ` [data-work-surface="${pages}"] > iframe`);
   await b.click(record);
-  await checkPage(focused);
+  await checkPage(focused, "Revised programme");
 });
 
 test("PTG-11 a slot after the last member of a manual group stays inside the group", sandboxTimeout, async t => {

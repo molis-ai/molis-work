@@ -14574,6 +14574,7 @@
     "workbench.action-usages.grant.enabled": "Allowed",
     "workbench.action-usages.grant.disabled": "Turned off",
     "workbench.account.callback.complete": "Verification complete",
+    "workbench.account.callback.failed": "Verification failed",
     "workbench.account.callback.cancelled": "Verification cancelled",
     "workbench.account.callback.return-prompt": "Return to Molis Work. You can close this window.",
     "workbench.characters.import.plugin.unsupported-index": "Reading this AI tool’s plugin index is not supported yet; importing standalone Skill files only.",

@@ -13531,6 +13531,7 @@
     "workbench.action-usages.grant.enabled": "呼び出しを許可",
     "workbench.action-usages.grant.disabled": "オフ",
     "workbench.account.callback.complete": "確認が完了しました",
+    "workbench.account.callback.failed": "確認に失敗しました",
     "workbench.account.callback.cancelled": "確認はキャンセルされました",
     "workbench.account.callback.return-prompt": "Molis Work に戻ってください。このウィンドウは閉じてかまいません。",
     "workbench.characters.import.plugin.unsupported-index": "この AI ツールのプラグインインデックスの読み込みには未対応のため、独立したスキルファイルのみを取り込みます。",

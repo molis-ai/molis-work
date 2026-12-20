@@ -13681,6 +13681,7 @@
     "workbench.action-usages.grant.enabled": "已允许调用",
     "workbench.action-usages.grant.disabled": "已关闭",
     "workbench.account.callback.complete": "验证完成",
+    "workbench.account.callback.failed": "验证失败",
     "workbench.account.callback.cancelled": "验证已取消",
     "workbench.account.callback.return-prompt": "请回到 Molis Work，可关闭此窗口。",
     "workbench.characters.import.plugin.unsupported-index": "暂不支持读取该 AI 工具的插件索引，仅导入独立技能文件。",

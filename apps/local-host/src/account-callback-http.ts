@@ -25,7 +25,7 @@ export async function handleAccountCallbackHttp(request: IncomingMessage, respon
     const statusText = "account" in result || "operationReady" in result
       ? readWorkbenchText("workbench.account.callback.complete", locale)
       : result.status === "FAILED"
-        ? readWorkbenchText("common.error.internal", locale)
+        ? readWorkbenchText("workbench.account.callback.failed", locale)
         : readWorkbenchText("workbench.account.callback.cancelled", locale);
     const promptText = readWorkbenchText("workbench.account.callback.return-prompt", locale);
     response.end(`Molis Work\n\n${statusText}\n${promptText}\n`);

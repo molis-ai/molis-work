@@ -626,7 +626,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (method === "GET" && parts.length === 1 && parts[0] === "works") {
         const size = url.searchParams.get("page_size");
         policyControl.assertCurrent();
-        const page = await service.workPage({ cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) },
+        const page = await service.workPage({ archived: url.searchParams.get("archived") === "true", cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) },
           rows => readableWorkPartitions(ports, rows));
         policyControl.assertCurrent();
         return { status: 200, body: page };

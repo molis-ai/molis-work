@@ -42,6 +42,8 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
     return box;
   };
   const tiles = (items: HTMLElement[]) => { const box = el("div", "assistant-tiles"); items.forEach((one) => box.append(one)); return box; };
+  const references = el("section", "assistant-block");
+  references.dataset.assistantBlock = "references";
   const paint = () => {
     const view = current(), work = view ? view.work : null, rounds = work ? view!.rounds : [];
     const latest = rounds.length ? rounds[rounds.length - 1] : null, since = latest ? Date.parse(latest.started_at) : Infinity;
@@ -63,11 +65,23 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
     const now = [...objects.filter(usedNow).map((o) => objectTile(o)), ...[...used.values()].filter((one) => one.now).map((one) => materialTile({ material: one.material, run: one.run }))];
     const before = [...objects.filter((o) => !usedNow(o)).map((o) => objectTile(o, roundOf(o))), ...[...used.values()].filter((one) => !one.now).map(materialTile)];
     const node = block();
-    const signature = JSON.stringify([typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, sidePanelHere(), waiting.map((one) => one.kind + ":" + one.title),
+    const context = node?.closest("[data-max]")?.querySelector("[data-info-context]");
+    const signature = JSON.stringify([!!context, typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, sidePanelHere(), waiting.map((one) => one.kind + ":" + one.title),
       objects.map((o) => [o.subject.id, o.state, o.title, o.current_revision, o.recorded_at, roundOf(o)]), Array.from(used, ([key, { material, round }]) => [key, material.title, material.expired, round]), latest && latest.run_id]);
     if (!node || node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     keepFocus(node, () => {
+      // Keep the full drop zone and history in Details. The working column uses the same readers and object permissions.
+      if (context) {
+        const items: HTMLElement[] = [
+          ...waiting.map(material => materialTile({ material })),
+          ...objects.map(object => objectTile(object, roundOf(object))),
+          ...[...used.values()].reverse().map(materialTile),
+        ];
+        if (!items.length) items.push(sideAct(readText("workbench.assistant-side-context.add-files"), readText("workbench.assistant-side-context.carried-next-message"), pickFile, false, "ghost", "paperclip"));
+        if (!references.isConnected) context.before(references);
+        paintBlock(references, readText("workbench.assistant-workspace.references"), "paperclip", tiles(items));
+      } else references.remove();
       const zone = el("div", "assistant-drop");
       zone.append(el("p", "assistant-drop-label", globalThis.t.text("workbench.assistant-side-context.send")));
       const hint = el("div", "assistant-drop-hint");

@@ -1,0 +1,137 @@
+import type { SideShown } from "../side-tools/events.js";
+import type { FilesTarget } from "../side-tools/files/types.js";
+import type { createLayout } from "./layout.js";
+import type { readingPlaces } from "./reading.js";
+import { el } from "./stage.js";
+import type { ReadText } from "./types.js";
+import type { conversationDirectory } from "./workspace-directory.js";
+
+interface Options {
+  island: HTMLElement;
+  panel: HTMLElement;
+  signal: AbortSignal;
+  layout: ReturnType<typeof createLayout>;
+  reading: ReturnType<typeof readingPlaces>;
+  directory: ReturnType<typeof conversationDirectory>;
+  say: ReadText;
+  glyph(name: string): HTMLElement;
+  refresh(): void;
+  paintReferences(): void;
+}
+
+/** Borrow the shell around the live transcript. Neither the editor nor the page underneath changes owner. */
+export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, paintReferences }: Options) {
+  const expand = island.querySelector<HTMLElement>("[data-assistant-expand]")!, retract = island.querySelector<HTMLElement>("[data-assistant-retract]")!;
+  const workspace = island.closest<HTMLElement>("[data-workspace]") ?? document.body;
+  const header = workspace.querySelector<HTMLElement>(".immersive-titlebar, .arrival-titlebar");
+  const pane = workspace.querySelector<HTMLElement>("[data-directory-pane]");
+  const control = (icon: string, label: string) => {
+    const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm");
+    button.type = "button"; button.dataset.assistantChrome = "";
+    button.title = label; button.setAttribute("aria-label", label); button.append(glyph(icon));
+    return button;
+  };
+  const fallback = control("sidebar", say("workbench.assistant-workspace.sidebar"));
+  fallback.setAttribute("aria-controls", directory.nav.id);
+  const left = workspace.querySelector<HTMLElement>("[data-directory-toggle]") ?? fallback;
+  const right = control("panel", say("workbench.assistant-dock.information"));
+  right.dataset.assistantInfoToggle = ""; right.setAttribute("aria-controls", "assistant-side");
+  const tab = control("sparkles", say("workbench.assistant-dock.restore"));
+  tab.className = "assistant-workspace-tab";
+  tab.append(el("span", "", say("workbench.assistant-dock.assistant")), glyph("x"));
+  const shade = el("button", "assistant-directory-dismiss");
+  shade.type = "button"; shade.tabIndex = -1; shade.setAttribute("aria-label", say("workbench.shell-page-renderer.collapse-directory"));
+  const dismiss = workspace.querySelector<HTMLElement>("[data-directory-dismiss]") ?? shade;
+  const fold = (selector: string, label: string, icon: string) => {
+    const node = panel.querySelector<HTMLElement>(selector)!;
+    const key = el("button", "assistant-block-head");
+    key.type = "button";
+    key.append(el("span", "assistant-block-chevron"), glyph(icon), el("span", "assistant-block-title", label));
+    key.setAttribute("aria-expanded", "true");
+    key.onclick = () => key.setAttribute("aria-expanded", String(key.getAttribute("aria-expanded") !== "true"));
+    return (active: boolean) => { if (active) node.prepend(key); else key.remove(); };
+  };
+  const tasks = fold(".assistant-board", say("workbench.assistant-workspace.board"), "list");
+  const context = fold("[data-info-context]", say("workbench.assistant-dock.context-title"), "panel");
+  const small = matchMedia("(max-width: 719px)");
+  let on = false, docked = true, drawer = false;
+  const place = () => {
+    if (!on) delete workspace.dataset.assistantDirectory;
+    else workspace.dataset.assistantDirectory = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
+    workspace.dispatchEvent(new Event("molis:assistant-directory"));
+    fallback.setAttribute("aria-expanded", String(workspace.dataset.assistantDirectory !== "closed"));
+    shade.hidden = !drawer;
+  };
+  const toggle = (open: boolean) => {
+    reading.reopen();
+    if (small.matches) {
+      drawer = open;
+      if (open && layout.sideOpen()) layout.setSide(false);
+    } else docked = open;
+    place(); reading.show();
+  };
+  const closeDrawer = () => { if (drawer) toggle(false); };
+  const showDirectory = () => { toggle(true); directory.focus(); refresh(); };
+  const set = (next: boolean) => {
+    if (on === next) return;
+    reading.reopen();
+    on = next; drawer = false;
+    panel.toggleAttribute("data-max", on);
+    document.body.toggleAttribute("data-assistant-max", on);
+    expand.hidden = on; retract.hidden = !on;
+    tasks(on); context(on);
+    if (on) {
+      (pane ?? workspace).append(directory.nav);
+      if (left === fallback) header?.prepend(fallback);
+      if (dismiss === shade) workspace.append(shade);
+      header?.insertBefore(tab, header.querySelector(".desktop-titlebar-drag, .arrival-spacer"));
+      header?.append(right);
+    } else {
+      directory.reset(); directory.nav.remove();
+      tab.remove(); right.remove(); fallback.remove(); shade.remove();
+    }
+    place();
+    if (signal.aborted) return;
+    layout.paintLayout();
+    paintReferences();
+    reading.show();
+    if (on) { directory.paint(); refresh(); }
+  };
+  const restore = () => {
+    set(false);
+    (layout.spacious() ? expand : island.querySelector<HTMLElement>("[data-assistant-more]"))?.focus({ preventScroll: true });
+  };
+  const maximize = () => { set(true); retract.focus({ preventScroll: true }); };
+  expand.addEventListener("click", maximize, { signal });
+  island.querySelector("[data-assistant-expand-menu]")?.addEventListener("click", maximize, { signal });
+  retract.addEventListener("click", restore, { signal });
+  tab.onclick = restore;
+  left.addEventListener("click", () => { if (on) toggle(workspace.dataset.assistantDirectory === "closed"); }, { signal });
+  dismiss.addEventListener("click", closeDrawer, { signal });
+  small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
+  right.onclick = () => {
+    closeDrawer();
+    const back = workspace.querySelector<HTMLButtonElement>("[data-side-files-preview][data-returnable] [data-side-files-action=back]");
+    if (back) { back.click(); return; }
+    reading.reopen(); layout.setSide(!layout.sideOpen()); reading.show();
+  };
+  document.addEventListener("molis:side-shown", event => {
+    if (!on) return;
+    const { tab, open, target } = (event as SideShown<FilesTarget>).detail;
+    if (!open || tab === "files" && (target?.preview?.origin || target?.origin)) return;
+    if (target || !document.body.hasAttribute("data-side-reading")) set(false);
+  }, { signal });
+  document.addEventListener("keydown", event => {
+    if (!on || event.defaultPrevented || event.isComposing || event.key !== "Escape" ||
+      document.querySelector("dialog[open], :popover-open, .mw-help-card, [data-work-task-float]:not(:empty)")) return;
+    if (drawer) { closeDrawer(); left.focus(); }
+    else if (island.contains(event.target as Node)) return; // Composer handles menus, details and the conversation, inside out.
+    else if (directory.nav.contains(event.target as Node) || header?.contains(event.target as Node)) {
+      if (!layout.spacious() && layout.sideOpen()) { layout.setSide(false); right.focus(); }
+      else restore();
+    } else return;
+    event.preventDefault();
+  }, { signal });
+  signal.addEventListener("abort", () => set(false), { once: true });
+  return { set, showDirectory, closeDrawer, restore, get on() { return on; } };
+}

@@ -457,12 +457,15 @@ export function createComposer({
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
     const [worksOpen, notices] = popovers();
     if (put(worksOpen)) return;
-    if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); display.drawerOpen = false; layout.paintLayout(); sideToggle?.focus(); return; }
+    if (display.presentation?.on && island.closest("[data-assistant-directory=over]")) {
+      stop(); display.presentation.closeDrawer(); document.querySelector<HTMLElement>("[data-directory-toggle], .arrival-titlebar [data-assistant-chrome]")?.focus(); return;
+    }
+    if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); layout.setSide(false); (island.closest("[data-workspace]")?.querySelector<HTMLElement>("[data-assistant-info-toggle]") ?? sideToggle)?.focus(); return; }
     if (put(notices)) return;
     // Then the conversation itself (innermost first: a menu, a list, the float — each takes its own Esc before this — maximise, the conversation).
     if (!panel || panel.hidden || !island.contains(event.target as Node)) return;
     stop();
-    if (display.presentation?.on) { display.presentation.set(false); island.querySelector<HTMLElement>("[data-assistant-expand]")?.focus(); }
+    if (display.presentation?.on) display.presentation.restore();
     else { setPanel(false); input.focus(); }
   }, { signal: session.signal });
   const rememberChoice = (event: Event) => {

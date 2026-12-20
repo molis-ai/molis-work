@@ -222,10 +222,22 @@ export function mountFiles(host: FilesHost) {
     if (restore && !from.signal.aborted) from.back();
   };
   const drop = () => stopReading();
-  const openFile = async (sourceId: string, kind: string, id: string, fallback?: Entry | null) => {
+  const startReading = (from?: Preview["origin"], restore?: () => void) => {
+    drop();
+    if (!(from?.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
+    if (from.signal.aborted) return false;
+    origin = { ...from, restore };
+    origin.signal.addEventListener("abort", drop, { once: true });
+    preview.dataset.returnable = "";
+    document.body.dataset.sideReading = "";
+    back.title = globalThis.t.text("workbench.side-panel-files.back-reading");
+    back.setAttribute("aria-label", back.title);
+    return true;
+  };
+  const openFile = async (sourceId: string, kind: string, id: string, fallback?: Entry | null, from?: Preview["origin"], restore?: () => void) => {
     const source = sources.find((item) => item.id === sourceId),
       item = find(sourceId, kind, id) || fallback || null;
-    drop();
+    if (!startReading(from, restore)) return;
     const request = (current = { source: sourceId, kind, id });
     paint();
     show(true);
@@ -291,22 +303,13 @@ export function mountFiles(host: FilesHost) {
     } catch (error) {
       if (current === request) {
         delete body.dataset.assistantContext;
-        readFailure(body, error, () => openFile(sourceId, kind, id, fallback));
+        readFailure(body, error, () => openFile(sourceId, kind, id, fallback, from, restore));
       }
     }
   };
   // A preview another surface hands over (the Assistant's attachment, a result it made): shown as given.
   const openGiven = (given: Preview, restore?: () => void) => {
-    drop();
-    if (given.origin?.signal instanceof AbortSignal && typeof given.origin.back === "function") {
-      if (given.origin.signal.aborted) return;
-      origin = { ...given.origin, restore };
-      origin.signal.addEventListener("abort", drop, { once: true });
-      preview.dataset.returnable = "";
-      document.body.dataset.sideReading = "";
-      back.title = globalThis.t.text("workbench.side-panel-files.back-reading");
-      back.setAttribute("aria-label", back.title);
-    }
+    if (!startReading(given.origin, restore)) return;
     current = { source: "", kind: "", id: given.id || given.title || "" };
     paint();
     show(true);
@@ -484,6 +487,7 @@ export function mountFiles(host: FilesHost) {
       const request = (current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
       await load();
       if (current !== request) return;
+      if (target.origin?.signal.aborted) { detail.restore?.(); return; }
       const source = target.source || sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
       if (source)
         void openFile(
@@ -491,13 +495,15 @@ export function mountFiles(host: FilesHost) {
           target.subject.kind,
           target.subject.id,
           target.entry || (target.title ? { title: target.title, open: target.open || null } : null),
+          target.origin, detail.restore,
         );
       else
         openGiven({
           title: target.title || globalThis.t.text("workbench.side-panel-files.content"),
           problem: globalThis.t.text("workbench.side-panel-files.cannot-preview-here"),
           open: target.open,
-        });
+          origin: target.origin,
+        }, detail.restore);
     } else await load();
   });
 }

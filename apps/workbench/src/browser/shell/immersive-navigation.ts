@@ -31,8 +31,12 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     return innerWidth - (innerWidth > 760 ? column : 0) - width >= PAGE_MIN;
   };
   /** Open in its margin, floating over the page, or closed. */
-  const standing = (): "open" | "over" | "closed" =>
-    room() ? (inSettings() ? (settingsDirectoryOpen ? "open" : "closed") : kept ? "open" : "closed") : workspace.dataset.mobileView === "tree" ? "over" : "closed";
+  // The Assistant borrows the pane. Its switch never changes the page's saved directory or mobile view.
+  const standing = (): "open" | "over" | "closed" => {
+    const temporary = workspace.dataset.assistantDirectory;
+    if (temporary === "open" || temporary === "closed" || temporary === "over") return temporary;
+    return room() ? (inSettings() ? (settingsDirectoryOpen ? "open" : "closed") : kept ? "open" : "closed") : workspace.dataset.mobileView === "tree" ? "over" : "closed";
+  };
   let shownInSync = false;
   const place = () => {
     const now = standing();
@@ -53,7 +57,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     );
     if (was === "over" && stage.contains(document.activeElement) === false && treePane.contains(document.activeElement)) toggle.focus({ preventScroll: true });
     try {
-      if (now !== "closed") {
+      if (now !== "closed" && !workspace.dataset.assistantDirectory) {
         shownInSync = true;
         host.directoryShown();
       }
@@ -84,6 +88,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     if (leavingSettings && !shownInSync && workspace.dataset.directory !== "closed") host.directoryShown();
   };
   const hideDirectory = () => {
+    if (workspace.dataset.assistantDirectory) return;
     if (workspace.dataset.directory === "over") setMobileView("document");
     place();
   };
@@ -104,7 +109,9 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
       /* This viewer's convenience only. */
     }
   };
+  workspace.addEventListener("molis:assistant-directory", place);
   toggle.addEventListener("click", () => {
+    if (workspace.dataset.assistantDirectory) return;
     if (workspace.dataset.directory === "closed") showDirectory();
     else {
       if (workspace.dataset.directory === "open") {
@@ -118,7 +125,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
   scrim.addEventListener("click", hideDirectory);
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], .mw-help-card")) return;
-    if (workspace.dataset.directory !== "over") return;
+    if (workspace.dataset.assistantDirectory || workspace.dataset.directory !== "over") return;
     event.preventDefault();
     hideDirectory();
     toggle.focus({ preventScroll: true });

@@ -27,7 +27,9 @@ import { createReview } from "./review.js";
 import { createSend } from "./send.js";
 import { createSideKit } from "./side-kit.js";
 import { createSidePath } from "./side-path.js";
-import { el, createPresentation, measureDock, typeableOrCap } from "./stage.js";
+import { createPresentation } from "./maximized.js";
+import { conversationDirectory } from "./workspace-directory.js";
+import { el, measureDock, typeableOrCap } from "./stage.js";
 import { createStarters } from "./starters.js";
 import { createStepRow } from "./step-row.js";
 import { createStrip } from "./strip.js";
@@ -348,7 +350,7 @@ export function createAssistant(host: Host) {
     back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
     openSession(open, title, project) {
       if (host.openBeside && session.project?.id === project) {
-        if (!layout.spacious()) setPanel(false);
+        if (display.presentation?.on || !layout.spacious()) setPanel(false);
         host.openBeside(open.surface, open.id, title);
       } else conversation.openOnItsPage(open, title, project);
     },
@@ -378,7 +380,7 @@ export function createAssistant(host: Host) {
   });
   const info = createInfo({
     eventOf: (...args) => heading.eventOf(...args), host,
-    stripPending: (...args) => composer.stripPending(...args), display, layout, setPanel, getWork, titleEl,
+    stripPending: (...args) => composer.stripPending(...args), layout, setPanel, getWork, titleEl,
     permissions, stateLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView,
     input, showWorkError,
     executorSession: (...args) => materials.executorSession(...args), kit, readText, targeting, choices, paintAim,
@@ -393,11 +395,23 @@ export function createAssistant(host: Host) {
     targeting, switchTo, paintAim, info, input, thread, host,
     render: (...args) => renderer.render(...args), session, WORK_KIND, reload,
   });
-  const { paintList, setWorks, restore: restoreList } = createWorkList({
+  const select = (id: string | null) => {
+    display.presentation?.closeDrawer();
+    composer.leaveDiscussion(); composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal);
+  };
+  const directory = conversationDirectory({
+    session, api, host, store, scoped, glyph: kit.glyph, say: readText, mark: heading.markOf, select,
+    describe: work => stateLabel(work.state) + " · " + scopeLabel(work.scope, work.scope_title),
+    start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); },
+    problem: () => listing.problem(), refresh: () => listing.loadWorks(true),
+  });
+  const { paintList: paintFloating, setWorks, restore: restoreList } = createWorkList({
+    directory: () => display.presentation?.on ? display.presentation : undefined,
     nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, stateLabel, scopeLabel, ringState, readText,
     spacious: layout.canRestoreList, problem: () => listing.problem(), refresh: () => listing.loadWorks(),
     select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
   });
+  const paintList = () => { paintFloating(); directory.paint(); };
   const renderer = createRender({
     handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal),
     panel, host, island, pathPanel,
@@ -477,7 +491,10 @@ export function createAssistant(host: Host) {
         input.focus({ preventScroll: true });
       }
     } });
-  display.presentation = createPresentation({ island, panel, signal: lifetime.signal });
+  display.presentation = createPresentation({
+    island, panel, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText,
+    refresh: () => { void listing.loadWorks(); }, paintReferences: materials.sideContext.paint,
+  });
   /* ─── Head controls ────────────────────────────────────────────────────── */
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", (event) => {
@@ -529,7 +546,10 @@ export function createAssistant(host: Host) {
     });
     observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     watchers.push(observer);
-    const column = new MutationObserver(() => board.draw());
+    const column = new MutationObserver(() => {
+      if (display.presentation?.on && side.dataset.info !== "info" && !layout.sideOpen()) layout.setSide(true);
+      board.draw();
+    });
     column.observe(side, { attributes: true, attributeFilter: ["data-info"] });
     watchers.push(column);
   }

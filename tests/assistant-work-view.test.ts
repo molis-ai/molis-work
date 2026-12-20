@@ -103,6 +103,10 @@ test("works and their related objects can be followed past the first page, withi
   assert.throws(() => store.workPage("other", { cursor: read.next_cursor }), { code: "actions.input_invalid" });
   const found = read.items.map(row => row.work_id);
   store.update("web-user", found.at(-1)!, null, { archived: true });
+  assert.throws(() => store.workPage("web-user", { archived: true, cursor: read.next_cursor }), { code: "actions.input_invalid" });
+  assert.deepEqual(store.workPage("web-user", { archived: true }).items.map(work => work.work_id), [found.at(-1)]);
+  assert.equal(store.workPage("other", { archived: true }).items.length, 0);
+  assert.ok(!store.workPage("web-user", {}).items.some(work => work.work_id === found.at(-1)));
   let after: string | null = read.next_cursor;
   while (after) {
     const page = store.workPage("web-user", { cursor: after, page_size: 2 });

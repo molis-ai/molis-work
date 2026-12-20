@@ -8,7 +8,8 @@ import { renderDiscussionBottomStream, renderDiscussionSidePane } from "./discus
 /** The glyphs the side pane draws for kinds of things and states, rendered once from the shared icon set. */
 const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["file", "note", "image", "zap", "check", "circle", "clock", "flag", "undo", "edit", "alert", "circle-alert", "sparkles", "package",
   "code", "idea", "inbox", "target", "database", "workflow", "upload", "bell", "paperclip", "text", "status-waiting", "x",
-  "question", "shield", "terminal", "external", "eye", "search", "list", "refresh", "folder", "git-branch", "link", "user", "message"];
+  "question", "shield", "terminal", "external", "eye", "search", "list", "refresh", "folder", "git-branch", "link", "user", "message",
+  "sidebar", "panel", "pin", "pin-off", "more", "archive", "chevron-down"];
 
 /**
  * The resident Assistant: its conversation (the conversation column, as wide as the input, under one line that names what is
@@ -41,6 +42,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               ${renderMenu({ className: "assistant-more", attrs: { id: "assistant-more", "data-assistant-more-menu": "", hidden: "", "aria-label": uiText.text("workbench.assistant-dock.more") },
                 items: renderMenuItem({ label: uiText.text("workbench.assistant-dock.start-new-piece-work"), iconName: "plus", attrs: { "data-assistant-new": "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.all-work"), iconName: "list", attrs: { "data-assistant-works-toggle": "", "aria-controls": "assistant-works" } })
+                  + renderMenuItem({ label: uiText.text("workbench.assistant-dock.maximize"), iconName: "maximize", attrs: { "data-assistant-expand-menu": "", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.pause"), iconName: "pause", attrs: { "data-assistant-control": "pause", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } })
                   + renderMenuItem({ label: uiText.text("workbench.discussion.dock-right"), iconName: "panel", attrs: { "data-discussion-dock-right": "", hidden: "" } }) })}

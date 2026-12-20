@@ -352,15 +352,15 @@ export class AssistantStore {
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
   }
 
-  /** Newest active works first. Tied timestamps have a stable order even if the anchor is archived. */
-  workPage(actorId: string, request: PageRequest): Page<StoredWork> {
+  /** Newest works first, within one list. Tied timestamps have a stable order even if the anchor is archived. */
+  workPage(actorId: string, request: PageRequest & { archived?: boolean }): Page<StoredWork> {
     // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
     const size = pageSize(request.page_size, 50);
-    const cursor = pageCursor(["text", "text"], actorId, ["assistant.works"]);
+    const cursor = pageCursor(["text", "text"], actorId, [request.archived ? "assistant.works.archived" : "assistant.works"]);
     const after = cursor.decode(request.cursor);
     const seek = after ? " AND (updated_at,work_id) < (?,?)" : "";
-    const rows = this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0${seek}
-      ORDER BY updated_at DESC, work_id DESC LIMIT ?`).all(actorId, ...(after ?? []), BigInt(size) + 1n);
+    const rows = this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=?${seek}
+      ORDER BY updated_at DESC, work_id DESC LIMIT ?`).all(actorId, request.archived ? 1 : 0, ...(after ?? []), BigInt(size) + 1n);
     return finishCursorPage(rows.map(row => readStoredWork(row.body)), size, last => cursor.encode(last.updated_at, last.work_id));
   }
 

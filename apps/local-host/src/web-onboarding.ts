@@ -6,7 +6,8 @@ import { onboardingTakers, type OnboardingMaterialKind } from "./onboarding-take
 import { createContextOnboardingHttp } from "./web-context-onboarding.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { assertOnboardingWritable, molisWorkOnboardingStatus, dismissMolisWorkOnboarding, completeMolisWorkOnboarding } from "./onboarding.js";
 import { projectNavigation } from "./web-project-presentation.js";
 import { requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, readLocalWebBody as readBody } from "./web-http.js";

@@ -8,7 +8,7 @@ import { markSyncUnchanged, readLocalWebBody, respondLocalWebRefusal, sendLocalW
 import type { WebRequestContext } from "./web-route-table.js";
 import { followPluginRun } from "./plugin-run-stream.js";
 import { followPluginBoard } from "./plugin-board-stream.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
+import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";

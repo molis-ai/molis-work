@@ -1,7 +1,7 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { emptyForm, formKey, type WorkspaceForm } from "./editing.js";
-import { active, fit } from "./page.js";
+import { active } from "./page.js";
 import type { GitPage } from "./page.js";
 import { refresh } from "./list.js";
 import { openConflict } from "./conflicts.js";
@@ -15,7 +15,7 @@ const field = (page: GitPage, selector: string) => page.q<HTMLInputElement>(`[da
 export function drawForm(page: GitPage, value: WorkspaceForm): void {
   for (const [key, selector] of Object.entries(textFields)) if (key !== "prBase") field(page, selector).value = value[key as keyof typeof textFields];
   for (const [key, selector] of Object.entries(checks)) field(page, selector).checked = value[key as keyof typeof checks];
-  fit(page.message);
+  window.molisFit?.(page.message);
   paintFoot(page);
 }
 

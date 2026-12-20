@@ -2,8 +2,8 @@ import type { Page, PageRequest } from "./refresh.js";
 
 /**
  * One directory the person authorized for a Plugin (PRR-03, S-41's sibling for non-project folders). It stands until the person
- * takes it back in Settings › 本机目录 (PG-049, user 2026-10-25), survives the installation's upgrades, and goes with an uninstall
- * or the project's deletion.
+ * takes it back in Settings (PG-049, Decision 70 / SLIM-03), survives content replacement, disable, uninstall and reinstall,
+ * and goes only on explicit revocation or the project's deletion.
  */
 export interface PluginDirectoryGrant {
   readonly grant_id: string;

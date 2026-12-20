@@ -1,4 +1,4 @@
-import { modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { imageModelTemplates } from "./model-provider-templates.js";
 import { pluginErrors, type PluginDefinition, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
@@ -126,7 +126,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
         await beforeDispatch();
         const inference = await resolvePrologueInference(home);
         await beforeDispatch();
-        const endpoint = modelRequestShape({ base_url: target.base_url, api_format: request.protocol }, "", request.model).url;
+        const endpoint = modelEndpointUrl({ base_url: target.base_url, api_format: request.protocol }, request.model);
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
           signal: lifetime.signal, beforeDispatch, credential_ref: `image-generation:${target.slot_id}`,

@@ -581,8 +581,6 @@
     "feed.actions.events.description": "Reads notable Feed activity and links for the current window to show on Home and in briefs, without running any actions.",
     "feed.actions.runs-overview.title": "Feed fetch schedule overview",
     "feed.actions.runs-overview.description": "Lists upcoming automatic source fetches.",
-    "feed.actions.runs-decide.title": "Handle missed fetch",
-    "feed.actions.runs-decide.description": "Missed fetches are skipped and cannot be replayed.",
     "feed.actions.sources-wake.title": "Wake due source fetches",
     "feed.actions.sources-wake.description": "Fetches due Feed sources when woken by the schedule and updates each source’s next run time.",
     "feed.actions.information-plan.title": "Draft information plan",

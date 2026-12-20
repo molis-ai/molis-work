@@ -5,7 +5,8 @@ import { renderHomePluginPage, type WorkbenchAppearancePorts } from "@molis-ai/m
 import { pluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localOwnerContext } from "./local-web-actions.js";
 import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";

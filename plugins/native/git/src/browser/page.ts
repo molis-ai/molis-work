@@ -215,9 +215,3 @@ export function reading(page: GitPage, on: boolean): void {
   if (spinner) spinner.hidden = !on;
   page.q("[data-git-list]").setAttribute("aria-busy", String(on));
 }
-
-/** A field as tall as what is written in it. */
-export function fit(field: HTMLTextAreaElement): void {
-  field.style.height = "auto";
-  field.style.height = field.scrollHeight + 2 + "px";
-}

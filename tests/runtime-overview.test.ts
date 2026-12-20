@@ -45,7 +45,7 @@ const row = (partition: string, plugin: string, id: string, due: string, more: {
 function harness(rows: readonly OverviewIndexRow[], answers: Record<string, (input: unknown) => unknown>, options: { online?: boolean; model?: boolean; seen?: Record<string, string> } = {}) {
   const calls: string[] = [];
   const projects = [reference("p1"), reference("p2")];
-  const projectViews = (projectId: string) => [view(projectDecision("schedule"), SCHEDULE_PLUGIN_ID, projectId), view(projectDecision("feed"), FEED_PLUGIN_ID, projectId)];
+  const projectViews = (projectId: string) => [view(projectDecision("schedule"), SCHEDULE_PLUGIN_ID, projectId), view(projectDecision("fixture"), FEED_PLUGIN_ID, projectId)];
   const answer = (key: string, input: unknown) => { calls.push(key); const respond = answers[key]; if (!respond) throw new ActionError("actions.not_found", "没有", { text_key: "" }); return respond(input); };
   const homeViews = [view(homeOverview, "assistant", null), view(homeDecision, "assistant", null)];
   const client = (scope: string | null): RunsClient => ({
@@ -130,7 +130,7 @@ test("RES-05 a Home owner that fails, times out or answers what cannot be drawn 
 test("RES-05 现在做 and 跳过 go to the decision action of the same owner in the same place (in a partition, its plugin); an owner no longer there is gone", async () => {
   const decided: unknown[] = [];
   const { ports } = harness([], {
-    "p1:feed.runs.decide": input => { decided.push(input); return { state: "started" }; },
+    "p1:fixture.runs.decide": input => { decided.push(input); return { state: "started" }; },
     "home:assistant.runs.decide": input => { decided.push(input); return { state: "skipped" }; },
   });
   assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: "p1", provider_id: FEED_PLUGIN_ID, run_id: "pull:1", decision: "run_now" })), { state: "started" });

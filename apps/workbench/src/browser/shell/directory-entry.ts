@@ -25,6 +25,7 @@ export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspa
       groups: (page.tabWorkspace?.shownPlugins() ?? []).filter((surface) => surface !== "home").map(place),
     }),
     front: () => page.tabWorkspace?.front() ?? { plugin: null, item: null },
+    drag: (event, node, entry) => page.tabWorkspace?.dragFromDirectory?.(event, node, entry),
     openPlace: (surface, beside) => (beside ? page.tabWorkspace?.openBeside(surface) : page.navigation.openSurfaceEntry(surface)),
     openRow(plugin, row, how) {
       const workspace = page.tabWorkspace;

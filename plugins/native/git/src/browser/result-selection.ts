@@ -1,4 +1,4 @@
-import { fit, note, showPage, type GitPage } from "./page.js";
+import { note, showPage, type GitPage } from "./page.js";
 import { paintPager } from "./pager.js";
 import { paintFoot } from "./source.js";
 import { changeId, changeTitle } from "../changes.js";
@@ -114,6 +114,3 @@ export function renewSelection(page: GitPage, signal: AbortSignal): void {
   }
   page.resultSelection = { ...selection, signal };
 }
-
-/** The fields that grow with what is in them, once they are on screen. */
-export const fitAll = (page: GitPage, selectors: readonly string[]): void => selectors.forEach(selector => fit(page.q<HTMLTextAreaElement>(selector)));

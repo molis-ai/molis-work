@@ -5,6 +5,7 @@ import { applyHeading, applyListSelection, headingLevelAt, listKindAt, markCover
 import { commandToggle } from "./editor-keyboard.js";
 import type { PagesToolGroup, Translate } from "./editor-types.js";
 import { t } from "./editor-view-ui.js";
+import { PAGES_COMMENT_ICON } from "./ui.js";
 import { pagesSchema } from "./schema.js";
 
 function headingCommand(level: 1 | 2 | 3): Command {
@@ -42,7 +43,7 @@ export function editorToolDefinitions(translate: Translate | undefined): Array<{
     { id: "task", group: "blocks", label: t(translate, "pages.editor.checklist"), icon: "check", run: listCommand("task_list") },
     { id: "tone", group: "insert", label: t(translate, "pages.editor.color"), glyph: "A", panel: "tone" },
     { id: "link", group: "insert", label: t(translate, "pages.editor.link"), icon: "link", panel: "link" },
-    { id: "comment", group: "insert", label: t(translate, "pages.comments.comments"), icon: "message", panel: "comment" },
+    { id: "comment", group: "insert", label: t(translate, "pages.comments.comments"), icon: PAGES_COMMENT_ICON, panel: "comment" },
   ];
 }
 

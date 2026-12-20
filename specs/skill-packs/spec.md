@@ -18,7 +18,7 @@
 - **XD-02** 已停用的插件、损坏的资源仍锁定对应的技能设置。目录、组件示例和三种语言均移除发布者撤销这一不可用原因。
 - **XD-04** 对照现有安装、恢复和引用的读写方核对剩余依赖。使用临时 Home，运行构建、目录与合同的定向测试、API 快照、边界、健康和测试类型门禁。涉及并行批次的文件及仍需调整的安全测试在交接报告列出。
 
-2026-10-19 改动记录：原稿的 `pack.json` 与宿主 `SkillPackRegistry` 是插件之外的第二条安装、信任和注册路径，违反 2026-10-18 用户定的「插件不分官方、个人、创作台生成还是第三方，待遇一样；缺什么补进平台，不给某个插件在宿主里开私路」（`AGENTS.md` 硬约束，`specs/archive/repository-anti-corruption/spec.md` §1 的 2026-10-18 各行），也与 [plugin-platform-v2](../plugin-platform-v2/spec.md) S1「内容包是一种只有内容的声明形态」不一致。现在技能包就是一个没有 runtime 的插件：技能写在 Manifest 的方法声明里（`AgentSkillDeclaration` 加字段），走同一条插件安装、信任、启用、卸载路径。验收编号 SKP-01～SKP-12 全部保留，其中 SKP-01、SKP-02、SKP-04、SKP-08 的措辞随新设计改了；没有整条删除的编号（原稿没有一条只对旧设计成立）。
+2026-10-19 改动记录：原稿的 `pack.json` 与宿主 `SkillPackRegistry` 是插件之外的第二条安装、信任和注册路径，违反 2026-10-18 用户定的「插件不分官方、个人、创作台生成还是第三方，待遇一样；缺什么补进平台，不给某个插件在宿主里开私路」（`AGENTS.md` 硬约束，`specs/archive/repository-anti-corruption/spec.md` §1 的 2026-10-18 各行），也与 [plugin-platform-v2](../archive/plugin-platform-v2/spec.md) S1「内容包是一种只有内容的声明形态」不一致。现在技能包就是一个没有 runtime 的插件：技能写在 Manifest 的方法声明里（`AgentSkillDeclaration` 加字段），走同一条插件安装、信任、启用、卸载路径。验收编号 SKP-01～SKP-12 全部保留，其中 SKP-01、SKP-02、SKP-04、SKP-08 的措辞随新设计改了；没有整条删除的编号（原稿没有一条只对旧设计成立）。
 
 ## 1. 问题
 
@@ -47,7 +47,7 @@
 - 不新增第二套任务、记忆、Goal、Artifact 或业务事实；技能包只提供做法。
 - 不授予权限：技能里写到的工具、动作、连接都仍走动作授权、`beforeEffect` 和审查队列。
 - 不做自动选用的“全量技能”；自动选用仍按现有 `autoSelectable`/启用状态，用户可关闭。
-- 不替代插件市场审核；目录元数据与审核见 [plugin-platform-v2](../plugin-platform-v2/spec.md)。
+- 不替代插件市场审核；目录元数据与审核见 [plugin-platform-v2](../archive/plugin-platform-v2/spec.md)。
 - 不设 `pack.json`、`SkillPackRegistry` 或任何只给技能包用的安装入口（2026-10-19 删）。
 
 ## 3. 包形状
@@ -137,7 +137,7 @@ argument_hint: "<周期，可选>"
 
 - 合同设计（第 08 批，2026-11-04 设计稿）：[contract-design.md](contract-design.md)
 - 能力包（第 09 批，2026-11-08 用户定）：在本需求之上把提示词、角色、工具、MCP 的声明与元数据收进同一份目录，本需求的结论与内容不变：[capability-pack](../capability-pack/spec.md)
-- 插件声明与宿主装配：[plugin-platform-v2](../plugin-platform-v2/spec.md)
+- 插件声明与宿主装配：[plugin-platform-v2](../archive/plugin-platform-v2/spec.md)
 - 助理如何使用 Skill：[proactive-assistant](../proactive-assistant/spec.md) §5
 - Coding 角色与方法：[coding-plugin](../coding-plugin/spec.md)、[next-requirements](../coding-plugin/next-requirements.md) A2/A4
 - 作者手册与评测：[ai-development-handbook](../ai-development-handbook/spec.md)

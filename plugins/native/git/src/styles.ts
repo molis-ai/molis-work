@@ -36,7 +36,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-lead > b[data-change="D"] { color: var(--red); }
 .git-lead > b[data-change="!"] { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--amber-soft); color: var(--amber); font-size: 11px; }
 .git-lead > .mw-check { margin: 0; opacity: 0; }
-.git-row:is(:hover, :focus-visible):has(.mw-check) .git-lead > b, [data-picking] .git-row:has(.mw-check) .git-lead > b { opacity: 0; }
+.git-row:is(:hover, :focus-visible):has(.mw-check) .git-lead > [data-change], [data-picking] .git-row:has(.mw-check) .git-lead > [data-change] { opacity: 0; }
 .git-row:is(:hover, :focus-visible) .git-lead > .mw-check, [data-picking] .git-lead > .mw-check { opacity: 1; }
 .git-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .git-name strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); }
@@ -47,7 +47,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 /* The message and the commit stay at hand however many files there are. */
 .git-foot { position: sticky; bottom: 0; z-index: 3; flex: none; margin-top: auto; padding: 8px 0 24px; background: var(--paper); }
 .git-foot::before { content: ""; position: absolute; inset: auto 0 100%; height: 20px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; }
-.git-foot textarea { display: block; width: 100%; min-height: 40px; max-height: 180px; resize: none; font-size: 13px; line-height: 20px; overflow: auto; }
+.git-foot textarea { display: block; width: 100%; min-height: 40px; max-height: 180px; font-size: 13px; line-height: 20px; }
 .git-foot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
 .git-foot-actions > [data-git-commit] { margin-left: auto; flex: none; }
 .git-foot small { font-size: 12px; line-height: 18px; color: var(--muted); }
@@ -141,7 +141,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-cf p > .mw-btn--ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-soft); }
 .git-cf p > .mw-btn--ghost:hover { background: var(--nav-hover); color: var(--ink); }
 .git-cf > .git-own { display: block; }
-.git-own textarea, .git-raw { display: block; width: 100%; font: 12px/21px var(--font-mono, ui-monospace, monospace); resize: none; overflow: hidden; white-space: pre-wrap; }
+.git-own textarea, .git-raw { display: block; width: 100%; font: 12px/21px var(--font-mono, ui-monospace, monospace); max-height: none; overflow: hidden; white-space: pre-wrap; }
 .git-raw:is(textarea, :focus, :hover) { border-color: transparent; background: transparent; box-shadow: none; outline: 0; }
 
 /* A pull request is written on the page it will be read as. */
@@ -150,7 +150,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-into > svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .git-into .mw-select-picker, .git-into > select { width: auto; }
 .git-into .mw-select-picker__trigger { width: auto; min-height: 32px; }
-.git-pr textarea { display: block; width: calc(100% + 24px); margin-inline: -12px; padding: 8px 12px; resize: none; overflow: hidden; }
+.git-pr textarea { display: block; width: calc(100% + 24px); margin-inline: -12px; padding: 8px 12px; max-height: none; overflow: hidden; }
 .git-pr textarea:is(textarea, :focus, :hover) { border-color: transparent; background: transparent; box-shadow: none; outline: 0; }
 .git-pr .git-title { min-height: 0; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; }
 .git-pr .git-text { min-height: 160px; margin-bottom: 16px; font-size: 15px; line-height: 1.8; }

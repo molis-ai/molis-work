@@ -33,8 +33,8 @@ D0195、D0205、D0229、D0238：页面分页、来源按需读取、后台同步
 - [x] 合同、说明、快照更新
 - [x] 定向/安全/浏览器及本地门禁验证（见当日日评记录）
 - [x] 用户授权推送、创建 PR 与 CI Full
-- [ ] CI Full：已授权，运行结果见 PR task list
-- [ ] 人工评审与合入：尚未执行
+- [x] CI Full 与合入：[#2026](https://github.com/molis-ai/molis-work/pull/2026) 与补修 [#2045](https://github.com/molis-ai/molis-work/pull/2045) 已合入 `main`（2026-12-19 状态校准）
+- [ ] 待验收核对：保留 `FBR-08～11` 测试引用，未归档
 
 ## 页面资源增量
 

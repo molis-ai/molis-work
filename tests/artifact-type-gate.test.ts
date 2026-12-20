@@ -101,5 +101,5 @@ test("P-07 Shelf gets only the types their producers mark copy_out, and only the
   assert.equal(gone.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), false);
   // As built: Coding marks its report and its change set, and nothing else of any producer is marked.
   const shipped = copyOutTypes();
-  assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.changeset.v1", "coding.report.v1"]);
+  assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.report.v1", "workspace.run-changeset.v1"]);
 });

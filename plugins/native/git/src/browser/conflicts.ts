@@ -2,7 +2,7 @@ import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentResult, selectResult, type ResultSelection, type ShowOptions } from "./result-selection.js";
 import { chosenLines, compose, conflictKey, conflictValue, endingsLike, isPlace, partsOf, type Choice, type ConflictDraft } from "./editing.js";
 import { conflictBlocks } from "../conflict-blocks.js";
-import { begin, fit, inFolder, noteFailure, request } from "./page.js";
+import { begin, inFolder, noteFailure, request } from "./page.js";
 import type { GitPage } from "./page.js";
 import { drawPath } from "./diff.js";
 import { prepare } from "./source.js";
@@ -55,7 +55,7 @@ function placesHtml(page: GitPage, draft: ConflictDraft): string {
       const said = pick === "ours" || pick === "theirs" ? uiText("git.conflict.used", { side: sideName(page, pick) }) : pick === "both" ? uiText("git.conflict.used-both") : uiText("git.conflict.used-own");
       return `<li class="git-got" data-git-place="${place}"><em>${said}</em><button type="button" data-git-again="${place}">${uiText("git.conflict.again")}</button></li>${chosenLines(part, pick).map(line => code(line, true)).join("")}`;
     }
-    if (state.writing === place) return `<li class="git-cf is-at" data-git-place="${place}"><div class="git-own"><textarea class="mw-textarea" data-git-own spellcheck="false" aria-label="${uiText("git.conflict.own-label")}">${escapeHtml("\n" + state.written)}</textarea><p>${button("data-git-own-cancel", uiText("common.control.cancel"))}${button("data-git-own-use", uiText("git.conflict.use"), "secondary")}</p></div></li>`;
+    if (state.writing === place) return `<li class="git-cf is-at" data-git-place="${place}"><div class="git-own"><textarea class="mw-textarea" data-git-own data-fit spellcheck="false" aria-label="${uiText("git.conflict.own-label")}">${escapeHtml("\n" + state.written)}</textarea><p>${button("data-git-own-cancel", uiText("common.control.cancel"))}${button("data-git-own-use", uiText("git.conflict.use"), "secondary")}</p></div></li>`;
     const side = (which: "ours" | "theirs") => `<section><h3><span translate="no">${escapeHtml(sideName(page, which))}</span><small>${which === "ours" ? uiText("git.conflict.here") : uiText("git.conflict.incoming")}</small>${button(`data-git-take="${which}"`, uiText("git.conflict.use"), "secondary")}</h3>${
       part[which].length ? `<pre>${part[which].map(line => escapeHtml(line) || " ").join("\n")}</pre>` : `<p class="git-none">${uiText("git.conflict.nothing-here")}</p>`}</section>`;
     return `<li class="git-cf${state.at === place ? " is-at" : ""}" data-git-place="${place}"><div>${side("ours")}${side("theirs")}</div><p>${button('data-git-take="both"', uiText("git.conflict.both"))}${button("data-git-write", uiText("git.conflict.write"))}</p></li>`;
@@ -176,7 +176,7 @@ export function installConflicts(page: GitPage): void {
       state.written = place ? [...place.ours, ...place.theirs].join("\n") : "";
       paintConflict(page);
       const field = own();
-      if (field) { fit(field); field.focus({ preventScroll: true }); }
+      field?.focus({ preventScroll: true });
     } else if (at(event, "[data-git-own-cancel]")) { state.writing = null; paintConflict(page); }
     else if (at(event, "[data-git-own-use]")) {
       // The last line takes the file's ending too: the lines after it are joined on as they are.
@@ -186,7 +186,7 @@ export function installConflicts(page: GitPage): void {
   });
   lifetime.listen(places, "input", event => {
     const field = at(event, "[data-git-own]") as HTMLTextAreaElement | null;
-    if (field) { stateOf(page).written = field.value; fit(field); }
+    if (field) stateOf(page).written = field.value;
   });
   page.host.root.querySelectorAll<HTMLElement>("[data-git-conflict-step]").forEach(button => lifetime.listen(button, "click", () => step(page, Number(button.dataset.gitConflictStep))));
   lifetime.listen(q("[data-git-conflict-raw]"), "click", () => {
@@ -197,7 +197,7 @@ export function installConflicts(page: GitPage): void {
     if (!state.whole) { const first = openPlaces(page)[0]; if (first !== undefined) goTo(page, first, false); return; }
     // The whole file opens at the first conflict left in it, not at its end.
     const mark = conflictBlocks(conflictText.value)[0]?.start ?? 0, offset = conflictText.value.split("\n").slice(0, mark).join("\n").length + (mark ? 1 : 0);
-    fit(conflictText);
+    window.molisFit?.(conflictText);
     conflictText.focus({ preventScroll: true });
     conflictText.setSelectionRange(offset, offset);
     page.body.scrollTop = Math.max(0, mark * 21 - 120);
@@ -207,7 +207,6 @@ export function installConflicts(page: GitPage): void {
     const current = page.conflictDraft;
     if (!current) return;
     const text = endingsLike(conflictText.value, current.disk);
-    if (stateOf(page).whole) fit(conflictText);
     page.drafts!.edit(current.entry.key, { base: conflictValue(current).base, from: text, picks: [], text });
     paintConflict(page);
   });

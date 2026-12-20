@@ -82,7 +82,7 @@ interface Mainline {
 
 | 步 | 动作 | 形状 |
 | --- | --- | --- |
-| `list` | `mainline.holds.list@1` | `{ subject }` → `{ targets: ActionSubject[] }`（`target: { kind: "work_item", noun: "事项" }`） |
+| `list` | `mainline.holds.list` | `{ subject }` → `{ targets: ActionSubject[] }`（`target: { kind: "work_item" }`；显示词走拥有方字典键，不硬编码 `noun: "事项"`，见 D-97；动作无 `@1` 后缀，见决定 70） |
 | `bind` | `mainline.holds.bind@1` | `{ subject, target }` → `{ targets }`：放进事项（可以同时在几件事项里） |
 | `release` | `mainline.holds.release@1` | `{ subject, target }` → `{ targets }`：只删这条关联 |
 | `candidates` | `mainline.holds.candidates@1` | `{ subject }` → `{ targets: [{ subject, current }] }`：「放进事项」可选的事项，当前事项在前 |
@@ -145,7 +145,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 - 存的只有：轻量事项的名字、来源引用、装进的引用、排列（MLN-12）；查不到插件对象的标题、状态或正文。测试按列名与内容核对。
 - 删除项目：在宿主的项目删除主人表里加一项，删掉这个项目的三张表的行（同 Characters 的 `charactersProjectData`）。
 - 同步：主线是个人数据，个人同步合同落地之前只在本机（主线 §6）。
-- 空库按 v1 建表，每个新事项从修订 1 起步。缺少修订列的旧 v1 会在核对表结构时被拒，v2 会在核对版本号时被拒。本人决定何时停宿主、备份并移开对应空间的整个主线库目录，再从空库开始。新库只含此后建立的事项、排列和关联。
+- **Pre-1.0 零迁移与 `SLIM-05`（已取代原 v1/v2 版本号拒读方案）**：空库按当前建表语句幂等建表（`CREATE TABLE IF NOT EXISTS`），不做表结构/版本号拒读；仅守 `C-11` 归属。
 
 ## 7. 记录（MLN-18）
 
@@ -189,7 +189,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 | MLC-13 | 等别的主人的写：取消后用同一请求重试只得到一个来源对象，等待期间排列被改也照样落地、只建一个；`next.start` 指向别家提供方的被拒；`mainline.read` 带 `counts` 一次给出每件与每组的数（调用次数） |
 | MLC-14 | `work_item` 作为主体能读出名字；放进另一件事项后只在那一件里 |
 | MLC-12 | 放进、移动、切换、完成各留一条工作记录，带操作者与事项引用，无正文（MLN-18）；合同里没有状态流、负责人、截止、评论字段（MLN-22） |
-| MLC-15 | 空库建为 v1，事项改名后的修订在重开后保留。旧结构 v1 和 v2 打开失败时保留原文件；本人离线移开旧库后可建空库。 |
+| MLC-15 | 空库幂等建表，事项改名后重开保留；按 `SLIM-05` 与 Pre-1.0 零迁移规则，不再以版本号或表结构比对拒读，仅守 `C-11` 空间归属。 |
 
 ## 10. 落地时的改动（2026-11-16）
 

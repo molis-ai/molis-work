@@ -1,6 +1,6 @@
 # Project knowledge
 
-The catalog of materials that every Agent in a project shares, and how it is read: find materials through system search, read the original from the plugin that owns it, read piece by piece by section or position, and search line by line across several materials. It always uses the caller's own grants. This service does not store the body text; cards only point the way. For requirements and phases, see [specs/archive/project-knowledge/spec.md](../../specs/archive/project-knowledge/spec.md).
+The catalog of materials that every Agent in a project shares, and how it is read: find materials through system search, read the original from the plugin that owns it, read piece by piece by section or position, and search line by line across several materials. It always uses the caller's own grants. This service does not store the body text; cards only point the way.
 
 Package name: `@molis-ai/molis-work-service-knowledge`. A workspace-internal package, used through the repository build and Host assembly.
 
@@ -46,7 +46,7 @@ read, outline, grep, locate, an explicit subject, an old ref, and this turn's bo
 - The trusted catalog for background curation is injected by the Host through Search's public indexedCatalog; Knowledge does not read Search's implementation. Each material keeps its original source sync check. After the model returns, it rereads the current catalog and revision and rechecks the original check; after a revoke, a disable or a re-registration, it commits neither the old draft nor a business-failure ledger entry.
 - Background curation reads each current source and its exclusion state one by one. Project deletion first cancels curation, then storage clears the records; a late catalog or model result writes nothing back. Within one turn, read and grep allocate the quota synchronously after the grant recheck and save the receipt; a refused call spends no quota. For the interleaving regressions see `tests/knowledge-cards.test.ts`, `tests/knowledge-reads.test.ts` and `tests/security-invariants-knowledge-lifecycle.test.ts`.
 - Run after a change: `node scripts/run-tests.mjs tests/knowledge-service.test.ts tests/security-invariants-knowledge.test.ts tests/knowledge-locate-budget.test.ts`
-- Related handbooks: [specs/archive/project-knowledge/spec.md](../../specs/archive/project-knowledge/spec.md), [docs/horizontal/knowledge.md](../../docs/horizontal/knowledge.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
+- Related handbooks: [docs/horizontal/knowledge.md](../../docs/horizontal/knowledge.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Further reading
 

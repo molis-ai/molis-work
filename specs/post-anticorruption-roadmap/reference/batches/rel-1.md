@@ -4,7 +4,7 @@
 
 <a id="rel-1"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -67,10 +67,12 @@
 - 随包原生签名盘点严格对齐 44B、112-1、119-6［原 75-B］与 120-2（不含已删 better_sqlite3.node 与 jelly-whisper，仅含 Node、node-pty、molis-material、120-2 Swift 语音 helper、Computer Helper.app 及 audio-input/麦克风语音识别与 NSServices／App Intents 声明）。
 - 要我本人办的账号、法律主体与凭据填入，按清单一次性清晰列出，绝不替我登录账号或读取钥匙串／证书私钥。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md
 [CEND]: ../../../archive/repository-anti-corruption/c-end-readiness.md
 [P]: ../../../../docs/product-operations/产品优化建议.md
 [UPG]: ../../../archive/upgrade-continuity/spec.md
+
+> **转正尾项（2026-12-19，`3C #29` / 决定 107）**：原 [desktop-startup](../../../archive/desktop-startup/spec.md) 的「三秒内可操作」（打开应用到登录页可交互或已登录主界面可交互 `< 3s`）性能目标转入发布验收基线（原孤立冷启实测 `13.5–14.3s`）。

@@ -51,8 +51,7 @@ function source(value: unknown): boolean {
   if (value.kind === "person") return text(value.actor_id);
   if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
-  if (value.kind !== "ai" || !delegation(value.delegation) || !text(value.reason) || !object(value.assessment)) return false;
-  return [value.assessment.id, value.assessment.version, value.assessment.provider_id, value.assessment.model_id].every(text);
+  return false;
 }
 
 function reference(value: unknown): value is ReviewReference {

@@ -4,7 +4,7 @@
 
 <a id="srv-6"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -13,6 +13,8 @@
 1. **`SRV-6-A` · 团队身份、项目共享邀请、三档统一访问与项目讨论 IM（PR 1，原 `79`）**：选定项目邀请与移出成员，按「查看、编辑、管理」三档经 `113-3` `UnifiedPermissionService` 统一把关（覆盖列表、搜索、引用、AI 取材、**Skill 与 Character「谁能修改」修改权控制［只留用最新版，默认仅所有者/管理员或显式授权成员可改］**与同步），跑通项目讨论 IM；严守**「个人空间、其他项目、私人账号凭据、外部 AI 会话与个人空间未发布原件一丝不漏」**（已发布给该项目的资产按[决定 72](../decisions.md#decision-72) ① 仅按资产 UUID 与权限只读取用），并按[决定 70](../decisions.md#decision-70)（`D-45`）**共享项目默认只启用项目技能**（不默认暴露成员个人全局技能，自然取消吓人的 V13 警告弹窗）。
 2. **`SRV-6-B` · 全量 20 个平等插件分层协同、在线光标与人机任务接续（PR 2，原 `80`）**：按 `SRV-1-2`／`SRV-4-1` 定好的分层规则，把 `Pages` 富文稿实时增量共编（在线成员、光标选区）和其余 19 个平等 UPP 分区插件（含 `112-2` 瘦身后 4 表 `Jelly`、待办、数据表、`PPT` 等）的按行／字段版本化协同、人与 AI 交错修改（守 `SRV-3` 发起人自有模型／授权边界）及任务交接全部接通。
 3. **`SRV-6-C` · 在途撤权、自动清退被移出项目本地副本（保住本人离线草稿）与两名真实成员完整项目验收（PR 3，原 `81`）**：成员退出或被移出后服务端立即切断读写，客户端联网收到撤权后**自动清理该共享项目在本机的分区库副本及搜索／总览索引**（若该成员恰有断网期间自己刚敲的未提交增量，单独另存到其个人 `system.shelf` 置物架防丢字，如实不承诺抹除此前已导出到桌面外的文件）；最后由两名真实成员从头到尾合作完成一个真实项目。
+
+**IM 衔接**　[132-6](132.md#batch-132-item-6) 已纳入 1.0 前本地验收。SRV-6-A 核对现有 Rust 服务与云端适配，接成员身份、可见范围、按接收者授权的引用与活卡。SRV-6-C 用两个真实成员复验授权变化、断线、重连、撤权和本人离线草稿。见[交接范围](../../../project-discussion/spec.md#handoff)。
 
 ## 交付与前置
 
@@ -47,6 +49,7 @@
 ### `SRV-6-A`（PR 1：团队身份、项目共享邀请、三档统一访问与项目讨论 IM）
 
 ```text
+先核对 132-6 的本机交接与已有云端路径，只在此补多人身份、权限与讨论交互。
 你在 Molis Work 仓库里推进路线书第 SRV-6 批的单职责小 PR `SRV-6-A`「团队身份、项目共享邀请、三档统一访问拦截与项目讨论 IM」（SRV-3-A ACL 内核合入后即可与 SRV-5-A 并行启动；合入后立即解锁 SRV-7-A/B）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估（独占 server/src/im/*、modules/local-collab/src/im/*、apps/local-host/src/cloud-im-*.ts 与邀请/ACL UI，绝不顺手改多插件目录）。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-1 为准。
 
 服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；严禁手改 horizontal/account；协同线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
@@ -56,7 +59,7 @@
 本 PR 交付：
 1. `SRV-6-A` 团队身份、项目共享与讨论 IM（#srv-6-item-1）：确认共享、邀请、三档权限与讨论界面定样（zh/en/ja 三语；按决定 70 D-45 共享项目默认仅启用项目技能，不再弹吓人的 V13 个人技能警告窗）；实现项目邀请／退出／移除、查看／编辑／管理三档全入口统一访问拦截（收归 113-3 UnifiedPermissionService，含 Skill 与 Character 无版本最新版下的「谁能修改」权限控制［默认所有者/管理员或显式授权成员可改］，附未共享项目、personal 分区、personSettings、私人凭据、外部会话与个人空间未发布原件零泄露安全拒绝测试［决定 72 ① 发布 + 引用，项目引用不露原件明文标题/id］，并承接 111-1 ③ 落地跨成员发布资产按 UUID 权限校验与撤回/撤权缓存清理，R9/R17）及项目讨论 IM。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 ### `SRV-6-B`（按单插件拆 ~20 张独立小 PR 并行，严禁跨 20 插件大 PR）
@@ -69,12 +72,13 @@
 本组单插件小 PR 交付：
 1. `SRV-6-B` 单插件内容协同与工作接续（#srv-6-item-2）：按 SRV-1-2／SRV-4-1 将分层协同接入目标插件（Pages 富文稿实时增量共编带在线光标选区 ＋ 其余 19 个含 112-2 瘦身后 4 表 Jelly 的关系表插件按行／字段版本化因果同步与冲突保留），打通人与 AI 交错修改（守发起人自有模型／授权与所见版本防覆盖）与任务接续，跑 113-2 精简真护栏＋新增界面按需懒加载＋91B-4 轻量静态样式与 zh/en/ja 三语。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 ### `SRV-6-C`（PR 3：在途撤权、本地副本清理［保本人离线草稿］与双真实成员完整项目验收）
 
 ```text
+对照 132-6 的本机交接，用双真实成员验证讨论撤权、重连和草稿恢复，单人证据不能代替。
 你在 Molis Work 仓库里推进路线书第 SRV-6 批的收口小 PR `SRV-6-C`「在途撤权、本地副本清理（保本人离线草稿）、跨端恢复与双真实成员完整项目验收」（与 SRV-7-A/B 并行；严禁触碰 server/src/lib.rs 且保持 SRV-3-A 撤权通道契约不可变）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-3 为准。
 
 原需求：specs/team-collaboration/spec.md（§2.2、§2.5、TCO-01～15）
@@ -82,7 +86,7 @@
 本 PR 交付：
 1. `SRV-6-C` 撤权清理恢复与双真成员验收（#srv-6-item-3）：落实在途撤权即时阻断、离线重连收敛、退出或被移出后客户端联网自动清退该共享项目本机分区库与索引（若有本人断网期间刚敲的未发增量，单独另存至个人 system.shelf 防丢字，zh/en/ja 三语提示），并由两名真实成员在正式环境合作跑完一个真实项目全程留证。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [IDENT]: ../../../../docs/modules/identity-team-access.md

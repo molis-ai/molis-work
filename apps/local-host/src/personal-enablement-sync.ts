@@ -5,7 +5,7 @@ import {syncNamespace,hasProtectedSyncPayloads,type SyncRegistration} from '@mol
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 import {withPartitionEnablementReplica,partitionEnablementHasProtectedData} from './project-catalog-replication.js';
 import {partitionEnablementSyncSelection,projectCatalogSyncSelection} from './platform-sync-catalog.js';
-import {existingPartitionPluginHost} from './partition-plugin-host.js';
+import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 import {hostLog} from './host-log.js';
 import {catalogErrors} from './project-catalog-contract.js';
 import {partitionEnablementTitle} from './personal-sync-words.js';

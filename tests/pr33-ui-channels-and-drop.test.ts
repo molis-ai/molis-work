@@ -389,7 +389,7 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
       id: PLUGIN_A,
       name: "Alpha Tool",
       slot: "stage",
-      file_handlers: [{ extensions: [".dual"], preview_view: "alpha-view" }],
+      file_handlers: [{ extensions: [".dual", ".single"], preview_view: "alpha-view" }],
     },
     {
       id: PLUGIN_B,
@@ -509,6 +509,20 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
     panesEl.dispatchEvent(ev);
   };
 
+  // Native drag data never pretends to be a directory entry. Only OS files opt in to a drop.
+  const foreign = { types: ["text/plain"], files: [], getData: () => JSON.stringify({ plugin: PLUGIN_A, itemId: "foreign" }) };
+  for (const type of ["dragover", "drop"]) {
+    const event = Object.assign(new Event(type, { cancelable: true }), { dataTransfer: foreign });
+    panesEl.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, false);
+  }
+  const transfer = { types: ["Files"], dropEffect: "none" };
+  const offered = Object.assign(new Event("dragover", { cancelable: true }), { dataTransfer: transfer });
+  panesEl.dispatchEvent(offered);
+  assert.equal(offered.defaultPrevented, true);
+  assert.equal(transfer.dropEffect, "copy");
+  assert.equal(openFileEvents.length, 0);
+
   // 1. Unmatched file produces a toast and dispatches nothing.
   drop([{ name: "mystery.xyz", type: "", size: 42 }]);
   await flush();
@@ -557,4 +571,11 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
   assert.equal(openFileEvents.length, 1, "buffer exceeding L5 cap dispatches no event");
   assert.equal(toasts.length, 3);
   assert.match(toasts[2]!.msg, /lying\.big/u);
+
+  drop([{ name: "notes.single", type: "", size: 7 }]);
+  await flush();
+  assert.equal(openFileEvents.length, 2);
+  assert.equal(openFileEvents[1]!.surfaceId, PLUGIN_A);
+  assert.equal((openFileEvents[1]!.file as { name: string }).name, "notes.single");
+  assert.equal(createdMenus.length, 1, "one handler needs no chooser");
 });

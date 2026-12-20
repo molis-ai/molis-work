@@ -271,7 +271,7 @@ flowchart LR
 
 ### 9.1 第 15 批接入前核查（2026-11-08）
 
-核查固定头 `c1cf6b5d18` 的源码；[Host 登记](../../apps/local-host/src/plugin-registry.generated.ts)与[工作台登记](../../apps/workbench/src/builtin-plugins.ts)一致，共 23 个内置插件。此时全部缺 `Manifest.presentation`、呈现 values 和 overview；17 个插件已有 22 个 subject reader。下表只记录现有读口和缺口去处，不代表已运行、已接页面或本人验收。第 16 批 C 切换后，接入片再核当前目录和安装身份；后续批次归属来自现行路线书，不在此另行认领。
+核查固定头 `c1cf6b5d18` 的源码；Host 登记（原路径 `../../apps/local-host/src/plugin-registry.generated.ts`，已移除或迁移）与工作台登记（原路径 `../../apps/workbench/src/builtin-plugins.ts`，已移除或迁移）一致，共 23 个内置插件。此时全部缺 `Manifest.presentation`、呈现 values 和 overview；17 个插件已有 22 个 subject reader。下表只记录现有读口和缺口去处，不代表已运行、已接页面或本人验收。第 16 批 C 切换后，接入片再核当前目录和安装身份；后续批次归属来自现行路线书，不在此另行认领。
 
 | 插件 | 已实现的 subject kind（源码读口） | 呈现缺口去处 |
 | --- | --- | --- |
@@ -657,7 +657,7 @@ Node 24.15 整体构建、包边界、原动作快照与主线应用导入点门
 | 同一真实 Goal 标题可见并跨两帧 | 559.7 ms | 186.4／175.9／167.7 ms |
 | 真实按下到 Dock 弹层可见并跨两帧 | 51.0 ms | 50.4／49.8／49.8 ms |
 
-每轮记录 24 个完成的资源计时条目，传输分别为 5,869,712 字节和 3,150,891 字节。首次记录 1 个 87 ms 长任务，重开为 0。账号状态和同步请求在该隔离场景分别返回 400，计入原始数据。每轮两次首页 POST 均返回 200，第一笔请求耗时分别为 127.0、56.2、48.5、51.5 ms。独立诊断的一次无交互导航中，第二笔由首次 Attention 的板游标更新触发，见[监听](../../apps/workbench/src/scripts/client/initialization.ts)和[板更新后重读](../../apps/workbench/src/scripts/client/refresh-decisions.ts)。当次两笔按顺序完成，排序参数和组合版本相同。采样和诊断分开保存，首轮造数错误也保留。
+每轮记录 24 个完成的资源计时条目，传输分别为 5,869,712 字节和 3,150,891 字节。首次记录 1 个 87 ms 长任务，重开为 0。账号状态和同步请求在该隔离场景分别返回 400，计入原始数据。每轮两次首页 POST 均返回 200，第一笔请求耗时分别为 127.0、56.2、48.5、51.5 ms。独立诊断的一次无交互导航中，第二笔由首次 Attention 的板游标更新触发，见[监听](../../apps/workbench/src/browser/shell/initialization.ts)和板更新后重读（原路径 `../../apps/workbench/src/scripts/client/refresh-decisions.ts`，已移除或迁移）。当次两笔按顺序完成，排序参数和组合版本相同。采样和诊断分开保存，首轮造数错误也保留。
 
 旧版的同一业务观测点是待决定 Goal 的首页焦点标题，校准只运行了本批候选。正式联调用同一探针在第 16 批切换后的实际合并基点和最终候选复测，报告真实内容时点、公共控件、请求、长任务和波动。还要核实际变更时的刷新和折叠行为。此次样本不结算相对耗时、完整账户环境、原生壳或本人验收；第 16 批切换后的正式复测仍未做，记 `BL-surface-home-performance`。
 

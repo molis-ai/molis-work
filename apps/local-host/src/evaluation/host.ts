@@ -6,7 +6,7 @@ import type { ModelProviderStore } from "../model-provider-store.js";
 import { platformChanged } from "../platform-changes.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { PRODUCT_VERSION } from "../product-version.js";
-import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "../project-deleted-hooks.js";
+import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { evaluationBench } from "./bench.js";
 import { evaluationJudge } from "./judge.js";
 
@@ -59,7 +59,7 @@ export function evaluationForHome(homeDirectory: string, ports: EvaluationHostPo
   });
   // The block's deletion step for the evaluation (EVALUATION_HOME_TABLES.forgetProject), taken over to drop the runs still being collected.
   const { id, label } = EVALUATION_HOME_TABLES.forgetProject!;
-  const disposeProjectOwner = projectDeletedHooksFor(home).register({
+  const disposeProjectOwner = projectDeletedRegistrar(home).register({
     id, label,
     priority: WORK_RECORDS_PRIORITY,
     survivesRebuild: false,

@@ -1,8 +1,8 @@
-import { selectResult, currentResult, fitAll } from "./result-selection.js";
+import { selectResult, currentResult } from "./result-selection.js";
 import { branchesOf } from "./branches.js";
 import { setOptions } from "./dom.js";
 import { rememberForm } from "./form-drafts.js";
-import { fit, inFolder, request } from "./page.js";
+import { inFolder, request } from "./page.js";
 import type { GitPage } from "./page.js";
 import { paintSource, prepare } from "./source.js";
 import type { PrSupportAnswer } from "./types.js";
@@ -57,7 +57,7 @@ export async function openPullRequest(page: GitPage, source?: HTMLElement | null
   selectResult(page, { kind: "pr" }, { source });
   q("[data-git-title]").textContent = uiText.text("git.op.pr-create");
   if (!title.value) { title.value = page.summary?.branch ?? ""; rememberForm(page); }
-  fitAll(page, ["[data-git-pr-title]", "[data-git-pr-body]"]);
+  for (const field of [title, q<HTMLTextAreaElement>("[data-git-pr-body]")]) window.molisFit?.(field);
   paintSource(page);
   await check(page);
 }
@@ -66,10 +66,9 @@ export function installPullRequest(page: GitPage): void {
   const { lifetime, q } = page, title = q<HTMLTextAreaElement>("[data-git-pr-title]"), body = q<HTMLTextAreaElement>("[data-git-pr-body]");
   lifetime.listen(q("[data-git-pr-open]"), "click", event => void openPullRequest(page, event.currentTarget as HTMLElement));
   lifetime.listen(q("[data-git-pr-check]"), "click", () => void check(page));
-  lifetime.listen(title, "input", () => { fit(title); paintPullRequest(page); });
+  lifetime.listen(title, "input", () => paintPullRequest(page));
   // A pull request's title is one line.
   lifetime.listen(title, "keydown", event => { const key = event as KeyboardEvent; if (key.key === "Enter" && !key.isComposing) { key.preventDefault(); body.focus(); } });
-  lifetime.listen(body, "input", () => fit(body));
   lifetime.listen(q("[data-git-pr-create]"), "click", event => void prepare(page, {
     action: "pr-create", base: q<HTMLSelectElement>("[data-git-pr-base]").value, title: title.value, body: body.value, draft: q<HTMLInputElement>("[data-git-pr-draft]").checked,
   }, uiText.text("git.op.pr-create"), event.currentTarget as HTMLElement));

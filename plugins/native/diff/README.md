@@ -14,7 +14,7 @@ any binding. Unchanged lines further than three from a change are folded, the
 rows can be read unified or side by side (one column below 680px), and Copy
 takes the change as a patch.
 
-The change-set process-item type (`diff.changeset.v1`) is defined around this
+The change-set process-item type (`workspace.changeset.v1`) is defined around this
 consumer rather than by any producer. Producers conform to what a comparison needs, which is what keeps one
 surface able to render all of them instead of growing a branch per upstream.
 

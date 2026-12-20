@@ -41,7 +41,7 @@ function foot(): string {
     <div data-git-conflicts hidden><p class="git-say" data-git-conflict-note></p>${button("data-git-merge-abort", uiText("git.conflict.abort"), { small: true })}</div>
     <div data-git-composer>
       <label class="mw-sr-only" for="git-commit-message">${uiText("git.commit.label")}</label>
-      <textarea class="mw-textarea" id="git-commit-message" data-git-commit-message rows="1" placeholder="${uiText("git.commit.placeholder")}" spellcheck="false"></textarea>
+      <textarea class="mw-textarea" id="git-commit-message" data-git-commit-message data-fit rows="1" placeholder="${uiText("git.commit.placeholder")}" spellcheck="false"></textarea>
       <div class="git-foot-actions">${button("data-git-commit-draft", uiText("git.commit.draft"), { small: true, hidden: true })}<small data-git-commit-state hidden>${uiText("git.commit.nothing")}</small>${button("data-git-merge-abort", uiText("git.conflict.abort-short"), { small: true, hidden: true })}
         ${button("data-git-commit", uiText("git.op.commit"), { kind: "secondary", small: true, extra: "disabled" })}</div>
     </div>
@@ -81,13 +81,13 @@ function detail(): string {
         <div class="git-note" data-git-conflict-changed hidden>${icon("alert")}<span>${uiText("git.conflict.changed")}</span>${button("data-git-conflict-keep-edit", uiText("git.conflict.keep-edit"), { small: true })}${button("data-git-conflict-use-disk", uiText("git.conflict.use-disk"), { kind: "secondary", small: true })}</div>
         <p class="git-say" data-git-conflict-state role="status"></p>
         <ol class="git-code" data-git-conflict-places translate="no"></ol>
-        <textarea class="mw-textarea git-raw" data-git-conflict-text rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
+        <textarea class="mw-textarea git-raw" data-git-conflict-text data-fit rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
       </div>
       <div class="git-measure git-pr" data-git-for="pr">
         <div class="git-note" data-git-pr-note hidden>${icon("alert")}<span data-git-pr-support role="status"></span>${button("data-git-pr-check", uiText("git.pr.check"), { kind: "secondary", small: true })}</div>
         <p class="git-into"><span data-git-pr-from translate="no"></span>${icon("arrow")}<select class="mw-select" data-git-pr-base aria-label="${uiText("git.pr.base-label")}"></select></p>
-        <textarea class="mw-textarea git-title" rows="1" data-git-pr-title aria-label="${uiText("git.pr.title")}" placeholder="${uiText("git.pr.title")}"></textarea>
-        <textarea class="mw-textarea git-text" rows="6" data-git-pr-body aria-label="${uiText("git.pr.body")}" placeholder="${uiText("git.pr.body-hint")}"></textarea>
+        <textarea class="mw-textarea git-title" rows="1" data-fit data-git-pr-title aria-label="${uiText("git.pr.title")}" placeholder="${uiText("git.pr.title")}"></textarea>
+        <textarea class="mw-textarea git-text" rows="6" data-fit data-git-pr-body aria-label="${uiText("git.pr.body")}" placeholder="${uiText("git.pr.body-hint")}"></textarea>
         <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label>
       </div>
       <div class="git-measure" data-git-for="history"><ul class="git-log" data-git-operations></ul>${button("data-git-operations-more", uiText("git.history.older"), { small: true, hidden: true })}</div>

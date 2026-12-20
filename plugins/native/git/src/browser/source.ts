@@ -10,7 +10,7 @@ import { paintBranches } from "./branches.js";
 import { drawHistory, recordTitle, recordWords } from "./history.js";
 import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf } from "./list.js";
 import { openPullRequest, paintPullRequest } from "./pull-request.js";
-import { active, begin, fit, inFolder, inItem, note, noteFailure, readHistory, request, reviewAsked, sayRefusal, showReviews, wasRefused } from "./page.js";
+import { active, begin, inFolder, inItem, note, noteFailure, readHistory, request, reviewAsked, sayRefusal, showReviews, wasRefused } from "./page.js";
 import type { GitPage, Prepared } from "./page.js";
 import type { OperationRecord, SummaryAnswer } from "./types.js";
 
@@ -328,7 +328,7 @@ export function settleFocus(page: GitPage): void {
 function useDraft(page: GitPage): void {
   page.message.value = page.draft;
   rememberForm(page);
-  fit(page.message);
+  window.molisFit?.(page.message);
   paintFoot(page);
 }
 
@@ -381,7 +381,7 @@ export function installSource(page: GitPage): void {
     void prepare(page, { action: "commit", message: message.value }, page.summary?.merging ? uiText.text("git.commit.merge") : uiText.text("git.commit.staged", { count: staged }), source);
   };
   lifetime.listen(q("[data-git-commit]"), "click", event => commit(asButton(event)));
-  lifetime.listen(message, "input", () => { fit(message); paintFoot(page); });
+  lifetime.listen(message, "input", () => paintFoot(page));
   lifetime.listen(message, "keydown", event => {
     const key = event as KeyboardEvent;
     if (key.key !== "Enter" || !(key.metaKey || key.ctrlKey) || key.isComposing) return;

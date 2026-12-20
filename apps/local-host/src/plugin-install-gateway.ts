@@ -3,7 +3,8 @@ import { ActionError, type ActionReference } from "@molis-ai/molis-work-contract
 import { actionGatewayHomeId } from "./action-gateway.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallPreviewResult } from "./plugin-install-service.js";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";

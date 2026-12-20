@@ -1,5 +1,5 @@
 /* Molis Work 整体设计 · 第四版
-   样子和底栏跟 91-0c 的 Mention 原型走：药丸页签、框外两个圆、输入胶囊、@ 选角色。
+   样子和底栏跟 91-0c 的 Mention 原型走：药丸页签、框外三个圆加目录环、输入胶囊、@ 选角色。
    结构跟第三版走：页签、左列表右内容、分屏、侧边栏。
    对齐：正文、输入胶囊、弹出的卡同一根中轴；列表占左边的空白，右边那一列占右边的空白。
    分区：不画线，也不换底色，只有光影。整个窗口是一张白；正文被几层很淡的影子托起来，是上面的一张纸，分屏就是两张；右边开着的也各是一张，和正文并排，互不遮挡。
@@ -122,7 +122,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .bd .cl{display:flex;align-items:center;gap:10px;min-height:40px;border-top:1px solid var(--rule);width:100%;min-width:0}.bd .cl:first-child{border-top:0}.bd .x{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none;color:var(--low);font-size:12.5px}
 .stp{display:flex;gap:12px;padding:11px 0;align-items:flex-start}.stp>.st{margin-top:3px}.stp>div{flex:1;min-width:0}.df{font:13px/1.85 var(--mono);border-radius:13px;background:var(--mist);overflow-x:auto;padding:13px 0}.df div{white-space:pre;padding:0 18px;min-width:max-content}.df .a{background:color-mix(in srgb,var(--ok) 11%,transparent)}.df .d{background:color-mix(in srgb,var(--bad) 8%,transparent)}.df .o{color:var(--low)}.bar{height:4px;border-radius:2px;background:var(--rule);overflow:hidden;margin:11px 0}.bar i{display:block;height:100%;background:var(--accent)}.pipe{display:flex;flex-wrap:wrap;gap:6px 22px;margin:8px 0 18px;font-size:13px}.pipe>span{display:inline-flex;align-items:center;gap:6px}.chip{display:inline-flex;align-items:center;gap:6px;height:27px;padding:0 9px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--soft);max-width:220px;background:var(--paper)}.chip svg.i{width:14px;height:14px;color:var(--low)}.chip button{color:var(--low);margin-right:-4px;padding:3px;border-radius:5px}.chip button:hover{background:var(--hov);color:var(--ink)}.chip button svg.i{width:10px;height:10px}
 
-/* 底栏：框外两个圆，框里一个圆 */
+/* 底栏：框外三个圆加目录环，框里状态按钮 */
 .ft{z-index:22;padding:12px 0 20px;display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end}
 .rings{grid-column:1;grid-row:1;justify-self:end;display:flex;gap:8px;margin:0 13px 9px 0}.ring{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--soft);background:var(--paper);box-shadow:var(--chip);position:relative}.ring .dot{position:absolute;right:1px;top:1px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}.ring svg.i{width:17px;height:17px}.ring:hover,.ring[aria-expanded=true]{background:var(--hov2);color:var(--ink)}
 [data-cap]::after{content:attr(data-cap);position:absolute;bottom:calc(100% + 9px);left:0;opacity:0;width:max-content;max-width:240px;font:500 12px/18px var(--face);border-radius:8px;background:var(--ink);color:var(--paper);padding:4px 10px;pointer-events:none;transition:opacity .14s;z-index:3}[data-cap]:is(:hover,:focus-visible):not([aria-expanded=true])::after{opacity:1;transition-delay:.25s}

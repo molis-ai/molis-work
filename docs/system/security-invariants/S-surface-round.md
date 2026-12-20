@@ -1,6 +1,6 @@
 # S-surface-round
 
-Batch 39's original-turn Surface boundary; for the design see [authorization contract §2.4–2.5](../../../specs/agent-approval/delegation-contract-design.md#24-surface-原轮绑定细化合同分项已合审sdk-最终释放已授权). The SDK source and the same-bytes build evidence are in the [vendor record](../../../vendor/prologue-sdk/README.md).
+Batch 39's original-turn Surface boundary; for the design see [authorization contract §2.4–2.5](../../platform/delegation-contract-design.md#24-surface-原轮绑定细化合同分项已合审sdk-最终释放已授权). The SDK source and the same-bytes build evidence are in the [vendor record](../../../vendor/prologue-sdk/README.md).
 
 This record covers the Agent Host's real assembly, the SDK's original target/effect/pending, approval and close, and the original-turn dispatch of browser CDP and the desktop helper. Protocol tests use real connections and persistent records in place of the browser and desktop input ends; native tests run the production Swift input and disconnect code and capture events without sending real device input. This engineering evidence does not mean the full product path or the user experience has passed acceptance.
 

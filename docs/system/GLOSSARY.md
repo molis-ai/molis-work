@@ -639,7 +639,7 @@ This glossary only fixes names; it did not change other docs. Below are current 
 | Board (meaning project) | `docs/mcp.md`, `docs/mcp.en.md`, `plugins/native/goals/README.md` |
 | 连接器, 集成插件 (change to service connection or plugin, depending on what is meant) | `docs/system/{CALL-CHAINS,HOME-DATA,ARCHITECTURE}.md`, `docs/installation.md`, `docs/SSOT-MATRIX.md`, `docs/platform/{PLUGIN-DEVELOPMENT,NETWORK,LOCAL-HOST}.md`, `plugins/official-integrations/catalog/README.md`, `packages/plugin-sdk/README.md`, `skills/molis-code-review/references/`; the zh UI dictionaries have 4 more places, and changing UI words needs the user's approval first |
 
-Dated migration records and archived specs (`specs/action-architecture/migration.md`, `specs/archive/`, `specs/molis-work-architecture-reorganization/`) keep the wording of their time and are not edited back.
+Dated migration records and archived specs (`specs/action-architecture/migration.md`, `specs/archive/`, `specs/archive/molis-work-architecture-reorganization/`) keep the wording of their time and are not edited back.
 
 ## 7. Keeping old terms from coming back
 

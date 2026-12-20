@@ -3,7 +3,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { promptBodies } from "./native-markdown.js";
-import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
+import { createFeedRunsHandlers, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
 import { ActionError, bindActionHandler, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -58,7 +58,6 @@ const WAKE_SENSITIVE = new Set([
   feedSourceActions.schedule.capability_id,
   feedSourceActions.enabled.capability_id,
   feedSourceActions.disconnect.capability_id,
-  feedRunsActions.decide.capability_id,
 ]);
 
 /**

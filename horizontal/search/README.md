@@ -60,7 +60,7 @@ The overview rechecks partition and field grants on each page separately. Even w
   - The whole index can be deleted and rebuilt, and after a rebuild the results are the same as before the deletion.
   - Referable candidates and the recheck before submit use the same read: the caller's permissions and the object owner's reader (`resolveActionSubject`). An entry in the index, or a title given by the page or the model, does not count. Only objects in the caller's own projects and in the Home scope are given.
 - Run after a change: `node scripts/run-tests.mjs tests/system-search.test.ts tests/search-references.test.ts tests/security-invariants-object-references.test.ts tests/security-invariants-partition-isolation.test.ts`
-- Related handbooks: [docs/horizontal/search.md](../../docs/horizontal/search.md), [specs/archive/system-search/spec.md](../../specs/archive/system-search/spec.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
+- Related handbooks: [docs/horizontal/search.md](../../docs/horizontal/search.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Further reading
 

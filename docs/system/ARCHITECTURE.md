@@ -2,7 +2,7 @@
 
 Status: confirmed (F1)
 
-Detailed contract: [`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md)
+Detailed contract: [`specs/archive/molis-work-architecture-reorganization/spec.md`](../../specs/archive/molis-work-architecture-reorganization/spec.md)
 
 ## 1. The structure in one sentence
 

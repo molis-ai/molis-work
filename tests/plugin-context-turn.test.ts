@@ -1,8 +1,8 @@
 // What a turn tells plugins (62-4B-2c): the Agent host's part from what the round was started with, and the Assistant's from its page and the person.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/materials";
+import type { ActionDefinition, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { AGENT_PICK_TEXT_CHARS, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pickedTextMaterial, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
@@ -95,10 +95,10 @@ test("PCX-T05 an imported session's own text is not handed to plugins", async ()
 
 test("PCX-T06 the author's test harness answers for the items it is given: there, not there, or turned off", async () => {
   const look = { capability_id: "reader.look", operation: "query", availability: { available: true }, action: { title: "Look", description: "Look", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object" }, output_schema: { type: "array" } } } as unknown as ActionView;
+    input_schema: { type: "object" }, output_schema: { type: "array" } } } as unknown as ActionView, reference = { capability_id: look.capability_id } as ActionDefinition;
   const plugins = [{ id: "reader", actions: [look], invoke: async (_ref: unknown, _input: unknown, _caller: unknown, { actions }: IsolatedPluginRuntime) =>
     [(await readPluginContext(actions, "selection"))?.text, await readPluginContext(actions, "page"), String(await readPluginContext(actions, "message"))] }];
   const given = createIsolatedPluginHarness({ plugins, context: { selection: { text: "这一段", truncated: false, unsaved: false }, message: "off" } });
-  assert.deepEqual(await given.boundActions.invoke({ capability_id: "reader.look" }, {}), ["这一段", null, "undefined"]);
-  await assert.rejects(createIsolatedPluginHarness({ plugins }).boundActions.invoke({ capability_id: "reader.look" }, {}), { code: "ISOLATED_HOST_CROSS_PLUGIN_DENIED" });
+  assert.deepEqual(await given.boundActions.invoke(reference, {}), ["这一段", null, "undefined"]);
+  await assert.rejects(createIsolatedPluginHarness({ plugins }).boundActions.invoke(reference, {}), { code: "ISOLATED_HOST_CROSS_PLUGIN_DENIED" });
 });

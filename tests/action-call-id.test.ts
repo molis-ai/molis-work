@@ -185,14 +185,17 @@ test("an operation's id ends with the operation: what a handler leaves behind se
 
 test("a synchronous call is settled too; the asynchronous admit hook is not run for it, and its own entry check is settled when it refuses", () => {
   const { rows, settled } = settlements();
-  let admitted = 0;
-  const service = new ActionService(undefined, { settled, admit: () => { admitted++; } });
+  let admitted = 0, refuse = false;
+  const service = new ActionService(undefined, { settled, admit: () => { admitted++; },
+    admitSync: () => { if (refuse) throw new ActionError("fixture.entry_refused", "the entry refuses", { text_key: "" }); } });
   const sync = variant("fixture.items.sync-add", { audiences: ["plugin"] });
   service.registerProvider({ provider, definitions: [sync], handlers: [{ ...sync, execution: "sync", handle: (_context, input) => input }] });
   const plugin: ActionCallContext = { ...caller, audience: "plugin" };
   assert.equal(service.invokeSync(plugin, sync, 4), 4);
   assert.equal(admitted, 0, "the host's hook is asynchronous and cannot run inside a transaction");
-  assert.throws(() => service.invokeSync(plugin, sync, 5, () => { throw new ActionError("fixture.entry_refused", "the entry refuses", { text_key: "" }); }), { code: "fixture.entry_refused" });
+  refuse = true;
+  assert.throws(() => service.invokeSync(plugin, sync, 5), { code: "fixture.entry_refused" });
+  refuse = false;
   assert.throws(() => service.invokeSync({ ...plugin, validate_authority: async () => undefined }, sync, 6), { code: "actions.async_required" });
   assert.throws(() => service.invokeSync(plugin, sync, "x" as never), { code: "actions.input_invalid" });
   assert.deepEqual(rows.map(row => [row.capability_id, row.ok, row.code, row.refused]), [[sync.capability_id, true, undefined, undefined],

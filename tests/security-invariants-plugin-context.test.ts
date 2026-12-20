@@ -62,7 +62,7 @@ test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once
   const { permissions, asPlugin } = context(t), reader = asPlugin(READER), other = asPlugin(OTHER);
   const selection = { text: "选中的这段话", truncated: false, unsaved: false };
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
-  const refused = (client: typeof reader, item: "selection" | "page") => assert.rejects(client.invoke({ ...pluginContextActions[item], provider_id: PLUGIN_CONTEXT_PROVIDER_ID }, {}), { code: "actions.plugin_permission" });
+  const refused = (client: typeof reader, item: "selection" | "page") => assert.rejects(client.invoke({ ...pluginContextActions[item] as ActionDefinition, provider_id: PLUGIN_CONTEXT_PROVIDER_ID }, {}), { code: "actions.plugin_permission" });
 
   await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: false });
   await refused(reader, "selection");
@@ -236,7 +236,7 @@ test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its b
   probe.behavior.work = async () => { seen.push(await read()); return "done"; };
   await run("first");
   await probe.handles[0]!.result;
-  assert.deepEqual(seen, ["周报", null]);
+  assert.deepEqual(seen.slice(), ["周报", null]);
   probe.behavior.beforeStart = async () => {
     await switchPluginContext(host.permissions!.service, [{ plugin_uuid: probe.id }], { plugin_uuid: probe.id, item: "page", enabled: false });
     seen.push(await read());

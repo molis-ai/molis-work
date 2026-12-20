@@ -1,8 +1,33 @@
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { homeKey, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
+
+/**
+ * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
+ * to exist, so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing slashes canonicalize identically.
+ */
+export function canonicalizePathWithExistingAncestor(target: string): string {
+  const realPathOf = realpathSync.native ?? realpathSync;
+  const resolved = path.resolve(target);
+  let current = resolved;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realPathOf(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const parent = path.dirname(current);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
 
 /**
  * Where a Home's project folders keep their 「只读 / 可读写」 switch (batch 113 D-10): the Home's unified permission service, as

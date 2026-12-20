@@ -5,6 +5,7 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { resolveConfiguredHome } from "../product-home.js";
+import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { computerErrors, refused } from "./computer-errors.js";
 import type { DeskContext, Target } from "./computer-driver.js";
 
@@ -17,27 +18,7 @@ function realPathOf(target: string): string {
   return (fs.realpathSync.native ?? fs.realpathSync)(target);
 }
 
-/**
- * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
- * to exist, so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing slashes canonicalize identically.
- */
-function canonicalizeWithExistingAncestor(target: string): string {
-  const resolved = path.resolve(target);
-  let current = resolved;
-  const tail: string[] = [];
-  for (;;) {
-    try {
-      const real = realPathOf(current);
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const parent = path.dirname(current);
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
-      tail.push(path.basename(current));
-      current = parent;
-    }
-  }
-}
+const canonicalizeWithExistingAncestor = canonicalizePathWithExistingAncestor;
 
 function isInsideDirectory(root: string, target: string): boolean {
   const normalizedRoot = CASE_INSENSITIVE_FS ? path.resolve(root).toLowerCase() : path.resolve(root);

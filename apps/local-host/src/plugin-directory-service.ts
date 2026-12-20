@@ -1,4 +1,3 @@
-import { homeKey, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
@@ -11,6 +10,7 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import type { DirectoryReadOrigin, PluginDirectoryGrant, PluginDirectoryReadResult, PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { homeKey, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { readGrantedDirectory } from "./plugin-directory-read.js";

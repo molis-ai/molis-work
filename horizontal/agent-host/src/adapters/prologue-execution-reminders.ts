@@ -299,8 +299,8 @@ export function projectReminder(index: Pick<SessionIndexStore, "supplement">, se
 
 /** The session's queue as the Host reads it here. */
 interface SessionQueue {
-  inputQueue(): Promise<{ readonly queued: readonly QueuedInput[] }>;
-  withdrawQueuedInput(inputId: string): Promise<void>;
+  inputQueue?(): Promise<{ readonly queued: readonly QueuedInput[] }>;
+  withdrawQueuedInput?(inputId: string): Promise<void>;
 }
 
 /** Why a queued input could not be taken back that still leaves the queue as it should be read: it is gone, or the session takes no change. */
@@ -315,9 +315,10 @@ const LEFT_AS_IS: ReadonlySet<string> = new Set(["SESSION_INPUT_NOT_QUEUED", "SE
  */
 export async function withoutQueuedReminders(index: Pick<SessionIndex, "supplements">, session: SessionQueue): Promise<QueuedInput[]> {
   const kept: QueuedInput[] = [];
+  if (typeof session.inputQueue !== "function") return kept;
   for (const input of (await session.inputQueue()).queued) {
     if (input.source !== "app" || !input.key || !index.supplements?.[supplementIdentity(input.key, input.text)]?.reminder) { kept.push(input); continue; }
-    await session.withdrawQueuedInput(input.inputId).catch((error: unknown) => {
+    await session.withdrawQueuedInput?.(input.inputId).catch((error: unknown) => {
       if (!LEFT_AS_IS.has((error as { code?: string }).code ?? "")) throw error;
     });
   }

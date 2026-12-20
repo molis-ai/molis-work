@@ -155,7 +155,12 @@ async function roundCodeRevision(a: CodingActivation, beforeWrite: CodingBeforeW
   try {
     const git = await codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.inspect, { workspace_id: workspaceId, kind: "summary" });
     return git.outcome === "summary" ? git.head_commit ?? undefined : undefined;
-  } catch (error) { rethrowIfCancelledOrDenied(error); return undefined; }
+  } catch (error) {
+    // Reading HEAD for a round is optional metadata (`CHO-11`); if Coding lacks permission for Git, skip it without blocking the round.
+    if ((error as { code?: unknown } | undefined)?.code === "actions.plugin_permission") return undefined;
+    rethrowIfCancelledOrDenied(error);
+    return undefined;
+  }
 }
 
 /**

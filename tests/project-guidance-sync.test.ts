@@ -47,10 +47,13 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   from.guidance.update("p1", "person", { ...write, guidance_id: added.entry.guidance_id, action: "edit", kind: "constraint", content: "保留源文件和备份。",
     idempotency_key: "edit" });
   const second = sender.next()!;
+  const before = receiver.cursor();
+  assert.equal(before, 1);
   revoke = true;
   assert.throws(() => receiver.receive({ ...second, revision: 2 }), { code: "actions.forbidden" });
-  assert.equal(receiver.cursor(), 1);
+  assert.throws(() => receiver.cursor(), { code: "actions.forbidden" });
   revoke = false;
+  assert.equal(receiver.cursor(), before);
   receiver.receive({ ...second, revision: 2 });
   const copied = to.guidance.read("p1");
   assert.deepEqual(copied.entries.map(entry => [entry.revision, entry.content]), [[2, "保留源文件和备份。"]]);

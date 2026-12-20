@@ -29,7 +29,7 @@ test("HTTP import previews lazily, rejects forged input and preserves the conten
   const original=await request(`/originals/${id}/file`,{skill_id:s.id,path:"guide.txt"});assert.equal(original.status,200);
   writeFileSync(join(skill,"guide.txt"),"NEW_ATTACHMENT");const rescanned=(await request("/imports/discover",{runtime_id:"codex",config_root:config})).body.candidates[0];
   const updated=await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:id}});assert.equal(updated.status,200);assert.equal(updated.body.character.character_id,id);
-  assert.equal((await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:"missing"}})).status,400);
+  const missing=await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:"missing"}});assert.deepEqual([missing.status,missing.body.code],[404,"characters.not_found"]);
   assert.equal((await request(`/originals/${id}/file`,{skill_id:s.id,path:"guide.txt"})).body.content,"NEW_ATTACHMENT");
   assert.equal(original.body.content,"OLD_ATTACHMENT");
   // The role list names the imported Skills and carries none of their files' contents.

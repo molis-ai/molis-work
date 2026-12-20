@@ -1835,7 +1835,7 @@ test("PR-09 / P0-17: query-only or aborted plugin calls cannot mutate due entrie
     title: "read", description: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" },
   });
-  const cmdDef = createActionDefinition("pr09.write", "command", {
+  const cmdDef = createActionDefinition("pr09.write", "local_write", {
     title: "write", description: "write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" },
   });

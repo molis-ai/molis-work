@@ -1197,6 +1197,7 @@ test("PR-07 / P0-13: runUpkeep propagates AbortSignal, stops subsequent projects
           configuredModel: "fake",
           reportedModels: [],
           usage: [],
+          attempts: [],
           value: "not structured json",
           structured: undefined,
           kept: "structure_invalid",

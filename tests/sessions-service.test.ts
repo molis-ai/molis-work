@@ -1079,7 +1079,7 @@ test("PR-10 / P0-20: scopeSet, projectAiReadSet, and attributionSet stop writing
         let allowed = true;
         const caller: ActionCallContext = {
           ...PERSON_CALLER, project_id: projectId, signal: abort.signal,
-          assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked"); },
+          assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" }); },
         };
         const pending = run(caller);
         await entered.promise;
@@ -1102,19 +1102,19 @@ test("PR-10 / P0-20: scopeSet, projectAiReadSet, and attributionSet stop writing
 
       // 2. projectAiReadSet aborted during projects.read leaves allowed unchanged (false).
       await pauseFor(caller => svc.projectAiReadSet({ allowed: true }, caller), "p1");
-      const aiReadAfter = (await svc.scopeRead({}, personInProject("p1"))).project_ai_reads.find(row => row.project_id === "p1");
+      const aiReadAfter = (await svc.scopeRead({}, personInProject("p1"))).project_ai_reads.find(row => row.project.project_id === "p1");
       assert.equal(aiReadAfter?.allowed ?? false, false, "aborted projectAiReadSet must not grant AI read");
 
       // 3. attributionSet aborted during projects.read leaves attribution_revision unchanged (0).
       await pauseFor(caller => svc.attributionSet({ session_key: sessionKey, decision: { kind: "project", project_id: "p1" } }, caller));
       const rowAfter = (await svc.list({ view: "all" }, PERSON_CALLER)).sessions.find(r => r.session_key === sessionKey)!;
-      assert.equal(rowAfter.attribution_revision, 0, "aborted attributionSet must write zero attribution changes");
+      assert.equal("attribution_revision" in rowAfter ? rowAfter.attribution_revision : 0, 0, "aborted attributionSet must write zero attribution changes");
 
       // 4. rethrowAdapterError with aborted signal skips store.upsertSource.
       let upserts = 0;
       const aborted = new AbortController();
       aborted.abort();
-      const authErr = new ActionError("sessions.login_expired", "expired");
+      const authErr = new ActionError("sessions.login_expired", "expired", { text_key: "common.error.unauthorized" });
       assert.throws(
         () => rethrowAdapterError(authErr, "claude-code", "loc", { getSource: () => null, upsertSource: () => { upserts += 1; } } as never, base, aborted.signal),
         (error: unknown) => error === authErr,

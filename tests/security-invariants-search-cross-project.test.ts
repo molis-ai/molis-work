@@ -253,29 +253,29 @@ test("PR-10 / P0-11: search cursor continuation re-checks content_policy and rea
   t.after(async () => { index.close(); await rm(home, { recursive: true, force: true }); });
   index.saveSource({
     source_key: "s1", project_id: "p1", provider_id: "notes", capability_id: "notes.search.entries",
-    plugin_id: NOTES_PLUGIN_ID, title: "Notes", collection_revision: "1", state: "ok", error: null,
-    synced_at: "2026-12-01T00:00:00.000Z", checked_at: "2026-12-01T00:00:00.000Z",
+    plugin_id: NOTES_PLUGIN_ID, title: "Notes", collection_revision: "1", state: "ready", error: null,
+    synced_at: Date.parse("2026-12-01T00:00:00.000Z"), checked_at: Date.parse("2026-12-01T00:00:00.000Z"),
   });
   index.upsert([
     {
       source_key: "s1", kind: "note", object_id: "n1", project_id: "p1", revision: "r1",
       title: "季度报告 甲", summary: "公开摘要", content: "", updated_at: "2026-12-02T00:00:00.000Z",
-      open: null, content_policy: "summary", context_pending: false, content_truncated: false,
+      open: null, content_policy: "summary",
     },
     {
       source_key: "s1", kind: "note", object_id: "n2", project_id: "p1", revision: "r1",
       title: "季度报告 乙", summary: "待补正文", content: "", updated_at: "2026-12-01T00:00:00.000Z",
-      open: null, content_policy: "pending", context_pending: true, content_truncated: false,
+      open: null, content_policy: "summary", context_pending: true,
     },
     {
       source_key: "s1", kind: "note", object_id: "n3", project_id: "p1", revision: "r1",
       title: "日常笔记 丙", summary: "无关内容", content: "", updated_at: "2026-11-30T00:00:00.000Z",
-      open: null, content_policy: "summary", context_pending: false, content_truncated: false,
+      open: null, content_policy: "summary",
     },
     {
       source_key: "s1", kind: "note", object_id: "n4", project_id: "p1", revision: "r1",
       title: "日常笔记 丁", summary: "无关内容", content: "", updated_at: "2026-11-29T00:00:00.000Z",
-      open: null, content_policy: "summary", context_pending: false, content_truncated: false,
+      open: null, content_policy: "summary",
     },
   ]);
   const sources = [{ source_key: "s1", readable_kinds: [] as string[] }];
@@ -290,7 +290,6 @@ test("PR-10 / P0-11: search cursor continuation re-checks content_policy and rea
       source_key: "s1", kind: "note", object_id: "n2", project_id: "p1", revision: "r1",
       title: "季度报告 乙", summary: "", content: "TOP_SECRET_SALARY_999999 季度报告",
       updated_at: "2026-12-01T00:00:00.000Z", open: null, content_policy: "context",
-      context_pending: false, content_truncated: false,
     },
   ]);
   const page2 = index.search({ query: "季度报告", sources, limit: 1, cursor: page1.next_cursor, reader: "restricted" });

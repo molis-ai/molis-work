@@ -895,7 +895,7 @@ test("PR-09 / P0-09 & 3C #6: vcs.readFile blocks credentials, allows .env.exampl
     process: request => {
       if (request.purpose !== "run") return spawnVcsProcess(request);
       return new Promise((_, reject) => {
-        const abort = () => reject(new ActionError("vcs.cancelled", "revoked mid-flight"));
+        const abort = () => reject(new ActionError("vcs.cancelled", "revoked mid-flight", { text_key: "common.error.cancelled" }));
         if (request.signal?.aborted) { abort(); return; }
         request.signal?.addEventListener("abort", abort, { once: true });
         setTimeout(() => triggerRevoke?.(), 10);

@@ -3,7 +3,7 @@ import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { api, contextPath } from "../onboarding/api.js";
 import { runBusy } from "../busy.js";
-import { currentProjectId, sessionsApi } from "./api.js";
+import { currentProjectId, sessionSelection, sessionsApi } from "./api.js";
 import { editNote, noteInput, roundPath } from "./organize-draft.js";
 import { button, eligible, pickLabel, pickRows, pickChoices, showNote, transcript, type SessionConfig, type SessionJourney } from "./organize-view.js";
 
@@ -293,11 +293,10 @@ export function createSessionOrganizer(root: HTMLElement, options: Options) {
         if (!resume) {
           await api(contextPath, { id, project_id: projectId });
           if (!view.visible()) return;
-          await api(roundPath(id) + "/selection", {
-            sources: [{ kind: "sessions", selected: true }], session_keys: keys,
-            session_selection: { scope_revision: scopeRevision, permit_revision: revision,
-              attribution_revisions: keys.map(key => rows.get(key)!.attribution_revision) },
-          });
+          await api(roundPath(id) + "/selection", sessionSelection(keys, {
+            scope_revision: scopeRevision, permit_revision: revision,
+            attribution_revisions: keys.map(key => rows.get(key)!.attribution_revision),
+          }));
           if (!view.visible()) return;
         }
         reading = id;

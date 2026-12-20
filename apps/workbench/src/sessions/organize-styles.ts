@@ -4,12 +4,12 @@ export const organizeStyles = `
 dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680px,calc(100dvh - 36px));box-shadow:var(--lift-3)}
 .sessions-organizer .mw-dialog__shell{display:flex;flex-direction:column;min-height:0;max-height:inherit}
 .sessions-organizer .mw-form__header{align-items:center;padding-block:16px 6px}
-.sessions-organizer .mw-form__header h2{font-size:19px;overflow-wrap:anywhere;max-height:18dvh;overflow-y:auto;outline:none}
-.sessions-organizer .mw-form__body{padding-block:8px 12px;grid-template-columns:minmax(0,1fr);font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.sessions-organizer .mw-form__header h2{font-size:20px;overflow-wrap:anywhere;max-height:18dvh;overflow-y:auto;outline:none}
+.sessions-organizer .mw-form__body{padding-block:8px 12px;grid-template-columns:minmax(0,1fr);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
 .sessions-organizer .mw-form__footer{flex-wrap:wrap;padding-block:12px 20px}
 .sessions-organizer .mw-btn:not(.mw-btn--icon-only){white-space:normal;min-width:0}
 .sessions-organizer :is(p,h3){margin:0}
-.sessions-organizer h3{font-size:14px;line-height:1.65;font-weight:var(--weight-title)}
+.sessions-organizer h3{font-size:15px;line-height:1.65;font-weight:var(--weight-title)}
 .sessions-organizer .so-hint{color:var(--muted);font-size:13px;line-height:1.65}
 .sessions-organizer :is(.so-error,[data-draft-error]){color:var(--red);font-size:13px}
 .so-allow,.so-pick,.so-choose,.so-choose label{display:flex;align-items:center;gap:10px;min-width:0}
@@ -30,7 +30,7 @@ dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680
 .so-item:last-child{margin-bottom:2px}
 .so-keep{display:flex;align-items:flex-start;justify-content:center;min-width:24px;min-height:32px;padding-top:6px;cursor:pointer}
 .so-item>div{flex:1;min-width:0}
-.so-item:has([data-keep]:not(:checked)) textarea{color:var(--muted)}
+.so-item:has([data-keep]:not(:checked)) [data-edit]{color:var(--muted)}
 .so-item textarea{display:block;resize:none;width:100%;min-height:calc(1lh + 6px);padding:3px 4px;background:transparent;border:0;border-radius:var(--r-control);font:inherit;color:var(--ink);line-height:1.65}
 .so-item textarea:is(:hover,:focus){background:var(--wash)}
 .so-item textarea:focus-visible{outline:var(--focus-stroke);outline-offset:1px}

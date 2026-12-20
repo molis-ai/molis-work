@@ -4,7 +4,7 @@ import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-d
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { sessionMark } from "./list-view.js";
-import { currentProjectId, formatActivityTime } from "./api.js";
+import { currentProjectId, formatActivityTime, SESSIONS_SURFACE } from "./api.js";
 
 const uiText = globalThis.t;
 
@@ -145,7 +145,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
   const { row } = state;
   const title = row.title?.trim() || row.tool.display_name;
   container.setAttribute("data-assistant-context", JSON.stringify({
-    surface: "sessions",
+    surface: SESSIONS_SURFACE,
     object: { kind: "external_session", id: row.session_key, title },
   }));
   const ret = renderReturnAction(row);

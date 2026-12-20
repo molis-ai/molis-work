@@ -7,7 +7,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-list-pane,.sessions-detail{overflow:auto;overscroll-behavior:contain}
 .sessions-detail{outline:none}
 .sessions-surface[data-expanded="true"] .sessions-list-pane,.sessions-surface [hidden]{display:none!important}
-.sessions-axis{box-sizing:border-box;padding:38px max(18px,(100% - 680px)/2) 64px;font-size:14px;line-height:1.55}
+.sessions-axis{box-sizing:border-box;padding:38px max(18px,(100% - 680px)/2) 64px;font-size:15px;line-height:1.55}
 .sessions-detail .sessions-axis{padding-block-start:18px}
 .sessions-head,.sessions-source-top,.sessions-detail-top,.sessions-reader-footer,.sessions-first footer{display:flex;gap:10px;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
 .sessions-head h1,.sessions-detail-title{margin:0;font-size:24px;font-weight:var(--weight-title);line-height:1.35;overflow-wrap:anywhere}
@@ -24,7 +24,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-menu>div{position:absolute;right:0;top:100%;display:grid;padding:5px;min-width:160px;max-width:min(252px,78vw);border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-3);border:1px solid var(--line)}
 .sessions-menu>div button{justify-content:flex-start;box-shadow:none;border-color:transparent;text-align:left}
 .sessions-views{gap:24px;flex-wrap:wrap;margin:25px 0 12px}
-.sessions-views button[role="tab"]{font-size:14px;min-height:34px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
+.sessions-views button[role="tab"]{font-size:13px;min-height:34px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
 .sessions-views button[role="tab"].is-current{color:var(--ink);border-color:currentColor;font-weight:var(--weight-title)}
 .sessions-views span{font-size:12px;margin-left:2px}
 .sessions-filter-row,.sessions-droid-bar{display:flex;align-items:center;min-width:0;gap:10px;color:var(--muted);padding-inline:12px;min-height:40px;font-size:13px}
@@ -41,7 +41,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-axis .sessions-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24% minmax(64px,max-content);text-align:left;gap:16px;width:calc(100% + 20px);margin-inline:-10px;padding:9px 10px;min-height:51px;border-radius:var(--r-row)}
 .sessions-row-head{display:grid;min-width:0;gap:2px}
 .sessions-row-head strong,.sessions-row-head small,.sessions-tool>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sessions-row-head strong{font-size:14px;font-weight:var(--weight-title)}
+.sessions-row-head strong{font-size:15px;font-weight:var(--weight-title)}
 .sessions-tool,.sessions-row-head small,.sessions-row time,.sessions-unfiled-note{font-size:12px;color:var(--muted)}
 .sessions-tool{display:inline-flex;align-items:center;gap:7px;min-width:0;color:var(--ink-soft);font-size:13px}
 .sessions-mark{display:inline-block;width:16px;height:16px;flex:none;color:var(--ink)}
@@ -98,7 +98,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-detail .mw-turn{display:flex;padding:0;background:none;min-width:0}
 .sessions-detail .mw-turn__body{max-width:100%;min-width:0}
 .sessions-detail .mw-turn__head{display:flex;align-items:center;gap:8px;margin:0 0 6px}
-.sessions-detail .mw-turn__head b{font-size:14px;color:var(--ink)}
+.sessions-detail .mw-turn__head b{font-size:15px;color:var(--ink)}
 .sessions-detail .mw-turn__head time{color:var(--muted);font-size:11px}
 .sessions-detail .mw-turn__text{font:inherit;font-size:15px;line-height:1.82;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:0}
 .sessions-detail .mw-turn[data-who="you"]{justify-content:flex-end}
@@ -146,7 +146,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-tool-copy code{overflow-wrap:anywhere}
 @container plugin-stage (max-width:580px){
   .sessions-axis{padding-block-start:24px}
-  .sessions-head h1,.sessions-detail-title{font-size:21px}
+  .sessions-head h1,.sessions-detail-title{font-size:20px}
   .sessions-axis .sessions-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;min-height:58px;padding-block:10px}
   .sessions-row-head{grid-column:1/-1}
   .sessions-tool{font-size:12px}

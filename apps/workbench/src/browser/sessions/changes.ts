@@ -1,6 +1,7 @@
 // Only invalidations cross windows. Each workbench asks its own Host for the current scope.
 const channel = (() => {
-  try { return typeof window !== "undefined" ? new BroadcastChannel("molis-work:sessions-changed") : null; }
+  if (typeof window === "undefined" || typeof window.BroadcastChannel !== "function") return null;
+  try { return new window.BroadcastChannel("molis-work:sessions-changed"); }
   catch { return null; } // Recheck when the page regains focus, including after a suspended webview resumes.
 })();
 

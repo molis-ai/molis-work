@@ -8,6 +8,7 @@ import type {
   ExternalSessionAttributionSuggestOutput,
   ExternalSessionDiscoveryRunInput,
   ExternalSessionDiscoveryRunOutput,
+  ExternalSessionHistoryAuthorizeInput,
   ExternalSessionHistoryInput,
   ExternalSessionHistoryOutput,
   ExternalSessionListInput,
@@ -21,6 +22,12 @@ import type {
   ExternalSessionToolSearchInput,
   ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+
+export const SESSIONS_SURFACE = "sessions";
+
+export function sessionSelection(session_keys: readonly string[], session_selection: NonNullable<ExternalSessionHistoryAuthorizeInput["expected"]>) {
+  return { sources: [{ kind: "sessions", selected: true }], session_keys, session_selection };
+}
 
 export interface SessionToolMeta {
   readonly session_feature?: ExternalToolEntry["session_feature"];

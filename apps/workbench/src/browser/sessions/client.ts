@@ -2,7 +2,7 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { toastFailure } from "../failure-toast.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExternalSessionRow, ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
-import { currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
+import { currentProjectId, SESSIONS_SURFACE, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
 import { createDiscoveryPoller, type DiscoveryPoller } from "./poll.js";
 import { bindSourcesEvents, renderSourcesSection, renderSourceRow } from "./sources-bar.js";
 import { pickSuggestBatchKeys, renderUnfiledList } from "./unfiled-view.js";
@@ -38,7 +38,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
 }
 
-const invalidateDirectory = () => document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: "sessions" } }));
+const invalidateDirectory = () => document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: SESSIONS_SURFACE } }));
 
 const showError = (error: unknown) => toastFailure(error, uiText.text("workbench.sessions.read-failed"));
 
@@ -337,10 +337,10 @@ export function mountSessionsSurface(
     organizer.dispose();
   });
   const selectRow = (row: ExternalSessionRow) => {
-    if (!ctx.detail && host?.openItem) host.openItem("sessions", row.session_key, row.title ?? row.tool.display_name);
+    if (!ctx.detail && host?.openItem) host.openItem(SESSIONS_SURFACE, row.session_key, row.title ?? row.tool.display_name);
     else {
       document.dispatchEvent(new CustomEvent("molis-work:record-selected", { detail: {
-        plugin: "sessions", itemId: row.session_key, title: row.title ?? row.tool.display_name,
+        plugin: SESSIONS_SURFACE, itemId: row.session_key, title: row.title ?? row.tool.display_name,
         paneId: root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane, paneTab: root.dataset.paneTab,
       } }));
       void openSurfaceSession(ctx, row.session_key);
@@ -349,7 +349,7 @@ export function mountSessionsSurface(
   bindSessionsClientEvents(ctx, {
     organize: () => organizer.open(ctx.detail?.row),
     select: selectRow,
-    back: () => host?.openPlugin?.("sessions"),
+    back: () => host?.openPlugin?.(SESSIONS_SURFACE),
     stepHit: direction => void stepHit(ctx, direction).catch(showError),
     loadList: (w) => loadSurfaceList(ctx, w),
     refresh: () => { void recheck(true); },

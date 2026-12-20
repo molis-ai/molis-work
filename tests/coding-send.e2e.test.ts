@@ -347,3 +347,47 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   await frame.click("[data-coding-msg-more]");
   await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded')", 10_000);
 });
+
+test("an in-flight send in session A leaves session B controls enabled and allows sending in B concurrently", { timeout: 240_000 }, async t => {
+  const { page, frame, id, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const other = await another("Session B");
+  const open = async (session: string) => {
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
+    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
+    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
+  };
+  await frame.evaluate(`(()=>{window.goA=null;const inner=window.fetch;
+    window.fetch=async(input,init)=>{const path=String(input?.url||input);
+      if(init?.method==='POST'&&path.endsWith('/sessions/${id}/runs')&&!window.goA){
+        await new Promise(resolve=>{window.goA=resolve;});
+      }
+      return inner(input,init);
+    };})()`);
+
+  // Start sending in Session A and hold its POST /runs request in-flight.
+  await page.fill(CODING_BOX, "会话 A 正在发送");
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await until(() => frame.evaluate<boolean>("Boolean(window.goA)"));
+
+  // Switch to Session B while Session A's send is still in-flight: B's controls stay enabled and B can send immediately.
+  await open(other);
+  const bState = await page.evaluate<{ intentDisabled: boolean; boxDisabled: boolean }>(
+    `(()=>{const intent=document.querySelector('${codingControl("intent")}');const box=document.querySelector('${CODING_BOX}');return {intentDisabled:Boolean(intent?.disabled),boxDisabled:Boolean(box?.disabled)};})()`,
+  );
+  assert.deepEqual(bState, { intentDisabled: false, boxDisabled: false }, "Session B composer and mode picker must stay enabled while Session A is sending");
+  const workspaceDisabled = await frame.evaluate<boolean>("Boolean(document.querySelector('[data-coding-workspace-open]')?.disabled)");
+  assert.equal(workspaceDisabled, false, "Session B workspace control must stay enabled while Session A is sending");
+
+  await page.fill(CODING_BOX, "会话 B 并发发送");
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 B 并发发送') && Boolean(document.querySelector('[data-run] .coding-run-card'))", 60_000);
+
+  // Release Session A's held request and verify Session A's round completes cleanly too.
+  await frame.evaluate("window.goA()");
+  await open(id);
+  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 A 正在发送') && Boolean(document.querySelector('[data-run] .coding-run-card'))", 60_000);
+});

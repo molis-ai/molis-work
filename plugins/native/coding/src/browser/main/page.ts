@@ -61,6 +61,8 @@ export interface State {
   composerDrawn: string;
   /** The composer's own send is on its way: unlike a round started by another button, the person may go on writing. */
   composerSending: boolean;
+  /** Sessions currently sending from the composer, scoped per session so switching sessions never locks another. */
+  composerSendingSessions?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
   creating: boolean;
   creatingCharacterSession: boolean;
@@ -152,6 +154,8 @@ export interface State {
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;
   sending: boolean;
+  /** Sessions currently submitting a round or supplement, scoped per session so another session stays interactive. */
+  sendingSessions?: Set<string>;
   sessionOnShow: boolean;
   state: StateRead;
   stateLoaded: boolean;

@@ -8,7 +8,7 @@ import { mac } from "../matching.js";
 import { codingCommands } from "./commands.js";
 import { chooseIntent, configurationChanged, refreshState, rememberConfiguration } from "./configuration.js";
 import { codingImages } from "./images.js";
-import { changesNothing, roundActive, unread, wayNow } from "./composer-state.js";
+import { changesNothing, roundActive, sessionSending, unread, wayNow } from "./composer-state.js";
 import { controls, counts } from "./controls.js";
 import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
 import type { Page } from "./page.js";
@@ -39,7 +39,7 @@ function pauseOf(page: Page): ComposerPause | null {
   const kind = paused ? "resume" : "pause";
   return {
     label: phase === "pausing" ? readText("coding.run.pausing") : paused ? readText("coding.run.resume") : readText("coding.run.pause"), title: paused ? readText("coding.run.resume") : readText("coding.run.pause-title"),
-    busy: s.sending || phase === "pausing",
+    busy: sessionSending(page) || phase === "pausing",
     run: async () => {
       const run = s.lastRun;
       if (!run) return;
@@ -77,7 +77,7 @@ function sceneControls(page: Page): ComposerControl[] {
   if (!s.intents.some(option => option.value === way)) return [];
   return [
     { kind: "select", id: "intent", icon: wayIcon[way!], label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
-      disabled: roundActive(page) || s.sending || unread(page), change: value => chooseIntent(page, value) },
+      disabled: roundActive(page) || sessionSending(page) || unread(page), change: value => chooseIntent(page, value) },
   ];
 }
 
@@ -170,7 +170,7 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
  */
 async function submit(page: Page, id: string, input: ComposerSubmission, acknowledge: () => void): Promise<ComposerOutcome> {
   const { readText, refs, s } = page;
-  if (s.current !== id || s.sending) return { state: "failed", message: readText("coding.composer.busy") };
+  if (s.current !== id || sessionSending(page, id)) return { state: "failed", message: readText("coding.composer.busy") };
   // A chosen prompt command (A2) makes the task: its text with what was typed as the argument.
   const command = refs.prompts?.take(input.text) ?? null, commandPrompt = command ? true : undefined;
   const run = roundActive(page) ? s.lastRun! : null, task = command?.task ?? input.text;
@@ -189,8 +189,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     if (refs.composer !== box) void refs.draft.took(id, input.text).catch(error => status(page, { error }));
   };
   const arrived = () => { acknowledge(); taken(); };
-  s.sending = true;
-  s.composerSending = true;
+  (s.sendingSessions ??= new Set()).add(id);
+  (s.composerSendingSessions ??= new Set()).add(id);
   controls(page);
   try {
     if (run) {
@@ -225,8 +225,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     status(page, { error });
     return { state: "failed", message: readText("coding.error.request"), feedback: "page", ...(unreadable.length ? { unreadable } : {}) };
   } finally {
-    s.sending = false;
-    s.composerSending = false;
+    s.sendingSessions?.delete(id);
+    s.composerSendingSessions?.delete(id);
     controls(page);
   }
 }

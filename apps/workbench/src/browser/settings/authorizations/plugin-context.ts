@@ -86,7 +86,7 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
       const found = await molisWorkRequest<ObservationQueryOutput>("/api/observation/records", { method: "POST", body: query }), latest = new Map<string, LastRead>();
       for (const record of found.records) {
         const plugin = record.subjects.find(subject => subject.kind === "plugin")?.id, item = ITEM_OF.get(String(record.detail.action));
-        if (plugin && item && !latest.has(plugin)) latest.set(plugin, { item, at: record.coalesced?.last_at ?? record.occurred_at });
+        if (plugin && item && !record.detail.empty && !latest.has(plugin)) latest.set(plugin, { item, at: record.coalesced?.last_at ?? record.occurred_at });
       }
       reads = latest;
       if (found.recording.state === "paused") note = ui("workbench.plugin-context-settings.paused");

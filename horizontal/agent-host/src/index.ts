@@ -88,6 +88,7 @@ export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSele
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-ports.js";
+export { namedSkills } from "./turn-context.js";
 export { subagentExecution } from "./subagent-authority.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
@@ -407,7 +408,8 @@ export class AgentHost implements AgentHostApi {
     try {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // The person's picks are read now, under the caller's own authority, and join its materials where it put them.
-    request = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
+    const picked = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
+    request = picked.request;
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const callId = authority.call_id;
@@ -500,7 +502,7 @@ export class AgentHost implements AgentHostApi {
       ...(assembled.length ? { assembled } : {}),
       // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
-    const context = turnContext({ adapter, request, session, character, materials: resolvedTextMaterials, skillRound, replyLanguage: authority.reply_language?.locale });
+    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     const gateway = request.action_gateway ? await frozenGateway(source) : undefined;

@@ -12636,7 +12636,7 @@
     "workbench.plugin-context.turn": "このターンのモデル、言語、タイムゾーン",
     "workbench.plugin-context-settings.title": "プラグインに見える作業内容",
     "workbench.plugin-context-settings.all": "プラグインに読み取りを許可",
-    "workbench.plugin-context-settings.all-on": "AI の作業中、プラグインは AI との会話、添付ファイル、表示中のページなどを読み取れます。それ以外のときは読み取れません。",
+    "workbench.plugin-context-settings.all-on": "AI があなたのために作業している間、プラグインは AI との会話、添付ファイル、表示中のページなどを読めます。プラグインを自分で使うときに読めるのは、表示中のページだけです。バックグラウンドでは何も読めません。",
     "workbench.plugin-context-settings.all-off": "オフです。どのプラグインも読み取れません。",
     "workbench.plugin-context-settings.by-plugin": "プラグインごとに調整",
     "workbench.plugin-context-settings.one": "このプラグインに読み取りを許可",

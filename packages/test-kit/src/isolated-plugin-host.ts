@@ -12,6 +12,7 @@ import {
   type ActionView,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, type PluginContextItem, type PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { actionViewFor, fakeActionClient } from "./action-fakes.js";
 
 /** A lightweight plugin definition mounted inside `createIsolatedPluginHarness` with zero unrelated built-in plugins. */
@@ -45,11 +46,27 @@ export interface IsolatedActionStub {
   readonly invoke: (input: unknown, caller: ActionCallContext) => unknown | Promise<unknown>;
 }
 
+/** What the person is working on, for the plugin's `readPluginContext`: an item left out is not there (`null`), `"off"` is one the person turned off. */
+export type IsolatedPluginContext = { readonly [K in PluginContextItem]?: PluginContextValue<K> | "off" };
+
+const contextStubs = (context: IsolatedPluginContext): IsolatedActionStub[] => PLUGIN_CONTEXT_ITEM_IDS.map(id => ({
+  // Who may read an item is the permission service's answer in a Host, not the caller's list: here `"off"` stands for it.
+  view: { ...pluginContextActions[id], action: { ...pluginContextActions[id].action, permissions: [] }, availability: { available: true },
+    provider: { provider_id: PLUGIN_CONTEXT_PROVIDER_ID, title: "Context", kind: "system" } },
+  invoke: () => {
+    const value = context[id] ?? null;
+    if (value === "off") throw new ActionError("actions.plugin_permission", "The person keeps this item from plugins", { text_key: "common.error.forbidden" });
+    return { value };
+  },
+}));
+
 export interface IsolatedPluginHarnessOptions {
   /** Plugins to mount. Defaults to empty — zero unrelated built-in plugins are ever auto-loaded. */
   readonly plugins?: readonly IsolatedPluginDefinition[];
   /** Optional explicit stubs for external/platform actions needed by the plugin under test. */
   readonly stubs?: readonly IsolatedActionStub[];
+  /** Mounts `context.*` (`{}`: no turn). Absent, reading it is refused like any other call that was not stubbed. */
+  readonly context?: IsolatedPluginContext;
   /** Default caller context used by `harness.boundActions`. */
   readonly defaultCaller?: ActionCallContext;
   /** Default owner actor id used when enforcing `owner_only: true` actions without a plugin-specific `ownerActorId`. */
@@ -329,7 +346,7 @@ function derivePluginCaller(pluginId: string, caller: ActionCallContext): Action
  */
 export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOptions = {}): IsolatedPluginHarness {
   const plugins = options.plugins ?? [];
-  const stubs = options.stubs ?? [];
+  const stubs = [...options.stubs ?? [], ...(options.context ? contextStubs(options.context) : [])];
   const defaultCaller = options.defaultCaller ?? DEFAULT_CALLER;
 
   const mountedIds = new Set<string>();

@@ -16,7 +16,9 @@ export function createIssuesPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, methods: issuesSkills, async start(context) {
     if (!context.actor_id || !context.services?.database) throw new Error("Issue needs the plugin database service of its partition");
     const store = new IssueStore(context.services.database, context.actor_id), { actions, model } = context.services;
-    return { actions: issueActionHandlers(store, async () => (actions && await readPluginContext(actions, "page")) ?? null, model), views: [issuesUiContribution], routes: [
+    // Where the person was is a note on the Issue: one that cannot be read now never costs them the Issue.
+    const currentPage = async () => (actions && await readPluginContext(actions, "page").catch(() => null)) ?? null;
+    return { actions: issueActionHandlers(store, currentPage, model), views: [issuesUiContribution], routes: [
       bindPluginActionRoute(context, issuesActions.prepare, request => request.body as IssueDraft),
       bindPluginActionRoute(context, issuesActions.cancel, request => request.body as { draft_id: string }),
       bindPluginActionRoute(context, issuesActions.nameDraft, request => request.body as { draft_id: string }),

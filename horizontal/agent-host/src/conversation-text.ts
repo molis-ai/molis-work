@@ -10,7 +10,9 @@ function runLines(run: AgentRunView): ConversationLine[] {
   const said = run.turns.flatMap((turn, at) => {
     const text = at === 0 ? run.original_input?.text ?? turn.text : turn.steer?.original?.text ?? turn.text;
     if (!text.trim() || turn.steer?.state === "withdrawn" || turn.kind !== "user" && turn.kind !== "assistant") return [];
-    const from = turn.kind === "assistant" ? "agent" as const : turn.steer?.source && turn.steer.source !== "person" ? "host" as const : "person" as const;
+    // A round the Host or a plugin opened is not something the person said.
+    const writer = turn.steer ? turn.steer.source ?? "person" : at === 0 ? run.original_input?.written_by ?? "host" : "person";
+    const from = turn.kind === "assistant" ? "agent" as const : writer === "person" ? "person" as const : "host" as const;
     return [{ at: turn.sequence ?? 0, line: { from, text } }];
   });
   const done = run.activity.map(call => ({ at: call.sequence ?? 0, line: { from: "tool" as const, tool: call.name, target: call.target, state: call.state } }));

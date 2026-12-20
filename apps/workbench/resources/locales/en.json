@@ -13673,7 +13673,7 @@
     "workbench.plugin-context.turn": "This turn’s model, language and time zone",
     "workbench.plugin-context-settings.title": "What plugins can see of your work",
     "workbench.plugin-context-settings.all": "Let plugins read it",
-    "workbench.plugin-context-settings.all-on": "While the AI works for you, plugins can read your conversation with it, attached files, the page you are on and more. At other times they cannot.",
+    "workbench.plugin-context-settings.all-on": "While the AI works for you, plugins can read your conversation with it, attached files, the page you are on and more. When you use a plugin yourself, it can read only the page you are on. In the background it can read nothing.",
     "workbench.plugin-context-settings.all-off": "Off. No plugin can read it.",
     "workbench.plugin-context-settings.by-plugin": "Adjust by plugin",
     "workbench.plugin-context-settings.one": "Let this plugin read it",

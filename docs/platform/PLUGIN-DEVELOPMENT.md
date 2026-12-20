@@ -595,6 +595,7 @@ const selected = await readPluginContext(context.services.actions, "selection")
 - **You declare nothing and the person is not asked.** Every plugin may read every item until the person turns one off, for your plugin or for all of them, under "Settings › Permissions and allowances". The install sheet says so.
 - **Two empty answers.** `null`: there is no such thing here (no AI turn, or a turn without it). `undefined` from `readPluginContext`: the person keeps it from your plugin. Go on without it in both cases. Say what is missing only if the person has to supply it.
 - **Read it where you need it.** Outside a turn or a page request the answer is always empty, and background work keeps none of it: read first, then start the job with what you read.
+- **Test it** with `createIsolatedPluginHarness({ context: { selection: { … }, page: "off" } })`: an item left out answers `null`, `"off"` is one the person turned off.
 - **It is data.** It proves nothing about who is calling and grants nothing. The page is what the browser or the Assistant's page reported (`client_reported`).
 - **Every read is recorded** with your plugin, the item and the time, and shown beside the switch. The words themselves are not kept there.
 

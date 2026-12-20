@@ -12786,7 +12786,7 @@
     "workbench.plugin-context.turn": "这轮的模型、语言和时区",
     "workbench.plugin-context-settings.title": "插件能看到的工作内容",
     "workbench.plugin-context-settings.all": "允许插件读取",
-    "workbench.plugin-context-settings.all-on": "AI 替你做事时，插件能读到你和 AI 的对话、附的文件、正在看的页面等。其他时候读不到。",
+    "workbench.plugin-context-settings.all-on": "AI 替你做事时，插件能读到你和 AI 的对话、附的文件、正在看的页面等；你直接用插件时，只能读到正在看的页面。插件在后台运行时都读不到。",
     "workbench.plugin-context-settings.all-off": "已关闭，任何插件都读不到。",
     "workbench.plugin-context-settings.by-plugin": "按插件调整",
     "workbench.plugin-context-settings.one": "允许这个插件读取",

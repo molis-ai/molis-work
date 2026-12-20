@@ -4,7 +4,8 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import { ALL_PLUGINS_SUBJECT_KEY, capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
+import { readPartitionReachesSync } from "./partition-plugin-reach.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
@@ -14,10 +15,15 @@ const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "
 const HOME = { kind: "home" } as const;
 const itemCapability = (item: PluginContextItem) => capability.service(pluginContextPermission(item));
 
-/** The plugins of this Home by the names the person knows them by, whether or not they run now. */
-function pluginNames(home: string): { plugin_uuid: string; title: string }[] {
-  return installedPluginDeclarations(home).flatMap(({ plugin_id, manifest, record }) => !manifest || record?.state === "uninstalled" ? []
-    : [{ plugin_uuid: plugin_id, title: record ? pluginNameWords(manifest, directoryWordResolver(installationText(record, home))).name : manifest.name }])
+/** A plugin the switches may name. `in_use`: some space of this Home has it on, so the person meets it. */
+interface SwitchedPlugin { readonly plugin_uuid: string; readonly title: string; readonly in_use: boolean }
+
+/** This Home's plugins, by the names the person knows them by. */
+function switchedPlugins(home: string): SwitchedPlugin[] {
+  const spaces = readPartitionReachesSync(home);
+  return installedProjectPlugins(home).flatMap(({ plugin_id, manifest, record }) => !manifest || record?.state === "uninstalled" ? []
+    : [{ plugin_uuid: plugin_id, title: record ? pluginNameWords(manifest, directoryWordResolver(installationText(record, home))).name : manifest.name,
+      in_use: spaces.some(({ reachable, disabled }) => partitionReachesPlugin(plugin_id, manifest, reachable, disabled)) }])
     .sort((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -25,13 +31,14 @@ function pluginNames(home: string): { plugin_uuid: string; title: string }[] {
 const turnedOff = async (service: UnifiedPermissionService) =>
   (await service.listGrants(PERSON, { scopeKey: "home", capabilityPrefix: capability.pluginContext, effect: "deny" }, { page_size: Number.MAX_SAFE_INTEGER })).items;
 
-/** Which plugins may read what the person is working on. */
-export async function readPluginContextSettings(service: UnifiedPermissionService, plugins: readonly { plugin_uuid: string; title: string }[]): Promise<PluginContextSettings> {
+/** Which plugins may read what the person is working on: those in use, and any other the person turned something off for. */
+export async function readPluginContextSettings(service: UnifiedPermissionService, plugins: readonly SwitchedPlugin[]): Promise<PluginContextSettings> {
   const off = new Set((await turnedOff(service)).map(row => JSON.stringify([row.subjectKey, row.capability])));
   const isOff = (subject: string, name: string) => off.has(JSON.stringify([subject, name]));
-  return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.map(({ plugin_uuid, title }) => {
-    const subject = pluginSubjectKey(plugin_uuid);
-    return { plugin_uuid, title, enabled: !isOff(subject, capability.pluginContext), off: PLUGIN_CONTEXT_ITEM_IDS.filter(item => isOff(subject, itemCapability(item))) };
+  return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.flatMap(({ plugin_uuid, title, in_use }) => {
+    const subject = pluginSubjectKey(plugin_uuid), enabled = !isOff(subject, capability.pluginContext);
+    const off = PLUGIN_CONTEXT_ITEM_IDS.filter(item => isOff(subject, itemCapability(item)));
+    return in_use || !enabled || off.length ? [{ plugin_uuid, title, enabled, off }] : [];
   }) };
 }
 
@@ -59,7 +66,7 @@ export async function handlePluginContextSettingsHttp({ request, response, url, 
     if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Only the person may change what plugins read", { text_key: "common.error.forbidden" });
     const service = localHost.permissions?.service, home = serverOptions.homeDirectory;
     if (!service || !home) throw new ActionError("actions.service_unavailable", "Plugin context settings need a Home", { text_key: "common.error.unavailable" });
-    const plugins = pluginNames(home);
+    const plugins = switchedPlugins(home);
     if (request.method === "POST") {
       const body = await readLocalWebBody(request);
       control.assertCurrent();

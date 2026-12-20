@@ -83,8 +83,9 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   // The person's own page (the workbench, or a management command): what it read is already on their screen; the rule keeps its digest only.
   const pageRead = action.operation === "query" && context.audience === "user";
   // What a plugin read of the person's work: that it read it is the record (which installation, when, which item). The words themselves are
-  // the conversation's and are kept there, not a second time here. The provider is the Host's own, so no plugin can claim the rule.
+  // the conversation's and are kept there, not a second time here; `empty` says there was nothing to read. The provider is the Host's own, so no plugin can claim the rule.
   const contextRead = action.provider_id === PLUGIN_CONTEXT_PROVIDER_ID, reader = contextRead && context.principal.kind === "plugin" ? context.principal.plugin_uuid : undefined;
+  if (contextRead && outcome === "succeeded" && (observation.result as { value?: unknown } | undefined)?.value === null) detail.empty = true;
   // A draft the person has not sent is kept as saved, not as said: neither its words nor the result that echoes them. The flag is the
   // provider's word, so it holds only for the person's own call: an Agent, MCP client, workflow or plugin writing through the same action
   // is a write like any other and keeps its content (OCL-05), so a provider cannot use it to leave others' calls unrecorded.
@@ -99,7 +100,7 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   const attempt = currentToolAttempt(observation.started_at);
   const coalesce = outcome === "succeeded" && action.operation === "query"
     ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference,
-      ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
+      ...(reader ? [reader] : []), ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
   return pendingRecord(env, { kind: "service", id: "gateway" }, context, fact, {
     invocation_id: observation.invocation_id,
     ...(observation.parent_invocation_id ? { parent_invocation_id: observation.parent_invocation_id } : {}),

@@ -47,7 +47,8 @@ function sameDelegationPrincipal(a: DelegatingScope, b: DelegatingScope, pluginU
   if (ca.user_action?.source !== cb.user_action?.source
     || ca.user_action?.whole_confirmation_prompted !== cb.user_action?.whole_confirmation_prompted
     || ca.user_action?.prompted_subject_id !== cb.user_action?.prompted_subject_id) return false;
-  if (Boolean(ca.runtime_session_missing) !== Boolean(cb.runtime_session_missing)) return false;
+  // Another conversation's call works on other things (`context_reader`, S-plugin-context): its answer is not this one's.
+  if (ca.runtime_session_id !== cb.runtime_session_id || Boolean(ca.runtime_session_missing) !== Boolean(cb.runtime_session_missing)) return false;
   if (setOffByPluginPage(ca) !== setOffByPluginPage(cb)) return false;
   if (!isDeepStrictEqual(ca.acting_for, cb.acting_for)) return false;
   if (!isDeepStrictEqual(ca.scene_binding, cb.scene_binding)) return false;

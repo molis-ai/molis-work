@@ -1448,7 +1448,14 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     state.value = "running";
     await f.service.send({ work_id: sent.work.work_id, text: "给我一个再研究一次的按钮", request_id: "req-00000036" }, {});
     const withCard = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 3 && v.work.state === "completed" && v.cards.length ? v : undefined; }, "card");
+    // Looking a job up is for no turn; a pressed card is for the turn it was suggested in (S-plugin-context).
+    const authority = f.ports.authority, turns: unknown[] = [], looked = jobs.looks();
+    f.ports.authority = (...args) => { turns.push((args[6] as { text?: string } | undefined)?.text); return authority(...args); };
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
+    assert.deepEqual(turns.filter(Boolean), ["给我一个再研究一次的按钮"]);
+    turns.length = 0;
+    await until(() => jobs.looks() > looked, "the new job is looked up");
+    assert.deepEqual([...new Set(turns)], [undefined]);
     assert.deepEqual([ran.status, outcomeOf(ran)], ["running", "已开始，后台进行中"]);
     assert.equal((await f.service.read(sent.work.work_id)).jobs!.find(job => job.job_id === "job-2")?.card_id, ran.card_id);
     state.value = "failed";

@@ -20,13 +20,17 @@ import { pluginContextProvider } from "../apps/local-host/dist/plugin-context-pr
 import { readPluginContextSettings, switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
 import { ownersOf } from "./fixtures/isolated-host.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
+import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { observationHome, person } from "./fixtures/observation-home.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const READER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
-const plugins = [{ plugin_uuid: READER, title: "Reader" }, { plugin_uuid: OTHER, title: "Other" }];
+const UNUSED = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d503";
+const plugins = [{ plugin_uuid: READER, title: "Reader", in_use: true }, { plugin_uuid: OTHER, title: "Other", in_use: true }, { plugin_uuid: UNUSED, title: "Unused", in_use: false }];
 const context_reader: PluginContextReader = {
   selection: () => ({ text: "选中的这段话", truncated: false, unsaved: false }),
   page: () => ({ url: null, title: "周报", provenance: "client_reported" }),
@@ -82,6 +86,21 @@ test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once
   await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: true });
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
   assert.deepEqual(permissions.listGrantsSync({ capabilityPrefix: "service:context" }), [], "nothing is stored for what is on");
+});
+
+test("S-plugin-context PCX-02 a switch turned off while an item is being read keeps it back; a plugin used nowhere is listed only once something is off for it", async t => {
+  const { permissions, asPlugin } = context(t), reading = Promise.withResolvers<void>(), page = Promise.withResolvers<void>();
+  const slow = asPlugin(READER, { context_reader: { page: async () => { reading.resolve(); await page.promise; return { url: null, title: "周报", provenance: "client_reported" }; } } });
+  const asked = readPluginContext(slow, "page");
+  await reading.promise;
+  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "page", enabled: false });
+  page.resolve();
+  assert.equal(await asked, undefined);
+
+  const listed = async () => (await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => plugin.title);
+  assert.deepEqual(await listed(), ["Reader", "Other"]);
+  await switchPluginContext(permissions, plugins, { plugin_uuid: UNUSED, item: "message", enabled: false });
+  assert.deepEqual(await listed(), ["Reader", "Other", "Unused"], "what the person turned off stays in sight");
 });
 
 test("S-plugin-context PCX-03 the plugins a call came through are asked too: one the person turned off does not read through another", async t => {
@@ -162,12 +181,12 @@ test("S-plugin-context PCX-08 the work records keep who read what and when, not 
   const fx = observationHome(t, ["sample"]);
   const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => fx.layer.observed(caller, action, value) });
   t.after(service.registerProvider(pluginContextProvider()));
-  const read = (plugin_uuid: string, item: "selection" | "page") => readPluginContext(bindActionClient(service, () => ({ actor_id: "person", audience: "plugin", principal: { kind: "plugin", plugin_uuid },
-    project_id: "sample", permissions: [], call_id: newCallId(), context_reader })), item);
+  const read = (plugin_uuid: string, item: "selection" | "page" | "object", call_id = newCallId()) => readPluginContext(bindActionClient(service, () => ({ actor_id: "person", audience: "plugin", principal: { kind: "plugin", plugin_uuid },
+    project_id: "sample", permissions: [], call_id, context_reader })), item);
   fx.at("2026-12-01T08:00:00.000Z"); await read(READER, "selection");
   fx.at("2026-12-01T09:00:00.000Z"); await read(READER, "page");
   fx.at("2026-12-01T10:00:00.000Z"); await read(OTHER, "page");
-  const { records } = await fx.records({ project_id: "sample", provider_id: PLUGIN_CONTEXT_PROVIDER_ID, newest_first: true });
+  const records = await fx.records({ project_id: "sample", provider_id: PLUGIN_CONTEXT_PROVIDER_ID, newest_first: true });
   assert.deepEqual(records.map(record => [record.subjects.find(subject => subject.kind === "plugin")?.id, record.detail.action]),
     [[OTHER, "context.page.read"], [READER, "context.page.read"], [READER, "context.selection.read"]], "the latest first, each with the plugin that read");
   assert.equal(JSON.stringify(records).includes("选中的这段话"), false);
@@ -176,7 +195,13 @@ test("S-plugin-context PCX-08 the work records keep who read what and when, not 
     assert.ok(result.items.every(item => item.status === "missing" && item.reason === "by_rule"), "the words are not kept a second time");
   }
   const older = await fx.records({ project_id: "sample", provider_id: PLUGIN_CONTEXT_PROVIDER_ID, newest_first: true, limit: 1, after_seq: records[0]!.seq });
-  assert.equal(older.records[0]?.record_id, records[1]!.record_id, "reading on goes back in time");
+  assert.equal(older[0]?.record_id, records[1]!.record_id, "reading on goes back in time");
+  // Two plugins in one call, within the minute equal reads fold in, and a read that found nothing.
+  const call = newCallId();
+  fx.at("2026-12-01T11:00:00.000Z"); await read(READER, "page", call); await read(OTHER, "page", call); await read(OTHER, "object", call);
+  const [empty, ...both] = await fx.records({ project_id: "sample", provider_id: PLUGIN_CONTEXT_PROVIDER_ID, newest_first: true, limit: 3 });
+  assert.deepEqual(both.map(record => record.subjects.find(subject => subject.kind === "plugin")?.id), [OTHER, READER], "each plugin's read is its own record");
+  assert.deepEqual([empty!.detail.action, empty!.detail.empty, both[0]!.detail.empty], ["context.object.read", true, undefined]);
 });
 
 test("S-plugin-context PCX-09 the settings entry is the person's alone, and what it turns off holds at once", { timeout: 120_000 }, async t => {
@@ -198,4 +223,23 @@ test("S-plugin-context PCX-09 the settings entry is the person's alone, and what
   assert.deepEqual(after.plugins.filter(plugin => plugin.off.length).map(plugin => [plugin.plugin_uuid, plugin.off]), [[plugin_uuid, ["conversation"]]]);
   assert.equal((await (await call("POST", { enabled: false })).json() as PluginContextSettings).enabled, false);
   assert.equal((await call("POST", { plugin_uuid, item: "conversation" })).status, 400);
+});
+
+test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its background work reads nothing, and an item turned off ends no other call", { timeout: 60_000 }, async t => {
+  const probe = backgroundProbe("contextreader", "project"), { host, project: open } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } }), project = await open("Context");
+  await grantPartitionFixture(host, project, probe.id, probe.permissions);
+  const read = () => readPluginContext(probe.contexts.at(-1)!.services!.actions!, "page"), seen: unknown[] = [];
+  const run = (id: string) => host.actionClient(project.reference).invoke({ ...personIn(probe.permissions, project.project_id), context_reader }, probe.start, { id });
+  probe.behavior.beforeStart = async () => { seen.push((await read())?.title); };
+  probe.behavior.work = async () => { seen.push(await read()); return "done"; };
+  await run("first");
+  await probe.handles[0]!.result;
+  assert.deepEqual(seen, ["周报", null]);
+  probe.behavior.beforeStart = async () => {
+    await switchPluginContext(host.permissions!.service, [{ plugin_uuid: probe.id }], { plugin_uuid: probe.id, item: "page", enabled: false });
+    seen.push(await read());
+  };
+  assert.deepEqual(await run("second"), { id: "second", state: "running" }, "the call under way goes on without the item");
+  await probe.handles[1]!.result;
+  assert.deepEqual(seen.slice(2), [undefined, undefined]);
 });

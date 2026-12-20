@@ -1,7 +1,7 @@
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pageInOrder } from "@molis-ai/molis-work-plugin-sdk";
-import { currentRoundPageContext, isExternalSessionMaterial } from "./assistant-external-sessions.js";
+import { currentRoundPageContext, isExternalSessionMaterial, isMaterialExcerpt } from "./assistant-external-sessions.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { StoredWork } from "./assistant-store.js";
 
@@ -32,9 +32,9 @@ export function assistantTurnContext(work: StoredWork, { materials, context }: S
         cursor: landing ? { position: landing.position, heading_path: landing.heading_path ?? [], before: landing.before ?? "", after: landing.after ?? "" } : null } : null;
     },
     files: (page, reader) => pageInOrder(brought.filter(isFile).map(item => ({ id: item.material_id, title: item.title,
-      media_type: item.image?.media_type ?? null, text: item.text ?? null, truncated: item.truncated === true })), page, MATERIAL_PAGE, reader, ["context.files", work.work_id]),
+      media_type: item.image?.media_type ?? null, text: item.text ?? null, truncated: isMaterialExcerpt(item) })), page, MATERIAL_PAGE, reader, ["context.files", work.work_id]),
     materials: (page, reader) => pageInOrder(brought.filter(isMaterial).map(item => ({ id: item.material_id, title: item.title,
-      subject: item.object ? { kind: item.object.kind, id: item.object.id } : null, text: item.text ?? null, truncated: item.truncated === true })),
+      subject: item.object ? { kind: item.object.kind, id: item.object.id } : null, text: item.text ?? null, truncated: isMaterialExcerpt(item) })),
     page, MATERIAL_PAGE, reader, ["context.materials", work.work_id]),
     ...(work.delegated_by ? { plan: () => ({ title: work.delegated_by!.title, acceptance: work.delegated_by!.acceptance, steps: [] }) } : {}),
   };

@@ -1,6 +1,6 @@
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
-import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { actionCancelledBeforeDispatch, namedSkills, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -253,7 +253,8 @@ export function assistantRoundActions(
     },
     actions: async (_runtimeId, { validate, session, skillRound, context: round } = {}) => {
       if (skillRound?.assembled) assembled = skillRound.assembled;
-      if (round) context_reader = { ...round, ...turn };
+      // The Skills the person named are this round's own list, which a supplement may add to.
+      if (round) context_reader = { ...round, skills: () => namedSkills(roundSkills), ...turn };
       const sessionId = session?.session_id ?? work.session_id ?? undefined;
       const currentContext = (signal?: AbortSignal) => context(validate, signal, sessionId);
       return {

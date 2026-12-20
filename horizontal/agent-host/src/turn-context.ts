@@ -1,40 +1,49 @@
 import path from "node:path";
-import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import type { PluginContextReader, PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentFrozenCharacter, AgentRuntimeAdapter, AgentSessionView, AgentStartRequest, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFrozenCharacter, AgentRuntimeAdapter, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageInOrder } from "@molis-ai/molis-work-plugin-sdk";
-import { conversationLines } from "./conversation-text.js";
+import { conversationLines, type ConversationLine } from "./conversation-text.js";
+import { AGENT_PICK_LIMITS, deliveredPick, pickId, type AgentPickText } from "./start-materials.js";
 
 const CONVERSATION_PAGE = 50, MATERIAL_PAGE = 20;
+
+/** The Skills the person named for a round, as plugins read them. */
+export const namedSkills = (named: ActionSkillRound["named"]): PluginContextValue<"skills"> =>
+  ({ skills: named.map(({ source, skill_id }) => ({ plugin_uuid: source.plugin_id, skill_id })) });
+
 /**
  * What one round knows of the person's work (`plugin-context.ts`), from what it was started with. `session` is the session as it stood
  * before the round, so the earlier conversation never includes the round itself; it is read from the runtime only when a plugin asks.
  * What only the round's starter knows (the page, a selection) the starter adds.
  */
-export function turnContext({ adapter, request, session, character, materials, skillRound, replyLanguage }: {
+export function turnContext({ adapter, request, session, character, picks, skillRound, replyLanguage }: {
   adapter: AgentRuntimeAdapter; request: AgentStartRequest; session: AgentSessionView; character: AgentFrozenCharacter | undefined;
-  materials: readonly AgentTextMaterial[]; skillRound: ActionSkillRound; replyLanguage: string | undefined;
+  picks: readonly AgentPickText[]; skillRound: ActionSkillRound; replyLanguage: string | undefined;
 }): PluginContextReader {
   const { original_input: original, directory, execution_plan: plan, image_materials: images = [] } = request, id = session.session.session_id;
-  const attached = (material: AgentTextMaterial) => material.material_ref?.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND;
-  // Only what the person picked has a reference of its own; the rest is the starter's and the Host's own text.
-  const picked = materials.filter(material => material.material_ref);
-  const textOf = ({ text, total_chars, delivered_chars }: AgentTextMaterial) =>
-    ({ text, truncated: total_chars !== undefined && delivered_chars !== undefined && delivered_chars < total_chars });
+  const attached = ({ pick }: AgentPickText) => pick.ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND;
+  // A pick's own words, as far as the round took them: never the envelope the model gets them in. One only listed for the model has none.
+  const broughtIn = (read: AgentPickText) => {
+    const { slice, clipped } = deliveredPick(read, AGENT_PICK_LIMITS.pick_chars);
+    return { id: pickId(read.pick, read.revision), title: read.title, text: read.text === undefined ? null : slice, truncated: clipped };
+  };
+  // What was said before the round no longer changes while it runs: read once, however many pages a plugin asks for.
+  let said: Promise<ConversationLine[]> | undefined;
   return {
     message: () => original?.written_by === "person" ? { text: original.text, occurred_at: original.occurred_at } : null,
-    conversation: async (page, reader) => pageInOrder((await conversationLines(adapter, session))
+    conversation: async (page, reader) => pageInOrder((await (said ??= conversationLines(adapter, session).catch(error => { said = undefined; throw error; })))
       .flatMap(line => line.from === "person" || line.from === "agent" ? [{ from: line.from === "agent" ? "assistant" as const : "person" as const, text: line.text }] : [])
       .reverse(), page, CONVERSATION_PAGE, reader, ["context.conversation", id]),
     files: (page, reader) => pageInOrder([
-      ...picked.filter(attached).map(material => ({ id: material.material_id, title: material.title, media_type: null, ...textOf(material) })),
+      ...picks.filter(attached).map(read => ({ ...broughtIn(read), media_type: null })),
       ...images.map(image => ({ id: image.material_id, title: image.title, media_type: image.media_type, text: null, truncated: false })),
     ], page, MATERIAL_PAGE, reader, ["context.files", id]),
-    materials: (page, reader) => pageInOrder(picked.filter(material => !attached(material)).map(material => ({
-      id: material.material_id, title: material.title, subject: { kind: material.material_ref!.subject.kind, id: material.material_ref!.subject.id }, ...textOf(material),
+    materials: (page, reader) => pageInOrder(picks.filter(read => !attached(read)).map(read => ({
+      ...broughtIn(read), subject: { kind: read.pick.ref.subject.kind, id: read.pick.ref.subject.id },
     })), page, MATERIAL_PAGE, reader, ["context.materials", id]),
-    skills: () => ({ skills: skillRound.named.map(({ source, skill_id }) => ({ plugin_uuid: source.plugin_id, skill_id })) }),
+    skills: () => namedSkills(skillRound.named),
     work: () => ({ title: session.title, subject: null }),
     role: () => character ? { title: character.title, instructions: character.instructions } : null,
     workspace: () => directory ? { name: path.basename(directory.canonical_path), path: directory.canonical_path } : null,

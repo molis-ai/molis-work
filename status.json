@@ -1,6 +1,6 @@
 {
   "revision": "48dd0d357b97b0c1a36d5f07b7618660f97d1da3",
-  "generatedAt": "2026-12-20T09:13:15Z",
+  "generatedAt": "2026-12-20T09:14:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9980,6 +9980,10 @@
     {
       "number": 3542,
       "title": "fix(coding): scope sending lock per session instead of page-wide boolean"
+    },
+    {
+      "number": 3543,
+      "title": "fix(feed): run form reportValidity before inert source-operation lock"
     }
   ]
 }

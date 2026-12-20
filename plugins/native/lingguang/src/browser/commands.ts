@@ -19,7 +19,7 @@ export function installCommands(page: LingguangPage): void {
   };
   const capture = async () => {
     s.wantedId = null;
-    await page.save();
+    if (!await page.leaveEditing() || !page.life.alive) return;
     const payload = await request<{ spark: Spark }>("POST", api, {});
     s.fresh.set(payload.spark.id, payload.spark.title);
     await page.loadList();
@@ -47,18 +47,18 @@ export function installCommands(page: LingguangPage): void {
     page.showAsk(open);
     if (open) el.askInput.focus();
   };
-  const back = async () => {
+  const back = () => page.work.inTurn(async () => {
     s.wantedId = null;
-    await page.save();
+    if (!await page.leaveEditing() || !page.life.alive) return;
     const left = s.selected?.id;
     page.closeWorkspace();
     await page.dropBlank(left);
     await page.loadList();
-  };
+  });
   page.pick = async (id) => {
     try {
       s.wantedId = null;
-      if (s.selected && s.selected.id !== id) await page.save();
+      if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
       if (!s.records.some((item) => item.id === id)) return;
       await page.openRecord(id);
       page.renderList();
@@ -75,7 +75,6 @@ export function installCommands(page: LingguangPage): void {
     ["[data-lingguang-convert]", convert],
     ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
     ["[data-lingguang-read-link]", readLink],
-    ["[data-selection-clear]", () => { s.picks.clear(); page.paintPicks(); }],
     ["[data-lingguang-discard-current]", () => s.selected && discardIds([s.selected.id])],
     ["[data-lingguang-discard]", () => discardIds([...s.picks])],
     ["[data-lingguang-ask-toggle]", toggleAsk],

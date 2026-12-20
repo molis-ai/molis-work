@@ -49,6 +49,8 @@
     "lingguang.copy.done": "Copied",
     "lingguang.copy.failed": "Couldn’t copy",
     "lingguang.dialog.cancel": "Cancel",
+    "lingguang.dialog.discard": "Discard and leave",
+    "lingguang.dialog.discard-confirm": "Some edits aren’t saved yet. Leaving now discards them.",
     "lingguang.directory.name": "Lingguang",
     "lingguang.directory.start-hint": "Save it now, even if you’re still thinking it through.",
     "lingguang.directory.start-title": "Capture an idea",

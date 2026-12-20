@@ -26,9 +26,20 @@ export function createDiscoveryPoller(options: DiscoveryPollerOptions): Discover
   let timer = 0;
   let step = 0;
   let running = false;
-  let stopped = false;
+  let watching = false;
   const clear = () => { if (timer) { clearTimeout(timer); timer = 0; } };
-  const canPoll = () => !stopped && document.visibilityState === "visible" && options.isActive();
+  const canPoll = () => document.visibilityState === "visible" && options.isActive();
+  const onVisibility = () => { if (canPoll()) schedule(); else clear(); };
+  const watch = () => {
+    if (watching) return;
+    watching = true;
+    document.addEventListener("visibilitychange", onVisibility);
+  };
+  const unwatch = () => {
+    if (!watching) return;
+    watching = false;
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
   const schedule = () => {
     clear();
     if (!canPoll()) return;
@@ -40,21 +51,18 @@ export function createDiscoveryPoller(options: DiscoveryPollerOptions): Discover
       try { again = await options.onTick(); } catch { /* retry on next backoff */ }
       running = false;
       step = Math.min(step + 1, 3);
-      if (again && canPoll()) schedule();
+      if (again) { if (canPoll()) schedule(); } else unwatch();
     }, DELAYS_MS[step]!);
   };
-  const onVisibility = () => { if (canPoll()) schedule(); else clear(); };
-  document.addEventListener("visibilitychange", onVisibility);
   return {
     kick(resetStep = false) {
-      if (stopped) return;
       if (resetStep) step = 0;
+      if (options.isActive()) watch();
       if (canPoll()) schedule(); else clear();
     },
     stop() {
-      stopped = true;
       clear();
-      document.removeEventListener("visibilitychange", onVisibility);
+      unwatch();
     },
   };
 }

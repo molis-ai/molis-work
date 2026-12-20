@@ -1,6 +1,6 @@
 {
   "revision": "50493cdc70255d198f4a13f1b3c39b4e96ab0af7",
-  "generatedAt": "2026-12-20T11:09:03Z",
+  "generatedAt": "2026-12-20T11:15:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9970,6 +9970,10 @@
     {
       "number": 3552,
       "title": "feat(workbench): 助理最大化复用全局目录，右侧并列展示任务、资料与上下文"
+    },
+    {
+      "number": 3553,
+      "title": "fix(security): judge credential files by their real path in Git reads, imports and the Linux sandbox"
     }
   ]
 }

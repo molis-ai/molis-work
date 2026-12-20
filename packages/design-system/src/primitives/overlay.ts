@@ -109,6 +109,7 @@ export function renderContextMenu(options: { items: string; className?: string }
 
 export function renderCommand(options: {
   labelledBy: string;
+  label?: string;
   placeholder: string;
   groups: string;
   className?: string;
@@ -116,7 +117,7 @@ export function renderCommand(options: {
 }): string {
   return `<dialog class="${cx("mw-dialog", "mw-command", options.className)}" data-slot="command" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
     <form method="dialog" class="mw-command__shell">
-      <header><h2 id="${escapeHtml(options.labelledBy)}" class="mw-sr-only">${escapeHtml(options.labelledBy)}</h2>
+      <header><h2 id="${escapeHtml(options.labelledBy)}" class="mw-sr-only">${escapeHtml(options.label ?? options.placeholder)}</h2>
       <input class="mw-input" data-slot="command-input" type="search" placeholder="${escapeHtml(options.placeholder)}"></header>
       <div class="mw-command__list" role="listbox">${options.groups}</div>
     </form>

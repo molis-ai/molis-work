@@ -15,18 +15,13 @@ interface GroupHost {
   editable(node: HTMLElement): boolean;
   appendTab(parent: HTMLElement, pane: Pane, tab: Tab): void;
   removed?(plugin: string): boolean;
-  hues?: Record<string, string | null | undefined>;
 }
 
 /**
- * The group colour of the workbench's own surfaces on the tab strip, which no plugin declares. A plugin's colour is the `hue` its
- * Manifest declares, read from the page's plugin directory (`script[data-plugin-directory]`) and handed in as `hues`; the platform
- * does not keep a list of plugins (W5-02 PR-D, PG-075). If that directory script is absent, plugin groups use the same
- * id-based spare hues as plugins that declare no hue.
+ * The group colour of the workbench's own surfaces on the tab strip. Plugin groups use a single neutral tone
+ * after Decision 102 retired manifest `hue`.
  */
-const SURFACE_HUES = { home: "gray", characters: "purple", workspace: "slate", settings: "steel" };
-/** Hues a plugin outside the catalog (one built in the studio) may get, picked by its id so it keeps it. */
-const SPARE_HUES = ["blue", "green", "orange", "purple", "cyan", "pink", "yellow", "mint", "red", "indigo"];
+const SURFACE_HUES: Readonly<Record<string, string>> = { home: "gray", characters: "purple", workspace: "slate", settings: "steel" };
 
 /**
  * Plugin groups on the tab strip: drawing a plugin's automatic group, the plugin tab as the current place, closing a
@@ -41,12 +36,8 @@ export const createPluginGroups = ({
   editable,
   appendTab,
   removed = () => false,
-  hues = {},
 }: GroupHost) => {
-  const HUES: Record<string, string | null | undefined> = { ...SURFACE_HUES, ...hues };
-  const SPARE = SPARE_HUES;
-  const hueOf = (plugin: string) =>
-    HUES[plugin] || SPARE[[...String(plugin)].reduce((sum, char) => sum + char.charCodeAt(0), 0) % SPARE.length];
+  const hueOf = (plugin: string) => SURFACE_HUES[plugin] ?? "gray";
   const UNDO_MS = 6000;
   const closed: ClosedEntry[] = [];
   let undoTimer: ReturnType<typeof setTimeout> | undefined;

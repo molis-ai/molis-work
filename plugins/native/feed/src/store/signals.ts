@@ -100,6 +100,7 @@ export class SignalsModule implements SignalsApi {
   }
 
   private list(projectId: string, sourceId?: string, page: SignalPage = {}): SignalRecord[] {
+    // R8 paginated single-response memory guard (`LIMIT`/`OFFSET` clamp).
     const rows = sourceId == null
       ? this.db.all("SELECT * FROM signals ORDER BY observed_at DESC, signal_id LIMIT ? OFFSET ?", Math.min(200, Math.max(1, Math.floor(page.limit ?? 100))), Math.max(0, Math.floor(page.offset ?? 0)))
       : this.db.all("SELECT * FROM signals WHERE source_id = ? ORDER BY observed_at DESC, signal_id LIMIT ? OFFSET ?", sourceId, Math.min(200, Math.max(1, Math.floor(page.limit ?? 100))), Math.max(0, Math.floor(page.offset ?? 0)));
@@ -176,6 +177,7 @@ export class SignalsModule implements SignalsApi {
   }
 
   private listEvents(projectId: string, sourceId?: string, page: SignalPage = {}): SignalEvent[] {
+    // R8 paginated single-response memory guard (`LIMIT`/`OFFSET` clamp).
     const rows = sourceId == null
       ? this.db.all("SELECT * FROM signal_events ORDER BY at, event_id LIMIT ? OFFSET ?", Math.min(200, Math.max(1, Math.floor(page.limit ?? 100))), Math.max(0, Math.floor(page.offset ?? 0)))
       : this.db.all("SELECT * FROM signal_events WHERE source_id = ? ORDER BY at, event_id LIMIT ? OFFSET ?", sourceId, Math.min(200, Math.max(1, Math.floor(page.limit ?? 100))), Math.max(0, Math.floor(page.offset ?? 0)));

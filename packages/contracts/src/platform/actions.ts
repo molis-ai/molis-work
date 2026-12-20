@@ -800,7 +800,7 @@ export function serviceOutcomeUnknown(): ActionError {
   return new ActionError("actions.outcome_unknown", "Delivery could not be confirmed", { text_key: SERVICE_REFUSAL_KEYS.unknown });
 }
 
-const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+export const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
   ...Object.values(ACTION_ERROR_TEXT_KEYS),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
@@ -815,6 +815,30 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   // action whose registration was gone by the time it saved: both said by the plugin's own code as by the Runtime.
   "common.error.owner-only",
   "common.error.save-unavailable",
+  // Shared refusals thrown by `@molis-ai/molis-work-plugin-sdk` helpers (P1-31): plugins may emit them across ExtensionHost unchanged.
+  "common.error.project-required",
+  "common.error.attention-entry-missing",
+  "common.error.incomplete-request",
+  "common.error.request-busy",
+  "common.error.request-too-large",
+  "common.error.invalid-filename",
+  "common.error.unsupported-upload-format",
+  "common.error.empty-upload-data",
+  "common.error.published-original-missing",
+  "common.error.output-type-mismatch",
+  "common.error.setting-unreadable",
+  "common.error.setting-changed",
+  "common.error.setting-undo-unavailable",
+  "common.error.setting-undo-changed",
+  "common.error.setting-person-only",
+  "common.error.state-transition-invalid",
+  "common.error.subject-reader-ambiguous",
+  "common.error.subject-unavailable",
+  "common.error.subject-mismatch",
+  "common.error.subject-changed",
+  "common.error.diff-incomplete",
+  "common.error.diff-unreadable",
+  "common.error.sync-read-only",
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 

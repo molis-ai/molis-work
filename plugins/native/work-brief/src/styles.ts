@@ -65,6 +65,8 @@ export const WORK_BRIEF_STYLES = `
 .wb-step__target{margin:6px 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .wb-step .mw-card__panel{display:grid;gap:6px}
 
+@media (pointer:coarse){.wb-fn{position:relative}.wb-fn::after{content:"";position:absolute;inset:-13px -11px;min-width:44px;min-height:44px}}
+@media (prefers-reduced-motion:reduce){.wb-pop{animation:none}}
 /* The pane's own width (the frame's body is the plugin-stage container), not the window's. */
 @container plugin-stage (max-width:640px){
 .wb{padding-block:12px 72px;padding-inline:var(--mw-page-insets,12px)}

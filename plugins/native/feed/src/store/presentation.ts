@@ -81,11 +81,11 @@ export function feedPresentationRecords(sql: FeedSql) {
       const UNION_CHUNK = 50;
       for (let i = 0; i < unique.length; i += UNION_CHUNK) {
         const chunk = unique.slice(i, i + UNION_CHUNK);
-        const branch = "SELECT source_id, title, source_updated_at, item_id FROM (SELECT source_id, title, source_updated_at, item_id FROM feed_items WHERE source_id = ? ORDER BY source_updated_at DESC, item_id ASC LIMIT ?)";
+        const branch = "SELECT source_id, title, COALESCE(source_updated_at, source_created_at, imported_at) AS ordered_at, item_id FROM (SELECT source_id, title, source_updated_at, source_created_at, imported_at, item_id FROM feed_items WHERE source_id = ? AND disposition <> 'archived' ORDER BY COALESCE(source_updated_at, source_created_at, imported_at) DESC, item_id ASC LIMIT ?)";
         const params: (string | number)[] = [];
         for (const sourceId of chunk) params.push(sourceId, limit);
         const rows = sql.all(
-          `SELECT source_id, title FROM (${chunk.map(() => branch).join(" UNION ALL ")}) ORDER BY source_id ASC, source_updated_at DESC, item_id ASC`,
+          `SELECT source_id, title FROM (${chunk.map(() => branch).join(" UNION ALL ")}) ORDER BY source_id ASC, ordered_at DESC, item_id ASC`,
           ...params,
         ) as Row[];
         for (const row of rows) {

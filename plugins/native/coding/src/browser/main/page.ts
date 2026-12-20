@@ -61,6 +61,8 @@ export interface State {
   composerDrawn: string;
   /** The composer's own send is on its way: unlike a round started by another button, the person may go on writing. */
   composerSending: boolean;
+  /** Sessions currently sending from the composer, scoped per session so switching sessions never locks another. */
+  composerSendingSessions?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
   creating: boolean;
   creatingCharacterSession: boolean;
@@ -74,6 +76,10 @@ export interface State {
   earlierRuns: RunView[];
   earlierWatch: IntersectionObserver;
   follow: ScrollFollower;
+  /** Runs started from this view before switching sessions: their user opening is never folded (CUI-06). */
+  freshRuns: Set<string>;
+  /** Supplement texts just sent in this view before switching sessions: never folded (CUI-06). */
+  freshSentText: Set<string>;
   generation: number;
   goalChoice: GoalChoice | null;
   goalCursor: string | null;
@@ -148,6 +154,8 @@ export interface State {
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;
   sending: boolean;
+  /** Sessions currently submitting a round or supplement, scoped per session so another session stays interactive. */
+  sendingSessions?: Set<string>;
   sessionOnShow: boolean;
   state: StateRead;
   stateLoaded: boolean;
@@ -207,6 +215,8 @@ export interface Refs {
   writerDirectories: WriterDirectories;
   /** The markers in answers and the list of sources after them (CUI-11). */
   citations: import("./citations.js").Citations;
+  /** Folds tall historical user turns (>300px) with until-found search support (CUI-06 / D-41). */
+  historyFolds: import("./history-folds.js").HistoryFolds;
 }
 
 /** What every function of the page is given: the Host's side, the page's markup, its memory and its pieces. */

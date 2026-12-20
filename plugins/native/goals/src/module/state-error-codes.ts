@@ -19,7 +19,7 @@ const goals_event_concern = defineErrorCodes("goals.event_concern", {
   evidence_not_subsequent: "invalid",
   evidence_required: "invalid",
   id_required: "invalid",
-  not_found: "invalid",
+  not_found: "not_found",
   scope_required: "invalid",
   statement_required: "invalid",
   title_required: "invalid",
@@ -36,10 +36,10 @@ const goals_event_decision = defineErrorCodes("goals.event_decision", {
   invalid_effect: "invalid",
   invalid_options: "invalid",
   missing_proposed_change: "invalid",
-  not_found: "invalid",
-  option_not_found: "invalid",
+  not_found: "not_found",
+  option_not_found: "not_found",
   question_required: "invalid",
-  request_not_found: "invalid",
+  request_not_found: "not_found",
   scope_expanded: "invalid",
   scope_required: "invalid",
   stale_commitment: "conflict",
@@ -64,7 +64,7 @@ const goals_event_resume = defineErrorCodes("goals.event_resume", {
 });
 
 const goals_event_state = defineErrorCodes("goals.event_state", {
-  not_owner: "invalid",
+  not_owner: "forbidden",
 });
 
 export const stateErrors = {

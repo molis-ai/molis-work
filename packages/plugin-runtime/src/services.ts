@@ -132,12 +132,11 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
         throw platformRefusal(pluginWiringErrors.port_binding_invalid("Output requires an available version owned by this plugin", { key: "workbench.plugin-runtime.error.own-version" }));
       }
       if (artifact.artifact_type_id !== declared.artifact_type_id || artifact.schema_version !== declared.schema_version) {
-        throw platformRefusal(pluginWiringErrors.port_type_mismatch("Fixed version does not match the output type", { key: "workbench.plugin-runtime.error.output-type" }));
+        throw platformRefusal(pluginWiringErrors.port_type_mismatch("Fixed version does not match the output type", { key: "common.error.output-type-mismatch" }));
       }
       const current = graph.outputReference(pluginId, request.port);
       const reference = { version_uuid: artifact.version_uuid };
       if (current?.version_uuid === reference.version_uuid) return reference;
-      if (current ? current.version_uuid !== request.expected_reference?.version_uuid : request.expected_reference !== null) throw platformRefusal(pluginWiringErrors.port_binding_invalid("Output changed since selection", { key: "workbench.plugin-runtime.error.output-changed" }));
       assertPluginActionCurrent(input);
       graph.publish({ plugin_id: pluginId, port: request.port, reference, scope_key: input.scopeKey ?? null });
       graph.evaluateAll();

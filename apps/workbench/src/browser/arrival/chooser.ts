@@ -1,3 +1,4 @@
+import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
 import type { Host } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { createBrief } from "./brief.js";
@@ -280,8 +281,10 @@ function mountChooser(host: Host) {
     state.query = search.value;
     applySearch();
   });
+  const searchImeTail = compositionTail();
+  searchImeTail.bind(search);
   search.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
+    if (searchImeTail.isComposing(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const row = state.selected ? rowOf(state.selected) : visibleRows()[0];
@@ -297,6 +300,7 @@ function mountChooser(host: Host) {
     }
   });
   list.addEventListener("keydown", (event) => {
+    if (searchImeTail.isComposing(event)) return;
     const row = (event.target as Element).closest<HTMLElement>(".mw-dir-row");
     if (!row) return;
     const rows = visibleRows(),
@@ -338,7 +342,7 @@ function mountChooser(host: Host) {
       event.key === "Enter" &&
       !typing &&
       !event.defaultPrevented &&
-      !event.isComposing &&
+      !searchImeTail.isComposing(event) &&
       !document.querySelector("dialog[open], [popover]:popover-open") &&
       !document.activeElement?.closest?.('button, a, [role="option"], summary')
     ) {

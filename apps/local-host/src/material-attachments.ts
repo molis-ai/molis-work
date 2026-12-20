@@ -65,12 +65,12 @@ export function imageTypeOf(bytes: Uint8Array): ConversationAttachmentImageType 
 /** The upload's name and bytes, checked before anything is allocated beyond the transport bound. */
 function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
   const name = typeof upload?.file_name === "string" ? upload.file_name.trim() : "";
-  if (!name || [...name].length > CONVERSATION_ATTACHMENT_LIMITS.title_chars || /[\\/\u0000-\u001f\u007f]/u.test(name) || name === "." || name === "..") throw attachmentErrors.invalid_name("Invalid attachment filename", { key: "workbench.material.error.filename" });
+  if (!name || [...name].length > CONVERSATION_ATTACHMENT_LIMITS.title_chars || /[\\/\u0000-\u001f\u007f]/u.test(name) || name === "." || name === "..") throw attachmentErrors.invalid_name("Invalid attachment filename", { key: "common.error.invalid-filename" });
   const encoded = upload.data_base64;
   if (typeof encoded !== "string" || !encoded || encoded.length > Math.ceil(CONVERSATION_ATTACHMENT_LIMITS.document_bytes / 3) * 4) throw attachmentErrors.too_large("Attachment exceeds the 25 MB limit", { key: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need" });
   if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) throw attachmentErrors.invalid_data("Invalid attachment base64", { key: "common.error.invalid" });
   const bytes = Buffer.from(encoded, "base64");
-  if (!bytes.length || bytes.toString("base64") !== encoded) throw attachmentErrors.invalid_data("Empty attachment or invalid base64", { key: "workbench.material.error.empty-data" });
+  if (!bytes.length || bytes.toString("base64") !== encoded) throw attachmentErrors.invalid_data("Empty attachment or invalid base64", { key: "common.error.empty-upload-data" });
   if (bytes.length > CONVERSATION_ATTACHMENT_LIMITS.document_bytes) throw attachmentErrors.too_large("Attachment exceeds the 25 MB limit", { key: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need" });
   return { name, bytes };
 }

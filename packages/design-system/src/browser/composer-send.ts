@@ -58,7 +58,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
         if (item && (options.newDraftOnSend || c.items.includes(item))) Object.assign(item, { state: "failed", reason });
       }
       if (options.newDraftOnSend) {
-        if (retained.revision() === submitted.revision && !c.items.length) retained.recover(submitted);
+        if (retained.revision() === submitted.revision && !c.items.length) { retained.recover(submitted); retained.save(); }
         else { c.heldDrafts.push({ ...submitted, failure: outcome.feedback === "page" ? labels.notSent : outcome.message || labels.notSent }); c.phase = ""; }
       }
       if (outcome.feedback === "page" || outcome.unreadable?.length) c.phase = "";

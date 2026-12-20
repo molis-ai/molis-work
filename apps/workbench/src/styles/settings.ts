@@ -248,7 +248,7 @@ export const SETTINGS_STYLES = `
   .launcher-section li > span:first-child { min-width: 0; display: grid; grid-template-columns: 22px 50px minmax(0, 1fr); align-items: center; gap: 8px; }
   .launcher-section li small { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
   .service-action-row { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
-  .runtime-plan-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-surface); color: var(--ink); background: var(--paper); box-shadow: var(--control-shadow); }
+  .runtime-plan-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); padding: 0; border: 0; border-radius: var(--radius-surface); color: var(--ink); background: var(--paper); box-shadow: var(--lift-3); }
   .runtime-plan-dialog::backdrop { background: var(--scrim); }
   .runtime-plan-shell { max-height: min(760px, calc(100dvh - 28px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
   .runtime-plan-shell > header { padding: 24px 24px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }

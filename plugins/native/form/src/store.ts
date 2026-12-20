@@ -178,9 +178,9 @@ export class FormStore {
     return next;
   }
 
-  received(requestId: string): FormRecord | null {
-    const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
-    return prior ? this.get(prior.target_id) : null;
+  received(requestId: string): (FormRecord & { truncated?: true }) | null {
+    const prior = this.db.get("SELECT target_id, truncated FROM form_copies WHERE request_id = ?", ["receive:" + requestId]);
+    return prior ? { ...this.get(String(prior.target_id)), ...(prior.truncated ? { truncated: true as const } : {}) } : null;
   }
 
   /** A paid answer still awaiting questions stays editable, separate from completed workflow deliveries. */
@@ -213,14 +213,14 @@ export class FormStore {
   }
 
   /** One delivery makes one form, holding its source separately from the questions. */
-  receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = "", sourceText?: string): FormRecord {
+  receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = "", sourceText?: string, truncated?: true): FormRecord & { truncated?: true } {
     return this.atomically(() => {
       const prior = this.received(requestId);
       if (prior) return prior;
       const created = this.create({ title, source_text: sourceText });
       const filled = this.update(created.id, { questions, description });
-      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at) VALUES (?, ?, ?)", ["receive:" + requestId, filled.id, filled.updated_at]);
-      return filled;
+      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at, truncated) VALUES (?, ?, ?, ?)", ["receive:" + requestId, filled.id, filled.updated_at, truncated ? 1 : 0]);
+      return truncated ? { ...filled, truncated } : filled;
     });
   }
 
@@ -470,7 +470,7 @@ export function readFixedForm(value: unknown): FixedForm {
       ? Array.isArray(q.options) && q.options.every(option => isRecord(option) && typeof option.label === "string" && option.label.trim())
       : q.options === undefined;
   };
-  if (!isRecord(value) || typeof value.title !== "string" || !value.title.trim() || typeof value.description !== "string" ||
+  if (!isRecord(value) || typeof value.title !== "string" || typeof value.description !== "string" ||
     !Array.isArray(value.questions) || !value.questions.every(question)) throw formErrors.invalid("Invalid fixed form content", { key: "common.error.invalid" });
   return formContent({ title: value.title, description: value.description, questions: value.questions });
 }

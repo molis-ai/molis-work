@@ -1,0 +1,560 @@
+// Regression tests for PR-33: P1-37 (visible error channels), P1-38 (tab-workspace file drop), and P2-24 (characters view/drawer).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderCharacters } from "@molis-ai/molis-work-app-workbench";
+import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
+
+const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
+function makeRealm(extra: Record<string, unknown>) {
+  const realm: Record<string, unknown> = {
+    document: { documentElement: { lang: "en" } },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; },
+    Event,
+    CustomEvent,
+    AbortController,
+    AbortSignal,
+    CSS: { escape: (value: string) => value },
+    crypto: globalThis.crypto,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    requestAnimationFrame: (cb: () => void) => { cb(); return 1; },
+    encodeURIComponent,
+    decodeURIComponent,
+    URL,
+    URLSearchParams,
+    Uint8Array,
+    btoa: (str: string) => Buffer.from(str, "binary").toString("base64"),
+    ...extra,
+  };
+  realm.globalThis = realm;
+  realm.window ??= realm;
+  const ctx = vm.createContext(realm);
+  vm.runInContext(pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]), ctx);
+  return ctx;
+}
+
+// ============================================================================
+// P1-37 Part A: Side-panel browser visible error channel ([data-browser-live])
+// ============================================================================
+
+test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failures visibly with callId/recovery and preserves alert until user acts outside live", async () => {
+  const makeNode = (selector: string) => {
+    const node = Object.assign(new EventTarget(), {
+      selector,
+      hidden: selector === "[data-browser-live]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
+      disabled: false,
+      checked: true,
+      value: "",
+      innerHTML: "",
+      textContent: "",
+      title: "",
+      ariaLabel: "",
+      style: {} as Record<string, string>,
+      dataset: {} as Record<string, string>,
+      matches: () => false,
+      contains: () => false,
+      closest: () => null as unknown,
+      focus() {},
+      select() {},
+      blur() {},
+      click() {},
+      getAttribute: () => null,
+      setAttribute() {},
+      getContext: () => ({ drawImage() {} }),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      setPointerCapture() {},
+    });
+    return node;
+  };
+  const nodes = new Map<string, ReturnType<typeof makeNode>>();
+  const getNode = (selector: string) => {
+    let found = nodes.get(selector);
+    if (!found) {
+      found = makeNode(selector);
+      nodes.set(selector, found);
+    }
+    return found;
+  };
+  const root = getNode("[data-browser]");
+  root.querySelector = ((sel: string) => getNode(sel)) as never;
+  const live = getNode("[data-browser-live]");
+  const sitesBox = getNode("[data-browser-sites]");
+  const keys = getNode("[data-browser-keys]");
+
+  const sockets: Array<{ listeners: Record<string, Array<(e: unknown) => void>> }> = [];
+  class FakeWebSocket {
+    static OPEN = 1;
+    readyState = 1;
+    binaryType = "blob";
+    listeners: Record<string, Array<(e: unknown) => void>> = {};
+    constructor() { sockets.push(this); }
+    addEventListener(type: string, fn: (e: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
+    send() {}
+    close() {}
+  }
+
+  const announced: Array<{ text: string; urgent?: boolean }> = [];
+  const shown: Array<{ node: unknown; error: unknown; fallback?: string }> = [];
+  let nextRequestError: unknown = null;
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    visibilityState: "visible",
+    documentElement: { lang: "en" },
+    body: { dataset: { projectId: "proj-1", routePrefix: "/projects/proj-1" }, hasAttribute: () => false },
+    querySelector: (sel: string) => (sel === "[data-browser]" ? root : null),
+  });
+  const request = Object.assign(
+    async (url: string) => {
+      if (nextRequestError) throw nextRequestError;
+      if (url.includes("reviews")) return { reviews: [] };
+      return {};
+    },
+    {
+      token: () => "tok",
+      text: (error: unknown, fallback?: string) => (error instanceof Error && error.message ? error.message : fallback ?? "fallback"),
+      show(node: ReturnType<typeof makeNode>, error: unknown, fallback?: string) {
+        shown.push({ node, error, fallback });
+        const err = error as { message?: string; callId?: string; recovery?: string };
+        node.textContent = err?.message || fallback || "fallback";
+      },
+    },
+  );
+  const realm = makeRealm({
+    document: doc,
+    location: { protocol: "http:", host: "127.0.0.1:1" },
+    devicePixelRatio: 1,
+    navigator: { platform: "MacIntel", clipboard: { writeText: async () => { throw new Error("clipboard denied"); } } },
+    window: {
+      location: { protocol: "http:", host: "127.0.0.1:1" },
+      devicePixelRatio: 1,
+      molisAnnounce: (text: string, opts?: { urgent?: boolean }) => announced.push({ text, urgent: opts?.urgent }),
+    },
+    WebSocket: FakeWebSocket,
+    ResizeObserver: class { observe() {} },
+    molisWorkRequest: request,
+  });
+
+  const script = readFileSync(new URL("../apps/workbench/dist/side-panel-browser.js", import.meta.url), "utf8");
+  assert.match(script, /data-browser-live/u, "rendered side-browser markup must include data-browser-live");
+  // Mount the live source bundle directly.
+  const entryBundle = browserModule("side-tools/browser/entry", realm);
+  void entryBundle;
+  const ws = sockets[0]!;
+
+  // 1. WebSocket plain { type: "error", message } must surface its real message visibly in data-browser-live.
+  for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "error", message: "Browser engine crashed" }) });
+  await flush();
+  assert.equal(live.hidden, false, "WS error unhides data-browser-live");
+  assert.equal(live.textContent, "Browser engine crashed");
+  assert.equal(announced.at(-1)?.urgent, true);
+
+  // Clicking inside data-browser-live (e.g. copy diagnostic ID) keeps the alert visible.
+  const insideLive = new Event("pointerdown", { bubbles: true });
+  Object.defineProperty(insideLive, "target", { value: { closest: (sel: string) => (sel === "[data-browser-live]" ? live : null) } });
+  root.dispatchEvent(insideLive);
+  assert.equal(live.hidden, false, "interacting inside data-browser-live must not dismiss it");
+
+  // Pointerdown outside data-browser-live clears and hides it.
+  const outside = new Event("pointerdown", { bubbles: true });
+  Object.defineProperty(outside, "target", { value: { closest: () => null } });
+  root.dispatchEvent(outside);
+  assert.equal(live.hidden, true);
+  assert.equal(live.innerHTML, "");
+
+  // 2. HTTP failure (give/capture) passes the original error with callId & recovery into molisWorkRequest.show(live, ...).
+  const httpErr = Object.assign(new Error("Capture failed"), { callId: "call-12345678", recovery: "retry" });
+  nextRequestError = httpErr;
+  const giveBtn = {
+    nodeType: 1,
+    dataset: { browserAction: "give" },
+    matches: () => false,
+    closest: (sel: string) => (sel.includes("data-browser-action") ? giveBtn : null),
+  };
+  const clickGive = new Event("click", { bubbles: true });
+  Object.defineProperty(clickGive, "target", { value: giveBtn });
+  root.dispatchEvent(clickGive);
+  await flush();
+  assert.equal(live.hidden, false);
+  assert.equal(shown.at(-1)?.node, live);
+  assert.equal(shown.at(-1)?.error, httpErr);
+
+  // 3. Sites assistant toggle failure displays visibly in data-browser-live (not only sr-only).
+  const toggleErr = Object.assign(new Error("Toggle rejected"), { callId: "call-toggle" });
+  nextRequestError = toggleErr;
+  const checkbox = {
+    nodeType: 1,
+    checked: false,
+    matches: (sel: string) => sel === "input[data-browser-assistant]",
+  };
+  const toggleEv = new Event("change", { bubbles: true });
+  Object.defineProperty(toggleEv, "target", { value: checkbox });
+  sitesBox.dispatchEvent(toggleEv);
+  await flush();
+  assert.equal(checkbox.checked, true, "failed toggle reverts checkbox");
+  assert.equal(live.hidden, false);
+  assert.equal(shown.at(-1)?.node, live);
+  assert.equal(shown.at(-1)?.error, toggleErr);
+
+  // 4. Copy failure routes through showError/live as well.
+  for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "ready" }) });
+  const copyEv = new Event("copy", { cancelable: true });
+  keys.dispatchEvent(copyEv);
+  await flush();
+  // `copy` waits for WS copied reply; send empty copied reply to trigger copy rejection.
+  for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "copied", text: "", request_id: 1 }) });
+  await flush();
+  assert.equal(live.hidden, false, "copy failure shows visibly in data-browser-live");
+});
+
+// ============================================================================
+// P1-37 Part B & P2-24 ④: Characters drawer notice, disabled row menus, undo
+// ============================================================================
+
+test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes open-drawer errors/notes inside the dialog", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const html = renderCharacters({
+    route_prefix: "/projects/p1",
+    scope: "project",
+    primitives: { escape: (value: unknown) => String(value) },
+  });
+  const dialogStart = html.indexOf("data-character-drawer");
+  const dialogEnd = html.indexOf("</dialog>", dialogStart);
+  assert.ok(dialogStart >= 0 && dialogEnd > dialogStart);
+  const dialogMarkup = html.slice(dialogStart, dialogEnd);
+  assert.match(dialogMarkup, /data-character-drawer-notice/u, "drawer notice lives inside <dialog data-character-drawer>");
+
+  const makePart = (name: string) => ({
+    name,
+    value: "",
+    checked: true,
+    hidden: false,
+    disabled: false,
+    textContent: "",
+    innerHTML: "",
+    dataset: {} as Record<string, string>,
+    classList: { toggle() {} },
+    attributes: new Map<string, string>(),
+    setAttribute(k: string, v: string) { this.attributes.set(k, v); },
+    replaceChildren(...items: unknown[]) { this.textContent = items.map(String).join(""); },
+    focus() {},
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  });
+  const parts = new Map<string, ReturnType<typeof makePart>>();
+  const part = (name: string) => {
+    let found = parts.get(name);
+    if (!found) { found = makePart(name); parts.set(name, found); }
+    return found;
+  };
+  const drawerNotice = part("drawer-notice");
+  const dialog = Object.assign(new EventTarget(), {
+    open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    querySelector: (sel: string) => (sel === "[data-character-drawer-notice]" ? drawerNotice : null),
+    querySelectorAll: () => [],
+  });
+  const pageFailures: unknown[] = [];
+  const pageNotes: string[] = [];
+  const shown: Array<{ node: unknown; error: unknown }> = [];
+  const toasts: Array<{ message: string; options?: { undo?: () => Promise<void> } }> = [];
+  const requests: Array<{ method: string; path: string; body?: unknown }> = [];
+  const realm = makeRealm({
+    document: { activeElement: null, documentElement: { lang: "en" } },
+    HTMLElement: class {},
+    window: {
+      molisToast(message: string, options?: { undo?: () => Promise<void> }) { toasts.push({ message, options }); },
+    },
+    sessionStorage: {
+      getItem: () => null,
+      setItem() {},
+      removeItem() {},
+    },
+    molisWorkRequest: Object.assign(async () => ({}), {
+      show(node: ReturnType<typeof makePart>, error: unknown, fallback?: string) {
+        shown.push({ node, error });
+        node.textContent = error instanceof Error ? error.message : fallback ?? "";
+      },
+    }),
+  });
+  const { RoleDrawer } = browserModule("characters/drawer", realm);
+  let failSave = true;
+  const drawer = new RoleDrawer({
+    q: (name: string) => (name === "drawer" ? dialog : name === "editor" ? Object.assign(new EventTarget(), {}) : part(name)),
+    scope: "project",
+    storage: "test.drafts",
+    request: async (method: string, path: string, body?: unknown) => {
+      requests.push({ method, path, body });
+      if (method === "POST" && path === "/originals" && failSave) throw new Error("Save exploded");
+      if (method === "POST" && path === "/originals") return { character: { character_id: "char-9" } };
+      if (method === "POST" && path === "/members") return { role: { current: { member_id: "mem-9", original: { character_id: "char-9" } }, sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } }, state: "active" } };
+      if (method === "POST" && path === "/roles/content") return { title: "Reviewer", instructions: "Check code", host_tools: null };
+      return {};
+    },
+    actions: { value: () => null, render() {}, controls() {} },
+    skills: { value: () => [], render() {}, controls() {} },
+    catalog: () => ({ defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" }, originals: [], members: [] }),
+    reload: async () => undefined,
+    note: (text: string) => pageNotes.push(text),
+    failure: (error: unknown) => pageFailures.push(error),
+    landed() {},
+    imported() {},
+  });
+
+  await drawer.open({ kind: "new" }, null);
+  part("title").value = "Reviewer";
+  part("instructions").value = "Check code";
+  assert.equal(await drawer.saveNow(), false);
+  assert.equal(pageFailures.length, 0, "open drawer failure must NOT be routed behind backdrop to page notice");
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0]!.node, drawerNotice);
+  assert.equal(drawerNotice.textContent, "Save exploded");
+
+  // P2-24 ④: Creating in project scope and clicking Undo removes the added member AND disables the original.
+  failSave = false;
+  assert.equal(await drawer.saveNow(), true);
+  assert.equal(drawerNotice.textContent, "", "notice clears on next action");
+  assert.equal(toasts.length, 1);
+  requests.length = 0;
+  await toasts[0]!.options!.undo!();
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(requests.map(r => [r.method, r.path, r.body]))),
+    [
+      ["POST", "/members/mem-9/state", { state: "removed" }],
+      ["POST", "/originals/char-9/state", { state: "disabled" }],
+    ],
+    "undo removes project member before disabling original so no orphan row remains",
+  );
+});
+
+test("P2-24 disabled character rows keep their remaining menu actions (remove for member, duplicate for original)", () => {
+  const realm = makeRealm({
+    format: { list: { text: (items: string[]) => items.join(", ") } },
+  });
+  const view = browserModule("characters/view", realm);
+  const catalog: CharacterRoleCatalog = {
+    defaults: { personal: null, project: null },
+    effective: { kind: "assistant", source: "assistant" },
+    in_project: false,
+    originals: [{
+      ref: { kind: "personal", character_id: "orig-1" },
+      title: "Orig Role",
+      state: "disabled",
+      availability: { available: false, reason: "original_disabled" },
+      use: { projects: 0 },
+    } as never],
+    members: [{
+      title: "Member Role",
+      availability: { available: false, reason: "member_disabled" },
+      role: {
+        layer: "project",
+        state: "disabled",
+        current: { member_id: "mem-1", original: { kind: "personal", character_id: "orig-1" } },
+        sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } },
+      },
+    } as never],
+  };
+
+  const projectHtml = view.projectBody(catalog, { add: false, menu: "member:mem-1", diff: null, flash: null });
+  assert.match(projectHtml, /data-roles-act="member-remove"/u, "disabled member keeps remove action in menu");
+  assert.doesNotMatch(projectHtml, /data-roles-act="stop-do"/u, "disabled member hides turn-off action");
+
+  const personalHtml = view.personalBody(catalog, { add: false, menu: "original:orig-1", diff: null, flash: null });
+  assert.match(personalHtml, /data-roles-act="copy"/u, "disabled original keeps duplicate action in menu");
+  assert.doesNotMatch(personalHtml, /data-roles-act="stop-do"/u, "disabled original hides turn-off action");
+});
+
+// ============================================================================
+// P1-38: Main-area file drop (no-match toast, multi-handler chooser, L5 cap)
+// ============================================================================
+
+test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-handler files, and enforces L5 byte cap before arrayBuffer()", async () => {
+  const PLUGIN_A = "11111111-1111-4111-8111-111111111111";
+  const PLUGIN_B = "22222222-2222-4222-8222-222222222222";
+  const directory = [
+    {
+      id: PLUGIN_A,
+      name: "Alpha Tool",
+      slot: "stage",
+      file_handlers: [{ extensions: [".dual"], preview_view: "alpha-view" }],
+    },
+    {
+      id: PLUGIN_B,
+      name: "Beta Importer",
+      slot: "stage",
+      file_handlers: [{ extensions: [".dual", ".big"], import_action: "beta.import" }],
+    },
+  ];
+
+  const createdMenus: Array<MiniNode> = [];
+  class MiniNode extends EventTarget {
+    tagName: string;
+    className = "";
+    textContent = "";
+    innerHTML = "";
+    type = "";
+    hidden = false;
+    isConnected = true;
+    offsetWidth = 200;
+    offsetHeight = 100;
+    dataset: Record<string, string> = {};
+    style: Record<string, string> = {};
+    attributes = new Map<string, string>();
+    children: MiniNode[] = [];
+    classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+    constructor(tag = "div") { super(); this.tagName = tag.toUpperCase(); }
+    setAttribute(k: string, v: string) { this.attributes.set(k, v); }
+    getAttribute(k: string) { return this.attributes.get(k) ?? null; }
+    hasAttribute(k: string) { return this.attributes.has(k); }
+    removeAttribute(k: string) { this.attributes.delete(k); }
+    append(...items: MiniNode[]) { this.children.push(...items); }
+    replaceChildren(...items: MiniNode[]) { this.children = [...items]; }
+    remove() { this.isConnected = false; }
+    matches() { return false; }
+    contains() { return false; }
+    focus() {}
+    showPopover() { createdMenus.push(this); }
+    hidePopover() { this.dispatchEvent(Object.assign(new Event("toggle"), { newState: "closed" })); }
+    closest() { return null; }
+    querySelector(sel: string): MiniNode | null {
+      if (sel === "[data-plugin-directory]" || sel === "script[data-plugin-directory]") return dirScript;
+      if (sel === "#workbench-plugin-titles") return titlesScript;
+      return null;
+    }
+    querySelectorAll() { return []; }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }; }
+  }
+  const dirScript = new MiniNode("script");
+  dirScript.textContent = JSON.stringify(directory);
+  const titlesScript = new MiniNode("script");
+  titlesScript.textContent = JSON.stringify({ [PLUGIN_A]: "Alpha Tool", [PLUGIN_B]: "Beta Importer" });
+
+  const root = new MiniNode("div");
+  const panesEl = new MiniNode("div");
+  const pool = new MiniNode("div");
+  const body = new MiniNode("body");
+  const openFileEvents: Array<Record<string, unknown>> = [];
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    body,
+    documentElement: { lang: "en" },
+    createElement: (tag: string) => new MiniNode(tag),
+    querySelector(sel: string) {
+      if (sel === "[data-tab-workspace]") return root;
+      if (sel === "[data-tab-panes]") return panesEl;
+      if (sel === "[data-surface-pool]") return pool;
+      if (sel === "[data-plugin-directory]" || sel === "script[data-plugin-directory]") return dirScript;
+      if (sel === "#workbench-plugin-titles") return titlesScript;
+      return null;
+    },
+    querySelectorAll: () => [],
+  });
+  doc.addEventListener("molis-work:open-file", (event) => {
+    openFileEvents.push((event as CustomEvent<Record<string, unknown>>).detail);
+  });
+
+  const toasts: Array<{ msg: string; error: boolean }> = [];
+  const realm = makeRealm({
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { href: "http://127.0.0.1:4100/projects/p1/", pathname: "/projects/p1/", origin: "http://127.0.0.1:4100", search: "", hash: "" },
+    navigator: { platform: "MacIntel", userAgent: "" },
+    history: { state: null, replaceState() {}, pushState() {} },
+    HTMLElement: MiniNode,
+    Element: MiniNode,
+    Node: MiniNode,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
+  });
+
+  const factory = vm.runInContext(`(${browserExport("shell/tab-workspace", "createTabWorkspace")})`, realm) as (host: Record<string, unknown>) => void;
+  factory({
+    showToast(msg: string, error = false) { toasts.push({ msg, error }); },
+    translate: (key: string, values?: Record<string, unknown>) => realm.t.text(key, values),
+    getSurface: () => "home",
+    setWorkSurface() {},
+    setDirectory() {},
+    setWorkspaceMode() {},
+    setMobileView() {},
+    getProjectId: () => "p1",
+    route: (path: string) => `/projects/p1${path}`,
+    prepareSurface: async () => {},
+  });
+
+  const drop = (files: unknown[]) => {
+    const ev = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+      clientX: 300,
+      clientY: 200,
+      dataTransfer: { types: ["Files"], files },
+    });
+    panesEl.dispatchEvent(ev);
+  };
+
+  // 1. Unmatched file produces a toast and dispatches nothing.
+  drop([{ name: "mystery.xyz", type: "", size: 42 }]);
+  await flush();
+  assert.equal(openFileEvents.length, 0);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0]!.msg, /mystery\.xyz/u);
+  assert.equal(toasts[0]!.error, true);
+
+  // 2. Multi-handler file shows a chooser popover (never picks matches[0] silently) and dispatches the chosen handler.
+  drop([{ name: "shared.dual", type: "", size: 12 }]);
+  await flush();
+  assert.equal(openFileEvents.length, 0, "multi-handler drop waits for explicit choice");
+  assert.equal(createdMenus.length, 1);
+  const menu = createdMenus[0]!;
+  assert.equal(menu.getAttribute("role"), "menu");
+  const buttons = menu.children.filter(child => child.getAttribute("role") === "menuitem");
+  assert.equal(buttons.length, 2);
+  buttons[1]!.dispatchEvent(new Event("click"));
+  await flush();
+  assert.equal(openFileEvents.length, 1);
+  assert.equal(openFileEvents[0]!.surfaceId, PLUGIN_B);
+  assert.equal(openFileEvents[0]!.mode, "import");
+
+  // 3. Oversized file refuses before calling arrayBuffer().
+  let readCalls = 0;
+  drop([{
+    name: "huge.big",
+    type: "application/octet-stream",
+    size: ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1,
+    arrayBuffer: async () => { readCalls += 1; return new ArrayBuffer(1); },
+  }]);
+  await flush();
+  assert.equal(readCalls, 0, "L5 size check must run before arrayBuffer()");
+  assert.equal(openFileEvents.length, 1, "oversized drop dispatches no event");
+  assert.equal(toasts.length, 2);
+  assert.match(toasts[1]!.msg, /huge\.big/u);
+
+  // 4. Lying file size (> cap only in arrayBuffer) is still refused before Base64 encoding.
+  drop([{
+    name: "lying.big",
+    type: "application/octet-stream",
+    size: 100,
+    arrayBuffer: async () => new ArrayBuffer(ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1),
+  }]);
+  await flush();
+  assert.equal(openFileEvents.length, 1, "buffer exceeding L5 cap dispatches no event");
+  assert.equal(toasts.length, 3);
+  assert.match(toasts[2]!.msg, /lying\.big/u);
+});

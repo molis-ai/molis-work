@@ -194,7 +194,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
     if (!key.isTrusted || key.repeat || key.isComposing || key.defaultPrevented) return;
-    if (document.querySelector("dialog[open],:popover-open")) return;
+    if (document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)")) return;
     const mac = isMacPlatform();
     const chord = normalizeChildShortcut(key, mac);
     const target = key.target instanceof Element ? key.target : null;

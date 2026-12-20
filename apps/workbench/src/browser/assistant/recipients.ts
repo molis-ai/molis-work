@@ -100,7 +100,13 @@ export function createRecipients({
       } catch (error) {
         if (!here()) return;
         const denied = (error as Problem).status === 403;
-        const retry = el("button", "mw-menu__item", readText(denied ? "workbench.assistant-choosers.roles-denied" : "workbench.assistant-choosers.roles-failed") + " · " + readText("common.control.retry"));
+        if (denied) {
+          const line = el("div", "mw-menu__label", readText("workbench.assistant-choosers.roles-denied"));
+          line.setAttribute("role", "status");
+          status.replaceWith(line);
+          return;
+        }
+        const retry = el("button", "mw-menu__item", readText("workbench.assistant-choosers.roles-failed") + " · " + readText("common.control.retry"));
         retry.type = "button";
         retry.setAttribute("role", "menuitem");
         status.replaceWith(retry);

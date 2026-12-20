@@ -396,10 +396,22 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       console.error(`${message.code}: ${message.message}`);
     }
     else if (message.type === "toolbar-action") toolbarActions.receive(message);
+    else if (message.type === "character-run-open" && canTakeCharacterRun) {
+      window.dispatchEvent(new CustomEvent("molis-work:character-run-open", { detail: message.detail }));
+    }
     else if (message.type === "dispose") scope.dispose();
   });
+  const canTakeCharacterRun = !config.side && !settingsSlot;
+  let lastCharacterRunTarget: boolean | undefined;
+  const syncCharacterRunTarget = () => {
+    if (!canTakeCharacterRun) return;
+    const active = root.hasAttribute("data-character-run-target");
+    if (active === lastCharacterRunTarget) return;
+    lastCharacterRunTarget = active;
+    send({ type: "character-run-target", active });
+  };
   const context = () => send({ type: "context", value: root.getAttribute("data-assistant-context"), expanded: root.getAttribute("data-expanded") });
-  scope.observe(new MutationObserver(context), root, { attributes: true, attributeFilter: ["data-assistant-context", "data-expanded"] });
+  scope.observe(new MutationObserver(() => { context(); syncCharacterRunTarget(); }), root, { attributes: true, attributeFilter: ["data-assistant-context", "data-expanded", "data-character-run-target"] });
   document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (event.isTrusted && scope.visible && target?.closest("[data-automation-open]")) {
@@ -435,6 +447,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   childNavigation(port, scope, config, () => itemTab);
   mountDeclaredHelp(config.side || settingsSlot, root, scope);
   context();
+  syncCharacterRunTarget();
   send({ type: "ready" });
 }
 

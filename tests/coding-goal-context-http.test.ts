@@ -294,12 +294,12 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.deepEqual(revisedReport.report.goal.reference, latestPick.body.selected.reference);
     const countBeforeOutput = await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length);
     const revisedOutputPath = `${sessionPath}/runs/run-5/report/output`;
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: null })).status, 400, "stale output confirmation cannot overwrite another choice");
+    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: null })).status, 200, "output selection uses LWW without single-person CAS (D6 / 3C #33)");
     assert.equal((await request(revisedOutputPath, "POST", { expected_reference: report.body.reference })).status, 200);
     assert.equal((await request(revisedOutputPath, "POST", { expected_reference: report.body.reference })).status, 200, "retry reuses the same selection");
-    assert.equal((await request(outputPath, "POST", { expected_reference: null })).status, 400);
+    assert.equal((await request(outputPath, "POST", { expected_reference: null })).status, 200);
     await host.closeProject(ref);
-    assert.deepEqual((await request(revisedOutputPath)).body.current, revisedReport.reference, "output selection survives project restart");
+    assert.deepEqual((await request(revisedOutputPath)).body.current, report.body.reference, "output selection survives project restart (last write wins)");
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length), countBeforeOutput, "no duplicate report Artifact or version");
     assert.deepEqual((await request(`${sessionPath}/runs/run-1/report`)).body, report.body);
   } finally {

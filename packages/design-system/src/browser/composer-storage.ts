@@ -59,6 +59,7 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
 export type Submitted = EditorSnapshot & { revision: number };
 export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & {
   revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
+  recoveredText?: string; save?: () => void;
   current?: Composer; waitingFiles?: File[]; writing?: Promise<void>;
 };
 const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMap<ComposerDraftAdapter, Kept> }>();

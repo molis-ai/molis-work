@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { TodoQuickRead } from "../quick-entry.js";
 import { arrive, iconSvg, make } from "./dom.js";
 import { undoOf } from "./page.js";
@@ -138,9 +139,11 @@ export function installQuick(page: TodoPage): void {
     page.renderQuick();
     if (showsText(el.quickInput.value)) pause = window.setTimeout(() => void readDates(), READ_PAUSE_MS);
   }, listenerOptions);
+  const quickIme = createImeGuard();
+  quickIme.bind(el.quickInput, signal);
   el.quickInput.addEventListener("keydown", (event) => {
     // An Enter that confirms an IME composition must not submit.
-    if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) event.preventDefault();
+    if (event.key === "Enter" && quickIme.isActive(event)) event.preventDefault();
   }, listenerOptions);
   el.quick.addEventListener("submit", (event) => { event.preventDefault(); void submitQuick(); }, listenerOptions);
 }

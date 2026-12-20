@@ -5,7 +5,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow, finishPage } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindDirectoryListHandler, collectPagesSync, callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, collectPagesSync, callerProject, isActionError, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -201,7 +201,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       try { documents = await ports.listPages(caller); }
       catch (error) {
         (caller.execution_signal ?? caller.signal)?.throwIfAborted();
-        return { ...empty, unavailable_reason: error instanceof ActionError && error.code === "actions.forbidden"
+        return { ...empty, unavailable_reason: isActionError(error, "actions.forbidden")
           ? t.text("ppt.actions.pages-unavailable") : t.text("ppt.actions.pages-unreadable") };
       }
       const key = (doc: OutlineDocument) => [doc.updated_at ?? "", outlineDocumentKey(doc)] as const;

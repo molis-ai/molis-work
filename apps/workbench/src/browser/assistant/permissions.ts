@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegationPreparation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { exactParameterView } from "../settings/exact-parameters.js";
@@ -179,8 +180,9 @@ export function createPermissions({ readText, reload, getWork, session, choices,
     const suggestion = island.querySelector<HTMLElement>("[data-assistant-automation]");
     if (suggestion) {
       const projectId = work ? work.scope.project_id : choices.selectedPartition();
-      suggestion.dataset.automationOpen = projectId;
-      suggestion.hidden = !projectId;
+      const available = Boolean(projectId) && projectId !== PERSONAL_SPACE_PROJECT_ID;
+      suggestion.dataset.automationOpen = available ? projectId : "";
+      suggestion.hidden = !available;
     }
     const permission = island.querySelector<HTMLElement>("[data-assistant-permission-summary]");
     if (permission) permission.hidden = !work || work.executor.kind !== "assistant" || work.archived || Boolean(work.reply_target);

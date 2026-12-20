@@ -55,13 +55,13 @@ test("site readers accept only their public note or video paths", async () => {
     assert.equal(result.provider, "article");
   }
   const short = "https://b23.tv/abc";
-  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch", text_key: "workbench.material.error.video-redirect" });
+  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch", text_key: "rss.material.error.video-redirect" });
 });
 test("a site's embedded state is read as data without evaluating scripts", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc_123?token=opaque";
   const html = '<script>window.__INITIAL_STATE__={"noteDetailMap":{"abc_123":{"desc":"} undefined","missing":undefined}}}; evil()</script>';
   assert.equal((await readMaterialSource(url, { fetch: async () => page(url, html) })).text, "} undefined");
-  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable", text_key: "workbench.material.error.page-unreadable" });
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable", text_key: "rss.material.error.page-unreadable" });
 });
 test("safe reader rejects credentialed, private, mapped IPv6 and reserved destinations before a network request", async () => {
   for (const ip of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "192.0.2.1", "203.0.113.1", "::1", "::ffff:127.0.0.1", "2001:db8::1", "2002:7f00:1::"]) assert.equal(isMaterialPublicAddress(ip), false, ip);
@@ -175,13 +175,20 @@ test("Xiaohongshu exact note identity, source text and bounded images are preser
   const html = noteHTML(id, { noteId: id, title: "标题", desc: "原始正文内容", tagList: [{ name: "实践" }], imageList: [{ urlDefault: "https://cdn.example/image.png" }] });
   const result = await readMaterialSource(url, { async fetch(target, options) { if (target === url) return page(url, html); assert.equal(options?.headers?.referer, `https://www.xiaohongshu.com/explore/${id}`); assert.ok(options!.maxBytes! <= 25 * 1024 * 1024); return page(target, "image", "image/png"); }, async extractMaterial() { return material("图片上的文字"); } });
   assert.match(result.text, /原始正文内容/); assert.match(result.text, /图片上的文字/); assert.equal(result.pages?.[0]?.number, 1); assert.equal(result.coverage.status, "partial"); assert.equal(result.source_url, url);
-  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch", text_key: "workbench.material.error.note-mismatch" });
+  // P1-31 / S4-4-P1-04: never leak raw developer error.message when image extraction fails without text_key.
+  const leaked = await runWithLocale("en", () => readMaterialSource(url, {
+    async fetch(target) { return target === url ? page(url, html) : page(target, "image", "image/png"); },
+    async extractMaterial() { throw new ActionError("material.failed", "RAW_DEV_MESSAGE_MUST_NOT_LEAK", { text_key: "" }); },
+  }));
+  assert.doesNotMatch(leaked.coverage.issues.join(" "), /RAW_DEV_MESSAGE_MUST_NOT_LEAK/u);
+  assert.match(leaked.coverage.issues.join(" "), /Couldn’t read this image/u);
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch", text_key: "rss.material.error.note-mismatch" });
 });
 test("restricted and redirected-to-other-note XHS pages stay explicit failures", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc";
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, "请登录后完成验证码"); } }), { code: "material.source.restricted", text_key: "workbench.material.error.page-unreadable" });
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page("https://www.xiaohongshu.com/explore/other", noteHTML("other", { noteId: "other", desc: "别人的内容" })); } }), { code: "material.source.note_mismatch", text_key: "workbench.material.error.note-mismatch" });
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, noteHTML("abc", { noteId: "abc", title: "只有标题", tags: ["只有标签"] })); } }), { code: "material.source.insufficient", text_key: "workbench.material.error.note-empty" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, "请登录后完成验证码"); } }), { code: "material.source.restricted", text_key: "rss.material.error.page-unreadable" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page("https://www.xiaohongshu.com/explore/other", noteHTML("other", { noteId: "other", desc: "别人的内容" })); } }), { code: "material.source.note_mismatch", text_key: "rss.material.error.note-mismatch" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, noteHTML("abc", { noteId: "abc", title: "只有标题", tags: ["只有标签"] })); } }), { code: "material.source.insufficient", text_key: "rss.material.error.note-empty" });
 });
 test("Batch 112: an XHS video note keeps its original body, says the video is not transcribed, and never fetches the video", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc"; const seen: string[] = [];

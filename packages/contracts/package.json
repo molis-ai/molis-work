@@ -130,6 +130,10 @@
       "types": "./dist/platform/local-process.d.ts",
       "import": "./dist/platform/local-process.js"
     },
+    "./platform/html-sanitize": {
+      "types": "./dist/platform/html-sanitize.d.ts",
+      "import": "./dist/platform/html-sanitize.js"
+    },
     "./platform/public-address": {
       "types": "./dist/platform/public-address.d.ts",
       "import": "./dist/platform/public-address.js"

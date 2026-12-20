@@ -127,7 +127,7 @@ export function codingChangeStats(change: CodingChangeSet): { stats: { added_lin
 
 /** The server derives quoted text from the exact stored side/line, never browser text. */
 export function codingChangeFeedback(change: CodingChangeSet, source: string, value: unknown): string {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingErrors.invalid("Invalid number of line comments", { key: "coding.server.change-feedback-count" });
+  if (!Array.isArray(value) || value.length < 1) throw codingErrors.invalid("Invalid number of line comments", { key: "coding.server.change-feedback-count" });
   const parts = value.map((item, index) => {
     if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
       || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim()) throw codingErrors.invalid("Invalid line comment", { key: "common.error.invalid" });

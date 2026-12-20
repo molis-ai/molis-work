@@ -113,7 +113,7 @@ export function createLocalProjectPagesHttp(ports: {
         { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } },
         guidance, controlToken, open, embed ? open : null,
       );
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff" });
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
       response.end(html);
       return true;
     }
@@ -171,7 +171,7 @@ export function createLocalProjectPagesHttp(ports: {
       view = { ...view, first_run: { resume: withContextJourneys(homeDirectory, store => store.latestIncomplete()) } };
     const html = renderMolisWorkWeb(view, controlToken, eventCursor);
     match?.owner.assertCurrent();
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(html);
     return true;
   }

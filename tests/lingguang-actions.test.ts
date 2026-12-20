@@ -436,17 +436,15 @@ for (const change of ["revoke", "disable"] as const) {
   });
 }
 
-test("dialogue consumes selected sparks and history, preserves old stub rows and validates before invoking the model", async () => {
+test("dialogue consumes selected sparks and history and validates before invoking the model", async () => {
   const prompts: string[] = [];
   await fixture(async ({ home, bound }) => {
     const { spark } = await bound.invoke(actions.create, { title: "Window", body: "Light at three o'clock" });
     const state = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
     const id = state.conversation.id;
-    const db = openPartitionLibraryDatabase(home, "a", LINGGUANG_PLUGIN_ID);
-    try { db.prepare("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)").run("legacy", id, "stub", "先记着：旧占位记录", state.conversation.created_at); } finally { db.close(); }
     const first = await bound.invoke(actions.message, { id, body: "What could I observe?" });
-    assert.deepEqual(first.messages.map(row => row.role), ["stub", "user", "assistant"]);
-    assert.equal(first.messages[2]!.body, "Observe the moving shadow.");
+    assert.deepEqual(first.messages.map(row => row.role), ["user", "assistant"]);
+    assert.equal(first.messages[1]!.body, "Observe the moving shadow.");
     assert.deepEqual(conversationInput(prompts[0]!), { task: { message: "What could I observe?" },
       materials: { source: "lingguang-conversation", sparks: [{ title: "Window", body: "Light at three o'clock" }], history: [] } });
     await bound.invoke(actions.message, { id, body: "And tomorrow?" });
@@ -463,8 +461,8 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
     await assert.rejects(bound.invoke(actions.message, { id, body: "Discarded" }), { code: "lingguang.invalid" });
     assert.equal(prompts.length, 2, "invalid requests must not invoke model");
     const restored = await bound.invoke(actions.getConversation, { id });
-    assert.equal(restored.messages.length, 5);
-    assert.equal(restored.messages[0]!.body, "先记着：旧占位记录");
+    assert.equal(restored.messages.length, 4);
+    assert.equal(restored.messages[0]!.body, "What could I observe?");
   }, async prompt => { prompts.push(prompt); return "Observe the moving shadow."; });
 });
 

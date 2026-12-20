@@ -2,7 +2,8 @@ import type { SkillScope } from "@molis-ai/molis-work-contracts/services/skills"
 import { askingMarkup, draftFromSentence } from "./authoring.js";
 import { editorTyping, type EditorTyping } from "./editor-typing.js";
 import { editorTurns, type EditorTurns } from "./editor-turns.js";
-import { blank, type KitFailure } from "./editor.js";
+import { blank, sentFields, type KitFailure, type Workshop } from "./editor.js";
+import { readText } from "./common.js";
 import { skillScenes } from "./scenes.js";
 import { skillActions } from "./skill-actions.js";
 import { writingContext, type WritingContext, type WritingPage } from "./writing-context.js";
@@ -72,15 +73,37 @@ function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void
   });
 }
 
+const hasText = (value?: string) => Boolean(value?.trim());
+const caseFormDirty = (w: Workshop) =>
+  Boolean(w.caseForm && (hasText(w.caseForm.title) || hasText(w.caseForm.task) || hasText(w.caseForm.expected) || hasText(w.caseForm.material)));
+const workshopDirty = (w: Workshop) =>
+  JSON.stringify(sentFields(w.opened)) !== JSON.stringify(sentFields(w.fields))
+  || hasText(w.ask)
+  || Object.keys(w.replacements).length > 0
+  || w.cases.some(item => item.local)
+  || caseFormDirty(w);
+const confirmDiscard = (): Promise<boolean> =>
+  globalThis.molisWorkPageConfirm({
+    title: readText("workbench.skill-improve.discard-title"),
+    body: readText("workbench.skill-improve.discard-body"),
+    confirmLabel: readText("workbench.skill-improve.discard-confirm"),
+    tone: "danger",
+  });
+
 export function skillWriting(page: WritingPage) {
   const c = writingContext(page), { project, view, draw } = c;
-  const edit = editorTyping(c), turns = editorTurns(c), skill = skillActions(c, edit);
+  const edit = editorTyping(c), turns = editorTurns(c, workshopDirty, confirmDiscard), skill = skillActions(c, edit);
   listen(c, edit, turns);
 
   /** The sentence before a new Skill: draft from it, write it oneself, or leave it. */
   async function fromSentence(name: string, value: string | undefined): Promise<void> {
     const asking = view.asking!;
-    if (name === "au-drop") { view.asking = undefined; return draw("detail"); }
+    if (name === "au-drop") {
+      if (asking.busy) return;
+      if (hasText(asking.intent) && !await confirmDiscard()) return;
+      if (view.asking === asking) { view.asking = undefined; return draw("detail"); }
+      return;
+    }
     if (name === "au-scope") { asking.scope = value as SkillScope; return draw("au-scope"); }
     if (name === "au-self") return edit.opened({ scope: asking.scope, kind: "new", fields: blank(), name: "" });
     if (name !== "au-draft" || asking.busy) return;
@@ -103,11 +126,24 @@ export function skillWriting(page: WritingPage) {
     if (view.workshop) return turns.run(view.workshop, name, value);
   }
 
-  /** Before any other action of the page: the sentence before a new Skill and an unsaved form are simply left. */
-  function leaving(name: string): void {
-    if (name.startsWith("au-") || name.startsWith("sk-") || name.startsWith("skill-")) return;
-    if (view.asking && !view.asking.busy) view.asking = undefined;
-    if (view.workshop && !view.workshop.saving) view.workshop = undefined;
+  /** Before any other action of the page: ask before discarding a dirty skill sentence or unsaved workshop draft. */
+  function leaving(name: string): true | Promise<boolean> {
+    if (name.startsWith("au-") || name.startsWith("sk-") || name.startsWith("skill-")) return true;
+    const asking = view.asking, workshop = view.workshop;
+    const leaveAsking = Boolean(asking && !asking.busy);
+    const leaveWorkshop = Boolean(workshop && !workshop.saving);
+    if (!leaveAsking && !leaveWorkshop) return true;
+    const dirty = (leaveAsking && hasText(asking!.intent)) || (leaveWorkshop && workshopDirty(workshop!));
+    const clear = () => {
+      if (leaveAsking && view.asking === asking && !asking!.busy) view.asking = undefined;
+      if (leaveWorkshop && view.workshop === workshop && !workshop!.saving) view.workshop = undefined;
+    };
+    if (!dirty) { clear(); return true; }
+    return confirmDiscard().then(ok => {
+      if (!ok) return false;
+      clear();
+      return true;
+    });
   }
 
   return {

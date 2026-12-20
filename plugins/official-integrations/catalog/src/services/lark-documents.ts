@@ -9,7 +9,7 @@ async function feishuDocument(source: "feishu" | "lark", reference: DocumentLoca
   if (reference.wiki) {
     const result = await reader.json(`${origin}/open-apis/wiki/v2/spaces/get_node?token=${encodeURIComponent(id)}`);
     const node = record(record(result.data).node);
-    if (node.obj_type !== "docx") throw externalDocumentErrors.unsupported_document("Wiki node is not a docx document", { key: "workbench.import.error.unsupported" });
+    if (node.obj_type !== "docx") throw externalDocumentErrors.unsupported_document("Wiki node is not a docx document", { key: source === "feishu" ? "feishu.import.error.unsupported" : "lark.import.error.unsupported" });
     id = string(node.obj_token);
     if (!RESOURCE_ID.test(id)) throw externalDocumentErrors.provider("Invalid wiki document token", { key: "common.error.upstream" });
   }
@@ -23,7 +23,7 @@ async function feishuDocument(source: "feishu" | "lark", reference: DocumentLoca
     title: string(document.title).trim() || catalogFallback(source === "feishu" ? "catalog.fallback.feishu-document" : "catalog.fallback.lark-document"),
     content: string(record(body.data).content),
     format: "text" as const,
-    warnings: [{ key: "workbench.import.warning-lark-snapshot" }],
+    warnings: [{ key: "common.import.warning-lark-snapshot" }],
   };
 }
 

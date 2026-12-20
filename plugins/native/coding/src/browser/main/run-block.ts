@@ -76,8 +76,11 @@ function stepsNode(page: Page, block: HTMLElement, run: RunView, all: readonly R
 function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], groups: readonly Group[]): HTMLElement[] {
   const ordered: HTMLElement[] = [];
   for (const entry of groups) {
-    if (entry.kind === "turn") ordered.push(turnNode(page, block, entry.value, run, all));
-    else if (entry.kind === "steps") ordered.push(stepsNode(page, block, run, all, entry));
+    if (entry.kind === "turn") {
+      ordered.push(turnNode(page, block, entry.value, run, all));
+      const more = [...block.children].find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.codingMsgMore === entry.value.turn_id);
+      if (more) ordered.push(more);
+    } else if (entry.kind === "steps") ordered.push(stepsNode(page, block, run, all, entry));
     else if (entry.kind === "thinking") {
       const fold = foldOf(block, "coding-activity coding-thinking", "codingThinking", run);
       page.refs.timeline.renderThinking(fold, entry.values, run);

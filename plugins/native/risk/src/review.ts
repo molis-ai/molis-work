@@ -1,5 +1,5 @@
-import { createActionDefinition, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema,
+import { createActionDefinition, isActionError, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema,
   type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { riskErrors } from "./error.js";
 import { RISK_KIND } from "./identity.js";
@@ -73,7 +73,7 @@ interface RiskReviewPorts {
 async function ask<T>(ports: RiskReviewPorts, reference: ActionReference, input: unknown): Promise<T> {
   try { return await ports.schedule<T>(reference, input); }
   catch (error) {
-    if (error instanceof ActionError && (error.code === "actions.missing" || error.code === "actions.dependency_missing"
+    if (isActionError(error) && (error.code === "actions.missing" || error.code === "actions.dependency_missing"
       || error.code === "actions.unredeemed" || error.code === "actions.plugin_disabled" || error.code === "actions.plugin_unavailable"))
       throw riskErrors.review_unavailable("No scheduler can take the review: none is enabled in the project, or the caller may not use it", { key: "risk.error.review-scheduler-unavailable" }, { cause: error.code });
     throw error;
@@ -111,7 +111,7 @@ export function deleteRiskReviews(ports: RiskReviewPorts, riskId: string): Promi
     try { tasks = (await ask<{ tasks: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).tasks; }
     catch (error) {
       // Unavailable includes an invisible Schedule directory. No task can be identified here.
-      if (error instanceof ActionError && error.code === "risk.review_unavailable") return undefined;
+      if (isActionError(error, "risk.review_unavailable")) return undefined;
       return { task_id: null };
     }
     for (const task of tasks) {
@@ -151,7 +151,7 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
       ports.read(store => store.get(risk_id));
       try { return { state: "ok" as const, review: await current(risk_id) }; }
       catch (error) {
-        if (error instanceof ActionError && error.code === "risk.review_unavailable") return { state: "unavailable" as const, review: null };
+        if (isActionError(error, "risk.review_unavailable")) return { state: "unavailable" as const, review: null };
         throw error;
       }
     }),

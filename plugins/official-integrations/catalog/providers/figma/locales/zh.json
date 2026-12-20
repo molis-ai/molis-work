@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "figma.connection.auth-help": "使用 Figma Personal Access Token 验证账号。需要读取设计内容时，请连接官方 MCP。",
-    "figma.connection.inbound": "API 验证身份；MCP 读取设计内容",
+    "figma.connection.inbound": "MCP 读取设计内容",
     "figma.connection.summary": "设计稿与标注。",
     "figma.connection.token-label": "Figma Personal Access Token",
     "figma.connection.token-placeholder": "figu_… 或 figd_…",

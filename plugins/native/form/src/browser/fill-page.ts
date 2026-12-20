@@ -43,17 +43,32 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     stage.showModal();
     void leave();
   });
-  const thanks = async () => {
-    const results = await request<Results>("GET", "/" + encodeURIComponent(record.id) + "/results");
+  const renderThanks = (countValue?: number) => {
     sheet.replaceChildren();
     fields = null;
     const done = make("h1", "", uiText.text("form.fill.done-title"));
-    const count = make("p", "form-fill-lede"); count.textContent = uiText.text("form.fill.done-count", { count: results.analysis?.submission_count || 0 });
+    const children: HTMLElement[] = [done];
+    if (typeof countValue === "number") {
+      const count = make("p", "form-fill-lede");
+      count.textContent = uiText.text("form.fill.done-count", { count: countValue });
+      children.push(count);
+    }
     const next = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.next")); next.type = "button"; next.onclick = draw;
     const quit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); quit.type = "button"; quit.onclick = close;
     const row = make("div", "form-fill-actions"); row.append(quit, next);
-    sheet.append(done, count, row);
+    children.push(row);
+    sheet.append(...children);
     next.focus();
+  };
+  const thanks = async () => {
+    try {
+      const results = await request<Results>("GET", "/" + encodeURIComponent(record.id) + "/results");
+      if (!page.host.scope.alive || closed) return;
+      renderThanks(results.analysis?.submission_count || 0);
+    } catch {
+      if (!page.host.scope.alive || closed) return;
+      renderThanks();
+    }
   };
   const draw = () => {
     sheet.replaceChildren();
@@ -69,22 +84,25 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     const submit = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.submit")); submit.type = "submit";
     actions.append(exit, submit);
     sheet.append(asked, error, actions);
-    let attempt: string | null = null;
+    let attempt: { fingerprint: string; key: string } | null = null;
     sheet.onsubmit = async (event) => {
       event.preventDefault();
       const answers = collectAnswers(asked);
       const missing = missingRequired(record.questions || [], answers);
       if (missing) { error.textContent = uiText.text("form.fill.missing-required-title", { title: missing.title }); return; }
-      attempt ||= crypto.randomUUID();
+      const fingerprint = JSON.stringify(answers);
+      if (!attempt || attempt.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
       submit.disabled = true; error.textContent = "";
       try {
-        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt, source: "fill" });
-        await thanks();
+        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt.key, source: "fill" });
+        attempt = null;
       } catch (failure) {
         if (!page.host.scope.alive || isAbort(failure)) return;
         molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
         submit.disabled = false;
+        return;
       }
+      await thanks();
     };
     requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus());
   };

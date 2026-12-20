@@ -40,6 +40,7 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
       </div>
       <div class="side-browser-control" data-browser-control hidden role="status" aria-live="polite"></div>
+      <p class="side-browser-live" data-browser-live role="alert" hidden></p>
       <input type="file" data-browser-file hidden tabindex="-1">
     </div>`;
 }
@@ -76,7 +77,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-cover-copy p{margin:0 0 8px}
 .side-browser-cover-title{color:var(--ink);font-size:15px;font-weight:500}
 .side-browser-cover .mw-btn{margin-top:8px}
-.side-browser-sheet{position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
+.side-browser-sheet{position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
 .side-browser-sheet[hidden]{display:none}
 .side-browser-sheet h2{margin:0;font-size:13px;font-weight:600}
 .side-browser-sheet p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:40vh;overflow:auto}
@@ -86,6 +87,8 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-control[hidden]{display:none}
 .side-browser-control p{flex:1;min-width:0;margin:0;line-height:1.5;overflow-wrap:anywhere}
 .side-browser-control[data-mode=assistant]{background:var(--surface-soft)}
+.side-browser-live{flex:none;margin:0;padding:6px 10px;border-top:1px solid var(--line);font:12px/1.4 var(--font);color:var(--red);overflow-wrap:anywhere}
+.side-browser-live[hidden]{display:none}
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
 .side-browser-approval .side-browser-actions-row{justify-content:flex-end}

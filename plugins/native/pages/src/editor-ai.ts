@@ -3,7 +3,7 @@ import { Fragment, type Node } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 import { applyPagesActions } from "./editor-transient.js";
 import { paragraphNode } from "./editor-insert-menu.js";
-import { nodeFromUnknown } from "./schema.js";
+import { applyProofreadToTransaction, proofreadSourceText } from "./proofread.js";
 import { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
 import type { EditorPopup } from "./editor-popup.js";
 import type { PagesCommandPreset, PagesEditorMountOptions } from "./editor-types.js";
@@ -115,12 +115,15 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
         } else if (command === "proofread") {
           const at = resolvePagesFrozen(view, token);
           if (!at?.intact) { refuse(); return; }
-          const next = nodeFromUnknown({
-            type: "doc",
-            content: area.value.split(/\n{2,}/).map((part) => paragraphNode(part.trim()).toJSON()),
-          });
+          const tr = view.state.tr;
+          const applied = applyProofreadToTransaction(tr, area.value);
+          if (!applied.ok) {
+            lead.textContent = t(options.translate, "pages.editor.proofread-structure-mismatch");
+            lead.className = "pages-pop-error";
+            return;
+          }
+          if (applied.changed) view.dispatch(tr.scrollIntoView());
           releasePagesFrozen(view, token);
-          view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content));
         } else if (items) {
           // What the person typed is kept as typed; only an item they cleared is left out.
           const kept = items.map(field => field.value).filter(value => value.trim());
@@ -178,7 +181,14 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     const whole = command === "translate_new" || command === "proofread";
     const selected = range ? view.state.doc.textBetween(range.from, range.to, "\n") : view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, "\n");
     const empty = !selected.trim();
-    const text = whole || empty || wholeDoc ? docPlainText(view.state.doc) : selected;
+    const text = command === "proofread" ? proofreadSourceText(view.state.doc)
+      : whole || empty || wholeDoc ? docPlainText(view.state.doc) : selected;
+    if (command === "proofread" && !text.trim()) {
+      showPop();
+      pop.innerHTML = `<p class="pages-pop-error">${escapeHtml(t(options.translate, "pages.editor.proofread-no-text"))}</p>`;
+      placePop(view.coordsAtPos(range?.from ?? view.state.selection.from), "below", preset?.title || t(options.translate, "pages.editor.write"));
+      return;
+    }
     // Only proofreading rewrites the whole document. With nothing selected, the other commands read the whole
     // document but place their result after the paragraph the caret was in, as the menu always did at the caret.
     showPop();

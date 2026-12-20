@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -119,6 +119,101 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   assert.equal(tombstone.remote, null);
   b.withReplica(replica => replica.resolve(deletion.key, "remote", tombstone.revision, tombstone.state));
   assert.equal(await code(call(target, riskActions.get, fields)), "risk.not_found");
+});
+
+test("Decision 105: Risk keeps unknown extra fields on envelope, item, links, events and detail_json across round-trip, conflicts and deletion", { timeout: 90_000 }, async t => {
+  const { owner, source, target } = await syncOwnerPair(t, ["risk"].map(builtinPluginUuid), 1);
+  const projectId = source.project().project_id;
+  const call = (device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions(0).invoke(
+    { ...person(RISK_WRITE, projectId), actor_id: owner }, ref(definition), input) as Promise<{ risk: RiskRecord; events: Array<{ event_id: string }>; links: unknown[] }>;
+  const made = (await call(source, riskActions.create, { title: "Forward Risk", statement: "Keep unknown fields", impact: "high", likelihood: "low" })).risk;
+  const linked = (await call(source, riskActions.create, { title: "Linked Risk", statement: "Ref", impact: "low", likelihood: "low" })).risk;
+  const fields = { risk_id: made.risk_id };
+  await call(source, riskActions.addNote, { ...fields, text: "Initial note" });
+  await call(source, riskActions.addLink, { ...fields, subject: { kind: "risk", id: linked.risk_id } });
+
+  const a = await source.bind(RISK_PLUGIN_ID, "risks"), b = await target.bind(RISK_PLUGIN_ID, "risks");
+  const linkedKey = JSON.stringify([projectId, JSON.stringify([projectId, "risk", linked.risk_id])]);
+  const initial = a.withReplica(replica => replica.next({ excludeKeys: [linkedKey] }));
+  assert.ok(initial);
+
+  type RuntimeEnvelope<T> = { sync_runtime: 1; spaceId: string; projectId: string; value: T };
+  type RiskWire = {
+    spaceId: string;
+    item: Record<string, unknown>;
+    links: Record<string, unknown>[];
+    events: Record<string, unknown>[];
+  } & Record<string, unknown>;
+  const unwrap = (value: unknown) => JSON.parse(JSON.stringify(value)) as RuntimeEnvelope<RiskWire>;
+  const outer = unwrap(initial.value);
+  const base = outer.value;
+  const rawItem = JSON.stringify(base.item).slice(1);
+  const enriched = JSON.parse(JSON.stringify({
+    ...base,
+    envelope_tag: "risk-v2",
+    item: "@",
+    links: base.links.map(row => ({ ...row, link_meta: "kept-link" })),
+    events: base.events.map(row => {
+      const detail = JSON.parse(String(row.detail_json)) as Record<string, unknown>;
+      detail.future_detail = "kept-detail";
+      return { ...row, detail_json: JSON.stringify(detail), event_meta: "kept-event" };
+    }),
+  }).replace('"item":"@"', `"item":{"future_score":9,"__proto__":{"polluted":true},${rawItem}`)) as RiskWire;
+
+  const firstEvent = { ...initial, value: { ...outer, value: enriched }, revision: 1 };
+  a.withReplica(replica => replica.acknowledge(initial.key, initial.operationId, 1));
+  await b.prepare(firstEvent);
+  b.withReplica(replica => replica.receive(firstEvent));
+  assert.deepEqual(b.withReplica(replica => replica.conflicts()), []);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+
+  await call(target, riskActions.update, { ...fields, title: "Target updated" });
+  const up = b.withReplica(replica => replica.next());
+  assert.ok(up);
+  const upOuter = unwrap(up.value);
+  const sent = upOuter.value;
+  assert.equal(sent.envelope_tag, "risk-v2");
+  assert.equal(sent.item.title, "Target updated");
+  assert.equal(sent.item.future_score, 9);
+  assert.equal(Object.getOwnPropertyDescriptor(sent.item, "__proto__"), undefined, "ExtensionHost marshal decode does not retain __proto__ as an own property");
+  assert.equal(sent.links[0]!.link_meta, "kept-link");
+  for (const original of base.events) {
+    const matched = sent.events.find(row => row.event_id === original.event_id);
+    assert.ok(matched, `original event ${String(original.event_id)} preserved`);
+    assert.equal(matched.event_meta, "kept-event");
+    assert.equal((JSON.parse(String(matched.detail_json)) as Record<string, unknown>).future_detail, "kept-detail");
+  }
+
+  // Acknowledge target's outbound edit before testing conflict and remote deletion on target.
+  b.withReplica(replica => replica.acknowledge(up.key, up.operationId, 2));
+
+  // Held conflict keeps unknown fields via readReceived and restores them when remote wins.
+  await call(source, riskActions.update, { ...fields, title: "Source conflict" });
+  const conflictVal = structuredClone(sent);
+  conflictVal.item.title = "Remote wins";
+  conflictVal.item.future_score = 11;
+  const conflictEvent = { ...up, operationId: "risk-conflict-extra", revision: 3, value: { ...upOuter, value: conflictVal } };
+  await a.prepare(conflictEvent);
+  a.withReplica(replica => replica.receive(conflictEvent));
+  const conflict = a.withReplica(replica => replica.inspectConflict!(initial.key));
+  assert.ok(conflict);
+  a.withReplica(replica => replica.resolve(initial.key, "remote", conflict.revision, conflict.state));
+  await call(source, riskActions.update, { ...fields, statement: "After resolve" });
+  const after = unwrap(a.withReplica(replica => replica.next({ excludeKeys: [linkedKey] }))!.value).value;
+  assert.equal(after.item.title, "Remote wins");
+  assert.equal(after.item.future_score, 11);
+  assert.equal(after.envelope_tag, "risk-v2");
+
+  // Remote deletion clears kept extras cleanly.
+  const extrasTable = `${pluginSyncNamespace(createRiskPlugin().manifest, "risks")}_replica_extras`;
+  const db = openPartitionLibraryDatabase(target.home, projectId, RISK_PLUGIN_ID);
+  try {
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 1);
+    const delEvent = { ...initial, operationId: "risk-delete-extra", revision: 4, value: null };
+    await b.prepare(delEvent);
+    b.withReplica(replica => replica.receive(delEvent));
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
+  } finally { db.close(); }
 });
 
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {

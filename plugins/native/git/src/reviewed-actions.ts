@@ -193,9 +193,12 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
 }
 
 /** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */
-export async function reconcileIndex(platform: GitPlatform, reviewId: string) {
-  const record = (await platform.reviews().list({ kind: "git-index" })).find(item => item.review_id === reviewId);
-  if (!record || record.document.shape !== "file-changes") throw gitRefusal("Index review not found or has the wrong shape", { key: "git.error.not-index-review" });
+export async function reconcileIndex(platform: GitPlatform, input: { review_id: string; operation_id: string; workspace_id: string }) {
+  const record = (await platform.reviews().list({ kind: "git-index", workspace_id: input.workspace_id })).find(item => item.review_id === input.review_id);
+  if (!record || record.document.shape !== "file-changes" || isResolve(record)
+    || record.workspace_id !== input.workspace_id || record.operation_id !== input.operation_id) {
+    throw gitRefusal("Index review not found or has the wrong shape", { key: "git.error.not-index-review" });
+  }
   const client = platform.vcs();
   if (!client) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
   return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });

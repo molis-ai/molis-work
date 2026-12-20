@@ -1,48 +1,72 @@
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { esc } from "./common.js";
+import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
+import { renderMenuItem } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface MenuOption { readonly label: string; readonly note?: string; readonly chosen: boolean; readonly choose: () => void }
 
+let activeAnchor: HTMLElement | null = null;
+let closeActive: (() => void) | null = null;
+
 /**
- * A short list under the button that opened it; choosing closes it and redraws. Escape, a click elsewhere or leaving it closes it too.
- * `closed` runs however it closes, after any redraw.
+ * A short list anchored under the button that opened it, managed by the design system's anchored menu (top layer, placement,
+ * scroll/resize tracking, Escape, outside press, arrow keys and focus return). Choosing closes it and redraws; `closed` runs
+ * however it closes, after any redraw.
  */
-export function openMenu(anchor: HTMLElement, options: readonly MenuOption[], redraw: () => void, closed?: () => void): void {
-  document.querySelector("[data-ev-menu]")?.remove();
+export function openMenu(anchor: HTMLElement, options: readonly MenuOption[], redraw: () => void, closed?: () => void, event?: Event): void {
+  event?.preventDefault();
+  if (activeAnchor === anchor && closeActive) {
+    closeActive();
+    return;
+  }
+  closeActive?.();
+  document.querySelectorAll("[data-ev-menu]").forEach((node) => node.remove());
   if (!options.length) return;
+  installAnchoredMenu();
   const menu = document.createElement("div");
-  menu.className = "ev-menu";
+  menu.className = "mw-menu mw-anchored-menu";
+  menu.id = "ev-menu-" + crypto.randomUUID();
   menu.dataset.evMenu = "";
+  menu.setAttribute("popover", "auto");
   menu.setAttribute("role", "menu");
-  menu.innerHTML = options.map((option, at) => `<button type="button" role="menuitemradio" aria-checked="${option.chosen}" data-at="${at}"><span>${esc(option.label)}${option.note
-    ? `<small>${esc(option.note)}</small>` : ""}</span>${option.chosen ? icon("check") : ""}</button>`).join("");
-  const box = anchor.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 320))}px`;
-  menu.style.top = `${box.bottom + 6}px`;
-  const close = (back = false) => {
-    menu.remove(); document.removeEventListener("pointerdown", outside, true); anchor.setAttribute("aria-expanded", "false");
-    if (back) anchor.focus();
-    if (!chosen) closed?.();
-  };
-  let chosen = false;
-  const outside = (event: Event) => { if (!menu.contains(event.target as Node) && event.target !== anchor) close(); };
-  menu.addEventListener("click", event => {
-    const item = (event.target as Element).closest<HTMLElement>("[data-at]");
-    if (!item) return;
-    options[Number(item.dataset.at)]!.choose();
-    chosen = true;
-    close();
-    redraw();
+  menu.innerHTML = options.map((option, at) => renderMenuItem({
+    label: option.label,
+    ...(option.note ? { description: option.note } : {}),
+    id: `${menu.id}-${at}`,
+    checked: option.chosen,
+    attrs: { "data-at": String(at) },
+  })).join("");
+  anchor.dataset.anchoredMenu = "";
+  anchor.setAttribute("popovertarget", menu.id);
+  anchor.setAttribute("aria-expanded", "false");
+
+  let done = false;
+  const finish = (chosen: boolean) => {
+    if (done) return;
+    done = true;
+    if (closeActive === dismiss) { closeActive = null; activeAnchor = null; }
+    if (menu.isConnected && typeof menu.hidePopover === "function" && menu.matches?.(":popover-open")) menu.hidePopover();
+    menu.remove();
+    anchor.setAttribute("aria-expanded", "false");
+    anchor.removeAttribute("popovertarget");
+    delete anchor.dataset.anchoredMenu;
+    if (chosen) redraw();
     closed?.();
+  };
+  const dismiss = () => finish(false);
+  activeAnchor = anchor;
+  closeActive = dismiss;
+
+  menu.addEventListener("click", (clickEvent) => {
+    const item = (clickEvent.target as Element).closest<HTMLElement>("[data-at]");
+    if (!item) return;
+    const option = options[Number(item.dataset.at)];
+    if (!option) return;
+    option.choose();
+    finish(true);
   });
-  menu.addEventListener("keydown", event => {
-    const items = [...menu.querySelectorAll<HTMLElement>("[role=menuitemradio]")], at = items.indexOf(document.activeElement as HTMLElement);
-    if (event.key === "Escape") { event.preventDefault(); close(true); }
-    else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); }
-    else if (event.key === "Tab") close();
+  menu.addEventListener("toggle", (toggleEvent) => {
+    if ((toggleEvent as ToggleEvent).newState === "closed") finish(false);
   });
   document.body.append(menu);
-  anchor.setAttribute("aria-expanded", "true");
-  document.addEventListener("pointerdown", outside, true);
-  (menu.querySelector<HTMLElement>("[aria-checked=true]") ?? menu.querySelector<HTMLElement>("button"))?.focus();
+  if (typeof menu.showPopover === "function") menu.showPopover();
+  else anchor.setAttribute("aria-expanded", "true");
 }

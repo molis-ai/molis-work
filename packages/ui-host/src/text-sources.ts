@@ -16,17 +16,30 @@ interface Registration { readonly reader: PluginTextReader; readonly t: boolean 
 const platform = new Map<string, PluginTextReader>();
 const activated = new WeakMap<object, Registration>();
 // Prefix index for in-process `t` lookups; platform prefixes stay protected while non-platform plugins may share a prefix (A-22).
-const prefixes = new Map<string, { readonly owner: string; readonly platform: boolean; count: number }>();
+const prefixes = new Map<string, Map<string, { platform: boolean; count: number }>>();
 
 function reservePrefix(owner: TextOwner, isPlatform: boolean): () => void {
-  const { prefix } = owner, prior = prefixes.get(prefix);
-  if (prior && (prior.platform || isPlatform) && prior.owner !== owner.owner) {
-    throw new ActionError("ui.text_owner_conflict", `Owners ${prior.owner} and ${owner.owner} both claim platform prefix ${prefix}`, { kind: "conflict", text_key: "common.error.conflict" });
+  const { prefix } = owner;
+  const owners = prefixes.get(prefix) ?? new Map<string, { platform: boolean; count: number }>();
+  for (const [existingOwner, existing] of owners) {
+    if (existingOwner !== owner.owner && (existing.platform || isPlatform)) {
+      throw new ActionError("ui.text_owner_conflict", `Owners ${existingOwner} and ${owner.owner} both claim platform prefix ${prefix}`, { kind: "conflict", text_key: "common.error.conflict" });
+    }
   }
-  const entry = prior && prior.owner === owner.owner ? prior : { owner: owner.owner, platform: isPlatform, count: 0 };
+  const entry = owners.get(owner.owner) ?? { platform: isPlatform, count: 0 };
+  if (isPlatform) entry.platform = true;
   entry.count += 1;
-  prefixes.set(prefix, entry);
-  return () => { if (--entry.count === 0 && prefixes.get(prefix) === entry) prefixes.delete(prefix); };
+  owners.set(owner.owner, entry);
+  prefixes.set(prefix, owners);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--entry.count === 0 && owners.get(owner.owner) === entry) {
+      owners.delete(owner.owner);
+      if (owners.size === 0 && prefixes.get(prefix) === owners) prefixes.delete(prefix);
+    }
+  };
 }
 
 /** Platform resource owners are the only readers shared by all activations and Homes. */
@@ -61,6 +74,10 @@ export function pluginTextForOwner(owner: string, activation?: object): PluginTe
 export function pluginTextOwnerOfPrefix(prefix: string, activation?: object): string | null {
   const scoped = activation && activated.get(activation);
   if (scoped && scoped.t && scoped.reader.textOwner.prefix === prefix) return scoped.reader.owner;
-  const owner = prefixes.get(prefix)?.owner;
-  return owner && platform.has(owner) ? owner : null;
+  const owners = prefixes.get(prefix);
+  if (!owners) return null;
+  for (const [owner, entry] of owners) {
+    if (entry.platform && platform.has(owner)) return owner;
+  }
+  return null;
 }

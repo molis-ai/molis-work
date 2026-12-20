@@ -1,5 +1,4 @@
 import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -15,6 +14,7 @@ import { inspectDeclarationsOnly } from "./declarations-only.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateSettingsDeclaration } from "./settings-declaration.js";
+import { isCodedFailure } from "./errors.js";
 import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./artifact-declarations.js";
 import { backgroundDeclarationProblems } from "./background-declarations.js";
@@ -187,7 +187,7 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   if (manifest.sync === undefined) return;
   try { parsePluginSyncDeclaration(manifest.sync); }
   catch (error) {
-    if (error instanceof ActionError) throw pluginErrors.manifest_invalid("Invalid plugin sync declaration", { key: "common.error.invalid" }, error.details);
+    if (isCodedFailure(error)) throw pluginErrors.manifest_invalid("Invalid plugin sync declaration", { key: "common.error.invalid" }, (error as { details?: Record<string, unknown> }).details);
     throw error;
   }
 }
@@ -203,16 +203,16 @@ function inspectPresentation(manifest: Record<string, unknown>): void {
 function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {
   const blueprint: unknown = manifest.blueprint;
   if (blueprint === undefined) return [];
-  if (!declaresOnly(manifest)) return [{ path: "blueprint", reason: "只有没有代码入口的插件可以声明场景包" }];
-  if (!isRecord(blueprint) || Object.keys(blueprint).some(key => key !== "locales") || !Array.isArray(blueprint.locales)) {
-    return [{ path: "blueprint", reason: "场景包必须只声明 locales 译文列表，单语言写空列表" }];
+  if (!declaresOnly(manifest)) return [{ path: "blueprint", code: "plugin.declaration.blueprint_code_forbidden", reason: "Only declaration-only plugins (without code entrypoints) may declare blueprint" }];
+  if (!isRecord(blueprint) || !Array.isArray(blueprint.locales)) {
+    return [{ path: "blueprint", code: "plugin.declaration.blueprint_invalid", reason: "blueprint requires a locales array (use [] for a single language)" }];
   }
   const locales = ui.locales;
-  if (!isRecord(locales) || !Array.isArray(locales.available)) return [{ path: "blueprint", reason: "场景包必须声明 ui.locales" }];
+  if (!isRecord(locales) || !Array.isArray(locales.available)) return [{ path: "blueprint", code: "plugin.declaration.blueprint_locales_missing", reason: "blueprint requires declaring ui.locales" }];
   const seen = new Set<string>(), problems: PluginDeclarationProblem[] = [];
   for (const [index, locale] of (blueprint.locales as unknown[]).entries()) {
     if (typeof locale !== "string" || !locales.available.includes(locale) || locale === locales.default || seen.has(locale)) {
-      problems.push({ path: `blueprint.locales[${index}]`, reason: "译文语言必须在 ui.locales.available 中，不能重复或使用默认语言" });
+      problems.push({ path: `blueprint.locales[${index}]`, code: "plugin.declaration.blueprint_locale_invalid", reason: "blueprint locale must be in ui.locales.available, unique, and not the default locale" });
     } else seen.add(locale);
   }
   return problems;
@@ -227,17 +227,17 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))
       problems.push(`Invalid service account declaration for ${action.capability_id}`);
     for (const permission of Array.isArray(action?.action?.permissions) ? action.action.permissions : []) {
-      if (!declaredPermissions.has(permission)) problems.push(`能力 ${action.capability_id} 使用未声明权限 ${permission}`);
+      if (!declaredPermissions.has(permission)) problems.push(`Action ${action.capability_id} uses undeclared permission ${permission}`);
     }
   }
   for (const scene of Array.isArray(parsed.action_scenes) ? parsed.action_scenes : []) {
     const rule = scene?.default_rule;
     if (typeof rule?.function_key === "string" && Array.isArray(parsed.prompts)) {
       const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
-      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} 与场景的默认判断规则重名`);
+      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} collides with scene default rule prompt_id`);
     }
     for (const permission of [...(Array.isArray(scene?.permissions) ? scene.permissions : []), ...(Array.isArray(scene?.configuration_permissions) ? scene.configuration_permissions : [])]) {
-      if (!declaredPermissions.has(permission)) problems.push(`场景 ${scene.scene_id} 使用未声明权限 ${permission}`);
+      if (!declaredPermissions.has(permission)) problems.push(`Action scene ${scene.scene_id} uses undeclared permission ${permission}`);
     }
   }
   problems.push(...inspectPortDeclarations(parsed.ports, parsed.plugin_uuid));
@@ -252,7 +252,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectSkillDeclarations(parsed.methods));
   // A role's Skills are read from the shared catalog by its rounds, under the Plugin's own grant.
   if (parsed.agent?.roles?.some(role => role.skills?.length) && !declaredPermissions.has("skills:read")) {
-    problems.push("角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限");
+    problems.push("Roles declaring skills (agent.roles[].skills) require skills:read permission");
   }
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
@@ -281,7 +281,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
 function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): string[] {
   const views = parsed.ui.views;
   if (views === undefined) return [];
-  if (!Array.isArray(ui.views)) return ["ui.views 必须为数组"];
+  if (!Array.isArray(ui.views)) return ["ui.views must be an array"];
   const problems: string[] = [];
   const contributions = new Set(parsed.ui.contributions);
   const readables = settingsReadActions(parsed);
@@ -289,33 +289,33 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
   const seen = new Set<string>();
   for (const view of views) {
     if (!text(view.view_id)) {
-      problems.push("视图缺少 ID");
+      problems.push("View is missing view_id");
       continue;
     }
     if (seen.has(view.view_id)) {
-      problems.push(`视图重复：${view.view_id}`);
+      problems.push(`Duplicate view: ${view.view_id}`);
       continue;
     }
     seen.add(view.view_id);
     if (!UI_VIEW_SLOTS.includes(view.slot)) {
-      problems.push(`视图 ${view.view_id} 的 slot 不合法`);
+      problems.push(`View ${view.view_id} has invalid slot`);
     }
     if (view.context_binding !== undefined && (view.slot !== "side" || view.context_binding !== "focused-object")) {
-      problems.push(`视图 ${view.view_id} 的 context_binding 只支持 side 的 focused-object`);
+      problems.push(`View ${view.view_id} context_binding only supports focused-object on side views`);
     }
-    if (!text(view.title)) problems.push(`视图 ${view.view_id} 缺少标题`);
+    if (!text(view.title)) problems.push(`View ${view.view_id} is missing title`);
     const contributionId = view.contribution_id ?? `${parsed.plugin_uuid}.${view.view_id}`;
     if (!contributions.has(contributionId)) {
-      problems.push(`视图 ${view.view_id} 的 contribution ${contributionId} 未在 ui.contributions 声明`);
+      problems.push(`View ${view.view_id} contribution ${contributionId} is not declared in ui.contributions`);
     }
     problems.push(...viewPlacementProblems(view, readables, declaredActions));
   }
   problems.push(...stageDataPlacementProblems(views));
   for (const view of views) {
-    if (view.opens_items !== undefined && typeof view.opens_items !== "boolean") problems.push(`视图 ${view.view_id} 的 opens_items 必须是布尔值`);
-    else if (view.opens_items === true && view.slot !== "side") problems.push(`视图 ${view.view_id} 的 opens_items 只能用在 side 视图上`);
+    if (view.opens_items !== undefined && typeof view.opens_items !== "boolean") problems.push(`View ${view.view_id} opens_items must be a boolean`);
+    else if (view.opens_items === true && view.slot !== "side") problems.push(`View ${view.view_id} opens_items is only allowed on side views`);
   }
-  if (views.filter((view) => view.opens_items === true).length > 1) problems.push("一个插件至多一个视图写 opens_items");
+  if (views.filter((view) => view.opens_items === true).length > 1) problems.push("At most one view per plugin may set opens_items");
   return problems;
 }
 
@@ -331,32 +331,32 @@ function inspectRouteDeclarations(parsed: PluginManifest): string[] {
   const seenPaths = new Set<string>();
   for (const route of routes) {
     if (!text(route.route_id)) {
-      problems.push("路由缺少 ID");
+      problems.push("Route is missing route_id");
       continue;
     }
     if (seenIds.has(route.route_id)) {
-      problems.push(`路由重复：${route.route_id}`);
+      problems.push(`Duplicate route: ${route.route_id}`);
       continue;
     }
     seenIds.add(route.route_id);
     if (!ROUTE_METHODS.includes(route.method)) {
-      problems.push(`路由 ${route.route_id} 的方法不合法`);
+      problems.push(`Route ${route.route_id} has invalid method`);
     }
     if (!text(route.path) || !route.path.startsWith("/") || route.path.includes("..")) {
-      problems.push(`路由 ${route.route_id} 的路径不合法`);
+      problems.push(`Route ${route.route_id} has invalid path`);
       continue;
     }
     const key = `${route.method} ${route.path}`;
-    if (seenPaths.has(key)) problems.push(`路由路径重复：${key}`);
+    if (seenPaths.has(key)) problems.push(`Duplicate route path: ${key}`);
     seenPaths.add(key);
     if (route.permission !== undefined && !permissions.has(route.permission)) {
-      problems.push(`路由 ${route.route_id} 要求未声明的权限 ${route.permission}`);
+      problems.push(`Route ${route.route_id} requires undeclared permission ${route.permission}`);
     }
     if (route.max_body_bytes !== undefined && !(Number.isSafeInteger(route.max_body_bytes) && route.max_body_bytes > 0 && route.max_body_bytes <= MAX_ROUTE_BODY_BYTES)) {
-      problems.push(`路由 ${route.route_id} 的请求体上限不合法（1 到 ${MAX_ROUTE_BODY_BYTES} 字节）`);
+      problems.push(`Route ${route.route_id} max_body_bytes must be between 1 and ${MAX_ROUTE_BODY_BYTES}`);
     }
     if (route.stream !== undefined && !(route.stream === "ndjson" && route.method === "POST")) {
-      problems.push(`路由 ${route.route_id} 的流式回复不合法（只有 POST 能声明 "ndjson"）`);
+      problems.push(`Route ${route.route_id} stream is invalid (only POST may declare "ndjson")`);
     }
   }
   return problems;
@@ -369,17 +369,17 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
   const seen = new Set<string>();
   for (const requirement of requires) {
     if (!text(requirement.capability_id)) {
-      problems.push("依赖缺少 Capability ID");
+      problems.push("Requirement is missing capability_id");
       continue;
     }
     const key = `${requirement.capability_id}`;
     if (seen.has(key)) {
-      problems.push(`依赖重复：${key}`);
+      problems.push(`Duplicate requirement: ${key}`);
       continue;
     }
     seen.add(key);
     if (!text(requirement.reason)) {
-      problems.push(`依赖 ${key} 必须说明用途`);
+      problems.push(`Requirement ${key} must include a reason`);
     }
   }
   return problems;
@@ -396,10 +396,10 @@ function inspectPortPermissions(parsed: PluginManifest): string[] {
   const permissions = new Set(parsed.permissions.map((item) => item.permission));
   const problems: string[] = [];
   if (ports.outputs.length > 0 && !permissions.has("artifact:write")) {
-    problems.push("声明了输出端口就必须声明 artifact:write 权限");
+    problems.push("Output ports require declaring artifact:write permission");
   }
   if (ports.inputs.length > 0 && !permissions.has("artifact:read")) {
-    problems.push("声明了输入端口就必须声明 artifact:read 权限");
+    problems.push("Input ports require declaring artifact:read permission");
   }
 
   // Ports and the type declarations must agree. `artifacts` and `process_items` remain the security-relevant lists the
@@ -413,18 +413,18 @@ function inspectPortPermissions(parsed: PluginManifest): string[] {
   const produces = new Set([...pinned, ...recorded]);
   const consumes = new Set([...keys(parsed.artifacts.consumes), ...keys(parsed.process_items?.consumes)]);
   for (const key of pinned) {
-    if (recorded.has(key)) problems.push(`类型 ${key} 不能既是成果又是过程项`);
+    if (recorded.has(key)) problems.push(`Type ${key} cannot be both an artifact and a process item`);
   }
   for (const output of ports.outputs) {
     const key = typeKey(output.artifact_type_id, output.schema_version);
     if (!produces.has(key)) {
-      problems.push(`输出端口 ${output.port} 的类型 ${key} 没有列入 artifacts.produces 或 process_items.produces`);
+      problems.push(`Output port ${output.port} type ${key} is missing from artifacts.produces and process_items.produces`);
     }
   }
   for (const port of ports.inputs) {
     const key = typeKey(port.artifact_type_id, port.schema_version);
     if (!consumes.has(key)) {
-      problems.push(`输入端口 ${port.port} 的类型 ${key} 没有列入 artifacts.consumes 或 process_items.consumes`);
+      problems.push(`Input port ${port.port} type ${key} is missing from artifacts.consumes and process_items.consumes`);
     }
   }
   return problems;

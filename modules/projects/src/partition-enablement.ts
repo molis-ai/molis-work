@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
+import { splitFields } from '@molis-ai/molis-work-plugin-sdk';
+import { readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { PartitionEnablementEntry } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
 
@@ -16,9 +18,10 @@ export interface PartitionEnablementOptions {
   authorize():void;
   /** The person this device acts for; recorded as who enabled a plugin a synced record turned on. */
   actorId:string;
+  extrasDb?:ReplicaDatabase;
 }
-const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const exact=(v:Record<string,unknown>,keys:readonly string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+interface PartitionEnablementExtras { readonly top?: Record<string, unknown>; readonly entry?: Record<string, unknown> }
+const nonEmpty = (v: Record<string, unknown>): Record<string, unknown> | undefined => Object.keys(v).length > 0 ? v : undefined;
 const date=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u.test(v);
 
@@ -33,14 +36,24 @@ export function parsePartitionEnablementKey(key:string,options:Pick<PartitionEna
   return {partition_id:parsed[0],plugin_uuid:parsed[1]};
 }
 
+function splitPortablePartitionEnablement(key:string,value:unknown,options:PartitionEnablementOptions):{value:PortablePartitionEnablement;extras:PartitionEnablementExtras|undefined} {
+  const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
+  const invalidRecord=()=>errors.sync_enablement_invalid('Invalid partition enablement record', { key: 'common.error.invalid' });
+  const topKeys=['format','spaceId','entry'] as const;
+  const top=splitFields(value,topKeys,()=>{throw invalidRecord();});
+  if(topKeys.some(k=>!Object.hasOwn(top.fields,k))||top.fields.format!==1||top.fields.spaceId!==options.spaceId)throw invalidRecord();
+  const entryKeys=['partition_id','plugin_uuid','enabled','changed_at'] as const;
+  const entry=splitFields(top.fields.entry,entryKeys,()=>{throw invalidRecord();});
+  if(entryKeys.some(k=>!Object.hasOwn(entry.fields,k))||entry.fields.partition_id!==partition_id
+    ||entry.fields.plugin_uuid!==plugin_uuid||typeof entry.fields.enabled!=='boolean'||!date(entry.fields.changed_at))throw invalidRecord();
+  const topRest=nonEmpty(top.rest),entryRest=nonEmpty(entry.rest);
+  const extras:PartitionEnablementExtras|undefined=topRest||entryRest?{...(topRest?{top:topRest}:{}),...(entryRest?{entry:entryRest}:{})}:undefined;
+  return {value:{format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:entry.fields.enabled,changed_at:entry.fields.changed_at}},extras};
+}
+
 /** Pure: never creates a partition, installs a package or grants anything. */
 export function validatePortablePartitionEnablement(key:string,value:unknown,options:PartitionEnablementOptions):PortablePartitionEnablement {
-  const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
-  if(!record(value)||!exact(value,['format','spaceId','entry'])||value.format!==1||value.spaceId!==options.spaceId||!record(value.entry)
-    ||!exact(value.entry,['partition_id','plugin_uuid','enabled','changed_at'])||value.entry.partition_id!==partition_id
-    ||value.entry.plugin_uuid!==plugin_uuid||typeof value.entry.enabled!=='boolean'||!date(value.entry.changed_at))
-    throw errors.sync_enablement_invalid('Invalid partition enablement record', { key: 'common.error.invalid' });
-  return {format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:value.entry.enabled,changed_at:value.entry.changed_at}};
+  return splitPortablePartitionEnablement(key,value,options).value;
 }
 
 /**
@@ -101,13 +114,19 @@ export function partitionEnablementOwner(db:ProjectsSqliteDatabase,options:Parti
     read(key:string):PortablePartitionEnablement|null {
       const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
       const row=db.prepare('SELECT enabled,changed_at FROM partition_enablement WHERE partition_id=? AND plugin_id=?').get(partition_id,plugin_uuid) as {enabled:number;changed_at:string}|undefined;
-      return row?validatePortablePartitionEnablement(key,{format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:row.enabled===1,changed_at:row.changed_at}},options):null;
+      if(!row)return null;
+      const base=validatePortablePartitionEnablement(key,{format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:row.enabled===1,changed_at:row.changed_at}},options);
+      const extras=options.extrasDb?readReplicaExtras(options.extrasDb,key) as PartitionEnablementExtras|undefined:undefined;
+      return extras?{...extras.top,...base,entry:{...extras.entry,...base.entry}}:base;
     },
     apply(key:string,value:unknown){
       const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
       // A record goes only with its partition (the server's purge of a partition's keys, or the partition's own deletion here).
-      if(value===null){db.prepare('DELETE FROM partition_enablement WHERE partition_id=? AND plugin_id=?').run(partition_id,plugin_uuid);return;}
-      const {entry}=validatePortablePartitionEnablement(key,value,options);
+      if(value===null){
+        db.prepare('DELETE FROM partition_enablement WHERE partition_id=? AND plugin_id=?').run(partition_id,plugin_uuid);
+        if(options.extrasDb)writeReplicaExtras(options.extrasDb,key,undefined);return;
+      }
+      const {value:{entry},extras}=splitPortablePartitionEnablement(key,value,options);
       assertPartitionEnablementReady(db, partition_id);
       options.authorize();
       db.prepare(`INSERT INTO partition_enablement (partition_id, plugin_id, enabled, changed_at) VALUES (?, ?, ?, ?)
@@ -125,6 +144,7 @@ export function partitionEnablementOwner(db:ProjectsSqliteDatabase,options:Parti
           ON CONFLICT (partition_id, plugin_id) DO UPDATE SET disabled_at = excluded.disabled_at, disabled_by = excluded.disabled_by
           WHERE partition_plugins.disabled_at IS NULL`).run(partition_id,plugin_uuid,entry.changed_at,options.actorId,entry.changed_at,options.actorId);
       }
+      if(options.extrasDb)writeReplicaExtras(options.extrasDb,key,extras as Record<string,unknown>|undefined);
     },
   };
 }

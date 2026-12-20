@@ -29,7 +29,8 @@ export const rssIntegrationManifest = {
       setup: { fields: [{ key: "channel_id", label: { key: "rss.channel.address" }, pattern: "^UC[A-Za-z0-9_-]{22}$" }],
         target: { transport: "https", url_template: youtubeChannelFeedUrl("{channel_id}") } } },
   ],
-  limits: { source_pull: { max_items: 20, deadline_ms: 60_000 } },
+  // R8 single-pull batch size; duration follows the caller's AbortSignal (no wall-clock deadline_ms kill).
+  limits: { source_pull: { max_items: 20 } },
   source_presentations: ["rss-http"],
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],

@@ -1,4 +1,4 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required, settle, targetOf } from "./dom.js";
 import { filterPicks } from "./dialog.js";
 import { cancelHand, resumeRun } from "./handoff.js";
@@ -18,6 +18,8 @@ export function wireRoot(page: WorkflowsPage) {
   const { signal } = host.scope;
 
   let titleComposing = false;
+  const ime = createImeGuard();
+  ime.bind(root, signal);
 
   const saveName = (input: HTMLInputElement) => {
     flushSave(page);
@@ -27,7 +29,8 @@ export function wireRoot(page: WorkflowsPage) {
   };
 
   root.addEventListener("compositionstart", (event) => {
-    if (targetOf(event)?.closest("[data-wf-title]")) titleComposing = true;
+    const tgt = targetOf(event);
+    if (tgt?.closest("[data-wf-title]")) titleComposing = true;
   }, { signal });
   root.addEventListener("compositionend", (event) => {
     const title = targetOf(event)?.closest<HTMLInputElement>("[data-wf-title]");
@@ -70,7 +73,7 @@ export function wireRoot(page: WorkflowsPage) {
       return;
     }
     if (tgt.matches("[data-wf-title]")) {
-      if (titleComposing || event.isComposing || event.keyCode === 229) return;
+      if (titleComposing || ime.isActive(event)) return;
       const input = tgt as HTMLInputElement;
       if (event.key === "Enter") { event.preventDefault(); input.blur(); }
       if (event.key === "Escape") {
@@ -88,6 +91,7 @@ export function wireRoot(page: WorkflowsPage) {
     }
     const manual = tgt.closest<HTMLFormElement>("[data-wf-manual]");
     if (manual) {
+      if (ime.isActive(event)) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); manual.requestSubmit(); return; }
       if (event.key === "Escape") { event.preventDefault(); cancelHand(page); return; }
     }

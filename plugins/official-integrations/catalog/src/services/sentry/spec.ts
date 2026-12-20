@@ -1,3 +1,4 @@
+import { catalogFallback } from "../../fallback-text.js";
 import { asList, asRecord, bearer, text } from "../../http.js";
 import { item, mapList, get, spec } from "../../catalog-entry.js";
 
@@ -19,9 +20,9 @@ export default spec("sentry", "Sentry", "code", { key: "sentry.connection.summar
   },
   feed: {
     request: (ctx) => get(`https://sentry.io/api/0/organizations/${encodeURIComponent(ctx.extra.org || "")}/issues/?limit=20`, bearer(ctx)),
-    read: (json) => mapList(json, "sentry", (row) => item({
+    read: (json, ctx) => mapList(json, "sentry", (row) => item({
       externalId: `sentry-${text(row.id)}`,
-      title: text(row.title, row.culprit) || "Sentry issue",
+      title: text(row.title, row.culprit) || catalogFallback("catalog.fallback.sentry-issue", undefined, ctx.locale),
       summary: text(row.shortId, row.status),
       url: text(row.permalink) || undefined,
       occurredAt: text(row.lastSeen),

@@ -1,6 +1,6 @@
 // CIP-01/04/05: scopes for the existing CI selector. Unknown changes always retain the checks.
 import { isGateMetaTest, isGateRuleTest } from "./run-tests/strata.mjs";
-const ROOT_DOCUMENTS = new Set(["README.md", "PRODUCT.md", "DESIGN.md", "CHANGELOG.md"]);
+const ROOT_DOCUMENTS = new Set(["README.md", "README.zh.md", "PRODUCT.md", "DESIGN.md", "CHANGELOG.md"]);
 const PROTECTED_DOCUMENTS = ["docs/system/", "docs/releases/", "docs/platform/", "docs/prompts/", "docs/SSOT-MATRIX.md"];
 const GATE_RULE_TEST_INPUTS = [
   "tests/health-gates-", "tests/ci-", "tests/run-tests-", "tests/first-screen-",

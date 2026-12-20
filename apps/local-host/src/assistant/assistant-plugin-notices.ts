@@ -1,10 +1,10 @@
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "../host-log.js";
 import { withAssistantNotices } from "./assistant-connection-notices.js";
 import { assistantWords } from "./assistant-saved-text.js";
 
 /** Where a `plugin` notice opens: the plugin settings, whose list shows the same reason on the plugin's row. */
-const PLUGIN_SETTINGS = "/settings/plugins";
+const PLUGIN_SETTINGS = `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings/plugins`;
 
 /**
  * The Assistant's side of a preinstalled plugin the release no longer includes (129-6 ②): one notice for each such plugin and each release

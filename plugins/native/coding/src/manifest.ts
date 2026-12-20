@@ -279,7 +279,6 @@ export const codingManifest: PluginManifest = {
         title: "Coding",
         contribution_id: CODING_UI_CONTRIBUTION_ID,
         icon: "code",
-        hue: "cyan",
         order: 53,
         group: "code",
       },

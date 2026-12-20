@@ -297,6 +297,7 @@
     "shelf.settings.clipboard-blocked": "Clipboard: this Mac does not let a background app read the clipboard. Open the Shelf panel and press ⌘V to shelve what you copied.",
     "shelf.settings.hotkey-occupied": "This shortcut is already in use.",
     "shelf.settings.hotkey-recording": "Press…",
+    "shelf.settings.load-failed": "Could not load Shelf settings",
     "shelf.settings.sample-back": "The sample is back in materials",
     "shelf.settings.save-failed": "Could not save Shelf settings",
     "shelf.snapshot.this-material-is-no-longer": "This material is no longer in Shelf. Choose another from the list.",

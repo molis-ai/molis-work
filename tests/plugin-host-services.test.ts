@@ -434,7 +434,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     const foreign = (await pin(CONSUMER, { artifact_id: "foreign-report", artifact_type_id: REPORT, payload: { note: "另一个生产者" }, title: "另一个生产者" })).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: foreign, expected_reference: fixed }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.own-version" });
     const wrong = (await pin(PRODUCER, { artifact_id: "other-kind", artifact_type_id: "other.type", payload: {}, title: "另一种成果" })).artifact;
-    assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), { code: "plugin.port_type_mismatch", text_key: "workbench.plugin-runtime.error.output-type" });
+    assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), { code: "plugin.port_type_mismatch", text_key: "common.error.output-type-mismatch" });
     rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", ...fixed });
     // The person reads why in words; the reason stays machine-readable in the details.
     assert.throws(() => outputs.select({ port: "report", reference: fixed, expected_reference: null }),
@@ -442,7 +442,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-06: a process item port keeps its own version sequence: selecting an older version guards stale choices and never rewinds generation", async () => {
+test("W5-01-D1-06: a process item port keeps its own version sequence: selecting an older version uses LWW and never rewinds generation", async () => {
   const rig = harness(() => []);
   try {
     const producer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
@@ -459,8 +459,8 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
     assert.equal(rig.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, first), null, "port values never land in the 成果库");
     const second = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "下一版" } } }).artifact;
     assert.equal(second.version, 2);
-    assert.throws(() => outputs.select({ port: "payload", reference: first, expected_reference: first }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.output-changed" });
-    outputs.select({ port: "payload", reference: first, expected_reference: second });
+    assert.deepEqual(outputs.select({ port: "payload", reference: first, expected_reference: first }), { version_uuid: first.version_uuid });
+    outputs.select({ port: "payload", reference: first });
     await rig.wiring.drain();
     assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("payload"), { version_uuid: first.version_uuid });
     const third = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "第三版" } } }).artifact;

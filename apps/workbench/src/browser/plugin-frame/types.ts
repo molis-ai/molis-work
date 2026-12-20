@@ -231,7 +231,8 @@ export type FrameUp =
   | { type: "transfer-send"; snapshot: unknown; to: unknown; count?: unknown; coalesceKey?: unknown; tone?: unknown }
   | { type: "transfer-pull"; id: number; from: unknown; look: unknown; thumbnail?: ImageBitmap; to: unknown; count?: unknown }
   | { type: "transfer-source-result"; id: number; snapshot: unknown }
-  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean };
+  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean }
+  | { type: "character-run-target"; active: boolean };
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =
@@ -268,7 +269,7 @@ export type FrameDown =
   | { type: "model-ready" }
   | { type: "own-url-changed"; pathname: string; hash: string }
   | { type: "frame-assets-result"; id: number; assets?: UiSerializedFrameAsset[]; asset?: UiSerializedFrameAsset | null; block?: UiFrameBlock; error?: string }
-  | { type: "project-review-result"; id: number; result?: UiProjectReviewResponse; error?: string; status?: number }
+  | { type: "project-review-result"; id: number; result?: UiProjectReviewResponse; error?: string; text_key?: string; status?: number }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
   | { type: "setting-saved"; key: string; result: { value: unknown; revision: string; source: import("@molis-ai/molis-work-contracts/platform/settings").SettingSource } | ({ error: string } & Partial<Pick<UiRequestFailure, "callId" | "recovery">>) }
   | { type: "shelf-settings-result"; id: number; value: unknown }
@@ -288,6 +289,7 @@ export type FrameDown =
   | { type: "frame-refused"; of: "context"; code: string; message: string }
   | { type: "frame-refused"; of: "storage"; code: string; message: string; area: "localStorage" | "sessionStorage"; key: string; current: string | null }
   | { type: "toolbar-action"; id: string; event?: string; action_id?: string }
+  | { type: "character-run-open"; detail: unknown }
   | { type: "collapse" } | { type: "dispose" };
 
 declare global {
@@ -312,6 +314,7 @@ declare global {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;
     receipts: unknown;
+    toolbar: import("../contextual/view.js").MakeToolbar;
     surfaceFocus(host: { surfaceOnly: true }): void;
   };
   var molisShelfSettingsBridge: {

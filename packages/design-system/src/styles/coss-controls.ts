@@ -109,11 +109,11 @@ export const COSS_CONTROL_STYLES = `
   .create-dialog,
   .runtime-plan-dialog,
   .project-delete-dialog {
-    border: 1px solid var(--control-border);
+    border: 0;
     border-radius: var(--radius-surface);
     background: var(--paper);
     color: var(--ink);
-    box-shadow: var(--control-shadow);
+    box-shadow: var(--lift-3);
   }
   .create-dialog::backdrop,
   .runtime-plan-dialog::backdrop,

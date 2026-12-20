@@ -8,13 +8,13 @@ async function notionDocument(id: string, reader: DocumentRequests) {
   const headers = { "Notion-Version": NOTION_VERSION };
   const page = await reader.json(`https://api.notion.com/v1/pages/${id}`, headers);
   if (page.object !== "page" || page.archived === true || page.in_trash === true) {
-    throw externalDocumentErrors.not_found("Notion page missing, archived or trashed", { key: "workbench.import.error.page-missing" });
+    throw externalDocumentErrors.not_found("Notion page missing, archived or trashed", { key: "notion.import.error.page-missing" });
   }
   const data = await reader.json(`https://api.notion.com/v1/pages/${id}/markdown`, headers);
   if (data.object !== "page_markdown" || typeof data.markdown !== "string"
     || typeof data.truncated !== "boolean" || !Array.isArray(data.unknown_block_ids)) throw externalDocumentErrors.provider("Invalid Notion markdown response", { key: "common.error.upstream" });
   if (data.truncated === true || (Array.isArray(data.unknown_block_ids) && data.unknown_block_ids.length > 0)) {
-    throw externalDocumentErrors.incomplete_content("Notion markdown is truncated or has unknown blocks", { key: "workbench.import.error.incomplete" });
+    throw externalDocumentErrors.incomplete_content("Notion markdown is truncated or has unknown blocks", { key: "notion.import.error.incomplete" });
   }
   const titleProperty = Object.values(record(page.properties)).map(record).find((item) => item.type === "title");
   const title = Array.isArray(titleProperty?.title)
@@ -23,8 +23,8 @@ async function notionDocument(id: string, reader: DocumentRequests) {
     title: title || catalogFallback("catalog.fallback.notion-document"),
     content: data.markdown,
     format: "markdown" as const,
-    warnings: [{ key: "workbench.import.warning-notion-snapshot" }, ...(/<unknown\b/u.test(data.markdown)
-      ? [{ key: "workbench.import.warning-notion-unknown-blocks" }] : [])],
+    warnings: [{ key: "common.import.warning-notion-snapshot" }, ...(/<unknown\b/u.test(data.markdown)
+      ? [{ key: "common.import.warning-notion-unknown-blocks" }] : [])],
   };
 }
 

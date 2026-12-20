@@ -6,7 +6,7 @@ export function bindHomeSide(toolbar: MakeToolbar, keys: string[]) {
   bindSideBridge(toolbar);
   bindToolKeys(keys);
   addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open],:popover-open")) {
+    if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)")) {
       parent.postMessage({ type: "molis:side-close" }, location.origin);
     }
   });

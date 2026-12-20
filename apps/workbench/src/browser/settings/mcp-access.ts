@@ -51,12 +51,24 @@ function mount(root: HTMLElement, page: SettingsPage) {
     feedback.dataset.tone = failed ? "error" : "success";
     if (feedback.textContent) window.molisAnnounce?.(feedback.textContent, { urgent: failed });
   };
+  let disabledByBusy: Array<HTMLButtonElement | HTMLSelectElement | HTMLInputElement> = [];
   const setBusy = (value: boolean) => {
     busy = value;
     root.setAttribute("aria-busy", String(value));
-    root.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>("button,select,input").forEach((node) => {
-      node.disabled = value;
-    });
+    if (value) {
+      disabledByBusy = [];
+      root.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>("button,select,input").forEach((node) => {
+        if (!node.disabled) {
+          node.disabled = true;
+          disabledByBusy.push(node);
+        }
+      });
+    } else {
+      for (const node of disabledByBusy) {
+        if (node.isConnected) node.disabled = false;
+      }
+      disabledByBusy = [];
+    }
   };
   const update = async () => {
     const query = new URLSearchParams({

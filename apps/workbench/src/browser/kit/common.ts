@@ -6,6 +6,7 @@ import { escapeHtml, renderBadge, renderButton, renderStatusMark, type AttrValue
 
 /** 08's Skill parts (apps/workbench/src/settings-skills.ts), in the page before this program. */
 export interface SkillUi {
+  getScenes?(): readonly SkillSceneChoice[];
   setScenes?(scenes: readonly SkillSceneChoice[]): void;
   detail(box: HTMLElement, skill: unknown, project: string, hooks: { notice: HTMLElement; redraw(): void }): HTMLElement;
   importPanel(panel: HTMLElement, project: string, reload: () => Promise<void>): void;

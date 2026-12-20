@@ -109,7 +109,8 @@ export function buildPptx(deck: Deck): Uint8Array {
   const count = deck.slides.length;
   const primary = hex(deck.color_primary, "5E6AD2"), background = hex(deck.color_background, "FCFCFB"), text = hex(deck.color_text, "292A2E");
   const slides = Array.from({ length: count }, (_, index) => index + 1);
-  const modified = /^\d{4}-\d{2}-\d{2}T/u.test(deck.updated_at) ? deck.updated_at.replace(/\.\d+Z$/u, "Z") : "2026-01-01T00:00:00Z";
+  const parsedModified = Number.isFinite(Date.parse(deck.updated_at)) ? new Date(Date.parse(deck.updated_at)).toISOString().replace(/\.\d{3}Z$/u, "Z") : "2026-01-01T00:00:00Z";
+  const modified = esc(parsedModified);
   const files: Record<string, string> = {
     "[Content_Types].xml": XML + `<Types xmlns="${NS.ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
       + `<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>`
@@ -130,7 +131,7 @@ export function buildPptx(deck: Deck): Uint8Array {
       + `<Relationship Id="rId3" Type="${NS.officeRel}/extended-properties" Target="docProps/app.xml"/></Relationships>`,
     "docProps/core.xml": XML + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`
       + `<dc:title>${esc(deck.title)}</dc:title><dc:creator>Molis Work</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${modified}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${modified}</dcterms:modified></cp:coreProperties>`,
-    "docProps/app.xml": XML + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Molis Work</Application><PresentationFormat>宽屏</PresentationFormat><Slides>${count}</Slides><Notes>${count}</Notes></Properties>`,
+    "docProps/app.xml": XML + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Molis Work</Application><PresentationFormat>Widescreen</PresentationFormat><Slides>${count}</Slides><Notes>${count}</Notes></Properties>`,
     "ppt/presentation.xml": XML + `<p:presentation xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}" saveSubsetFonts="1">`
       + `<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst>`
       + `<p:sldIdLst>${slides.map(n => `<p:sldId id="${255 + n}" r:id="rId${10 + n}"/>`).join("")}</p:sldIdLst>`

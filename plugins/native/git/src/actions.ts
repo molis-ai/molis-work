@@ -116,7 +116,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
   return [
     // The repository read every caller shares (was the Host's projects.workspace.git.inspect).
     bindOwnerPluginAction(context, gitActions.inspect, async input => inspectRepository(platform, input), reading),
-    bindOwnerPluginAction(context, gitActions.reconcileIndex, async input => reconcileIndex(platform, input.review_id), reading),
+    bindOwnerPluginAction(context, gitActions.reconcileIndex, async input => reconcileIndex(platform, input), reading),
     bindOwnerPluginAction(context, gitActions.results, async input => {
       const value = await results(input), references = savedResults();
       return { ...value, items: value.items.map(result => {

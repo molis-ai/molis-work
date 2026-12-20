@@ -9,9 +9,13 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectories } from "./fixtures/plugin-actions.js";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { codingFixtureRoutes as codingRoutes } from "./fixtures/coding-surface.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingGoalTitles } from "../plugins/native/coding/dist/goal-titles.js";
 import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { codingInputPatch } from "../plugins/native/coding/dist/inputs.js";
+import { readCodingSessions } from "../plugins/native/coding/dist/session-observation.js";
+import { startCodingActivation } from "../plugins/native/coding/dist/route-activation.js";
+import { roundReport } from "../plugins/native/coding/dist/routes-changesets.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -283,4 +287,213 @@ test("a cached Goal renamed on the next page refreshes without a fallback reques
   assert.equal(titles.known("target"), "旧名");
   await titles.read(["target"], Object.assign(async () => {}, { assert_current() {} }));
   assert.equal(titles.known("target"), "改名后");
+});
+
+test("P1-52: coding.read-session rethrows forbidden, abort, invalid, and post-error revocation without leaking drafts", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-09-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "s1", title: "secret", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "s1", "sdk-s1", at);
+  await sessions.setState(noEffect, "board", "s1", "done", at);
+  await sessions.inputs.write(noEffect, "s1", 0, { draft: "PRIVATE_UNSENT_DRAFT_SECRET" });
+
+  let failure: unknown;
+  let revoked = false;
+  const context = {
+    project_id: "board",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+    requireGrant: () => {
+      if (revoked) throw new ActionError("actions.forbidden", "grant revoked", { text_key: "" });
+    },
+    services: {
+      storage: { get: () => null },
+      actions: {
+        invoke: async (definition: { capability_id: string }) => {
+          if (definition.capability_id === agent.readSession.capability_id) throw failure;
+          return [];
+        },
+      },
+    },
+  } as unknown as PluginStartContext;
+  const readRoute = codingRoutes(context, sessions).find(route => route.route_id === "coding.read-session")!;
+  const call = () => readRoute.handle({ params: { sessionId: "s1" } } as unknown as PluginRouteRequest);
+
+  for (const [err, expectedStatus] of [
+    [new ActionError("actions.forbidden", "denied", { text_key: "" }), 403],
+    [new ActionError("actions.cancelled", "cancelled", { text_key: "" }), 499],
+    [Object.assign(new Error("aborted"), { name: "AbortError" }), 500],
+    [new ActionError("actions.input_invalid", "bad window", { text_key: "" }), 400],
+  ] as const) {
+    revoked = false;
+    failure = err;
+    const response = await call();
+    assert.equal(response.status, expectedStatus, JSON.stringify(response.body));
+    assert.equal(JSON.stringify(response.body).includes("PRIVATE_UNSENT_DRAFT_SECRET"), false, "no draft leaked on error");
+    assert.notEqual((response.body as { session?: { state?: string } }).session?.state, "reconcile-required");
+  }
+
+  // Non-cancel failure while caller authority was revoked before downgrade also refuses with zero leak.
+  failure = new Error("SESSION_HISTORY_UNAVAILABLE");
+  revoked = false;
+  const originalInvoke = context.services!.actions!.invoke;
+  context.services!.actions!.invoke = async (definition, input, control) => {
+    revoked = true;
+    return originalInvoke(definition, input, control);
+  };
+  const revokedAfterFailure = await call();
+  assert.equal(revokedAfterFailure.status, 403, JSON.stringify(revokedAfterFailure.body));
+  assert.equal(JSON.stringify(revokedAfterFailure.body).includes("PRIVATE_UNSENT_DRAFT_SECRET"), false);
+});
+
+test("P1-52: persistent observe never overwrites healthy SQLite state to reconcile-required on transient status errors", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-09-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "ok", title: "ok", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "ok", "sdk-ok", at);
+  await sessions.setState(noEffect, "board", "ok", "done", at);
+
+  let mode: "error" | "recovery" = "error";
+  const context = {
+    project_id: "board",
+    actor_id: "web-user",
+    install_id: "coding-fixture",
+    requireGrant: () => {},
+    services: {
+      storage: { get: () => null },
+      model: { choices: () => [], availability: () => ({ available: true }) },
+      actions: {
+        invoke: async (definition: { capability_id: string }) => {
+          if (definition.capability_id === agent.readSessionStatuses.capability_id) {
+            if (mode === "error") throw new Error("TRANSIENT_STATUS_FAILURE");
+            return [{ session_id: "sdk-ok", latest_phase: "completed", recovery: true, checkpoint_busy: false }];
+          }
+          if (definition.capability_id === agent.readBackground.capability_id) return [];
+          return [];
+        },
+      },
+    },
+  } as unknown as PluginStartContext;
+  const execution = {
+    sessions,
+    models: { list: () => [], requireChoice: () => { throw new Error("unused"); } },
+    goalTitles: { read: async () => {}, known: () => undefined },
+    characters: { catalog: async () => ({ choices: [], catalog: { defaults: {}, effective: null } }), effective: async () => null, chosen: async () => null, actionTools: async () => null },
+  };
+  const activation = startCodingActivation(context, execution as never, [], error => ({ status: 500, body: { error: String(error) } }));
+  const beforeWrite = Object.assign(async () => {}, { assert_current: () => {} });
+
+  const observed = await readCodingSessions(activation, execution as never, beforeWrite, true);
+  assert.equal(sessions.get("board", "ok").state, "done", "transient read error must never persist reconcile-required");
+  assert.equal((observed[0] as { status_unreadable?: boolean }).status_unreadable, true);
+
+  // Genuine Host-reported recovery still persists reconcile-required.
+  mode = "recovery";
+  const recovered = await readCodingSessions(activation, execution as never, beforeWrite, true);
+  assert.equal(sessions.get("board", "ok").state, "reconcile-required");
+  assert.equal((recovered[0] as { status_unreadable?: boolean }).status_unreadable, undefined);
+});
+
+test("P1-51: roundReport coalescing isolates caller abort and revocation", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-09-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "s1", title: "rep", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "s1", "sdk-s1", at);
+  const record = sessions.get("board", "s1");
+
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const abort1 = new AbortController();
+  let fixCalls = 0;
+  let storedVersion: { version_uuid: string; ordinal: number; fixed_at: string } | null = null;
+  const run = {
+    ref: { session_id: "sdk-s1", run_id: "r1" },
+    phase: "completed",
+    started_at: at,
+    ended_at: at,
+    frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/repo", realpath_verified: true } },
+    turns: [],
+    activity: [],
+    usage: { tokens: { input: 1, output: 1 } },
+    awaiting_input: [],
+    command_outputs: [],
+  };
+  const context = {
+    project_id: "board",
+    actor_id: "web-user",
+    install_id: "coding-fixture",
+    requireGrant: () => {},
+    services: {
+      storage: { get: () => null },
+      fixedVersions: {
+        list: () => storedVersion ? [{ ...storedVersion, source_revision: "r1" }] : [],
+        get: () => storedVersion,
+        readJson: async () => ({
+          title: "rep", run_id: "r1", source: { session_id: "s1", runtime_id: "prologue", runtime_session_id: "sdk-s1" },
+          state: "completed", ended_at: at, task: "t", model_answer: "", body_markdown: "ok",
+          frozen: run.frozen, usage: run.usage, commands: [],
+        }),
+        fix: async () => {
+          const attempt = ++fixCalls;
+          if (attempt === 1) {
+            started.resolve();
+            await release.promise;
+            abort1.signal.throwIfAborted();
+          }
+          storedVersion = { version_uuid: "00000000-0000-4000-8000-000000000001", ordinal: 1, fixed_at: at };
+          return { version: storedVersion };
+        },
+      },
+      artifacts: {
+        read: () => storedVersion ? {
+          artifact_type_id: "coding.report",
+          schema_version: 1,
+          producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+          availability: "available",
+          lifecycle_state: "active",
+          version_uuid: storedVersion.version_uuid,
+          version: 1,
+          created_at: at,
+          title: "rep",
+          origin: { kind: "pinned", subject: { kind: "coding_session", id: "s1" }, revision: "r1" },
+        } : null,
+      },
+      actions: {
+        invoke: async (definition: { capability_id: string }) => {
+          if (definition.capability_id === agent.readSession.capability_id) return { runs: [run.ref] };
+          if (definition.capability_id === agent.readRun.capability_id) return run;
+          return [];
+        },
+      },
+    },
+  } as unknown as PluginStartContext;
+  const execution = {
+    sessions,
+    models: { list: () => [], requireChoice: () => { throw new Error("unused"); } },
+    goalTitles: { read: async () => {}, known: () => undefined },
+    characters: { catalog: async () => ({ choices: [], catalog: { defaults: {}, effective: null } }), effective: async () => null, chosen: async () => null, actionTools: async () => null },
+  };
+  const activation = startCodingActivation(context, execution as never, [], error => ({ status: 500, body: { error: String(error) } }));
+  const fence1 = Object.assign(async () => { abort1.signal.throwIfAborted(); }, { assert_current: () => abort1.signal.throwIfAborted(), signal: abort1.signal });
+  const fence2 = Object.assign(async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); }, { assert_current: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); }, signal: new AbortController().signal });
+  const fence3 = Object.assign(async () => {}, { assert_current: () => {}, signal: new AbortController().signal });
+
+  const first = roundReport(activation, record, "r1", true, fence1);
+  await started.promise;
+  await assert.rejects(roundReport(activation, record, "r1", true, fence2), { code: "actions.forbidden" });
+  const third = roundReport(activation, record, "r1", true, fence3);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const firstRejection = assert.rejects(first, { name: "AbortError" });
+  abort1.abort(Object.assign(new Error("caller 1 cancelled"), { name: "AbortError" }));
+  release.resolve();
+
+  await firstRejection;
+  const saved = await third;
+  assert.equal(saved.reference!.version_uuid, "00000000-0000-4000-8000-000000000001");
+  assert.equal(fixCalls, 2, "healthy caller retries under its own scope after leader abort");
 });

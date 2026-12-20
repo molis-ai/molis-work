@@ -3,6 +3,7 @@ import { noticeFields } from "../../model-data.js";
 import { listArg, format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "../dom.js";
 import { refreshState } from "./configuration.js";
+import { sessionSending } from "./composer-state.js";
 import { controls, openMaterials } from "./controls.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -129,9 +130,9 @@ export async function startRound(page: Page, id: string, input: string | Materia
   const task = typeof input === "object" ? input.text : input;
   // A round that carries a digest waits for the model to write it first; say so rather than look stuck.
   if (id === s.current && s.lastData?.next_history?.history === "digest") status(page, uiText.text("coding.digest.writing"));
-  let started: StartedRound | null;
+  let started: (StartedRound & { readonly run?: { readonly ref?: { readonly run_id?: string } } }) | null;
   try {
-    started = await page.refs.inputReceipts.start<StartedRound | null>(id, {
+    started = await page.refs.inputReceipts.start<typeof started>(id, {
       ...extra, task, ...(typeof input === "object" ? noticeFields(input.material_notice_offsets) : {}), intent, provider_id, model_id, ...composerModels.effort(), workspace_id: selection.workspace_id, skills: selection.skills,
       // The naming envelope the Host takes off before Coding reads the request: resending the session's Skills names them (§2.3).
       named_skills: selection.skills,
@@ -146,6 +147,7 @@ export async function startRound(page: Page, id: string, input: string | Materia
     throw error;
   }
   if (id === s.current) showMaterialRecovery(page, id, null);
+  if (id === s.current && started?.run?.ref?.run_id) s.freshRuns?.add(started.run.ref.run_id);
   if (task !== undefined) page.refs.inputEditor.accepted(id, started?.cleared_input_revision, task);
   if (id === s.current) digestNote(page, started);
 }
@@ -163,9 +165,9 @@ export function currentSelection(page: Page, id: string): RoundSelection {
 /** Continues an unfinished round (the Host states what already happened) or asks a closed question again; the composer draft stays untouched. */
 export async function continueRound(page: Page, runId: string | null, reask?: { readonly run_id: string; readonly pending_id: string }) {
   const { readText, refs, s } = page;
-  if (s.sending || !s.current) return;
+  if (!s.current || sessionSending(page, s.current)) return;
   const id = s.current, modelValue = refs.composerModels.value();
-  s.sending = true;
+  (s.sendingSessions ??= new Set()).add(id);
   controls(page);
   try {
     if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === modelValue)) throw new Error(readText("coding.model.choose-first"));
@@ -187,7 +189,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
   } catch (error) {
     if (s.current === id) status(page, { error });
   } finally {
-    s.sending = false;
+    s.sendingSessions?.delete(id);
     controls(page);
   }
 }
@@ -195,10 +197,10 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
 /** An interrupted round is checked first; only a round whose outcomes are all known is closed and continued. */
 export async function recoverAndContinue(page: Page, runId: string) {
   const { lifetime, root, s } = page;
-  if (s.sending || !s.current) return;
+  if (!s.current || sessionSending(page, s.current)) return;
   const id = s.current;
   let recovered = false;
-  s.sending = true;
+  (s.sendingSessions ??= new Set()).add(id);
   controls(page);
   try {
     const report = await api<RecoveryReport>(page, sessionPath(id) + "/recovery");
@@ -223,7 +225,7 @@ export async function recoverAndContinue(page: Page, runId: string) {
   } catch (error) {
     if (lifetime.alive && s.current === id) status(page, { error });
   } finally {
-    s.sending = false;
+    s.sendingSessions?.delete(id);
     controls(page);
   }
   if (recovered && lifetime.alive && s.current === id) await continueRound(page, runId);

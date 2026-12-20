@@ -112,7 +112,7 @@ export interface OwnScheduleJobs extends ScheduleJobPort {
   isExecuting(jobId: string): boolean;
   setEnabled(jobId: string, enabled: boolean): OwnScheduleJobRecord;
   cancel(jobId: string): { cancelled: boolean };
-  register(input: ScheduleRegisterInput): OwnScheduleJobRecord;
+  register(input: ScheduleRegisterInput, options?: { preserveRunning?: boolean }): OwnScheduleJobRecord;
   /** Advances a repeating job past `at` or disables a one-shot job when its due time matches `expectedDueAt`. */
   advanceAfterWake(jobId: string, expectedDueAt: string, at: Date, wake?: ScheduleWakeupReply & { started_at: string }): OwnScheduleJobRecord | null;
   /** Marks a job as actively running in memory so concurrent ticks or forged callers cannot interfere. */
@@ -167,7 +167,7 @@ export function createOwnScheduleJobs(
     isExecuting(jobId) {
       return executing.has(jobId);
     },
-    register(input) {
+    register(input, registerOptions) {
       const pluginId = normalizeIdentity(input.plugin_id || SCHEDULE_PLUGIN_ID, "plugin ID");
       const capabilityId = normalizeIdentity(input.capability_id, "wakeup capability ID");
       if (!(options.hasCapability ? options.hasCapability(capabilityId) : DECLARED_WAKEUPS.has(capabilityId))) {
@@ -200,7 +200,7 @@ export function createOwnScheduleJobs(
         recurrence.kind, recurrence.kind === "interval" ? recurrence.interval_ms : null,
         dueAt, createdAt, clock,
       );
-      abortRunning(jobId, "Schedule replaced");
+      if (!registerOptions?.preserveRunning) abortRunning(jobId, "Schedule replaced");
       options.onDueChange?.({ kind: "register", jobId, dueAt });
       return toRecord(mustRow(jobId));
     },

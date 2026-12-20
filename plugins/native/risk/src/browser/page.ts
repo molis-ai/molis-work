@@ -1,7 +1,7 @@
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, createFailureToast, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { mountPluginStage, renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blankDraft } from "./form.js";
 import type { RiskHost, RiskPage, RiskPageState } from "./types.js";
 
@@ -61,12 +61,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
   const style = document.createElement("style");
   style.textContent = RISK_CSS;
   root.appendChild(style);
-  const toasts = document.createElement("div");
-  toasts.className = "rk-toasts";
-  toasts.setAttribute("aria-live", "polite");
-  root.appendChild(toasts);
-  scope.own(() => { style.remove(); toasts.remove(); });
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  scope.own(() => { style.remove(); });
   const failureToast = createFailureToast(root, scope);
   const page: RiskPage = {
     host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null,
@@ -83,16 +78,13 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
         throw error;
       }
     },
+    // The workbench's one toast queue (UXP-02): its timing, its place clear of the input, and a failure kept as an alert.
     toast(message: string, failed = false) {
       if (!scope.alive) return;
-      toasts.innerHTML = renderToast({ message, tone: failed ? "danger" : "success" });
-      clearTimeout(timer);
-      timer = setTimeout(() => { if (scope.alive) toasts.innerHTML = ""; }, failed ? 6000 : 2600);
+      host.showToast?.(message, { tone: failed ? "error" : "success" });
     },
     failure(error: unknown, steps?: UiFailureSteps) {
       if (!scope.alive) return;
-      clearTimeout(timer);
-      toasts.innerHTML = "";
       failureToast(error, failureWords(page, error, uiText.text("risk.error.failed")), steps);
     },
     run(work: () => Promise<unknown>) {
@@ -106,6 +98,5 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
       });
     },
   };
-  scope.own(() => clearTimeout(timer));
   return page;
 }

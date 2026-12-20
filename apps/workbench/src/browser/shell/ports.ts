@@ -98,7 +98,6 @@ export interface DirectoryPlace {
   surface: string;
   name: string;
   icon?: string;
-  hue?: string | null;
 }
 export interface DirectoryListHost {
   route: Route;

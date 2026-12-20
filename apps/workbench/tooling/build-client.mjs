@@ -217,7 +217,32 @@ const frameProgram = `
 `;
 
 // Phase 1: build all browser bundles + in-memory composite bundles concurrently in one esbuild service.
-const [, frameResult, homeResult, subtaskResult] = await Promise.all([
+const richTextStubPlugin = {
+  name: "rich-text-browser-stubs",
+  setup(buildApi) {
+    // Resolve the public subpath using Node's `import` condition while keeping `platform: "browser"` for micromark's DOM entity decoder.
+    buildApi.onResolve({ filter: /^@molis-ai\/molis-work-plugin-sdk\/rich-text$/ }, () => ({
+      path: fileURLToPath(import.meta.resolve("@molis-ai/molis-work-plugin-sdk/rich-text")),
+    }));
+    // `markdown.ts` already disables all GFM footnote syntax tokens; stub the footnote package in the shared browser parser.
+    buildApi.onResolve({ filter: /^micromark-extension-gfm-footnote$/ }, () => ({ path: "stub", namespace: "gfm-footnote-stub" }));
+    buildApi.onLoad({ filter: /.*/, namespace: "gfm-footnote-stub" }, () => ({
+      contents: 'export const gfmFootnote = () => ({}); export const gfmFootnoteHtml = () => ({}); export const defaultBackLabel = () => "";',
+      loader: "js",
+    }));
+    // Only `parseMarkdown` is imported here; sanitize-html is server-only and never runs in the browser parser.
+    buildApi.onResolve({ filter: /^sanitize-html$/ }, () => ({ path: "stub", namespace: "sanitize-html-stub" }));
+    buildApi.onLoad({ filter: /.*/, namespace: "sanitize-html-stub" }, () => ({
+      contents: "export default function sanitizeHtml() { throw new Error('sanitize-html is unavailable in browser parser'); }",
+      loader: "js",
+    }));
+  },
+};
+const richTextProgram = `
+  import { parseMarkdown } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+  globalThis.molisFrameMarkdown = parseMarkdown;
+`;
+const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise.all([
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
   build({
     ...DEFAULT_BROWSER,
@@ -239,10 +264,21 @@ const [, frameResult, homeResult, subtaskResult] = await Promise.all([
     legalComments: "none",
     write: false,
   }),
+  build({
+    ...DEFAULT_BROWSER,
+    stdin: { contents: richTextProgram, resolveDir: process.cwd() },
+    target: "es2022",
+    legalComments: "none",
+    plugins: [richTextStubPlugin],
+    outfile: "dist/rich-text-client.js",
+    write: false,
+  }),
 ]);
 
 const [frame] = frameResult.outputFiles;
 writeFileSync(frame.path, compactClientScript(frame.text));
+const [richText] = richTextResult.outputFiles;
+writeFileSync(richText.path, richText.text);
 
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [

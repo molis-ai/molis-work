@@ -17,7 +17,8 @@ export type JsonSchema =
   | (JsonSchemaKeywords & { type: 'number' | 'integer'; minimum?: number; maximum?: number })
   | (JsonSchemaKeywords & { type: 'string'; minLength?: number; maxLength?: number; format?: 'date' | 'date-time' | 'uri' })
   | (JsonSchemaKeywords & { type: 'array'; items: JsonSchema; minItems?: number; maxItems?: number })
-  | (JsonSchemaKeywords & { type: 'object'; properties: Record<string, JsonSchema>; required: string[]; additionalProperties?: false });
+  | (JsonSchemaKeywords & { type: 'object'; properties: Record<string, JsonSchema>; required: string[]; additionalProperties?: false })
+  | (JsonSchemaKeywords & { anyOf: readonly JsonSchema[] });
 
 /** Matches a non-null object that is not an array. Prototype and own keys are not restricted. Contracts own it so their own
  * readers and every package above them use one copy; the SDK re-exports it. */

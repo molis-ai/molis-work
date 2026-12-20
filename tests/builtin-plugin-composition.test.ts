@@ -150,7 +150,8 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
     const scripts = directives.find(([kind]) => kind === "script-src")?.slice(1);
     assert.deepEqual(scripts, [
       origin + "/assets/molis-work-plugin-frame.js", origin + "/assets/molis-work-composer.js",
-      origin + "/desktop/pty-client.js", origin + "/assets/molis-work-plugins/" + client.id + ".js",
+      origin + "/assets/molis-work-rich-text.js", origin + "/desktop/pty-client.js",
+      origin + "/assets/molis-work-plugins/" + client.id + ".js",
     ], `${client.id} allows no foreign plugin bundle`);
   }
 });

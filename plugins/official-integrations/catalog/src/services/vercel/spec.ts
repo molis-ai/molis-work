@@ -25,7 +25,7 @@ export default spec("vercel", "Vercel", "code", { key: "vercel.connection.summar
       title: text(row.name, row.url) || catalogFallback("catalog.fallback.vercel-deployment", undefined, ctx.locale),
       summary: text(row.state, row.readyState),
       url: text(row.url) ? `https://${text(row.url)}` : undefined,
-      occurredAt: typeof row.created === "number" ? new Date(row.created).toISOString() : text(row.createdAt),
+      occurredAt: typeof row.created === "number" && Number.isFinite(row.created) ? new Date(row.created).toISOString() : text(row.createdAt),
     })),
   },
 });

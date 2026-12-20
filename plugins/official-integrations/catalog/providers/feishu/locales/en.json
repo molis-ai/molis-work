@@ -5,9 +5,9 @@
   "messages": {
     "feishu.message.send.help": "Send text to a Feishu group chat. Set content to a JSON string with a text field.",
     "feishu.message.send": "Send a Feishu message",
-    "feishu.cli.note": "Run lark-cli config init to configure the Feishu app first. Its region must match.",
+    "feishu.cli.note": "Run lark-cli config init to configure the Feishu app first. Its region must match. Start sign-in with the official CLI from the app and use the approved read-only permissions of the user.",
     "feishu.connection.auth-help": "Use a custom organization app with credentials in app_id:app_secret format. To import document content, grant read access and share the document with the app. Wiki links also require wiki read access. Feed requires im access to read chats.",
-    "feishu.connection.inbound": "Feed reads chats; Artifacts imports documents",
+    "feishu.connection.inbound": "Artifacts imports documents",
     "feishu.connection.summary": "Messages, documents and calendars.",
     "feishu.connection.title": "Feishu",
     "feishu.connection.token-label": "Feishu app credentials",
@@ -15,10 +15,8 @@
     "feishu.credential.app-secret": "App secret",
     "feishu.connection.client-note": "Sign in to your user account with the local client; the connection is checked automatically afterwards.",
     "feishu.guide.cli-link": "Install and configure the official Feishu CLI",
-    "feishu.guide.cli-note": "Start sign-in with the official CLI from the app and use the approved read-only permissions of the user.",
     "feishu.guide.mcp-link": "View the official Feishu MCP",
     "feishu.guide.oauth-link": "View Feishu user authentication",
-    "feishu.guide.oauth-note": "The provider supports OAuth for users. Molis Work currently authorizes users through the Feishu CLI.",
     "feishu.guide.token-note": "For a custom organization app, use app_id:app_secret with the tenant app identity.",
     "feishu.setup.install-and-configure-the-official-feishu-cli": "Install and configure the official Feishu CLI",
     "feishu.setup.open-feishu-open-platform": "Open Feishu Open Platform",
@@ -34,6 +32,17 @@
     "feishu.message.reply": "Reply to a Feishu message",
     "feishu.message.reply.help": "Reply to a Feishu message. Set content to a JSON string with a text field.",
     "feishu.document.create": "Create a Feishu document",
-    "feishu.document.create.help": "Create a blank Feishu document with a title and an optional folder."
+    "feishu.document.create.help": "Create a blank Feishu document with a title and an optional folder.",
+    "feishu.import.enter-document-s-https-url": "Enter the document’s HTTPS URL.",
+    "feishu.import.error.unsafe-link": "Use an HTTPS document link without a username, password or custom port.",
+    "feishu.import.error.source-mismatch": "This link doesn’t work with the selected source. Check the source and paste a direct link to the document.",
+    "feishu.import.error.read-permission": "The document couldn’t be read. Check that the app has read access and the document is shared with it.",
+    "feishu.import.error.not-found": "The document is missing or this account can’t read it. Check the link and sharing settings.",
+    "feishu.import.document-tool-not-connected-yet-connect-capabilities-connections": "This document tool is not connected yet. Connect it in Settings › External connections, then return to import.",
+    "feishu.import.error.app-credentials": "The app couldn’t connect. Check the service and app credentials in External connections, then reconnect.",
+    "feishu.import.error.too-large": "This document exceeds the {limit} MB import limit. Split it into smaller documents and import them separately.",
+    "feishu.import.error.network": "The document service couldn’t be reached. Check your connection and try again.",
+    "feishu.import.error.empty": "No text was available to import. Check the document and your read access.",
+    "feishu.import.error.unsupported": "This type of document can’t be imported directly. Export it as Markdown, plain text or HTML, then import the file."
   }
 }

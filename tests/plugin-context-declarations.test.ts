@@ -37,8 +37,8 @@ test("W1-04: a command may declare a creation entry and an append, and a plain a
 });
 
 test("W1-04 P1-10: a creation entry validates structure without arbitrary 40/240/3-example business text caps", () => {
-  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示`;
-  const notShaped = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与示例`;
+  const wrong = `Action ${KEY} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and at least one example (optional when text is not accepted), and start must have title and hint`;
+  const notShaped = `Action ${KEY} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and examples`;
   for (const over of [
     { intake_id: "Item" }, { intake_id: "1item" }, { intake_id: "" }, { item_kind: "" },
     { title: " " }, { verb: "" }, { describe: " " },
@@ -57,7 +57,7 @@ test("W1-04 P1-10: a creation entry validates structure without arbitrary 40/240
 });
 
 test("PEQ-06 a creation entry's start has a name and a hint and nothing else, and sits only on a command", () => {
-  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示`;
+  const wrong = `Action ${KEY} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and at least one example (optional when text is not accepted), and start must have title and hint`;
   const START = { title: "New note", hint: "Write a note", open: { view_id: "app", panel: "editor" } };
   assert.deepEqual(problems(writing({ intake: intake({ start: START }) })), [], "a command's start is its blank intake");
   assert.deepEqual(problems(writing({ intake: intake({ start: { ...START, title: "N".repeat(120), hint: "H".repeat(300) } }) })), [], "long start title and hint are accepted");
@@ -65,32 +65,32 @@ test("PEQ-06 a creation entry's start has a name and a hint and nothing else, an
     assert.deepEqual(problems(writing({ intake: intake({ start }) })), [wrong], JSON.stringify(start));
   }
   assert.deepEqual(problems(writing({ intake: intake({ start: START }), kind: "query", effect: "read" }, { operation: "query" })),
-    [`能力 ${KEY} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`], "a start on a query is refused");
+    [`Action ${KEY} intake must be declared on a reversible command (not query or destructive)`], "a start on a query is refused");
 });
 
 test("W1-04: an entry is declared on a command that can be taken back or confirmed; its material goes to a field the input has", () => {
-  const needsWrite = `能力 ${KEY} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`;
+  const needsWrite = `Action ${KEY} intake must be declared on a reversible command (not query or destructive)`;
   assert.deepEqual(problems(writing({ intake: intake(), effect: "destructive" })), [needsWrite]);
   assert.deepEqual(problems(writing({ intake: intake(), kind: "query" }, { operation: "query" })), [needsWrite], "a query reads; it cannot create");
   assert.deepEqual(problems({ ...writing({ intake: intake() }), capability_id: "example.delete", operation: "command" }), [], "W1-d a deleting-looking id is what its effect says; nothing is read from the name");
-  assert.deepEqual(problems(writing({ intake: intake({ material_field: "body" }) })), [`能力 ${KEY} 的创建入口的 material_field 必须是输入里的顶层字段`]);
+  assert.deepEqual(problems(writing({ intake: intake({ material_field: "body" }) })), [`Action ${KEY} intake.material_field must be a top-level field of input_schema`]);
 });
 
 test("W1-04: an append names its positions, needs a version for the ones that sit inside a document, and writes", () => {
-  const wrong = `能力 ${KEY} 的追加声明无效：需要稳定的 id、对象种类、名称、动词与说明，位置只能是光标、选区、文末`;
+  const wrong = `Action ${KEY} attach declaration is invalid: requires stable id, item_kind, title, verb, and describe; positions must be cursor, selection, or end`;
   for (const over of [{ attach_id: "Into" }, { item_kind: "" }, { verb: "" }, { positions: [] }, { positions: ["cursor", "cursor"] }, { positions: ["anywhere"] }, { places: ["lobby"] }]) {
     assert.deepEqual(problems(writing({ attach: attach(over) })), [wrong], JSON.stringify(over));
   }
   const noVersion = { type: "object", properties: { text: { type: "string" } } };
-  assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`能力 ${KEY} 的追加到光标或选区必须在输入里带 expected_version（落点所属的版本），文档之后被改过就不按旧位置写`]);
+  assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`Action ${KEY} attach targeting cursor or selection must declare expected_version in input_schema`]);
   assert.deepEqual(problems(writing({ attach: attach({ positions: ["end"] }), input_schema: noVersion })), [], "the end of a document needs no cursor");
   assert.deepEqual(problems(writing({ attach: attach({ positions: undefined }), input_schema: noVersion })), []);
-  assert.deepEqual(problems(writing({ attach: attach(), effect: "destructive" })), [`能力 ${KEY} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`]);
-  assert.deepEqual(problems(writing({ attach: attach({ material_field: "body" }) })), [`能力 ${KEY} 的追加的 material_field 必须是输入里的顶层字段`]);
+  assert.deepEqual(problems(writing({ attach: attach(), effect: "destructive" })), [`Action ${KEY} attach must be declared on a reversible command (not query or destructive)`]);
+  assert.deepEqual(problems(writing({ attach: attach({ material_field: "body" }) })), [`Action ${KEY} attach.material_field must be a top-level field of input_schema`]);
 });
 
 test("W1-04: the places an offer applies in are the places that exist, without repeats", () => {
-  const wrong = `能力 example.offers 的选项范围 places 无效：只能是左边、右栏、助理面板，不重复`;
+  const wrong = `Action example.offers offer places are invalid: must be unique values from main, side, assistant`;
   const offers = (choice: Part, field: string) => ({ capability_id: "example.offers", operation: "query", action: {
     title: "Offers", description: "Offers", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: ["example_item"], audiences: ["user"], input_schema: { type: "object" }, [field]: [choice] } });
   const subject = { offer_id: "a", title: "A", action: { capability_id: "example.act" } };
@@ -116,24 +116,24 @@ test("W1-04: a Manifest's declarations that refer to each other are checked toge
   assert.equal(manifestProblems(clean), "");
   const twice = manifest([writing({ intake: intake() }), { ...writing({ intake: intake() }), capability_id: "example.create-more" }, writing({ attach: attach() }, { capability_id: "example.append" }),
     writing({ attach: attach() }, { capability_id: "example.append-more" }), reader, itemReader]);
-  assert.equal(manifestProblems(twice), "创建入口重复：item；追加声明重复：into-doc");
+  assert.equal(manifestProblems(twice), "Duplicate intake id: item；Duplicate attach id: into-doc");
   const missing = manifest([writing({ intake: intake({ prepare: { capability_id: "example.nothing" } }) }), reader, itemReader]);
-  assert.equal(manifestProblems(missing), `能力 ${KEY} 的创建入口的 prepare example.nothing 不是本插件的选区动作查询（defineFragmentOffersAction）`);
+  assert.equal(manifestProblems(missing), `Action ${KEY} intake.prepare example.nothing is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
   const notQuery = manifest([writing({ attach: attach({ prepare: { capability_id: "example.create" } }) }), reader, itemReader]);
-  assert.equal(manifestProblems(notQuery), `能力 ${KEY} 的追加声明的 prepare example.create 不是本插件的选区动作查询（defineFragmentOffersAction）`);
+  assert.equal(manifestProblems(notQuery), `Action ${KEY} attach.prepare example.create is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
   const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain" } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as unknown as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);
-  assert.match(manifestProblems(plainQuery), /example\.plain 不是本插件的选区动作查询/u, "a query that is not a fragment-offers query cannot prepare");
+  assert.match(manifestProblems(plainQuery), /example\.plain is not a fragment offers query/u, "a query that is not a fragment-offers query cannot prepare");
   const foreign = manifest([writing({ attach: attach({ item_kind: "other_doc" }) }), reader, itemReader]);
-  assert.equal(manifestProblems(foreign), `能力 ${KEY} 的追加对象种类 other_doc 不是本插件拥有的种类：没有它的对象读取器，插件不能写进别的插件的对象`);
+  assert.equal(manifestProblems(foreign), `Action ${KEY} attach.item_kind other_doc is not owned by this plugin (missing subject reader)`);
   const noReader = manifest([writing({ attach: attach() })]);
-  assert.match(manifestProblems(noReader), /example_doc 不是本插件拥有的种类/u);
+  assert.match(manifestProblems(noReader), /example_doc is not owned by this plugin/u);
   assert.equal(manifestProblems(manifest([writing({ intake: intake({ item_kind: "anything_new" }) }), itemReader])), "", "a created kind need not have a reader here; only appends are bound to the provider's own kinds");
 });
 
 test("W4-1: an offers query with no choices of its own is allowed only as some entry's prepare, so nothing it prepares goes unseen", () => {
   const bare = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: [] } };
   assert.equal(manifestProblems(manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare" } }) }), bare, itemReader])), "");
-  assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "能力 example.prepare 没有片段动作选项，也不是本插件某个创建入口或追加的 prepare");
+  assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "Action example.prepare has no fragment offer choices and is not referenced as prepare by any intake or attach");
   assert.deepEqual(inspectActionDeclarations([bare], []).filter(message => message.includes("片段动作选项")), [], "by itself, an empty list is a query that only prepares");
   const broken = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: undefined, input_type: "molis.fragment-offers.input.v1" } };
   assert.ok(inspectActionDeclarations([broken], []).some(message => message.includes("片段动作选项")), "no list at all is still refused");
@@ -142,9 +142,9 @@ test("W4-1: an offers query with no choices of its own is allowed only as some e
 test("W1-04: a right-panel cell lists the kinds it shows, each with a reader in the same Manifest; no other slot may", () => {
   const actions = [reader, itemReader];
   assert.equal(manifestProblems(manifest(actions, [view({ objects: ["example_doc", "example_item"] })])), "");
-  assert.equal(manifestProblems(manifest(actions, [view({ objects: ["example_doc", "ghost"] })])), "视图 cell 的对象种类 ghost 没有对象读取器");
-  assert.equal(manifestProblems(manifest(actions, [view({ slot: "stage", objects: ["example_doc"] })])), "视图 cell 的 objects 只能用在 side 视图上");
-  const wrong = "视图 cell 的 objects 无效：一到八个不重复的对象种类";
+  assert.equal(manifestProblems(manifest(actions, [view({ objects: ["example_doc", "ghost"] })])), "View cell object kind ghost has no subject reader");
+  assert.equal(manifestProblems(manifest(actions, [view({ slot: "stage", objects: ["example_doc"] })])), "View cell objects may only be declared on side views");
+  const wrong = "View cell objects is invalid: expected 1 to 8 unique object kinds";
   for (const objects of [[], ["example_doc", "example_doc"], [""], Array.from({ length: 9 }, (_, index) => `kind_${index}`)]) {
     assert.equal(manifestProblems(manifest(actions, [view({ objects })])), wrong, JSON.stringify(objects));
   }
@@ -167,16 +167,16 @@ test("W1-04: entries that are not shaped like actions or views are reported by t
   // A reader that lists its kinds in the wrong shape owns no kind, so the append to its object is told so.
   for (const kinds of ["example_doc", null, 7, { 0: "example_doc" }, [7]]) {
     const odd = { ...reader, action: { ...(reader.action as unknown as Part), subject_kinds: kinds } };
-    assert.match(manifestProblems(manifest([writing({ attach: attach() }), odd as Part, itemReader])), /example_doc 不是本插件拥有的种类/u, JSON.stringify(kinds));
+    assert.match(manifestProblems(manifest([writing({ attach: attach() }), odd as Part, itemReader])), /example_doc is not owned by this plugin/u, JSON.stringify(kinds));
   }
   // A view that is not an object says what it lacks, as before, and does not stop the other views being read.
   const notAView: unknown = 5;
-  assert.match(manifestProblems(manifest([reader, itemReader], [notAView as Part, view({ objects: ["ghost"] })])), /视图 cell 的对象种类 ghost 没有对象读取器/u);
+  assert.match(manifestProblems(manifest([reader, itemReader], [notAView as Part, view({ objects: ["ghost"] })])), /View cell object kind ghost has no subject reader/u);
 });
 
 test("W1-04: the new checks come after every older one, so what an author read before does not move", () => {
   const message = manifestProblems(manifest([writing({ intake: intake({ title: "" }) }), reader], [view({ slot: "floating", objects: ["ghost"] })]));
-  const order = ["视图 cell 的 slot 不合法", "能力 example.create 的创建入口声明无效", "视图 cell 的 objects 只能用在 side 视图上"].map(part => message.indexOf(part));
+  const order = ["View cell has invalid slot", "Action example.create intake declaration is invalid", "View cell objects may only be declared on side views"].map(part => message.indexOf(part));
   assert.ok(order.every(at => at >= 0), message);
   assert.ok(order[1]! < order[0]!, "the action's own problem comes before the view's, as the older checks always did");
   assert.ok(order[0]! < order[2]!, "and the cross-declaration check closes the list");
@@ -184,7 +184,7 @@ test("W1-04: the new checks come after every older one, so what an author read b
 
 test("RISK-04 opens_items is a boolean on one side view only", () => {
   assert.equal(manifestProblems(manifest([reader, itemReader], [view({ opens_items: true })])), "");
-  assert.equal(manifestProblems(manifest([reader, itemReader], [view({ slot: "stage", opens_items: true })])), "视图 cell 的 opens_items 只能用在 side 视图上");
-  assert.equal(manifestProblems(manifest([reader, itemReader], [view({ opens_items: "yes" })])), "视图 cell 的 opens_items 必须是布尔值");
-  assert.equal(manifestProblems(manifest([reader, itemReader], [view({ opens_items: true }), view({ view_id: "other", opens_items: true })])), "一个插件至多一个视图写 opens_items");
+  assert.equal(manifestProblems(manifest([reader, itemReader], [view({ slot: "stage", opens_items: true })])), "View cell opens_items is only allowed on side views");
+  assert.equal(manifestProblems(manifest([reader, itemReader], [view({ opens_items: "yes" })])), "View cell opens_items must be a boolean");
+  assert.equal(manifestProblems(manifest([reader, itemReader], [view({ opens_items: true }), view({ view_id: "other", opens_items: true })])), "At most one view per plugin may set opens_items");
 });

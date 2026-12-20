@@ -37,7 +37,7 @@ export function registerConversationActions<C extends Call>(register: Register<C
       if (!ports.pluginFor(call)) throw ports.denied();
       await ports.readScopedSession(call, session);
       const tasks = (await adapter.conversationBoard?.read(session))?.tasks.map(({ title, state }) => ({ title, state })) ?? [];
-      return { answer: await ports.answerAside(call, { question, earlier, tasks, conversation: await conversationText(adapter, session) }) };
+      return ports.answerAside(call, { question, earlier, tasks, conversation: await conversationText(adapter, session) });
     }),
   ];
 }

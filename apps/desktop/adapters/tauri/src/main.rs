@@ -1081,11 +1081,20 @@ fn shelf_notice(
     delay_ms: u64,
 ) {
     if let Some(window) = app.get_webview_window("main") {
+        if !window
+            .url()
+            .is_ok_and(|url| crate::host_port::is_host_url(&url))
+        {
+            return;
+        }
+        let origin =
+            serde_json::to_string(&crate::host_port::origin()).unwrap_or_else(|_| "\"\"".into());
         let encoded = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into());
         let warning = serde_json::to_string(&original_warning).unwrap_or_else(|_| "null".into());
         let coded = serde_json::to_string(&notice).unwrap_or_else(|_| "null".into());
-        let call =
-            format!("globalThis.molisWorkShelfNotice?.({encoded},{partial},{warning},{coded});");
+        let call = format!(
+            "if(location.origin==={origin})globalThis.molisWorkShelfNotice?.({encoded},{partial},{warning},{coded});"
+        );
         let script = if delay_ms == 0 {
             call
         } else {

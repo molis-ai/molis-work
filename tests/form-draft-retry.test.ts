@@ -196,3 +196,16 @@ test("a refused binding leaves the answers visible and waits for an explicit new
     assert.deepEqual(p.done, [FORM]);
   }
 });
+
+test("P1-91 a truncated needs_input reply shows the truncation note without hiding unreadable-card errors", async () => {
+  const truncatedNote = pageText("en", "form")("common.model.answer-truncated");
+  const p = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2", view: CARD } })], "en");
+  await p.draft.start();
+  assert.equal(p.ask.hidden, false);
+  assert.deepEqual(p.line, { text: truncatedNote, error: false });
+
+  const broken = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2" } })], "en");
+  await broken.draft.start();
+  assert.equal(broken.ask.hidden, true);
+  assert.deepEqual(broken.line, { text: pageText("en", "form")("form.ai.cannot-draw"), error: true });
+});

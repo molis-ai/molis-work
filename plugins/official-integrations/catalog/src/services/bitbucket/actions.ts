@@ -48,7 +48,7 @@ const receipt = objectSchema({ id });
 const post = serviceAction("bitbucket.pull.comment", {
   title: "Bitbucket · Comment on a pull request", description: "Post a comment on the specified Bitbucket pull request.",
   title_text: { key: "bitbucket.pull.comment" }, description_text: { key: "bitbucket.pull.comment.help" },
-  account: { ...account, send }, effect: "external_send",
+  account: { ...account, scopes: ["pullrequest:write"], send }, effect: "external_send",
   input: objectSchema({ ...repo, id, content: { ...objectSchema({ raw: str }), additionalProperties: false } }), output: receipt,
 }, async ({ content }, { request }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
@@ -56,4 +56,4 @@ const post = serviceAction("bitbucket.pull.comment", {
   return { id: data.id };
 });
 
-export default { actions: [list, read, post], additional_scopes: ["pullrequest"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [list, read, post], additional_scopes: ["pullrequest", "pullrequest:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;

@@ -115,6 +115,18 @@ export function mountControlEvents(page: Page) {
     const footer = event.target instanceof Element ? event.target.closest<HTMLElement>(".coding-run-footer") : null;
     if (footer) showRoundDetails(footer, true);
   });
+  // Isolate step focus decoration to the focused step row, never leaking to nested or outer steps (CUI-04).
+  lifetime.listen(turns, "focusin", event => {
+    if (event.target instanceof Element) event.target.closest<HTMLElement>("[data-mw-step]")?.setAttribute("data-step-focus", "");
+  });
+  lifetime.listen(turns, "focusout", event => {
+    const row = event.target instanceof Element && event.target.closest("[data-mw-step]");
+    if (!row) return;
+    const related = (event as FocusEvent).relatedTarget;
+    const release = () => { if (!row.contains(document.activeElement)) row.removeAttribute("data-step-focus"); };
+    if (related === null) queueMicrotask(release);
+    else if (!(related instanceof Node) || !row.contains(related)) row.removeAttribute("data-step-focus");
+  });
   lifetime.listen(part(directory, "[data-coding-search]"), "input", () => renderDirectory(page));
   // Late growth (a review card loading, a group opening) keeps a following reader at the newest line.
   lifetime.observe(new MutationObserver(() => { if (!s.reportRun) s.follow.pin(); }), turns, { childList: true, subtree: true, characterData: true });

@@ -166,7 +166,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
         void request(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => {
           receivers.targets = (answer as { targets?: typeof receivers.targets }).targets;
           paint();
-        }, () => undefined);
+        }, () => { receivers.asked = false; });
       }
       if (offer !== offered) { offered = offer; result.hidden = !offer; result.innerHTML = offer; }
       // In the column what can be done with a finished thing stands first, where an answer would (办完了); the page keeps it with the owner's words.

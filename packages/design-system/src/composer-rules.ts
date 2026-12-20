@@ -128,11 +128,22 @@ export function composerGenerations() {
  * An explicit chord, a different key or another edit ends that sequence. */
 export function compositionTail() {
   const afterCompositionMs = 500;
+  const tailKeys = new Set(["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"]);
+  let composing = false;
   let end: number | undefined;
   const recent = (at: number) => end !== undefined && at >= end && at - end < afterCompositionMs;
   return {
-    reset() { end = undefined; },
-    ended(at: number) { end = at; },
+    active() { return composing; },
+    start() { composing = true; end = undefined; },
+    reset() { composing = false; end = undefined; },
+    ended(at: number) { composing = false; end = at; },
+    recent,
+    isComposing(event: Pick<KeyboardEvent, "isComposing" | "keyCode" | "key" | "timeStamp" | "metaKey" | "ctrlKey" | "altKey">) {
+      if (composing || event.isComposing || event.keyCode === 229 || event.key === "Process") return true;
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && tailKeys.has(event.key) && recent(event.timeStamp)) return true;
+      if (end !== undefined && event.key !== "Shift" && event.key !== "Control" && event.key !== "Meta" && event.key !== "Alt" && event.key !== "CapsLock") end = undefined;
+      return false;
+    },
     enter(event: Pick<KeyboardEvent, "key" | "timeStamp" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">) {
       if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && recent(event.timeStamp)) return true;
       end = undefined;
@@ -144,6 +155,12 @@ export function compositionTail() {
       const stop = (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") && recent(event.timeStamp);
       end = undefined;
       return stop;
+    },
+    bind(target: { addEventListener(type: string, listener: (event: Event) => void, options?: { signal?: AbortSignal }): void }, signal?: AbortSignal) {
+      const options = signal ? { signal } : undefined;
+      target.addEventListener("compositionstart", () => { composing = true; end = undefined; }, options);
+      target.addEventListener("compositionend", (event) => { composing = false; end = event.timeStamp; }, options);
+      target.addEventListener("focusout", () => { composing = false; end = undefined; }, options);
     },
   };
 }

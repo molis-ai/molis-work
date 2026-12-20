@@ -301,7 +301,8 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
         saving = false;
         failure = { error };
         statusText = "";
-        paint("ob-model-key");
+        const chosen = templateOf(templateId);
+        paint(chosen?.no_key ? undefined : "ob-model-key");
       }
     },
     async pick(id: string) {
@@ -327,7 +328,9 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
       } finally {
         opening = false;
       }
-      if (mine === turn) paint(draft ? "ob-model-key" : undefined, "right");
+      const chosen = templateOf(templateId);
+      const focusId = !draft ? undefined : !chosen?.fills_base_url ? "ob-model-base" : !chosen?.fills_model ? "ob-model-id" : !chosen?.no_key ? "ob-model-key" : undefined;
+      if (mine === turn) paint(focusId, "right");
     },
   };
   function bindKeys() {

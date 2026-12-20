@@ -175,6 +175,7 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
     const boundaryFailure = await classifyGmailHttpBoundaryFailure(
       res,
       "profile",
+      operations.getNowMs?.(),
     );
     if (boundaryFailure) {
       return {
@@ -185,6 +186,9 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
             : "error",
         message: boundaryFailure.message,
         action: boundaryFailure.action,
+        ...(boundaryFailure.failure === "rate_limited"
+          ? { failure: "rate_limited" as const, ...(boundaryFailure.retryAfterAt ? { retryAfterAt: boundaryFailure.retryAfterAt } : {}) }
+          : boundaryFailure.failure === "configuration" ? { failure: "configuration" as const } : {}),
       };
     }
     const result = await gmailHealthResponse(res);

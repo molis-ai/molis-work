@@ -15,19 +15,23 @@ export const HANDED_PACKAGE_KEY = "molis-work:kit-package";
 
 export type ExportPart = "whole" | "prompts" | "references";
 
-/** The menu under 「导出这个包」: what this pack can carry, by its kind (README 「导出这个包」). */
-export function exportMenu(kit: Kit, pack: KitPack): NowMenu | undefined {
+/** The export control under 「导出这个包」: a direct 1-click button when only one part applies, otherwise a menu. */
+export function exportControl(kit: Kit, pack: KitPack): { actions?: string; menu?: NowMenu } | undefined {
   if (pack.state.kind === "uninstalled") return undefined;
   const edits = editedPrompts(kit, pack).length;
-  const items = pack.kind === "characters"
-    ? [renderMenuItem({ label: readText("workbench.kit.references-only"), description: readText("workbench.kit.roles-reference-only"), iconName: "link", id: "kit-export-refs", attrs: act("export", "references") })]
+  const entries: Array<{ part: ExportPart; label: string; description: string; iconName: "package" | "text" | "link"; id: string }> = pack.kind === "characters"
+    ? [{ part: "references", label: readText("workbench.kit.references-only"), description: readText("workbench.kit.roles-reference-only"), iconName: "link", id: "kit-export-refs" }]
     : [
-      renderMenuItem({ label: readText("workbench.kit.whole-kit"), description: readText(pack.export.package ? "workbench.kit.export-content-package" : "workbench.kit.export-data-only"),
-        iconName: "package", id: "kit-export-whole", attrs: act("export", "whole") }),
-      ...(edits ? [renderMenuItem({ label: readText("workbench.kit.export-edits", { n: edits }), description: readText("workbench.kit.export-edits-description"), iconName: "text", id: "kit-export-prompts", attrs: act("export", "prompts") })] : []),
-      renderMenuItem({ label: readText("workbench.kit.references-only"), description: readText("workbench.kit.reference-data"), iconName: "link", id: "kit-export-refs", attrs: act("export", "references") }),
+      { part: "whole", label: readText("workbench.kit.whole-kit"), description: readText(pack.export.package ? "workbench.kit.export-content-package" : "workbench.kit.export-data-only"), iconName: "package", id: "kit-export-whole" },
+      ...(edits ? [{ part: "prompts" as const, label: readText("workbench.kit.export-edits", { n: edits }), description: readText("workbench.kit.export-edits-description"), iconName: "text" as const, id: "kit-export-prompts" }] : []),
+      { part: "references", label: readText("workbench.kit.references-only"), description: readText("workbench.kit.reference-data"), iconName: "link", id: "kit-export-refs" },
     ];
-  return { id: "kit-export-menu", label: readText("workbench.kit.export-kit"), icon: "download", items: renderMenuGroup({ label: readText("workbench.kit.export-kit-title", { p: pack.name }), items: items.join("") }) };
+  if (entries.length === 1) {
+    const only = entries[0]!;
+    return { actions: button(readText("workbench.kit.export-kit"), { icon: "download", attrs: { ...act("export", only.part), title: only.description } }) };
+  }
+  const items = entries.map(entry => renderMenuItem({ label: entry.label, description: entry.description, iconName: entry.iconName, id: entry.id, attrs: act("export", entry.part) }));
+  return { menu: { id: "kit-export-menu", label: readText("workbench.kit.export-kit"), icon: "download", items: renderMenuGroup({ label: readText("workbench.kit.export-kit-title", { p: pack.name }), items: items.join("") }) } };
 }
 
 const editedPrompts = (kit: Kit, pack: KitPack) => itemsOf(kit, pack).filter((entry): entry is Extract<KitEntry, { kind: "prompt" }> => entry.kind === "prompt" && entry.prompt.edited);

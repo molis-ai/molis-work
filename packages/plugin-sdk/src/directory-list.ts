@@ -3,7 +3,7 @@ import type { DirectoryList, DirectoryListInput, DirectoryListSection } from "@m
 
 /** Keep the first `limit` rows in the plugin's order and count the rest; a section left without rows goes with them. */
 export function directoryList(sections: readonly DirectoryListSection[], limit: number): DirectoryList {
-  let room = limit, more = 0;
+  let room = Math.max(0, Number.isFinite(limit) ? Math.floor(limit) : 0), more = 0;
   const shown = sections.map(section => {
     const rows = section.rows.slice(0, room);
     room -= rows.length; more += section.rows.length - rows.length;

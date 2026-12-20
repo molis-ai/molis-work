@@ -1,7 +1,7 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const goals_board = defineErrorCodes("goals.board", {
-  not_found: "invalid",
+  not_found: "not_found",
 });
 
 const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
@@ -49,7 +49,7 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   narrative_problem_required: "invalid",
   narrative_required: "invalid",
   narrative_why_now_required: "invalid",
-  not_found: "invalid",
+  not_found: "not_found",
   payload_shape_invalid: "invalid",
   prompted_proposal_id_required: "invalid",
   relation_action_invalid: "invalid",
@@ -60,7 +60,7 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   revision_item_id_exists: "invalid",
   revision_item_required: "invalid",
   revision_item_unexpected: "invalid",
-  revision_not_owner: "invalid",
+  revision_not_owner: "forbidden",
   revision_not_pending: "invalid",
   summary_required: "invalid",
   use_event_agree: "invalid",
@@ -74,7 +74,7 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
 });
 
 const goalErrors = defineErrorCodes("goals", {
-  not_found: "invalid",
+  not_found: "not_found",
 });
 
 const goals_planning = defineErrorCodes("goals.planning", {

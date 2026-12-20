@@ -122,7 +122,7 @@ function tryPanel(w: Workshop): string {
         button(readText("workbench.skill-improve.case-edit"), { variant: "ghost", attrs: act("sk-case-edit", known.case_id), disabled: busy })}${button(readText("common.control.delete"), { variant: "ghost", attrs: act("sk-case-remove", known.case_id), disabled: busy })}</span></li>`;
   }).join("");
   const list = cases ? `<ul class="mw-items sk-cases">${cases}</ul>` : `<p class="kit-inline-empty">${esc(readText("workbench.skill-improve.cases-none"))}</p>`;
-  const add = w.caseForm ? caseForm(w) : w.cases.length < 5 ? `<div class="au-actions">${button(readText("workbench.skill-improve.case-add"), { icon: "plus", attrs: act("sk-case-add"), disabled: busy })}</div>` : "";
+  const add = w.caseForm ? caseForm(w) : `<div class="au-actions">${button(readText("workbench.skill-improve.case-add"), { icon: "plus", attrs: act("sk-case-add"), disabled: busy })}</div>`;
   const failed = w.runFailure ? renderAlert({ title: readText("workbench.skill-improve.replay-failed"), tone: "warning", role: "alert", className: "sk-run-failure" }) : "";
   const cost = w.cases.length ? `<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.replay-cost", { n: replayCalls(w) }))}</span></p>` : "";
   return `<div class="sk-try"><p class="sk-lead">${icon("shield")}<span>${esc(readText("workbench.skill-improve.try-lead"))}</span></p>

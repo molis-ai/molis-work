@@ -149,7 +149,7 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
   const answer = localizeActionErrorResponse(failed);
   if (answer.status === 503 && unavailablePage) {
     const html = unavailablePage.render();
-    response.writeHead(answer.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": unavailablePage.csp });
+    response.writeHead(answer.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": unavailablePage.csp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(html);
     return;
   }
@@ -396,7 +396,7 @@ export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_
       if (bytes > maximumBytes) {
         rejected = true;
         body = "";
-        reject(new ActionError("actions.input_too_large", "JSON request exceeds the byte limit", { details: { max_bytes: maximumBytes }, text_key: "workbench.http.error.request-too-large", text_args: { limit: maximumBytes } }));
+        reject(new ActionError("actions.input_too_large", "JSON request exceeds the byte limit", { details: { max_bytes: maximumBytes }, text_key: "common.error.request-too-large", text_args: { limit: maximumBytes } }));
         return;
       }
       body += chunk;

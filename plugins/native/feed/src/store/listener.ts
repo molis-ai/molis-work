@@ -248,6 +248,11 @@ interface ListenerHostOptions {
   leaseMs?: number;
   maxDeliveryAttempts?: number;
   /**
+   * True when the caller already holds the single-process `FeedSourceSyncLease` for this source, so any stale
+   * DB lease left behind by a cancelled or revoked pull can be taken over immediately without a 60s dead zone.
+   */
+  ownsSourceLease?: boolean;
+  /**
    * The Runtime Feed's commit: a write after an `await` is one commit of the call's own, which re-asks the call's authority first. Absent
    * (the Host), a write is the synchronous statement it always was. With a commit, `afterSignalAccepted` runs inside it and must be synchronous.
    */
@@ -493,12 +498,18 @@ export class ListenerHost implements ListenerHostApi {
     const at = this.now();
     ensureCheckpointRow(this.db, sourceId, at.toISOString());
     const expiresAt = new Date(at.getTime() + (this.options.leaseMs ?? 60_000)).toISOString();
-    const result = this.db.run(`
-      UPDATE listener_instances
-      SET state = 'listening', lease_owner = ?, lease_expires_at = ?, updated_at = ?
-      WHERE source_id = ?
-        AND (lease_owner IS NULL OR lease_owner = ? OR lease_expires_at <= ?)
-    `, operationId, expiresAt, at.toISOString(), sourceId, operationId, at.toISOString());
+    const result = this.options.ownsSourceLease
+      ? this.db.run(`
+        UPDATE listener_instances
+        SET state = 'listening', lease_owner = ?, lease_expires_at = ?, updated_at = ?
+        WHERE source_id = ?
+      `, operationId, expiresAt, at.toISOString(), sourceId)
+      : this.db.run(`
+        UPDATE listener_instances
+        SET state = 'listening', lease_owner = ?, lease_expires_at = ?, updated_at = ?
+        WHERE source_id = ?
+          AND (lease_owner IS NULL OR lease_owner = ? OR lease_expires_at <= ?)
+      `, operationId, expiresAt, at.toISOString(), sourceId, operationId, at.toISOString());
     if (Number(result.changes) !== 1) {
       throw listenerErrors.lease_busy("Listener already holds the source lease", { key: "feed.error.pull-busy" });
     }

@@ -7,6 +7,9 @@ import sanitizeHtml from "sanitize-html";
 
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
 
+/** Raw intermediate Markdown parser used to build the shared unprivileged frame runtime; callers must sanitize its output. */
+export { markdown as parseMarkdown };
+
 /** What a text may cite, and how each cited source is named for a screen reader. */
 export interface RichTextOptions {
   /** A link to a line of one of these sources (`citationOf`) is drawn as the words it supports and their marker. */

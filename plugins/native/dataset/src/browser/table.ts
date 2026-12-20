@@ -32,10 +32,10 @@ function headCell(_L: Translate, column: Column): HTMLTableCellElement {
   th.dataset.columnId = column.id;
   th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-fit data-column-name autocomplete="off"></textarea>'
     + '<select class="mw-select dataset-col-type" data-column-type>'
-    + '<option value="text">' + uiText.text("dataset.column.type-text") + '</option>'
-    + '<option value="number">' + uiText.text("dataset.column.type-number") + '</option>'
-    + '<option value="date">' + uiText.text("dataset.column.type-date") + '</option>'
-    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText.text("dataset.column.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button></div>';
+    + '<option value="text">' + uiText("dataset.column.type-text") + '</option>'
+    + '<option value="number">' + uiText("dataset.column.type-number") + '</option>'
+    + '<option value="date">' + uiText("dataset.column.type-date") + '</option>'
+    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button></div>';
   required<HTMLTextAreaElement>(th, "[data-column-name]").value = column.name || "";
   required<HTMLSelectElement>(th, "[data-column-type]").value = column.type || "text";
   return th;
@@ -47,7 +47,7 @@ function tableHead(readText: Translate, columns: readonly Column[]): HTMLTableSe
   columns.forEach((column) => headRow.append(headCell(readText, column)));
   const addColumnCell = document.createElement("th");
   addColumnCell.className = "dataset-add-column-cell";
-  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText.text("dataset.column.add") + '" title="' + uiText.text("dataset.column.add") + '"><svg aria-hidden="true"><use href="#icon-plus"></use></svg></button>';
+  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '"><svg aria-hidden="true"><use href="#icon-plus"></use></svg></button>';
   headRow.append(addColumnCell);
   thead.append(headRow);
   return thead;
@@ -63,7 +63,7 @@ function bodyRow(_L: Translate, columns: readonly Column[], row: Row): HTMLTable
     tr.append(td);
   });
   const remove = document.createElement("td");
-  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText.text("dataset.row.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button>';
+  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button>';
   tr.append(remove);
   return tr;
 }
@@ -90,7 +90,7 @@ function addRowLine(_L: Translate, columns: readonly Column[]): HTMLTableRowElem
   addRow.className = "dataset-add-row";
   const cell = document.createElement("td");
   cell.colSpan = columns.length + 1;
-  cell.innerHTML = '<button class="mw-btn mw-btn--ghost" type="button" data-dataset-add-row><svg aria-hidden="true"><use href="#icon-plus"></use></svg><span>' + uiText.text("dataset.row.add") + '</span></button>';
+  cell.innerHTML = '<button class="mw-btn mw-btn--ghost" type="button" data-dataset-add-row><svg aria-hidden="true"><use href="#icon-plus"></use></svg><span>' + uiText("dataset.row.add") + '</span></button>';
   addRow.append(cell);
   return addRow;
 }

@@ -71,7 +71,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   catch (error) {
     if (page) {
       const message = localizeWebErrorMessage(error, "common.error.plugin-unavailable");
-      response.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
+      response.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
       response.end(renderHomePluginPage(entry, null, message, controlToken, pageLocale(), true, sideView?.view_id));
     } else {
       const failure = error instanceof ActionError ? error : new ActionError("actions.plugin_unavailable", "Shelf startup failed", { text_key: "common.error.plugin-unavailable" });
@@ -98,7 +98,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
       ? runWithPluginText(source.activation, () => shelfUiContribution.render({
         contribution_id: view.descriptor.contribution_id, surface: surface.surface_id, model: shelfViewModel(),
       })) : null;
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(renderHomePluginPage(entry, html, null, controlToken, pageLocale(), false, sideView?.view_id, project));
     return true;
   }

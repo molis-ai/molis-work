@@ -53,7 +53,7 @@ export interface EditorData { title: string; type: string; description: string; 
 /** What fills the editor: a saved record, a capture, or a suggestion over the person's own words. */
 export interface FillData { title?: string; type?: string; text?: string; description?: string; images?: IssueImage[] }
 
-export interface ReviewJob { readonly target: Current | null; readonly data: EditorData }
+export interface ReviewJob { readonly target: Current | null; readonly data: EditorData; readonly controller: AbortController }
 /** `type: null`: the model named no type Issue knows; the person keeps or picks one. */
 export interface NamedResult { status: "named"; title: string; type: string | null }
 /** The model gave a title but no type Issue knows: nothing was saved, and the person picks the type. */

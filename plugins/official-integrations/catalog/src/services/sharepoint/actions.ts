@@ -8,11 +8,8 @@ const search = serviceAction("sharepoint.file.search", {
   title: "Search SharePoint files", description: "Search the default document library of a SharePoint site by site ID.",
   title_text: { key: "sharepoint.file.search" }, description_text: { key: "sharepoint.file.search.description" },
   account: { ...account, scopes: ["Sites.Read.All"] }, effect: "read",
-  input: objectSchema({ siteId: str, query: str, cursor }, ["siteId", "query"]), output: filePage,
-}, async ({ siteId, query }, call) => {
-  if (siteId === "." || siteId === "..") return call.refuse("invalid");
-  return searchDrive(call, `sites/${encodeURIComponent(siteId)}/drive`, query);
-});
+  input: objectSchema({ siteId: segment, query: str, cursor }, ["siteId", "query"]), output: filePage,
+}, ({ siteId, query }, call) => searchDrive(call, `sites/${encodeURIComponent(siteId)}/drive`, query));
 
 const scopes = ["Files.ReadWrite.All"];
 const put = upload("/v1.0/sites/{siteId}/drive/root:/Upload.bin:/content");

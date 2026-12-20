@@ -59,6 +59,7 @@ export const githubIntegrationManifest = {
     auth: { methods: [...cliMethods("github"), {
       kind: "oauth", grant: "authorization_code", authorize_url: "https://github.com/login/oauth/authorize",
       token_url: "https://github.com/login/oauth/access_token", scopes: ["notifications", "read:user"], pkce: "S256",
+      note: { key: "github.oauth.note" },
       identity: { url: "{service}/user", account_id: [["identity:/id"]], label: ["identity:/login"] },
     }, {
       kind: "oauth", grant: "device", device_authorization_url: "https://github.com/login/device/code",

@@ -14,8 +14,11 @@ import {
   hardenFramePort,
   installChildInteractionWallet,
 } from "../apps/workbench/src/browser/plugin-frame/interaction-credential.js";
+import { frameContext, pageCharacterRun, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/context.js";
+import { childContext } from "../apps/workbench/src/browser/plugin-frame/context-child.js";
+import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/project-review.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/open-record.js";
-import { pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/project-review.js";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 class FakeEventTarget {
@@ -929,4 +932,319 @@ test("PR-25 / P0-24: onboarding sources and review escape untrusted mailbox titl
     Object.defineProperty(globalThis, "format", { value: prevFormat, configurable: true });
     Object.defineProperty(globalThis, "molisRecoveryParts", { value: prevRecovery, configurable: true });
   }
+});
+
+test("PR-49 P0-23: consume(undefined) and fallbackGestureCheck always fail closed even when parent userActivation is active", () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+
+  const parentWindow = new FakeEventTarget();
+  const fakeDocument = new FakeEventTarget() as FakeEventTarget & { activeElement: unknown };
+  const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true }) as unknown as HTMLIFrameElement & FakeEventTarget & { hidden: boolean; isConnected: boolean };
+  fakeDocument.activeElement = frame;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: true } }, configurable: true });
+
+  try {
+    const [parentPort, childPort] = makePortPair();
+    const parentScope = makeScope(true);
+    const gate = createFrameInteractionGate({ frame, port: parentPort, scope: parentScope, targetWindow: parentWindow as unknown as EventTarget });
+
+    assert.equal(gate.consume(undefined), false, "missing credential must never fall back to parent userActivation");
+    assert.equal(gate.consume(undefined, { requireFocus: true }), false, "focused missing credential must never fall back to parent userActivation");
+    assert.equal(fallbackGestureCheck(undefined), false, "fallback check must fail closed on undefined credential");
+    assert.equal(fallbackGestureCheck("forged"), false, "fallback check must fail closed on explicit credential");
+
+    parentScope.dispose();
+    childPort.close();
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+  }
+});
+
+test("PR-49 S4-2-P1-02: single click completes projectReview request()+decide() while keeping replay, forgery, expiry, and unfocused calls fail-closed with text_key", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks() }));
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+  const prevRequest = (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest;
+
+  const parentWindow = new FakeEventTarget();
+  const childWindow = new FakeEventTarget();
+  const fakeDocument = new FakeEventTarget() as FakeEventTarget & { activeElement: unknown };
+  const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true }) as unknown as HTMLIFrameElement & FakeEventTarget & { hidden: boolean; isConnected: boolean };
+  const root = Object.assign(new FakeEventTarget(), { isConnected: true }) as unknown as HTMLElement;
+  fakeDocument.activeElement = frame;
+
+  const calledUrls: string[] = [];
+  let clock = 10_000;
+  let refCounter = 0;
+  let decideResponseStatus = 200;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: false } }, configurable: true });
+  Object.defineProperty(globalThis, "molisWorkRequest", {
+    configurable: true,
+    writable: true,
+    value: async (url: string) => {
+      calledUrls.push(url);
+      if (url.endsWith("/api/host/plugin-page-check")) return {};
+      if (url.endsWith("/api/project-approvals/request")) {
+        const ref = `opaque-ref-${++refCounter}`;
+        return new Response(JSON.stringify({ reference: ref }), { status: 200 });
+      }
+      if (url.endsWith("/api/project-approvals/decide")) {
+        return new Response(JSON.stringify(decideResponseStatus === 200 ? { ok: true } : { error: "retry" }), { status: decideResponseStatus });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    },
+  });
+
+  const channel = new MessageChannel();
+  const parentPort = channel.port1;
+  const childPort = channel.port2;
+  parentPort.start();
+  childPort.start();
+  const parentScope = makeScope(true);
+  const childScope = makeScope(true);
+  t.after(() => {
+    parentScope.dispose();
+    childScope.dispose();
+    parentPort.close();
+    childPort.close();
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+    Object.defineProperty(globalThis, "molisWorkRequest", { value: prevRequest, configurable: true, writable: true });
+  });
+
+  const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
+  const gate = createFrameInteractionGate({ frame, port: parentPort, scope: parentScope, now: () => clock, targetWindow: parentWindow as unknown as EventTarget });
+  hardenFramePort(childPort);
+  const wallet = installChildInteractionWallet(childPort, childScope, { now: () => clock, targetWindow: childWindow as unknown as EventTarget, claimSecret: gate.claimSecret });
+  const handleReview = pageProjectReview(parentPort, parentScope, root, frame, GOALS_PLUGIN_ID, "page-1", path => `/projects/p1${path}`, () => parentScope.visible, gate.consume, () => clock);
+  const client = childProjectReview(childPort, childScope, wallet.take);
+
+  parentPort.addEventListener("message", (event: Event) => {
+    const data = (event as MessageEvent<FrameUp>).data;
+    if (data.type === "interaction-claim") gate.onClaim(data.secret, data.claimId);
+    else if (data.type === "project-review-request" || data.type === "project-review-decide") void handleReview(data);
+  });
+
+  const action = { capability_id: "goals.decision.apply", provider_id: GOALS_PLUGIN_ID };
+
+  // 1. Missing gesture with parent userActivation = true is still refused (403 + text_key).
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: true } }, configurable: true });
+  await assert.rejects(
+    () => client.request({ action, request_id: "r0", draft: { goal_id: "G1" } }),
+    (error: Error & { status?: number; text_key?: string }) => {
+      assert.equal(error.status, 403);
+      assert.equal(error.text_key, "workbench.plugin-frame.project-review-forbidden");
+      return true;
+    },
+  );
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: false } }, configurable: true });
+
+  // 2. Single trusted click completes request() + immediate decide() even though wallet.take() returns undefined on decide().
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const req1 = await client.request({ action, request_id: "r1", draft: { goal_id: "G1" } });
+  const token1 = (req1.body as { reference_token: string }).reference_token;
+  assert.equal(typeof token1, "string");
+  assert.equal(wallet.take(), undefined, "first RPC consumed the one-shot gesture credential");
+  const dec1 = await client.decide({ reference_token: token1, choice_id: "apply", request_key: "k1" });
+  assert.equal(dec1.ok, true);
+
+  // 3. Replaying decide() without a new gesture fails closed (403 + text_key).
+  await assert.rejects(
+    () => client.decide({ reference_token: token1, choice_id: "apply", request_key: "k1-replay" }),
+    (error: Error & { status?: number; text_key?: string }) => error.status === 403 && error.text_key === "workbench.plugin-frame.project-review-forbidden",
+  );
+
+  // 4. Forged explicit credential on decide() fails closed even right after an authorized request().
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const req2 = await client.request({ action, request_id: "r2", draft: { goal_id: "G2" } });
+  const token2 = (req2.body as { reference_token: string }).reference_token;
+  const forgedClient = childProjectReview(childPort, childScope, () => "forged-token");
+  await assert.rejects(
+    () => forgedClient.decide({ reference_token: token2, choice_id: "apply", request_key: "k2" }),
+    (error: Error & { status?: number; text_key?: string }) => error.status === 403 && error.text_key === "workbench.plugin-frame.project-review-forbidden",
+  );
+
+  // 5. After decide() fails on a new click or grant is expired, a retry click with a fresh gesture still succeeds using retained reference_token.
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const req3 = await client.request({ action, request_id: "r3", draft: { goal_id: "G3" } });
+  const token3 = (req3.body as { reference_token: string }).reference_token;
+  decideResponseStatus = 502;
+  const failedDecide = await client.decide({ reference_token: token3, choice_id: "apply", request_key: "k3" });
+  assert.equal(failedDecide.status, 502);
+  decideResponseStatus = 200;
+  clock += INTERACTION_CREDENTIAL_TTL_MS + 1;
+  await assert.rejects(
+    () => client.decide({ reference_token: token3, choice_id: "apply", request_key: "k3-no-click" }),
+    (error: Error & { status?: number; text_key?: string }) => error.status === 403 && error.text_key === "workbench.plugin-frame.project-review-forbidden",
+  );
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const retried = await client.decide({ reference_token: token3, choice_id: "apply", request_key: "k3" });
+  assert.equal(retried.ok, true);
+
+  // 6. Focus loss between request() and decide() revokes the one-shot follow-up authorization.
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const req4 = await client.request({ action, request_id: "r4", draft: { goal_id: "G4" } });
+  const token4 = (req4.body as { reference_token: string }).reference_token;
+  fakeDocument.activeElement = null;
+  fakeDocument.dispatchEvent(trustedEvent("focusin", {}));
+  fakeDocument.activeElement = frame;
+  await assert.rejects(
+    () => client.decide({ reference_token: token4, choice_id: "apply", request_key: "k4" }),
+    (error: Error & { status?: number; text_key?: string }) => error.status === 403 && error.text_key === "workbench.plugin-frame.project-review-forbidden",
+  );
+
+  // 7. Invalid request returns 400 with text_key.
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  await assert.rejects(
+    () => client.request({ action: { capability_id: "other.action", provider_id: "other-plugin" }, request_id: "r5", draft: {} }),
+    (error: Error & { status?: number; text_key?: string }) => error.status === 400 && error.text_key === "workbench.plugin-frame.project-review-invalid",
+  );
+
+  assert.ok(calledUrls.some(url => url.endsWith("/api/project-approvals/decide")));
+});
+
+test("PR-49 S4-3A-05: molis:placement-flush roundtrips over MessageChannel, rejects on child save failure, and skips unready frames", async t => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+
+  const parentWindow = new FakeEventTarget();
+  const childWindow = new FakeEventTarget();
+  const fakeDocument = new FakeEventTarget() as FakeEventTarget & { activeElement: unknown };
+  const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) }) as unknown as HTMLIFrameElement;
+  const root = Object.assign(new FakeEventTarget(), { isConnected: true, getAttribute: () => null }) as unknown as HTMLElement;
+  fakeDocument.activeElement = frame;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+
+  const channel = new MessageChannel();
+  const parentPort = channel.port1;
+  const childPort = channel.port2;
+  parentPort.start();
+  childPort.start();
+  const parentScope = makeScope(true);
+  const childScope = makeScope(true);
+  let ready = false;
+  let flushBehavior: "ok" | "fail" = "ok";
+  let savedId = "";
+
+  const contextUp = frameContext(parentPort, parentScope, root, frame, builtinPluginUuid("form"), "page-1", { canFlushPlacement: () => ready });
+  Object.defineProperty(globalThis, "window", { value: childWindow, configurable: true });
+  childContext(childPort, childScope, root);
+  parentPort.addEventListener("message", (event: Event) => {
+    const data = (event as MessageEvent<ContextUp>).data;
+    void contextUp(data);
+  });
+  childWindow.addEventListener("molis:placement-flush", (event: Event) => {
+    const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id?: string }; settle?: Promise<unknown>[] }>).detail;
+    if (detail.mode === "move" && detail.object?.kind === "dataset" && detail.object.id === "d1") {
+      detail.settle?.push(Promise.resolve().then(() => {
+        if (flushBehavior === "fail") throw new Error("dataset save failed");
+        savedId = detail.object!.id!;
+      }));
+    }
+  });
+
+  t.after(() => {
+    parentScope.dispose();
+    childScope.dispose();
+    parentPort.close();
+    childPort.close();
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+  });
+
+  // Unready/static frame does not add a hanging promise.
+  const skippedSettle: Promise<unknown>[] = [];
+  parentWindow.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: "move", object: { kind: "dataset", id: "d1" }, settle: skippedSettle } }));
+  assert.equal(skippedSettle.length, 0);
+
+  // Ready frame flushes asynchronously before move proceeds.
+  ready = true;
+  const okSettle: Promise<unknown>[] = [];
+  parentWindow.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: "move", object: { kind: "dataset", id: "d1" }, settle: okSettle } }));
+  assert.equal(okSettle.length, 1);
+  await Promise.all(okSettle);
+  assert.equal(savedId, "d1");
+
+  // Save failure rejects the flush promise so placement.ts cancels the move.
+  flushBehavior = "fail";
+  const failSettle: Promise<unknown>[] = [];
+  parentWindow.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: "move", object: { kind: "dataset", id: "d1" }, settle: failSettle } }));
+  assert.equal(failSettle.length, 1);
+  await assert.rejects(() => Promise.all(failSettle), /dataset save failed/);
+});
+
+test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays sanitized character-run-open over MessageChannel", async t => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+
+  const parentWindow = new FakeEventTarget();
+  const attrs = new Map<string, string>();
+  const root = {
+    isConnected: true,
+    setAttribute: (name: string, value: string) => attrs.set(name, value),
+    removeAttribute: (name: string) => attrs.delete(name),
+    hasAttribute: (name: string) => attrs.has(name),
+  } as unknown as HTMLElement;
+  const fakeDocument = Object.assign(new FakeEventTarget(), {
+    querySelector: (selector: string) => selector === "[data-character-run-target]" && attrs.has("data-character-run-target") ? root : null,
+  });
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+
+  const channel = new MessageChannel();
+  const parentPort = channel.port1;
+  const childPort = channel.port2;
+  parentPort.start();
+  childPort.start();
+  const parentScope = makeScope(true);
+  const received: Array<Record<string, unknown>> = [];
+  childPort.addEventListener("message", (event: Event) => {
+    const data = (event as MessageEvent<ContextDown | { type: "character-run-open"; detail: Record<string, unknown> }>).data;
+    if (data.type === "character-run-open") received.push(data.detail);
+  });
+
+  t.after(() => {
+    parentScope.dispose();
+    parentPort.close();
+    childPort.close();
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+  });
+
+  // Disabled frames (slot/side/static/settings) cannot claim target.
+  const disabledSet = pageCharacterRun(parentPort, parentScope, root, false);
+  disabledSet(true);
+  assert.equal(attrs.has("data-character-run-target"), false);
+
+  const setTarget = pageCharacterRun(parentPort, parentScope, root, true);
+  setTarget(true);
+  assert.equal(attrs.has("data-character-run-target"), true);
+
+  parentWindow.dispatchEvent(new CustomEvent("molis-work:character-run-open", {
+    cancelable: true,
+    detail: { character_id: "char-1", title: "Reviewer", task: "Inspect PR", workspace_id: "ws-1", skill_ids: ["s1", 42], extra: "dropped" },
+  }));
+  await new Promise<void>(resolve => setTimeout(resolve, 15));
+  assert.deepEqual(received, [{ character_id: "char-1", title: "Reviewer", task: "Inspect PR", workspace_id: "ws-1", skill_ids: ["s1"] }]);
+
+  setTarget(false);
+  assert.equal(attrs.has("data-character-run-target"), false);
+  setTarget(true);
+  parentScope.dispose();
+  assert.equal(attrs.has("data-character-run-target"), false);
 });

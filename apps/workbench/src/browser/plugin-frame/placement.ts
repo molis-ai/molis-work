@@ -1,4 +1,5 @@
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
+import { frameLayout } from "./over-frame.js";
 import type { FrameDown, FrameScope, FrameUp, PlacementMaterialAction, PlacementMaterialSpec, PlacementSnapshotSpec, PlacementUp } from "./types.js";
 
 /** These declared slots contain public labels. Their panels and write controls remain in the trusted document. */
@@ -6,7 +7,7 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
   const slots = new Map<number, HTMLElement>();
   const materials = new Map<number, HTMLElement>();
   const snapshots = new Map<number, HTMLElement>();
-  let sequence = 0, matSequence = 0, scheduled = 0, last = "", lastMatKey = "";
+  let sequence = 0, matSequence = 0, shown = false, last = "", lastMatKey = "";
 
   const syncMaterials = () => {
     const matSpecs: PlacementMaterialSpec[] = [];
@@ -40,19 +41,22 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     }
   };
 
-  const layout = () => {
-    scheduled = 0;
-    const values = [...slots].map(([id, element]) => {
-      if (!element.isConnected) { slots.delete(id); return null; }
-      const rect = element.getBoundingClientRect();
-      return { id, target: element.hasAttribute("data-placement-target"),
-        saved: element.dataset.placementSaved !== "off", box: element.checkVisibility() ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null };
-    }).filter(value => value !== null);
-    const next = JSON.stringify(values);
-    if (next !== last) { last = next; port.postMessage({ type: "placement-slots", slots: values } satisfies FrameUp); }
-    if (slots.size) scheduled = requestAnimationFrame(layout);
-  };
+  const schedule = frameLayout(scope, { get size() { return shown ? slots.size : 0; } }, {
+    anchors: () => [...slots.values()],
+    measure() {
+      const values = [...slots].map(([id, element]) => {
+        if (!element.isConnected) { slots.delete(id); return null; }
+        const rect = element.getBoundingClientRect();
+        return { id, target: element.hasAttribute("data-placement-target"),
+          saved: element.dataset.placementSaved !== "off", box: element.checkVisibility() ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null };
+      }).filter(value => value !== null);
+      if (!slots.size) schedule();
+      const next = JSON.stringify(values);
+      if (next !== last) { last = next; port.postMessage({ type: "placement-slots", slots: values } satisfies FrameUp); }
+    },
+  });
   scope.whenVisible(() => {
+    shown = true;
     const collect = () => {
       const targets = new Set(document.querySelectorAll<HTMLElement>("[data-placement-slot],[data-placement-target]"));
       for (const [id, element] of slots) if (!targets.has(element)) slots.delete(id);
@@ -61,7 +65,7 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
         if (!kept.has(element)) slots.set(++sequence, element);
       }
       syncMaterials();
-      if (!scheduled) layout();
+      schedule();
     };
     const observer = new MutationObserver(changes => {
       if (changes.some(change => change.type === "childList" || (change.attributeName?.startsWith("data-placement-")
@@ -70,7 +74,7 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     observer.observe(document, { subtree: true, childList: true, attributes: true });
     last = ""; lastMatKey = "";
     collect();
-    return () => { observer.disconnect(); cancelAnimationFrame(scheduled); scheduled = 0; };
+    return () => { shown = false; observer.disconnect(); schedule(); };
   });
 
   scope.listen(port, "message", event => {

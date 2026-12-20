@@ -119,7 +119,9 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       media_type: "text/markdown", text: formMarkdown(readFixedForm(value)),
     }), kept),
     bindActionHandler(formActions.list, (input, caller) => read(store => {
-      const ai = ports.modelAvailability(), permitted = formActions.draft.action.permissions.every(p => caller.permissions.includes(p));
+      const ai = ports.modelAvailability(), draft = formActions.draft;
+      const permitted = draft.action.permissions.every(p => caller.permissions.includes(p))
+        && (!caller.allowed_actions || caller.allowed_actions.some(reference => reference.capability_id === draft.capability_id));
       const page = store.listPage(input);
       const versions = fixed?.latest("form", page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
@@ -150,7 +152,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
           return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
         });
         drafting.forget(interactionId);
-        return { status: "done" as const, form, ...result.raw };
+        return { status: "done" as const, form, ...result.raw, ...(result.truncated ? { truncated: true as const } : {}) };
       } catch (error) {
         if (interactionId && error instanceof ActionError && error.code === "actions.configuration_changed") drafting.refuse(interactionId, error);
         throw error;

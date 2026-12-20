@@ -1,3 +1,5 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+
 interface CrossSpace {
   enabled: boolean;
   all_projects: boolean;
@@ -27,18 +29,54 @@ export function mount(root: HTMLElement) {
   const errorEl = root.querySelector<HTMLElement>("[data-cross-space-error]")!;
   const API = "/api/settings/personal/cross-space";
   let state: CrossSpace = { enabled: false, all_projects: false, project_ids: [], projects: [] };
+  let phase: "loading" | "error" | "ready" = "loading";
   let busy = false;
 
-  const showError = (failure: unknown) => {
+  const showError = (failure: unknown, retry?: () => void) => {
     if (!failure) {
       errorEl.hidden = true;
-      errorEl.textContent = "";
+      errorEl.replaceChildren();
       return;
     }
-    molisWorkRequest.show(errorEl, failure);
+    molisWorkRequest.show(errorEl, failure, undefined, retry ? { retry } : undefined);
+    if (retry && !stepOf(failure)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
+      btn.textContent = globalThis.t.text("common.control.retry");
+      btn.addEventListener("click", retry);
+      errorEl.append(" ", btn);
+    }
     errorEl.hidden = false;
   };
   const paint = () => {
+    if (phase === "loading") {
+      master.disabled = true;
+      search.disabled = true;
+      selectAllBtn.disabled = true;
+      autoToggle.disabled = true;
+      emptyEl.hidden = true;
+      toolbar.hidden = true;
+      autoWrap.hidden = true;
+      listEl.hidden = false;
+      const loading = document.createElement("p");
+      loading.className = "mw-settings-section__note mw-loading";
+      loading.setAttribute("role", "status");
+      loading.textContent = globalThis.t.text("workbench.settings-assistant.loading");
+      listEl.replaceChildren(loading);
+      return;
+    }
+    if (phase === "error") {
+      master.disabled = true;
+      search.disabled = true;
+      selectAllBtn.disabled = true;
+      autoToggle.disabled = true;
+      emptyEl.hidden = true;
+      toolbar.hidden = true;
+      listEl.hidden = true;
+      autoWrap.hidden = true;
+      return;
+    }
     const on = Boolean(state.enabled);
     const projects = Array.isArray(state.projects) ? state.projects : [];
     const empty = projects.length === 0;
@@ -118,7 +156,7 @@ export function mount(root: HTMLElement) {
   };
 
   const save = async (body: Change, onDone?: () => void): Promise<void> => {
-    if (busy) return;
+    if (busy || phase !== "ready") return;
     busy = true;
     showError(null);
     paint();
@@ -149,11 +187,15 @@ export function mount(root: HTMLElement) {
 
   const load = async () => {
     busy = true;
+    phase = "loading";
     showError(null);
+    paint();
     try {
       state = await molisWorkRequest<CrossSpace>(API, { method: "GET" });
+      phase = "ready";
     } catch (failure) {
-      showError(failure);
+      phase = "error";
+      showError(failure, () => void load());
     } finally {
       busy = false;
       paint();

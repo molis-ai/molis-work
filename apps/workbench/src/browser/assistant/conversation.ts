@@ -85,7 +85,7 @@ export function createConversation({
     bindReviewCode(root);
     root.querySelectorAll<HTMLElement>("[data-assistant-object]:not([data-bound])").forEach((button) => {
       button.dataset.bound = ""; const object = session.view!.objects[Number(button.dataset.assistantObject)];
-      if (!object || !host.openItem) { button.replaceWith(document.createTextNode(globalThis.t.text("workbench.assistant-conversation.quoted", { text: button.textContent }))); return; }
+      if (!object) { button.replaceWith(document.createTextNode(globalThis.t.text("workbench.assistant-conversation.quoted", { text: button.textContent }))); return; }
       button.prepend(kit.glyph(kit.objectGlyph(object)));
       button.addEventListener("click", () => showObject(object));
     });

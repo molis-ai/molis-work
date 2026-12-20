@@ -118,8 +118,7 @@ pub(super) async fn ensure(
     let member = if catalog {
         access::catalog_member(env, auth, user, tenant, access::READ).await?
     } else {
-        write_mode::require_write(env)?;
-        access::team(auth, db, user, tenant, true).await?
+        access::team(auth, db, user, tenant, false).await?
     };
     let args = access::project_args(tenant, project, member.catalog_space.as_deref());
     let read_sql = format!(
@@ -128,15 +127,16 @@ pub(super) async fn ensure(
         access::PROJECT
     );
     let read = || db.prepare(&read_sql).bind(&args);
+    if let Some(room) = read()?.first::<Value>(None).await? {
+        member.access.verify(db).await?;
+        return Ok(Response::from_json(&room)?);
+    }
+    // Opening a discussion can read an existing room. Allocating one is a write.
     let member = if catalog {
-        if let Some(room) = read()?.first::<Value>(None).await? {
-            member.access.verify(db).await?;
-            return Ok(Response::from_json(&room)?);
-        }
-        // Opening a discussion can read an existing room. Allocating one is a write.
         access::catalog_member(env, auth, user, tenant, access::POST).await?
     } else {
-        member
+        write_mode::require_write(env)?;
+        access::team(auth, db, user, tenant, true).await?
     };
     let mut insert_args = args.to_vec();
     insert_args.push(user.id.as_str().into());

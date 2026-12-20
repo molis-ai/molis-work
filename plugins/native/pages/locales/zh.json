@@ -273,6 +273,8 @@
     "pages.editor.underline": "下划线",
     "pages.editor.upload": "上传",
     "pages.editor.what-you-had-selected-has-changed-select-it-again": "选中的内容已经变了，请重新选择后再试。",
+    "pages.editor.proofread-no-text": "这篇文档没有可校对的正文文字。",
+    "pages.editor.proofread-structure-mismatch": "校对结果与原文的段落数量不一致，未覆盖原文档以免破坏排版或图片。请保留段落分隔后再点确定，或手动复制修改。",
     "pages.editor.working": "正在处理",
     "pages.editor.write": "写作",
     "pages.editor.yellow": "黄",

@@ -516,16 +516,19 @@ m_context_history_replication_test('S-111 PCSYNC-23 the reference owner restores
   }finally{a.db.close();b.db.close();}
 });
 
-m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, unknown fields, broken history and undeclared machine-local relations are refused unchanged',()=>{
+m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, broken history and undeclared machine-local relations are refused unchanged; extra fields are tolerated',()=>{
   const f=fixture();try{
     f.put('existing','kept');const before=f.ports().read(source());
     const changes=[(e:ContextEdge)=>{e.source.scope={kind:'personal',id:'other'};},
       (e:ContextEdge)=>{e.target.scope={kind:'team_project',id:scope.id};},
       (e:ContextEdge)=>{e.type='work.workspace';},(e:ContextEdge)=>{e.revision=2;},
-      (e:ContextEdge)=>{Object.assign(e,{machine_path:'/synthetic/local-only'});},
       (e:ContextEdge)=>{e.source=source('another');}];
     for(const change of changes){const edge=structuredClone(before[0]!);change(edge);m_context_history_replication_assert.throws(()=>f.ports().replace(source(),[edge]), { code: "context_ledger.invalid_reference" });m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);}
     m_context_history_replication_assert.throws(()=>f.ports().replace({...source(),scope:{kind:'personal',id:'other'}},[]), { code: "context_ledger.invalid_reference" });
+    m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
+    // M-P1-03 / Decision 105: unknown future fields on a valid edge do not reject sync.
+    const extended=structuredClone(before[0]!);Object.assign(extended,{future_note:'kept-or-ignored'});
+    f.ports().replace(source(),[extended]);
     m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
   }finally{f.db.close();}
 });

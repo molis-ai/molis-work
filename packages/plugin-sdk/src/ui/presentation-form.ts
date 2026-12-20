@@ -5,7 +5,7 @@ import { PLATFORM_TEXT_OWNER } from "./text-keys.js";
 import { presentationFormFields } from "../presentation.js";
 import { renderButton } from "./button.js";
 import { renderProgress, renderStatusMark, type MwStatusTone } from "./feedback.js";
-import { escapeHtml } from "./html.js";
+import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
 import { icon, PLUGIN_ICON_NAMES, type PluginIconName } from "./icon.js";
 import { formatDate, formatNumber } from "./message-format.js";
 import { renderMenu, renderMenuItem, renderPreviewCard } from "./overlay.js";
@@ -278,9 +278,8 @@ export function renderPresentationForm(object: OwnedPresentationObject, form: Fo
 /** Column header row shared by plugin lists; pairs with `.mw-list-columns` in presentation styles. */
 export function renderListColumns(
   labels: readonly string[],
-  options: { className?: string; attrs?: string } = {},
+  options: { className?: string; attrs?: Record<string, AttrValue> } = {},
 ): string {
   const classes = ["mw-list-columns", options.className].filter(Boolean).join(" ");
-  const extra = options.attrs ? ` ${options.attrs}` : "";
-  return `<div class="${escapeHtml(classes)}"${extra} aria-hidden="true">${labels.map(label => `<span>${escapeHtml(label)}</span>`).join("")}</div>`;
+  return `<div class="${escapeHtml(classes)}"${renderAttrs(options.attrs)} aria-hidden="true">${labels.map(label => `<span>${escapeHtml(label)}</span>`).join("")}</div>`;
 }

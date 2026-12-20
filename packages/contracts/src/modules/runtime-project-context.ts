@@ -48,8 +48,8 @@ export interface BindRuntimeWorkContextInput {
 export interface UnbindRuntimeWorkContextInput {
   context: RuntimeWorkContext;
   actor_id: string;
-  /** Session override by default; workspace removes one long-lived membership that a tool brought in, never one the person made. */
-  binding_scope?: "session" | "workspace";
+  /** Session override by default; workspace_default removes one long-lived membership that a tool brought in, never one the person made. */
+  binding_scope?: MolisWorkProjectBindingScope;
   project_id?: string;
 }
 

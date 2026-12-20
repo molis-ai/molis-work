@@ -120,9 +120,9 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
   const unknownMessage = () => ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page");
   const defaultMessage = () => ports.readText("common.request-client.can-t-do-that-right-now-try-again");
-  // A damaged reply does not prove a write was refused. Keep the caller's instructions for checking that operation.
+  // A damaged reply does not prove a write was refused; never let a caller's retry fallback mask an unknown write outcome.
   const invalidResponse = (status: number, write: boolean, fallback?: string, body: string | null = null) =>
-    failure(fallback ?? (write ? unknownMessage() : defaultMessage()), codes.invalidResponse, status, null, body, write ? "check_result" : null);
+    failure(write ? unknownMessage() : (fallback ?? defaultMessage()), codes.invalidResponse, status, null, body, write ? "check_result" : null);
   const noAnswer = (status: number, write: boolean) => write
     ? failure(unknownMessage(), codes.outcomeUnknown, status, null, null, "check_result")
     : failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, status, null, null, "retry");
@@ -130,7 +130,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
     // A write may be accepted before the Host reports a subsequent failure. Without a code or step the reply cannot prove refusal.
     const code = text(fields.code), recovery = text(fields.recovery) ?? (write && !code ? "check_result" : null);
-    const message = text(fields.error) ?? fallback ?? (recovery === "check_result" ? unknownMessage() : defaultMessage());
+    const message = text(fields.error) ?? (recovery === "check_result" ? unknownMessage() : (fallback ?? defaultMessage()));
     return failure(message, code ?? codes.uncoded, status, text(fields.call_id), body, recovery);
   };
   const writeHeaders = (key?: string): Record<string, string> => ({
@@ -165,7 +165,21 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     let response: Response;
     let answer = "";
     try {
-      const intercepted=ports.intercept?.(target.href,options);
+      let intercepted: Promise<Response> | null | undefined;
+      if (ports.intercept) {
+        init.scope?.assertCurrent(init.signal);
+        let interceptOptions = options;
+        const scopeSignal = init.scope && "signal" in init.scope ? (init.scope as { readonly signal?: AbortSignal }).signal : undefined;
+        if (scopeSignal) {
+          const combined = init.signal && typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"
+            ? AbortSignal.any([scopeSignal, init.signal])
+            : (init.signal ?? scopeSignal);
+          interceptOptions = { method: options.method, headers: options.headers, cache: options.cache, signal: combined };
+          if (options.body !== undefined) interceptOptions.body = options.body;
+          if (options.keepalive !== undefined) interceptOptions.keepalive = options.keepalive;
+        }
+        intercepted = ports.intercept(target.href, interceptOptions);
+      }
       response = await (intercepted ?? (init.scope ? init.scope.fetch(target.href, options) : ports.fetch(target.href, options)));
       if (as !== "response") answer = await response.text();
     } catch (error) {

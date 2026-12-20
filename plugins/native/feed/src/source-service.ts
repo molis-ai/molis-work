@@ -131,7 +131,6 @@ export class FeedSourceService {
 
   private updateSource(current: FeedSourceRecord, input: UpdateFeedSourceInput, changed?: Awaited<ReturnType<typeof normalizeRegistration>>) {
     const sourceId = current.source_id, source = this.activeSource(sourceId);
-    if (source.updated_at !== current.updated_at) throw feedErrors.source_idempotency_conflict("Source changed before save", { key: "feed.error.source-changed" });
     const now = this.now().toISOString();
     const name = input.name == null ? source.name : input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("Source name is empty", { key: "feed.error.source-name-required" });

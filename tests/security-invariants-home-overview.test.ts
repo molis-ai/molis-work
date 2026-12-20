@@ -120,7 +120,7 @@ test("S-49 a project's panels call only read-only project queries: a provider th
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, scope: "home" } }));
   const runs = defineRunsOverviewAction("example.runs.overview", "示例", [], "project");
   assert.deepEqual(inspectActionDeclarations([runs], undefined), []);
-  assert.ok(inspectActionDeclarations([{ ...runs, action: { ...runs.action, effect: "local_write" } }], undefined).some(problem => problem.includes("运行概况")),
+  assert.ok(inspectActionDeclarations([{ ...runs, action: { ...runs.action, effect: "local_write" } }], undefined).some(problem => problem.includes("runs overview query")),
     "a project runs list that writes fails the Manifest check");
   assert.ok(!("home_aggregate" in runs.action) && !("home_aggregate" in tasks.action), "no action declares a cross-project read any more");
 });

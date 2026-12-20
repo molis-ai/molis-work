@@ -33,7 +33,7 @@ export interface ScheduleJobPort {
   isExecuting?(jobId: string): boolean;
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
   cancel(jobId: string): { cancelled: boolean };
-  register(input: ScheduleRegisterInput): ScheduleJobRecord;
+  register(input: ScheduleRegisterInput, options?: { preserveRunning?: boolean }): ScheduleJobRecord;
 }
 
 export function isScheduleConversationJob(job: Pick<ScheduleJobRecord, "plugin_id" | "capability_id">): boolean {
@@ -149,6 +149,7 @@ export function registerConversationJob(
   schedule: ScheduleJobPort,
   task: Pick<ScheduleConversationTaskRecord, "task_id" | "title" | "hour" | "minute" | "repeat" | "run_at">,
   from: Date,
+  options?: { preserveRunning?: boolean },
 ): ScheduleJobRecord {
   const due = task.repeat === "none" && task.run_at ? new Date(task.run_at) : nextDailyLocalDue(task.hour, task.minute, from);
   return schedule.register({
@@ -158,7 +159,7 @@ export function registerConversationJob(
     title: task.title,
     due_at: due.toISOString(),
     recurrence: { kind: "once" },
-  });
+  }, options);
 }
 
 export function pauseOrResumeConversationTask(

@@ -1,4 +1,3 @@
-import { tint } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HOVER, MOD, MOVE, STAGGER, arrive, calm, ico, kindName, motion, required, settle, when } from "./dom.js";
 import { emitCtx } from "./nav.js";
@@ -19,7 +18,7 @@ function stationHtml(page: WorkflowsPage, station: Station, index: number, count
   const info = stnMeta(page, station.plugin), name = label(page, station);
   const away = station.availability?.available === false ? station.availability : null;
   // A station whose plugin is switched off or gone steps back; its tools (move, remove) keep their strength.
-  return `<div class="wf-station" role="listitem" tabindex="0" draggable="true" data-wf-station="${index}" data-station-id="${esc(station.station_id)}"${away ? " data-dimmed" : ""} style="--station-tint:${tint(station.plugin)}"`
+  return `<div class="wf-station" role="listitem" tabindex="0" draggable="true" data-wf-station="${index}" data-station-id="${esc(station.station_id)}"${away ? " data-dimmed" : ""}`
     + ` aria-label="${esc(uiText.text("workflows.station.label", { plugin: name, n: index + 1 }))}" aria-description="${esc(uiText.text("workflows.station.hint", { mod: MOD === "⌘" ? "⌥" : "Alt +" }))}">`
     + `<span class="wf-station__icon">${ico(info.icon)}</span>`
     + (station.action ? `<button type="button" class="wf-station__name wf-station__edit" tabindex="-1" data-wf-action="edit-step" data-index="${index}" title="${esc(uiText.text("workflows.station.edit-step"))}">${esc(name)}`
@@ -101,7 +100,7 @@ export function returnHtml(page: WorkflowsPage) {
 function paletteHtml(page: WorkflowsPage) {
   const { ui } = page;
   const joinable = ui.stations.filter((info) => info.supported), others = ui.stations.filter((info) => !info.supported);
-  return joinable.map((info) => `<button type="button" class="wf-chip" draggable="true" data-wf-plugin="${esc(info.plugin)}" data-wf-action="append" title="${esc(uiText.text("workflows.palette.chip-hint"))}" style="--station-tint:${tint(info.plugin)}">${ico(info.icon)}<span>${esc(info.label)}</span></button>`).join("")
+  return joinable.map((info) => `<button type="button" class="wf-chip" draggable="true" data-wf-plugin="${esc(info.plugin)}" data-wf-action="append" title="${esc(uiText.text("workflows.palette.chip-hint"))}">${ico(info.icon)}<span>${esc(info.label)}</span></button>`).join("")
     + `<button type="button" class="wf-chip wf-chip--action" data-wf-action="add-step" title="${esc(uiText.text("workflows.palette.action-hint"))}">${ico("zap")}<span>${esc(uiText.text("workflows.palette.add-action"))}</span></button>`
     + (others.length ? `<span class="wf-palette__others" title="${globalThis.format.list(others.map((info) => info.label))}">${esc(uiText.text("workflows.palette.others", { count: others.length }))}</span>` : "");
 }

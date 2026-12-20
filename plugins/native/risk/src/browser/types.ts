@@ -13,7 +13,8 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal"> & {
+  "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal">
+  & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "showToast">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -67,7 +68,7 @@ export interface RiskPage {
   host: RiskHost;
   scope: Scope;
   root: HTMLElement;
-  /** Where the page draws (inside the root, beside its style sheet and toasts). */
+  /** Where the page draws (inside the root, beside its style sheet). */
   body: HTMLElement;
   /** The one-risk view in the side panel (design C) rather than the stage. */
   side: boolean;

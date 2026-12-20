@@ -45,9 +45,10 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   const receive = notifyingWrite(stores);
   const pending = new Map<string, Handoff>();
   const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title || t.text("form.untitled") });
-  const incomplete = (form: FormRecord & { truncated?: true }) => formErrors.invalid("Saved an incomplete handoff as an editable form draft",
-    { key: "form.error.handoff-incomplete" },
-    { draft_id: form.id, json_invalid: true, ...(form.truncated ? { truncated: true } : {}) });
+  const incomplete = (form: FormRecord & { truncated?: true }, jsonInvalid = true) => formErrors.invalid(
+    jsonInvalid ? "Saved an incomplete handoff as an editable form draft" : "Saved a truncated handoff as an editable form",
+    { key: jsonInvalid ? "form.error.handoff-incomplete" : "common.error.model-output-truncated" },
+    { draft_id: form.id, ...(jsonInvalid ? { json_invalid: true } : {}), ...(form.truncated ? { truncated: true } : {}) });
   const draft = async (handoff: Handoff, caller: ActionExecutionContext) => {
     const { title, body, request_id } = handoff.input;
     const original = body.trim();
@@ -67,7 +68,12 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       const { text, value, json_invalid, truncated, retry } = answer;
       if (!value && !text.trim()) {
         retry?.release();
-        throw formErrors.invalid("The model returned no form for the handoff", { key: "form.error.handoff-no-form" });
+        const flags = { ...(json_invalid ? { json_invalid: true } : {}), ...(truncated ? { truncated: true } : {}) };
+        throw formErrors.invalid(
+          truncated ? "The form handoff reached the model output limit." : "The model returned no form for the handoff",
+          { key: truncated ? "common.error.model-output-truncated" : "form.error.handoff-no-form" },
+          json_invalid || truncated ? flags : undefined,
+        );
       }
       handoff.answer = { text, value, json_invalid, truncated, retry };
       validateResult = answer.validateResult;
@@ -80,12 +86,13 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       if (answer.json_invalid) return store.keepHandoffDraft(request_id, title, original, answer.text, answer.truncated);
       const result = answer.value as { description: string; questions: string[] };
       const questions = result.questions.map((title): FormQuestionInput => ({ type: "text", title: title.trim(), required: false }));
-      return store.receive(request_id, title, questions, result.description.trim(), original);
+      return store.receive(request_id, title, questions, result.description.trim(), original, answer.truncated);
     });
-    // An incomplete draft is also a committed save. Never retry it just because the workflow must pause.
+    // An incomplete or truncated draft is also a committed save. Never retry it just because the workflow must pause.
     delete handoff.answer;
     answer.retry?.release();
-    if (answer.json_invalid) throw incomplete(saved);
+    if (answer.json_invalid) throw incomplete(saved, true);
+    if (answer.truncated) throw incomplete(saved, false);
     return reference(saved);
   };
   return bindWorkflowContentHandlers(formContentActions, {
@@ -101,7 +108,10 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
           await caller.beforeEffect();
           lifetime.assertActive();
           const prior = read(store => store.received(id));
-          if (prior) return reference(prior);
+          if (prior) {
+            if (prior.truncated) throw incomplete(prior, false);
+            return reference(prior);
+          }
           const kept = read(store => store.handoffDraft(id));
           if (kept) {
             if (!kept.questions.length) throw incomplete(kept);

@@ -30,6 +30,7 @@ const exactStateKeys = new Set([
 export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   // Browser-only drafts: partitioned, cleared on account leave, and counted by hasDrafts().
   prefixEntry('draft', 'molis-review-feedback:'),
+  prefixEntry('draft', 'molis-review-choice:'),
   { ...prefixEntry('draft', 'molis.characters.drafts:'), emptyValue: '{}' },
   prefixEntry('draft', 'molis.discussion.draft:'),
   prefixEntry('draft', 'molis-connectors-draft:'),
@@ -50,6 +51,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry('state', 'molis.surface-unsettled:'),
   prefixEntry('state', 'molis-work:plugin-retained:'),
   prefixEntry('state', 'molis-work:brief:'),
+  prefixEntry('state', 'molis-review-submission:'),
   // Shell SSE leader/follower cursor keys written by shell-event-stream.ts (ui-02, C-11).
   prefixEntry('state', '["molis-work-events",'),
   { kind: 'state', match: key => exactStateKeys.has(key) },
@@ -109,25 +111,32 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
     const start = accountCachePrefix(owner);
     if (globalThis.caches) for (const name of await caches.keys()) if (name.startsWith(start)) await caches.delete(name);
   };
-  const deleteIndexedDbs = async (owner: string) => {
+  const deleteIndexedDbs = async (owner: string): Promise<boolean> => {
     const idb = globalThis.indexedDB;
-    if (!idb) return;
+    if (!idb) return true;
     if (owner === scope) closeOpenDbs();
     const start = accountCachePrefix(owner);
     const names = new Set<string>([start + ONBOARDING_UPLOADS_DB]);
+    let enumerated = true;
     if (typeof idb.databases === 'function') {
       try {
         for (const info of await idb.databases()) {
           if (info.name && info.name.startsWith(start)) names.add(info.name);
         }
-      } catch { /* Fall back to deleting known account IndexedDB names. */ }
+      } catch {
+        // Keep the tombstone when database enumeration fails so the next page retries cleanup.
+        enumerated = false;
+      }
     }
-    await Promise.allSettled([...names].map(name => new Promise<void>(resolve => {
+    const results = await Promise.all([...names].map(name => new Promise<boolean>(resolve => {
       try {
         const req = idb.deleteDatabase(name);
-        req.onsuccess = req.onerror = req.onblocked = () => resolve();
-      } catch { resolve(); }
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+        req.onblocked = () => resolve(false);
+      } catch { resolve(false); }
     })));
+    return enumerated && results.every(Boolean);
   };
   // A scope the tombstone lists left before its copies were all deleted: its Storage goes before this page's content runs, its Caches
   // and IndexedDB databases once deleted, then the entry. This page's own scope is listed when its token came back soon after it left (a personal space reuses
@@ -137,7 +146,9 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
   for (const owner of retired()) {
     clearStorage(owner);
     // This page leaving meanwhile listed its scope again; that clear takes the entry off once its own delete is done.
-    const deleted = Promise.all([deleteCaches(owner), deleteIndexedDbs(owner)]).then(() => { if (owner !== scope || !revoked) tryRetire(owner, false); }, () => {});
+    const deleted = Promise.all([deleteCaches(owner), deleteIndexedDbs(owner)]).then(([, idbCleared]) => {
+      if (idbCleared && (owner !== scope || !revoked)) tryRetire(owner, false);
+    }, () => {});
     // Only this page's own scope gates its draft cache; other scopes' deletes finish on their own.
     if (owner === scope) { reused = true; swept = deleted.then(() => { reused = false; }); }
   }
@@ -208,8 +219,8 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
       // An already dispatched put can finish after revocation; drain it before deleting the cache. The page's leave does not wait past
       // the top deadline (account-transition.ts); what is left then is the tombstone's to delete on the next page.
       await Promise.allSettled([...pending]);
-      await Promise.all([deleteCaches(scope), deleteIndexedDbs(scope)]);
-      tryRetire(scope, false);
+      const [, idbCleared] = await Promise.all([deleteCaches(scope), deleteIndexedDbs(scope)]);
+      if (idbCleared) tryRetire(scope, false);
     })();
   };
   const hasDrafts = (): Promise<boolean> => {

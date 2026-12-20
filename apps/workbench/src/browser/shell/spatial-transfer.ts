@@ -16,6 +16,12 @@ const isAnchor = (value: unknown): value is UiTransferAnchor =>
   !!value && typeof value === "object" && (UI_TRANSFER_ANCHOR_KINDS as readonly unknown[]).includes((value as { kind?: unknown }).kind);
 const isElement = (value: unknown): value is Element => typeof (value as Element | null)?.getBoundingClientRect === "function" && typeof (value as Element).closest === "function";
 const isBox = (value: unknown): value is UiTransferBox => !!value && typeof value === "object" && !isElement(value) && !isAnchor(value) && ["x", "y", "width", "height"].every((key) => Number.isFinite((value as Record<string, unknown>)[key]));
+const occludedByDialog = (frame: Element) => {
+  for (const dialog of document.querySelectorAll("dialog[open]")) {
+    if (!dialog.contains(frame)) return true;
+  }
+  return false;
+};
 const placeAt = (box: UiTransferBox) => ({ getBoundingClientRect: () => DOMRect.fromRect(box) });
 const boxOf = (place: TransferPlace): UiTransferBox => place.box ?? (() => {
   const { left, top, width, height } = place.element!.getBoundingClientRect();
@@ -70,7 +76,7 @@ export function installSpatialTransfer(): void {
     return shown(page.element) ? page.element : pressLook(page);
   };
 
-  type Request = { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void; /** Nothing flies: the place only answers. */ still?: boolean };
+  type Request = { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; snapshot?: UiTransferRequest<Element>["snapshot"]; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void; /** Nothing flies: the place only answers. */ still?: boolean };
   const show = async (request: Request, origin?: TransferFrame) => {
     let from: Element | Box | null = null;
     try {
@@ -92,6 +98,7 @@ export function installSpatialTransfer(): void {
       // The kernel takes a place that is only a box (a point in a frame) and an `arrive` of the shell's own, beyond the public type.
       craft.transfer(from as Element, (place.element ?? placeAt(place.box!)) as Element, {
         ...(point ? { point } : {}),
+        ...(request.snapshot && !isAnchor(request.from) ? { snapshot: request.snapshot } : {}),
         ...(request.count ? { count: request.count } : {}),
         ...(request.coalesceKey ? { coalesceKey: request.coalesceKey } : {}),
         ...(request.tone ? { tone: request.tone } : {}),
@@ -99,7 +106,7 @@ export function installSpatialTransfer(): void {
       } as Parameters<typeof craft.transfer>[2]);
     } finally {
       // A frame's picture is drawn into the flight at once, or not at all: the copy it sent is never kept.
-      for (const picture of [(from as CheckedSource | null)?.thumbnail, (request.from as CheckedSource | undefined)?.thumbnail, request.look?.thumbnail])
+      for (const picture of [(from as CheckedSource | null)?.thumbnail, (request.from as CheckedSource | undefined)?.thumbnail, request.look?.thumbnail, (request.snapshot as { thumbnail?: unknown } | undefined)?.thumbnail])
         if (typeof ImageBitmap === "function" && picture instanceof ImageBitmap) picture.close();
     }
   };
@@ -116,7 +123,7 @@ export function installSpatialTransfer(): void {
     touched: touch,
     // A framed page's own request: every field is checked, and nothing of a refused one is kept.
     received(message, origin) {
-      if (!allowed(origin)) return release(message.type === "transfer-send" ? message.snapshot : message);
+      if (!origin.visible() || occludedByDialog(origin.frame) || !allowed(origin)) return release(message.type === "transfer-send" ? message.snapshot : message);
       if (message.type === "transfer-send") {
         const from = checkSource(message.snapshot, origin.frame), to = checkAnchor(message.to);
         if (!from || !to) return release(from ?? message.snapshot);

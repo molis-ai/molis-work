@@ -68,7 +68,7 @@ export const jellyActions = {
     object({ id: s.id, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
   saveCategory: define<{ category: JellyCategory }>()("category.save", "新建或修改分类",
     "Create a named category if the ID is missing or new. To update name, color (#RRGGBB) or order, supply read_revision and read_name from the read. Conflicting renames keep the submitted name and preserve the other in other_name until the next rename. Without read_revision, supplied fields replace existing values without merging. With it, a deleted category returns jelly.not_found. Only change the color of Uncategorized.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id: s.id, name: nameText, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...read, read_name: { type: "string" } }, []), object({ category: s.category }), readSubject),
+    object({ id: s.id, name: nameText, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...read, read_name: { type: "string" } }, []), object({ category: s.category }), { ...readSubject, invalidates: calendarTopics }),
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", "删除分类",
     "Delete the category and move its events to Uncategorized. Keep the restore receipt for jelly.restore.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id: s.id }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: [] }),
@@ -156,6 +156,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       jellyAssert(series, "jelly.error.series-gone");
       return { series, ended: change.created ? change.series : null };
     }).then(result => {
+      if (caller.signal?.aborted) return result;
       const subjects = [{ kind: JELLY_ITEM_SUBJECT_KIND, id: input.id }];
       if (result.series.id !== input.id) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: result.series.id });
       ui.invalidate({ topics: calendarTopics, subjects });
@@ -196,7 +197,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       store.delete("category", before.id, before.revision);
       return { restore: { categories: [before], items, series, modified } };
     }).then(result => {
-      invalidateRows(ui, result.restore);
+      if (!caller.signal?.aborted) invalidateRows(ui, result.restore);
       return result;
     })),
     bindActionHandler(jellyActions.saveNote, (input, caller) => write(caller, (store, now) => {
@@ -258,7 +259,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
         series: (rows.series ?? []).flatMap(row => put("series", row, reclassified)),
         notes: (rows.notes ?? []).flatMap(row => put("note", row)) }, skipped };
     }).then(result => {
-      invalidateRows(ui, result.rows);
+      if (!caller.signal?.aborted) invalidateRows(ui, result.rows);
       return result;
     })),
     ...createJellySearchHandlers(stores.read),

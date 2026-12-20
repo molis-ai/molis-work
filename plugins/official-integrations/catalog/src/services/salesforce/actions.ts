@@ -5,7 +5,7 @@ import { accessFailures, cursor, str } from "../action-helpers.js";
 const name = { ...str, pattern: "^[A-Za-z][A-Za-z0-9_]*$" };
 const id = { ...str, pattern: "^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$" };
 const fields = { ...arraySchema(name), minItems: 1 };
-const account = { service_id: "salesforce", methods: ["oauth"], scopes: ["api"] } as const;
+const account = { service_id: "salesforce", methods: ["oauth", "token"], scopes: ["api"] } as const;
 const base = "/services/data/v60.0";
 const record = objectSchema({ Id: str });
 const select = (fields: readonly string[]) => [...new Set(["Id", ...fields])].join(",");

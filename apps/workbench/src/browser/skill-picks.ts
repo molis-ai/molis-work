@@ -1,6 +1,7 @@
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { requestTransfer } from "./shell/spatial-transfer.js";
 
 /**
  * What a page sends with `molis:skill-pick-open` (specs/prologue-strategies/skill.md §10): the round's Skills as its line shows them,
@@ -46,7 +47,15 @@ const NOW_DETAIL = {
 export function mountSkillPicks(ports: Ports): void {
   const api = <T>(home: boolean, path: string, body: unknown = {}, key?: string) =>
     molisWorkRequest<T>((ports.project && !home ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body, key });
-  const redo = (request: SkillPickRequest, named: SkillRedo["named"]) => document.dispatchEvent(new CustomEvent<SkillRedo>("molis:skill-redo", { detail: { reply: request.reply, named } }));
+  const redo = (request: SkillPickRequest, named: SkillRedo["named"]) => {
+    // Skills chosen for another round fly from the picker to the input carrying them (spatial transfer, T-21).
+    if (named.length && request.box.width > 0 && request.box.height > 0) requestTransfer({
+      from: { rect: request.box, layout: "chip", title: named[named.length - 1]!.name },
+      to: { kind: "assistant-composer" },
+      ...(named.length > 1 ? { count: named.length } : {}),
+    });
+    document.dispatchEvent(new CustomEvent<SkillRedo>("molis:skill-redo", { detail: { reply: request.reply, named } }));
+  };
 
   const open = (request: SkillPickRequest): void => {
     document.querySelector("[data-skill-why]")?.remove();
@@ -112,7 +121,11 @@ export function mountSkillPicks(ports: Ports): void {
             : { label: uiText.text("workbench.skill-picks.make-auto"), detail: uiText.text("workbench.skill-picks.make-auto-detail"), run: () => void setState(entry, "auto", false) },
           { label: uiText.text("workbench.skill-picks.turn-off"), detail: uiText.text("workbench.skill-picks.turn-off-detail"), run: () => void setState(entry, "off", false) },
           // Everything else about the Skill (its text, its files, who published it) is on the 「能力包」 page, not copied here.
-          { label: uiText.text("workbench.skill-picks.details"), run: () => location.assign((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit") }] }] : [])]);
+          { label: uiText.text("workbench.skill-picks.details"), run: () => {
+            const href = new URL((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit", location.origin).href;
+            close();
+            if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
+          } }] }] : [])]);
     };
     pop.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") pop.remove(); });
     show({ note: uiText.text("workbench.skill-picks.loading") }, []); pop.showPopover(); place();

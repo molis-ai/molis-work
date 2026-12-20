@@ -330,6 +330,7 @@ export function createClones(
         accept: [404],
         headers: { "x-molis-work-fragment": "artifact-workbench" },
         signal: controller.signal,
+        fallback: globalThis.t.text("workbench.plugin-workbench.could-not-load-artifacts"),
       });
       if (artifactCloneRequests.get(surface) !== controller || !surface.isConnected) return;
       const tpl = document.createElement("template");
@@ -353,8 +354,37 @@ export function createClones(
       shellNode.setAttribute("data-expanded", String(selected));
       if (detail.parentElement) detail.parentElement.hidden = !selected;
       return selected;
-    } catch {
-      /* Ignore aborted or unreachable artifact fragment load in secondary pane. */
+    } catch (error) {
+      if (artifactCloneRequests.get(surface) !== controller || !surface.isConnected) return false;
+      if (controller.signal.aborted || (error as { name?: string } | null)?.name === "AbortError") return false;
+      const box = document.createElement("div");
+      box.className = "mw-empty mw-empty--error";
+      box.setAttribute("role", "alert");
+      const message = document.createElement("p");
+      molisWorkRequest.show(message, error, globalThis.t.text("workbench.plugin-workbench.could-not-load-artifacts"));
+      const retryButton = document.createElement("button");
+      retryButton.type = "button";
+      retryButton.className = "mw-btn mw-btn--secondary mw-btn--sm";
+      retryButton.textContent = globalThis.t.text("common.control.retry");
+      retryButton.addEventListener("click", () => {
+        void loadArtifactClone(surface, path, true);
+      });
+      box.append(message, retryButton);
+      const shellNode = surface.querySelector<HTMLElement>("[data-artifact-stage-shell]") || surface;
+      if (surface.parentElement?.hasAttribute("data-plugin-embedded")) {
+        directory.hidden = true;
+        shellNode.setAttribute("data-expanded", "true");
+        if (detail.parentElement) detail.parentElement.hidden = false;
+        detail.replaceChildren(box);
+      } else if (detail.parentElement && !detail.parentElement.hidden) {
+        detail.replaceChildren(box);
+      } else {
+        shellNode.setAttribute("data-expanded", "false");
+        directory.replaceChildren(box);
+      }
+      return false;
+    } finally {
+      if (artifactCloneRequests.get(surface) === controller) artifactCloneRequests.delete(surface);
     }
   };
   const resolvePaneNode = (

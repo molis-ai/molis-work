@@ -149,7 +149,7 @@ test("129-6 an update moves an installation onto the new package in place; what 
     assert.ok(!partitioned.includes(withdrawnId) && !partitioned.includes(removed!.plugin_uuid), "neither runs");
     assert.ok(listed.filter(entry => entry !== removed && !declaresOnly(entry.manifest)).every(entry => partitioned.includes(entry.plugin_uuid)), "every other listed plugin runs in each partition");
     const notices = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "plugin"); } finally { db.close(); } };
-    assert.deepEqual(notices().map(notice => [notice.work_title, notice.settings_path]), [["Dropped plugin", "/settings/plugins"]]);
+    assert.deepEqual(notices().map(notice => [notice.work_title, notice.settings_path]), [["Dropped plugin", "/projects/personal/settings/plugins"]]);
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       permissions: [...pluginInstallActions.homeInstalled.action.permissions] };
     const listedViews = await host.homeActionClient().invoke(caller, pluginInstallActions.homeInstalled, {}) as { plugins: Array<{ plugin_id: string; recovery_error: string | null }> };

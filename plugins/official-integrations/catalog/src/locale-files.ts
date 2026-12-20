@@ -4,8 +4,9 @@ type LocaleFiles = Readonly<Record<string, string>>;
 
 /** The package's own words (`locales/`). */
 export declare const catalogLocales: LocaleFiles;
-/** GitHub's and Gmail's words (`providers/<service>/locales/`), which their workers read. */
+/** GitHub's, Gmail's and RSS's words (`providers/<service>/locales/`), which their workers read. */
 export declare const githubLocales: LocaleFiles;
 export declare const gmailLocales: LocaleFiles;
+export declare const rssLocales: LocaleFiles;
 /** Every service's words by service id, for the registration the build reads. */
 export declare const providerLocales: Readonly<Record<string, LocaleFiles>>;

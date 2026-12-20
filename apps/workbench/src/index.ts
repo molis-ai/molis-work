@@ -1,4 +1,4 @@
-export { renderMolisWorkPluginBaseStylesheet, workbenchClientSource } from "./page-assets.js";
+export { renderMolisWorkPluginBaseStylesheet, renderMolisWorkRichTextClientScript, workbenchClientSource } from "./page-assets.js";
 export type { WorkbenchAppearancePorts } from "./appearance-document.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";

@@ -31,8 +31,16 @@ export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTrans
     handler(event);
     if (pressed() !== before) send({ type: "transfer-pressed" });
   }, { capture: true, passive: true, signal: scope.signal }));
+  const MAX_LANDING = 32;
+  const LANDING_TTL_MS = 4_000;
   const anchors = new Map<string, Element>();
-  const landing = new Map<number, Element>();
+  const landing = new Map<number, { element: Element; timer: ReturnType<typeof setTimeout> }>();
+  const forgetLanding = (id: number) => {
+    const entry = landing.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    landing.delete(id);
+  };
   let next = 0;
   const describe = async (from: Element | UiTransferVisualSnapshot<unknown>, look: UiTransferSend<Element>["snapshot"]) =>
     plain(typeof (from as Element).getBoundingClientRect === "function" ? await captureTransferSnapshot(from as Element, undefined, look) : { ...(from as UiTransferVisualSnapshot<unknown>), ...look });
@@ -57,13 +65,13 @@ export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTrans
       const place = anchors.get(message.anchor);
       if (place?.isConnected) globalThis.molisCraft?.transfer(null, place);
     } else if (message.type === "transfer-arrived") {
-      const place = landing.get(message.id);
-      landing.delete(message.id);
+      const entry = landing.get(message.id);
+      forgetLanding(message.id);
       // The place catches what came: a small one springs, a larger one washes (molisCraft in this page).
-      if (place?.isConnected) globalThis.molisCraft?.transfer(null, place);
+      if (entry?.element.isConnected) globalThis.molisCraft?.transfer(null, entry.element);
     }
   }) as EventListener);
-  scope.own(() => { anchors.clear(); landing.clear(); });
+  scope.own(() => { anchors.clear(); for (const entry of landing.values()) clearTimeout(entry.timer); landing.clear(); });
 
   return {
     send(request: UiTransferSend<Element>) {
@@ -74,8 +82,14 @@ export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTrans
     },
     pull(request: UiTransferPull<Element>) {
       if (typeof request.to?.getBoundingClientRect !== "function") return;
+      while (landing.size >= MAX_LANDING) {
+        const oldest = landing.keys().next().value;
+        if (oldest === undefined) break;
+        forgetLanding(oldest);
+      }
       const id = ++next;
-      landing.set(id, request.to);
+      const timer = setTimeout(() => forgetLanding(id), LANDING_TTL_MS);
+      landing.set(id, { element: request.to, timer });
       const { thumbnail, ...look } = request.snapshot ?? {};
       const bitmap = typeof ImageBitmap === "function" && thumbnail instanceof ImageBitmap ? thumbnail : undefined;
       send({ type: "transfer-pull", id, from: request.from, look, ...(bitmap ? { thumbnail: bitmap } : {}), to: boxOf(request.to), count: request.count }, bitmap ? [bitmap] : []);

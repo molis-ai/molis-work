@@ -82,9 +82,8 @@ function pick(
 
 /** Scrolling inside a floating panel should not move that panel. Page scroll should. */
 export function scrollShouldFollow(target: EventTarget | null, panel: Element | null): boolean {
-  const node = globalThis.Node;
-  if (!panel || !node || !(target instanceof node)) return true;
-  return !panel.contains(target);
+  if (!panel || !target || typeof target !== "object" || typeof (target as Node).nodeType !== "number") return true;
+  return !panel.contains(target as Node);
 }
 
 /**
@@ -176,6 +175,47 @@ export const isAbort = (error: unknown): boolean => (error as { name?: string } 
  * Enter read it through `composerKey`; some older key handlers still test the two fields themselves. */
 export function composing(event: { isComposing?: boolean; keyCode?: number }): boolean {
   return event.isComposing === true || event.keyCode === 229;
+}
+
+export interface ImeGuard {
+  /** Binds `compositionstart` and `compositionend` listeners on `target`. */
+  bind(target: EventTarget, signal?: AbortSignal): () => void;
+  /** True while composing, on WebKit keyCode 229, or within `tailMs` after `compositionend` for Enter/Escape. */
+  isActive(event?: { readonly key?: string; readonly isComposing?: boolean; readonly keyCode?: number; readonly timeStamp?: number }): boolean;
+  /** Clears any active composition state or tail timestamp. */
+  reset(): void;
+}
+
+/** CJK IME guard with the 500ms WebKit post-`compositionend` tail window (CUI-03, Dec 63). */
+export function createImeGuard(tailMs = 500): ImeGuard {
+  let active = false;
+  let endedAt: number | undefined;
+  const stampOf = (at: number | undefined) => typeof at === "number" && Number.isFinite(at) ? at : Date.now();
+  return {
+    bind(target: EventTarget, signal?: AbortSignal): () => void {
+      const onStart = () => { active = true; endedAt = undefined; };
+      const onEnd = (event: Event) => { active = false; endedAt = stampOf(event.timeStamp); };
+      target.addEventListener("compositionstart", onStart, signal ? { signal } : undefined);
+      target.addEventListener("compositionend", onEnd, signal ? { signal } : undefined);
+      return () => {
+        target.removeEventListener("compositionstart", onStart);
+        target.removeEventListener("compositionend", onEnd);
+      };
+    },
+    isActive(event): boolean {
+      if (active || (event && composing(event))) return true;
+      if (endedAt === undefined) return false;
+      if (event?.key !== undefined && event.key !== "Enter" && event.key !== "Escape") {
+        endedAt = undefined;
+        return false;
+      }
+      const stamp = stampOf(event?.timeStamp);
+      if (stamp >= endedAt && stamp - endedAt < tailMs) return true;
+      endedAt = undefined;
+      return false;
+    },
+    reset(): void { active = false; endedAt = undefined; },
+  };
 }
 
 /**
@@ -278,11 +318,11 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsB
     try {
       return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallback(), ...(key ? { key } : {}) });
     } catch (error) {
-      if (error instanceof Error && !isAbort(error)) {
+      if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);
         const message = readRefusal && method === "GET" && status !== undefined ? host.readRefusal?.(status, code) : undefined;
         const translated = message || (code && wordsByCode && Object.hasOwn(wordsByCode, code) ? wordsByCode[code]?.() : undefined);
-        if (translated) error.message = translated;
+        if (translated) (error as { message: string }).message = translated;
       }
       throw error;
     }

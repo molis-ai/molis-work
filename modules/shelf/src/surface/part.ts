@@ -94,7 +94,7 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfService, a
     admitText: (text, title, capture, control, options) => store().admitText(text, title, capture, control, options),
     captureUrl: (url, control) => store(control?.localPages).captureUrl(url, control),
     claimOriginal: itemId => store().claimOriginal(itemId),
-    admitFolder: input => store().admitFolder(input),
+    admitFolder: (input, control) => store().admitFolder(input, control),
     readChild: (itemId, relative) => store().readChild(itemId, relative),
     seedSample: () => store().seedSample(),
     hide: itemId => store().hide(itemId),
@@ -125,7 +125,7 @@ export function createShelfPart(): PluginDefinition {
     const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
     const handlers = [...createShelfActionHandlers({ ...ports, extract }), ...bindShelfPreferences(context, store, ports.remember)];
     return { dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
-      ...shelfRuntimeActionHandlers(context, store),
+      ...shelfRuntimeActionHandlers(context, () => ({ admit: input => store().admit(input), snapshot: () => ports.snapshot() })),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "Saving a Shelf item needs a project", { text_key: "workbench.shelf.error.project-required" });
         return createShelfProjectActionHandlers(caller.project_id, { readFile: id => store().readFile(id), async publish(payload, control) {

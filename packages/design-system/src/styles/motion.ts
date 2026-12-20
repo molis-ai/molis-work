@@ -102,6 +102,9 @@ export const PLUGIN_MOTION_STYLES = `
     from { outline: 2px solid color-mix(in srgb, var(--tone-attention) 60%, transparent); outline-offset: 0; }
     to { outline: 2px solid transparent; outline-offset: 8px; }
   }
+  [data-craft-catch] { transform-origin: center; animation: craft-catch var(--dur-arrive, 420ms) var(--ease-spring); }
+  @keyframes craft-catch { 40% { scale: var(--transfer-catch, 1.07); } }
+  @media (prefers-reduced-motion: reduce) { [data-craft-catch] { animation: none; } }
 `;
 
 /** Popovers and menus that drop from the control that opened them. */

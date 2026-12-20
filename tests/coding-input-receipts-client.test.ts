@@ -34,7 +34,7 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   setLocale("zh");
   const factory = vm.runInContext(`(${receiptsFactory})`, context) as (ports: object) => {
     start(id: string, command: Record<string, unknown>): Promise<unknown>;
-    open(id: string, text: string, acknowledge: () => void, work: () => Promise<boolean>): Promise<boolean>; opening(id: string, runs: readonly object[], queued: boolean): Node | null; settled(id: string, submitting: boolean): string; inDoubt(id: string, to: "new-round" | "round"): boolean; onTheWay(id: string): string | undefined;
+    open(id: string, text: string, acknowledge: () => void, work: () => Promise<boolean>): Promise<boolean>; opening(id: string, runs: readonly object[], queued: boolean): Node | null; settled(id: string, submitting: boolean): string; reconcile(id: string, submitting: boolean): string; consumeNotSent(id: string): boolean; inDoubt(id: string, to: "new-round" | "round"): boolean; onTheWay(id: string): string | undefined;
     steer(id: string, run: string, text: string, mode: string, materials?: readonly unknown[], acknowledge?: () => void): Promise<string>; bubble(id: string, run: { turns: object[] }): Node | null;
     observe(id: string, keys: readonly (string | undefined)[]): void;
     act(id: string, run: string): { withdraw(inputId: string): Promise<string>; correct(about: string, text: string, key: string): Promise<string> };
@@ -349,4 +349,27 @@ test("a supplement looked for and not there leaves the conversation, keeps its k
   assert.equal(ui.inDoubt("s", "new-round"), false, "a plain refusal says why");
   await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"), /已经结束/u);
   assert.equal(sent[2]!.key, sent[0]!.key);
+});
+
+test("reconcile on returning to a session preserves not-sent for composer check instead of stranding in unknown", async () => {
+  const { ui, ask, input } = asking(() => Promise.reject(lostAnswer()));
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  assert.equal(ui.reconcile("s", true), "unknown", "a session still submitting stays in doubt");
+  assert.equal(ui.consumeNotSent("s"), false);
+  assert.equal(ui.reconcile("s", false), "not-sent", "reconciling an idle session resolves not-sent");
+  assert.equal(ui.opening("s", [], false), null, "the lost optimistic bubble is cleared once known not-sent");
+  assert.equal(ui.consumeNotSent("s"), true, "composer check consumes the recorded not-sent once");
+  assert.equal(ui.consumeNotSent("s"), false, "consumed not-sent does not replay");
+  assert.equal(ui.settled("s", false), "unknown");
+  // A follow-up settled() also returns not-sent rather than stranding unknown, and a retry keeps its identity.
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  assert.equal(input(1), input(0));
+  assert.equal(ui.reconcile("s", false), "not-sent");
+  assert.equal(ui.settled("s", false), "not-sent", "settled() observes the recorded not-sent instead of stranding unknown");
+  assert.equal(ui.consumeNotSent("s"), false, "settled() consumed the recorded not-sent");
+  // A fresh attempt clears any unconsumed not-sent flag.
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  assert.equal(ui.reconcile("s", false), "not-sent");
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  assert.equal(ui.consumeNotSent("s"), false, "a new attempt clears prior not-sent");
 });

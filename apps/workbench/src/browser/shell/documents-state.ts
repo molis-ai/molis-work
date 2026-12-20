@@ -22,8 +22,6 @@ export function createDocuments(
     | "storageKey"
   >,
 ) {
-  let searchBusyUntil = 0;
-
   const revealDeepLinkTarget = (target: HTMLElement) => {
     let disclosure: HTMLDetailsElement | null | undefined = target?.matches?.("details")
       ? (target as HTMLDetailsElement)
@@ -82,7 +80,7 @@ export function createDocuments(
   };
 
   const openDefaultView = () => {
-    page.editing.setWorkspaceMode("graph", false);
+    page.editing.setWorkspaceMode("focus", false);
     if (page.desktopDirectoryPanels.length)
       page.navigation.setDesktopDirectory(page.treePane?.dataset.desktopDirectory || "root", false, false);
     if (page.desktopWorkSurfaces.length) page.navigation.setDesktopWorkSurface(page.activeDesktopSurface, false, false);
@@ -101,11 +99,11 @@ export function createDocuments(
       page.navigation.setDesktopDirectory(restoredDirectory, false, false);
     }
     restoreDisclosures(document, ui?.disclosures);
-    page.editing.setWorkspaceMode(ui?.workspaceMode || "graph", false, true);
+    page.editing.setWorkspaceMode("focus", false, true);
     if (page.desktopWorkSurfaces.length) page.navigation.setDesktopWorkSurface(nextDesktopSurface, false, false, "restore");
     const restoredMobileView = ui?.mobileView === "document" || ui?.mobileView === "tree" ? ui.mobileView : "tree";
     if (matchMedia("(max-width: 760px)").matches) {
-      if (restoredMobileView === "document" && page.workspace.dataset.workspaceMode !== "graph")
+      if (restoredMobileView === "document")
         page.editing.setWorkspaceMode("focus", false, true);
     }
     page.editing.setMobileView(restoredMobileView);
@@ -117,10 +115,6 @@ export function createDocuments(
     } catch {
       /* Ignore sessionStorage write failure while saving UI state. */
     }
-  };
-
-  const noteSearchActivity = (delay = 900) => {
-    searchBusyUntil = Math.max(searchBusyUntil, Date.now() + delay);
   };
 
   document.addEventListener(
@@ -136,7 +130,7 @@ export function createDocuments(
     saveUiState,
     setTreeWidth,
     revealDeepLinkTarget,
-    noteSearchActivity,
+    noteSearchActivity: (_delay?: number) => {},
     applyUiState,
     revealDeepLinkFromId,
   };

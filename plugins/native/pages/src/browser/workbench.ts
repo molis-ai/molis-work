@@ -132,7 +132,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
       <form class="mw-form" method="dialog">
         <div class="mw-form__body"><p data-confirm-text></p><div class="mw-field__error" role="alert" hidden></div></div>
         <div class="mw-form__footer">
-          <button class="mw-btn mw-btn--ghost" value="cancel">${uiText("pages.action.cancel")}</button>
+          <button class="mw-btn mw-btn--ghost" value="cancel" autofocus>${uiText("pages.action.cancel")}</button>
           <button class="mw-btn mw-btn--danger" value="ok" data-confirm-ok>${uiText("pages.action.delete")}</button>
         </div>
       </form>

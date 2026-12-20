@@ -145,13 +145,14 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
     button.disabled = true;
     const problem = scope.querySelector<HTMLElement>("[data-guidance-proposal-error]")! || receipt;
     try {
-      done(
+      await done(
         await molisWorkRequest<Result>(path, {
           method: "POST",
           body,
           fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
         }),
       );
+      if (button.isConnected && !saving) button.disabled = false;
     } catch (error) {
       saving = false;
       button.disabled = false;
@@ -284,13 +285,25 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
     })
       .then(async (draft) => {
         const [id, version] = JSON.parse(draft.text);
-        const data = await molisWorkRequest<{
-          items: { memory_id: string; scope: string; version: number; text: string }[];
-        }>(routePrefix + "/api/memory/overview?scope=project");
+        type MemoryPageRow = { memory_id: string; scope: string; version: number; text: string };
+        type MemoryPagePayload = { items: MemoryPageRow[]; exhausted?: boolean; cursor?: string };
+        let memory: MemoryPageRow | undefined;
+        let cursor: string | undefined;
+        const seen = new Set<string>();
+        while (editor.isConnected) {
+          const input = { scope: "project", ...(cursor ? { cursor } : {}) };
+          const data = await molisWorkRequest<MemoryPagePayload>(
+            routePrefix + "/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input)),
+          );
+          if (!editor.isConnected) return;
+          memory = data.items.find(
+            (item) => item.memory_id === id && item.scope === "project" && item.version === version,
+          );
+          if (memory || data.exhausted || !data.cursor || seen.has(data.cursor)) break;
+          seen.add(data.cursor);
+          cursor = data.cursor;
+        }
         if (!editor.isConnected) return;
-        const memory = data.items.find(
-          (item) => item.memory_id === id && item.scope === "project" && item.version === version,
-        );
         if (!memory)
           throw new Error(globalThis.t.text("workbench.settings.this-memory-has-changed-or-is-unavailable-return"));
         openEditor("add");

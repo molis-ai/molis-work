@@ -227,7 +227,7 @@
     "todo.review.apply-merge": "merge {count}",
     "todo.review.apply-reopen": "reopen {count}",
     "todo.review.apply-update": "update {count}",
-    "todo.review.collapse": "Collapse all",
+    "todo.review.collapse": "Collapse",
     "todo.review.done-added": "Added",
     "todo.review.done-ignored": "Ignored",
     "todo.review.done-merged": "Merged",

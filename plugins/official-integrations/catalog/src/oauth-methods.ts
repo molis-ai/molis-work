@@ -58,6 +58,7 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
   notion: code("https://api.notion.com/v1/oauth/authorize", "https://api.notion.com/v1/oauth/token", {
     callback: { path: "/api/settings/connectors/notion/oauth/callback", host: "localhost" },
     scopes: [], client_auth: "basic", token_format: "json", parameters: { owner: "user" },
+    note: { key: "notion.oauth.note" },
     keep: [{ key: "workspace_id", pointer: "/workspace_id", required: true }, { key: "workspace_name", pointer: "/workspace_name" }],
     // The request only proves the token still works; the account is the workspace. The product broker passes no workspace name, so the
     // bot's own answer names it then.
@@ -96,7 +97,7 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
   }),
   vercel: code("https://vercel.com/integrations/{setting.integration_slug}/new", "https://api.vercel.com/v2/oauth/access_token", {
     scopes: [], note: { key: "vercel.oauth.note" },
-    settings: [{ key: "integration_slug", label: "Integration slug", required: true, use: "path", pattern: "[a-z0-9][a-z0-9-]{0,100}" }],
+    settings: [{ key: "integration_slug", label: { key: "vercel.oauth.integration-slug" }, required: true, use: "path", pattern: "[a-z0-9][a-z0-9-]{0,100}" }],
     keep: [{ key: "team_id", pointer: "/team_id" }],
     identity: { url: "{service}/v2/user", query: { teamId: "{context.team_id}" }, account_id: [["context:team_id"], ["identity:/user/id"]],
       label: ["identity:/user/username", "identity:/user/email"] },

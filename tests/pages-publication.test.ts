@@ -103,8 +103,11 @@ test("a record that cannot be written leaves the document, its versions and the 
   const f = await fixture(t);
   const original = (await f.bound.invoke(pagesActions.create, { title: "Original title", body: body("Original body"), goal_id: "original-goal" })).document;
   alterLibrary(f, "CREATE TRIGGER fail_fix BEFORE INSERT ON molis_fixed_versions BEGIN SELECT RAISE(ABORT, 'fixture record write interrupted'); END");
-  await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id }), /fixture record write interrupted/u);
-  assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, original);
+  await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "new-goal" }), /fixture record write interrupted/u);
+  const afterFailure = (await f.bound.invoke(pagesActions.get, { id: original.id })).document;
+  assert.deepEqual(afterFailure, original);
+  assert.equal(afterFailure.goal_id, "original-goal");
+  assert.equal(afterFailure.version, original.version);
   assert.deepEqual(await listed(f, original.id), []);
   assert.equal(blobsOf(f.home), 0, "its bytes do not stay behind");
   alterLibrary(f, "DROP TRIGGER fail_fix");
@@ -140,7 +143,7 @@ test("who fixed a version is recorded, and it belongs to the person whoever did"
   assert.deepEqual(await authors(), expected);
 });
 
-test("pinning for a Goal is the document's own edit, saved before the version", async t => {
+test("pinning for a Goal saves goal_id only after the fixed version commits", async t => {
   const f = await fixture(t);
   const before = (await f.bound.invoke(pagesActions.create, { title: "For a Goal", body: body("Text") })).document;
   const pinned = await f.bound.invoke(pagesActions.promote, { id: before.id, goal_id: "goal-1" });

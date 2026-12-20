@@ -2,7 +2,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { INBOX_PLUGIN_ID } from "./identity.js";
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -94,7 +94,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
       const item = entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item" ? items.get(entry.subject_id) : undefined;
       const source = entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault" ? sources.get(entry.subject_id) : undefined;
       const title = item?.title ?? (source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name }) : typeof entry.detail?.title === "string" ? entry.detail.title : "Inbox 事项");
-      const summary = [REASON_TEXT[entry.reason] ?? entry.reason, item?.source_label, item?.summary, typeof entry.detail?.message === "string" ? entry.detail.message : ""].filter(Boolean).join(" · ").slice(0, 600);
+      const summary = searchText([REASON_TEXT[entry.reason] ?? entry.reason, item?.source_label, item?.summary, typeof entry.detail?.message === "string" ? entry.detail.message : ""].filter(Boolean).join(" · "), 600);
       const key = attentionEntryKey(entry);
       return { subject: { kind: "inbox_entry", id: key }, revision: searchRevisionOf([String(entry.revision), entry.status, title, summary]), title, summary,
         updated_at: entry.updated_at, content: "summary", open: { surface: INBOX_PLUGIN_ID, id: key } };

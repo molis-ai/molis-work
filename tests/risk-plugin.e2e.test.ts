@@ -22,8 +22,15 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   await stage.frameCommand("Input.insertText", { text: title });
   await stage.click("[data-rk-form=new] [name=statement]");
   await stage.frameCommand("Input.insertText", { text: "The delivery may take one extra day." });
+  // UXP-02: success feedback uses the workbench host toast, never a plugin-local .rk-toasts container.
+  const hostToast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
+  const recordedText = await stage.evaluate<string>("globalThis.t.text('risk.form.recorded')");
   await stage.click("[data-rk-form=new] button[type=submit]");
-  await stage.waitFor("document.querySelector('[data-rk-act=edit]')?.checkVisibility()");
+  await Promise.all([
+    stage.waitFor("document.querySelector('[data-rk-act=edit]')?.checkVisibility()"),
+    browser.waitFor(`${hostToast}?.classList.contains('is-visible') && !${hostToast}.classList.contains('is-error') && ${hostToast}.dataset.mwState === 'done' && ${hostToast}.textContent.includes(${JSON.stringify(recordedText)})`, 10_000),
+  ]);
+  assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
   await stage.click("[data-rk-act=back]");
   await stage.waitFor(`document.querySelector('[data-risk-id]')?.innerText.includes(${JSON.stringify(title)})`);
   const item = await stage.evaluate<string>("document.querySelector('[data-risk-id]').dataset.riskId");
@@ -36,8 +43,15 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   await side.click("[data-rk-form=edit] [name=treatment]");
   const plan = "Allow a second day for field work.";
   await side.frameCommand("Input.insertText", { text: plan });
+  const sideFrame = `[data-side-body="plugin:${id}/record"] iframe[data-side-frame]`;
+  const sideHostToast = `document.querySelector(${JSON.stringify(sideFrame)})?.contentDocument?.querySelector('[data-toast], [data-molis-host-toast]')`;
+  const savedText = await side.evaluate<string>("globalThis.t.text('risk.record.saved')");
   await side.click("[data-rk-form=edit] button[type=submit]");
-  await side.waitFor(`document.querySelector('.rk-compact')?.innerText.includes(${JSON.stringify(plan)})`);
+  await Promise.all([
+    side.waitFor(`document.querySelector('.rk-compact')?.innerText.includes(${JSON.stringify(plan)})`),
+    browser.waitFor(`${sideHostToast}?.classList.contains('is-visible') && !${sideHostToast}.classList.contains('is-error') && ${sideHostToast}.dataset.mwState === 'done' && ${sideHostToast}.textContent.includes(${JSON.stringify(savedText)})`, 10_000),
+  ]);
+  assert.equal(await side.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
   await side.click("[data-rk-act=expand]");
   await stage.waitFor(`document.querySelector('.rk-two')?.innerText.includes(${JSON.stringify(plan)})`);
   assert.ok(await stage.evaluate(`document.querySelector('[data-risk-body]').innerText.includes(${JSON.stringify(title)})`));
@@ -108,9 +122,15 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
     assert.ok(await stage.evaluate("document.querySelector('[data-rk-calendar]')?.checkVisibility() && !document.querySelector('[data-rk-section=review] .rk-review')"));
     await stage.evaluate("document.querySelector('[data-rk-calendar] .mw-calendar__day[tabindex=\"0\"]').focus()");
   };
+  const hostToast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
+  const [pastTimeText, invalidTimeText] = await stage.evaluate<[string, string]>("[globalThis.t.text('risk.review.time-past'), globalThis.t.text('risk.review.time-invalid')]");
   await typeTime("00:00");
   await stage.click("[data-rk-form=review] button[value=custom]");
-  await unscheduled();
+  await Promise.all([
+    unscheduled(),
+    browser.waitFor(`${hostToast}?.classList.contains('is-visible') && ${hostToast}.classList.contains('is-error') && ${hostToast}.dataset.mwState === 'failed' && ${hostToast}.textContent.includes(${JSON.stringify(pastTimeText)})`, 10_000),
+  ]);
+  assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
   await press("ArrowRight", "ArrowRight", 39);
   await stage.waitFor(`document.activeElement?.closest('td')?.dataset.date === ${JSON.stringify(tomorrow)}`);
   assert.equal(await stage.evaluate("document.activeElement.tabIndex"), 0, "the day reached takes the Tab stop");
@@ -118,14 +138,22 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await picked(tomorrow);
   await typeTime("7pm");
   await stage.click("[data-rk-form=review] button[value=custom]");
-  await unscheduled();
+  await Promise.all([
+    unscheduled(),
+    browser.waitFor(`${hostToast}?.classList.contains('is-visible') && ${hostToast}.classList.contains('is-error') && ${hostToast}.dataset.mwState === 'failed' && ${hostToast}.textContent.includes(${JSON.stringify(invalidTimeText)})`, 10_000),
+  ]);
+  assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
 
   // Enter in the time field schedules the picked day at that time (not the first preset), shown as waiting, not running.
   await typeTime("1430");
   await stage.evaluate("document.querySelector('#rk-review-time').focus()");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, sessionId);
-  await stage.waitFor("document.querySelector('[data-rk-section=review] .rk-review [data-mw-state]')?.dataset.mwState === 'ready'");
+  await Promise.all([
+    stage.waitFor("document.querySelector('[data-rk-section=review] .rk-review [data-mw-state]')?.dataset.mwState === 'ready'"),
+    browser.waitFor(`${hostToast}?.classList.contains('is-visible') && !${hostToast}.classList.contains('is-error') && ${hostToast}.dataset.mwState === 'done' && ${hostToast}.textContent.includes('14:30')`, 10_000),
+  ]);
+  assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
   assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /14:30/u);
   assert.equal(await stage.evaluate("document.querySelectorAll('[data-rk-section=review] svg[data-ring-family=running]').length"), 0,
     "a scheduled review waits for its time; it does not spin");

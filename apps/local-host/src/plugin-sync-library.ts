@@ -2,12 +2,12 @@ import { createPluginSectionsBinding } from './plugin-sync-sections.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { withAttentionExtras } from "./attention-sync.js";
 import { ATTENTION_SYNC_COLLECTION_ID, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { PluginSyncLibrary, PluginSyncBusinessDatabase, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
+import type { PluginSyncLibrary, PluginSyncBusinessDatabase, PluginSyncCollectionOwner, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createPluginSyncService } from '@molis-ai/molis-work-module-sync-replication';
 import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
-import { createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
+import { createSqliteReplica, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-sync-journal';
 import { createAggregateReplica, createAggregateCopy, createCollectionCopy } from '@molis-ai/molis-work-module-sync-replication';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
@@ -39,6 +39,30 @@ const syncLibraryRevisions = new WeakMap<PluginSyncLibrary, Map<string, PassiveS
 /** Passive status-revision probe captured for a collection built through `sync` (used when `binding.replica` crosses the ExtensionHost). */
 export function passiveSyncLibraryRevision(sync: PluginSyncLibrary | undefined, collectionId: string): PassiveSyncSample | undefined {
   return sync ? syncLibraryRevisions.get(sync)?.get(collectionId) : undefined;
+}
+
+/** Keeps unknown Decision 105 fields in the Host's `replica_extras` table without exposing journal SQL to the plugin. */
+function withCollectionExtras(db: ReplicaDatabase, owner: PluginSyncCollectionOwner): PluginSyncCollectionOwner {
+  if (!owner.extractExtras && !owner.mergeExtras) return owner;
+  return {
+    ...owner,
+    read(key) {
+      const value = owner.read(key);
+      if (value === null || !owner.mergeExtras) return value;
+      const extras = readReplicaExtras(db, key);
+      return extras ? owner.mergeExtras(key, value, extras) : value;
+    },
+    apply(key, value) {
+      owner.apply(key, value);
+      if (value === null) {
+        writeReplicaExtras(db, key, undefined);
+        return;
+      }
+      if (owner.extractExtras) {
+        writeReplicaExtras(db, key, owner.extractExtras(key, value));
+      }
+    },
+  };
 }
 
 /** Retaining this service or an adapter never retains a login lease. Every operation reads its current authority scope. */
@@ -141,7 +165,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
   const service = createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context, until) => {
       const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));
-      const projection = collectionId === ATTENTION_SYNC_COLLECTION_ID ? withAttentionExtras(db, owner) : owner;
+      const projection = collectionId === ATTENTION_SYNC_COLLECTION_ID ? withAttentionExtras(db, owner) : withCollectionExtras(db, owner);
       const partition = port.manifest.databases?.partition ? port.projectId() : undefined;
       const scopedProjection = partition === undefined ? projection : {
         ...projection,

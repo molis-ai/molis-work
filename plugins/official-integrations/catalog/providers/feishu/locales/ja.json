@@ -5,9 +5,9 @@
   "messages": {
     "feishu.message.send.help": "Feishu のグループにテキストを送信します。content に text フィールドを含む JSON 文字列を指定します。",
     "feishu.message.send": "Feishu にメッセージを送信",
-    "feishu.cli.note": "先にlark-cli config initを実行してFeishuアプリを設定してください。アプリのリージョンが一致している必要があります。",
+    "feishu.cli.note": "先にlark-cli config initを実行してFeishuアプリを設定してください。アプリのリージョンが一致している必要があります。アプリ内から公式 CLI のログインを開始し、承認済みの読み取り専用権限を使えます。",
     "feishu.connection.auth-help": "組織のカスタムアプリ認証情報を app_id:app_secret 形式で入力してください。本文の取り込みにはドキュメントの読み取り権限とアプリへの共有が必要です。Wiki リンクには Wiki 読み取り権限、Feed のチャット取得には im 権限も必要です。",
-    "feishu.connection.inbound": "Feed でチャット取得・成果物へドキュメント取込",
+    "feishu.connection.inbound": "成果物へドキュメントを取込",
     "feishu.connection.summary": "メッセージ、ドキュメント、カレンダー。",
     "feishu.connection.title": "Feishu（飛書）",
     "feishu.connection.token-label": "Feishu アプリ認証情報",
@@ -15,10 +15,8 @@
     "feishu.credential.app-secret": "アプリシークレット",
     "feishu.connection.client-note": "ローカルクライアントでユーザーアカウントにサインインしてください。サインイン後に自動で接続を確認します。",
     "feishu.guide.cli-link": "Feishu 公式 CLI をインストール・設定",
-    "feishu.guide.cli-note": "アプリ内から公式 CLI のログインを開始し、承認済みの読み取り専用権限を使えます。",
     "feishu.guide.mcp-link": "Feishu 公式 MCP を見る",
     "feishu.guide.oauth-link": "Feishu ユーザー認証を見る",
-    "feishu.guide.oauth-note": "公式ではユーザー OAuth に対応していますが、現在の Molis Work では Feishu CLI でユーザー認証を行います。",
     "feishu.guide.token-note": "カスタムアプリは app_id:app_secret 形式で入力し、テナントアプリとして認証します。",
     "feishu.setup.install-and-configure-the-official-feishu-cli": "Feishu 公式 CLI をインストール・設定",
     "feishu.setup.open-feishu-open-platform": "Feishu オープンプラットフォームを開く",
@@ -34,6 +32,17 @@
     "feishu.message.reply": "Feishu のメッセージに返信",
     "feishu.message.reply.help": "Feishu のメッセージに返信します。content に text フィールドを含む JSON 文字列を指定します。",
     "feishu.document.create": "Feishu のドキュメントを作成",
-    "feishu.document.create.help": "タイトルを指定して空の Feishu ドキュメントを作成します。保存先のフォルダも指定できます。"
+    "feishu.document.create.help": "タイトルを指定して空の Feishu ドキュメントを作成します。保存先のフォルダも指定できます。",
+    "feishu.import.enter-document-s-https-url": "ドキュメントのHTTPS URLを入力してください。",
+    "feishu.import.error.unsafe-link": "ユーザー名、パスワード、独自のポート番号を含まない HTTPS の文書リンクをお使いください。",
+    "feishu.import.error.source-mismatch": "選択したサービスではこのリンクを取り込めません。サービスを確認し、文書への直接リンクを貼り付けてください。",
+    "feishu.import.error.read-permission": "文書を読み込めませんでした。アプリに閲覧権限があり、文書がアプリに共有されているか確認してください。",
+    "feishu.import.error.not-found": "文書が見つからないか、このアカウントでは読めません。リンクと共有設定を確認してください。",
+    "feishu.import.document-tool-not-connected-yet-connect-capabilities-connections": "この文書ツールは未接続です。「設定 › 外部接続」で接続してから再取込してください。",
+    "feishu.import.error.app-credentials": "アプリに接続できませんでした。外部接続でサービスとアプリの認証情報を確認してから、接続し直してください。",
+    "feishu.import.error.too-large": "文書が取り込み上限の {limit} MB を超えています。分割してから個別に取り込んでください。",
+    "feishu.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
+    "feishu.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
+    "feishu.import.error.unsupported": "この種類の文書は直接取り込めません。Markdown、プレーンテキスト、HTML のいずれかで書き出してから取り込んでください。"
   }
 }

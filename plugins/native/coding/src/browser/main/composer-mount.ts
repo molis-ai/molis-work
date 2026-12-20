@@ -8,7 +8,7 @@ import { mac } from "../matching.js";
 import { codingCommands } from "./commands.js";
 import { chooseIntent, configurationChanged, refreshState, rememberConfiguration } from "./configuration.js";
 import { codingImages } from "./images.js";
-import { changesNothing, roundActive, unread, wayNow } from "./composer-state.js";
+import { changesNothing, roundActive, sessionSending, unread, wayNow } from "./composer-state.js";
 import { controls, counts } from "./controls.js";
 import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
 import type { Page } from "./page.js";
@@ -21,6 +21,8 @@ import type { RoundSelection } from "./shapes.js";
 
 /** How many other sessions 「发给」 lists: the latest; the rest are in the page's own list beside it. */
 const OTHERS = 5;
+/** One picture store per session for the page's life so retained attachments survive switching sessions and back. */
+const sessionImages = new WeakMap<Page, Map<string, ReturnType<typeof codingImages>>>();
 
 /** Every delivery while a round runs; idle, the plain send starts a round and the others say why they wait. */
 function deliveries(page: Page): ComposerDelivery {
@@ -37,7 +39,7 @@ function pauseOf(page: Page): ComposerPause | null {
   const kind = paused ? "resume" : "pause";
   return {
     label: phase === "pausing" ? readText("coding.run.pausing") : paused ? readText("coding.run.resume") : readText("coding.run.pause"), title: paused ? readText("coding.run.resume") : readText("coding.run.pause-title"),
-    busy: s.sending || phase === "pausing",
+    busy: sessionSending(page) || phase === "pausing",
     run: async () => {
       const run = s.lastRun;
       if (!run) return;
@@ -75,7 +77,7 @@ function sceneControls(page: Page): ComposerControl[] {
   if (!s.intents.some(option => option.value === way)) return [];
   return [
     { kind: "select", id: "intent", icon: wayIcon[way!], label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
-      disabled: roundActive(page) || s.sending || unread(page), change: value => chooseIntent(page, value) },
+      disabled: roundActive(page) || sessionSending(page) || unread(page), change: value => chooseIntent(page, value) },
   ];
 }
 
@@ -168,7 +170,7 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
  */
 async function submit(page: Page, id: string, input: ComposerSubmission, acknowledge: () => void): Promise<ComposerOutcome> {
   const { readText, refs, s } = page;
-  if (s.current !== id || s.sending) return { state: "failed", message: readText("coding.composer.busy") };
+  if (s.current !== id || sessionSending(page, id)) return { state: "failed", message: readText("coding.composer.busy") };
   // A chosen prompt command (A2) makes the task: its text with what was typed as the argument.
   const command = refs.prompts?.take(input.text) ?? null, commandPrompt = command ? true : undefined;
   const run = roundActive(page) ? s.lastRun! : null, task = command?.task ?? input.text;
@@ -187,12 +189,14 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     if (refs.composer !== box) void refs.draft.took(id, input.text).catch(error => status(page, { error }));
   };
   const arrived = () => { acknowledge(); taken(); };
-  s.sending = true;
-  s.composerSending = true;
+  (s.sendingSessions ??= new Set()).add(id);
+  (s.composerSendingSessions ??= new Set()).add(id);
   controls(page);
   try {
-    if (run) status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", picks, arrived, commandPrompt));
-    else {
+    if (run) {
+      status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", picks, arrived, commandPrompt));
+      if (s.current === id) s.freshSentText?.add(task);
+    } else {
       // What the person just sent is what they want to see, wherever they were reading.
       s.follow.resume();
       const went = await refs.inputReceipts.open(id, task, arrived, () => newRound(page, id, task, structuredClone(given), images, commandPrompt));
@@ -207,7 +211,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
     // not, sending them again goes under the same key.
     if (refs.inputReceipts.inDoubt(id, run ? "round" : "new-round")) return { state: "unknown", check: async () =>
-      await readCurrent(page) === "read" ? refs.inputReceipts.settled(id, Boolean(s.lastData?.session.submitting)) : "unknown" };
+      refs.inputReceipts.consumeNotSent?.(id) ? "not-sent"
+      : await readCurrent(page) === "read" ? refs.inputReceipts.settled(id, Boolean(s.lastData?.session.submitting)) : "unknown" };
     const recovery = stepOf(error);
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {
@@ -220,8 +225,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     status(page, { error });
     return { state: "failed", message: readText("coding.error.request"), feedback: "page", ...(unreadable.length ? { unreadable } : {}) };
   } finally {
-    s.sending = false;
-    s.composerSending = false;
+    s.sendingSessions?.delete(id);
+    s.composerSendingSessions?.delete(id);
     controls(page);
   }
 }
@@ -237,11 +242,17 @@ export function mountCodingComposer(page: Page, id: string) {
   s.composerDrawn = "";
   refs.composerLabels = codingComposerLabels(readText, mac());
   const models = refs.composerModels;
-  refs.images = id ? codingImages(page, () => id, () => models.current(), () => {
-    const value = models.sighted(), one = s.state.models.find(model => JSON.stringify([model.provider_id, model.model_id]) === value);
-    return one ? { label: one.label, choose: () => { models.choose(value); configurationChanged(page); refs.composer.refresh(); } } : null;
-  }) : null;
-  const images = refs.images;
+  let keptImages = sessionImages.get(page);
+  if (!keptImages) sessionImages.set(page, keptImages = new Map());
+  let images = id ? keptImages.get(id) ?? null : null;
+  if (id && !images) {
+    images = codingImages(page, () => id, () => models.current(), () => {
+      const value = models.sighted(), one = s.state.models.find(model => JSON.stringify([model.provider_id, model.model_id]) === value);
+      return one ? { label: one.label, choose: () => { models.choose(value); configurationChanged(page); refs.composer.refresh(); } } : null;
+    });
+    keptImages.set(id, images);
+  }
+  refs.images = images;
   refs.nextRound = () => drawNextRound(page);
   refs.composer = window.molisComposer(q("[data-coding-input]"), {
     kind: "ai", entry: "session", labels: refs.composerLabels, sources: true,

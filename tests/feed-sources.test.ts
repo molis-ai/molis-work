@@ -180,7 +180,8 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
       };
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "http://127.0.0.1/feed.xml" } })), ["host.source.configuration", 400]);
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" } })), ["host.source.configuration", 400]);
-      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.reddit.com/r/news/.rss" } })), ["host.source.configuration", 400]);
+      const reddit = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.reddit.com/r/news/.rss" } })).source;
+      assert.equal((reddit.config.values as Record<string, string>).feed_url, "https://www.reddit.com/r/news/.rss");
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "youtube-channel", values: { channel_id: "not a channel" } })), ["host.source.configuration", 400]);
       assert.deepEqual(await refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400]);
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", preset_id: "no-such-feed", values: {} })), ["host.source.configuration", 400]);
@@ -382,13 +383,13 @@ test("RSS parse failures immediately create a configuration recovery reference",
       }));
       const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       const result = await service.sync(source.source_id, { idempotencyKey: "rss-parse-fault-0001" });
-      assert.equal(result.run.error_code, "feed_parse_failed");
+      assert.equal(result.run.error_code, "feed_not_rss");
       assert.equal(result.source.status, "error");
       const fault = service.feed.listInboxEntries(DEMO_PROJECT_ID).find(
         (entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id,
       );
       assert.deepEqual(fault?.detail, {
-        error_code: "feed_parse_failed",
+        error_code: "feed_not_rss",
         category: "configuration",
         retryable: false,
         user_action: "fix_configuration",

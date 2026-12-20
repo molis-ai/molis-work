@@ -19,7 +19,7 @@ export async function openMaterials(page: Page) {
     return;
   }
   if (s.current !== id || ticket !== s.materialTicket) return;
-  document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone(s.materialSelections.get(id) || []), max: 200 } }));
+  document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone(s.materialSelections.get(id) || []) } }));
 }
 
 /**
@@ -30,13 +30,14 @@ export async function openMaterials(page: Page) {
 export function drawComposer(page: Page) {
   const { readText, q, refs, root, s } = page, composer = refs.composer;
   if (!composer) return;
-  const active = roundActive(page);
+  const active = roundActive(page), busy = s.sending || Boolean(s.sendingSessions?.has(s.current));
+  const composerBusy = s.composerSending || Boolean(s.composerSendingSessions?.has(s.current));
   // A subtask's tab without its own input yet (being read, or not readable): nothing said then may go to the conversation instead.
   const subtask = root.dataset.codingShowing === "child";
-  composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : s.sending && !s.composerSending ? readText("coding.composer.busy") : null);
+  composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : busy && !composerBusy ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, s.sending, wayNow(page), s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     page.input.placeholder = promptOf(page);
@@ -65,10 +66,10 @@ export function counts(page: Page) {
 /** The rewind buttons of the checkpoints list are for a writable, idle session. */
 function checkpointButtons(page: Page, active: boolean) {
   const { q } = page, { s } = page;
-  const writable = ["edit", "execute"].includes(s.intent);
+  const writable = ["edit", "execute"].includes(s.intent), busy = s.sending || Boolean(s.sendingSessions?.has(s.current));
   q<HTMLButtonElement>("[data-coding-checkpoints-refresh]").disabled = !s.current || s.checkpointLoading;
   q("[data-coding-checkpoints-list]").querySelectorAll("button").forEach(button => {
-    button.disabled = Boolean(!writable || active || s.sending || s.recovery || s.checkpointBusy || s.checkpointLoading);
+    button.disabled = Boolean(!writable || active || busy || s.recovery || s.checkpointBusy || s.checkpointLoading);
     button.title = !writable ? uiText.text("coding.worktrees.needs-writing") : active ? uiText.text("coding.run.wait-end") : s.checkpointBusy ? uiText.text("coding.checkpoints.busy") : "";
   });
 }
@@ -77,8 +78,8 @@ function checkpointButtons(page: Page, active: boolean) {
 export function controls(page: Page) {
   const { lifetime } = page, { composerModels } = page.refs, { s } = page;
   if (!lifetime.alive) return;
-  const active = roundActive(page);
-  composerModels.controls({ active, sending: s.sending || unread(page), run: s.lastRun });
+  const active = roundActive(page), busy = s.sending || Boolean(s.sendingSessions?.has(s.current));
+  composerModels.controls({ active, sending: busy || unread(page), run: s.lastRun });
   drawComposer(page);
   checkpointButtons(page, active);
 }

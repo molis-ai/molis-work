@@ -1,5 +1,6 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton } from "./button.js";
+import { safeLocalHref } from "./external-href.js";
 import { icon, type PluginIconName } from "./icon.js";
 import { trySharedUiText, tryUiText } from "./text.js";
 
@@ -235,9 +236,6 @@ export function renderOtpField(options: {
   return `<div class="${cx("mw-otp", options.className)}" data-slot="otp-field">${cells}</div>`;
 }
 
-const SLIDER_PROGRESS_SCRIPT =
-  "this.style.setProperty('--slider-progress',((Number(this.value)-Number(this.min))/(Number(this.max)-Number(this.min)||1)*100)+'%');const o=this.closest('.mw-slider-field')?.querySelector('output');if(o)o.value=this.value;";
-
 export function renderSlider(options: {
   name?: string;
   value?: number;
@@ -258,7 +256,6 @@ export function renderSlider(options: {
     step: options.step,
     disabled: options.disabled,
     style: `--slider-progress: ${progress}%`,
-    oninput: SLIDER_PROGRESS_SCRIPT,
   })}>`;
   if (!options.label) return input;
   return `<div class="mw-slider-field" data-slot="slider-field">
@@ -312,8 +309,9 @@ export function renderChoice(options: {
   const glyph = options.icon ? icon(options.icon) : "";
   const body = `<span class="mw-choice__label">${glyph}${escapeHtml(options.label)}</span><span class="mw-choice__check" aria-hidden="true">${icon("check")}</span>`;
   const className = cx("mw-choice", options.className);
-  if (options.href) {
-    return `<a class="${className}" data-slot="choice" href="${escapeHtml(options.href)}"${options.selected ? ' aria-current="true"' : ""}${renderAttrs(options.attrs)}>${body}</a>`;
+  const href = options.href ? safeLocalHref(options.href) : null;
+  if (href) {
+    return `<a class="${className}" data-slot="choice" href="${escapeHtml(href)}"${options.selected ? ' aria-current="true"' : ""}${renderAttrs(options.attrs)}>${body}</a>`;
   }
   const selected = options.selected ? "true" : "false";
   const state = options.role === "radio" ? `role="radio" aria-checked="${selected}"` : `aria-pressed="${selected}"`;

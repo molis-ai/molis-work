@@ -108,7 +108,9 @@ export class ShelfAdmissions {
    * A folder comes in whole: every file keeps its place under one shelf item.
    * The directory shows the children inline, never a second file browser.
    */
-  async admitFolder(input: ShelfAdmitFolderInput): Promise<ShelfItemRecord> {
+  async admitFolder(input: ShelfAdmitFolderInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
+    control?.signal?.throwIfAborted();
+    control?.assertCurrent?.();
     if (input.entries.length > SHELF_FOLDER_MAX_ENTRIES) {
       throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
     }

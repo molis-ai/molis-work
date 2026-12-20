@@ -17,6 +17,7 @@ import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
+import { platformChanged } from "./platform-changes.js";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 
 /**
@@ -280,6 +281,7 @@ export class PartitionPlatformServices {
       drained: (refreshed, failed) => {
         liveObservation(this.home)?.sink("home").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null })
           .record({ fact: "home.overview_rebuild", outcome: failed ? "failed" : "succeeded", stage: "rebuild", detail: { refreshed, failed } });
+        if (refreshed || failed) platformChanged(this.home, "overview");
       },
     });
     this.timer.arm();

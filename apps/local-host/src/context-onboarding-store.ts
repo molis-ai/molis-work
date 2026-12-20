@@ -166,12 +166,12 @@ export interface ContextJourney {
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
-  const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: words(item.failure) }));
+  const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: item.reason ?? words(item.failure) }));
   return { ...journey, error: journey.failure ? words(journey.failure) : null,
     sources: journey.sources.map(source => ({ ...source,
       ...(source.failure && { error: words(source.failure) }),
       ...(source.files?.some(file => file.failure) && {
-        files: source.files.map(file => file.failure ? { ...file, reason: words(file.failure) } : file),
+        files: source.files.map(file => file.failure ? { ...file, reason: file.reason ?? words(file.failure) } : file),
       }),
       ...(source.issues && { issues: issues(source.issues) }),
       ...(source.reading && { reading: { ...source.reading, issues: issues(source.reading.issues) } }),

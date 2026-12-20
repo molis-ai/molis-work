@@ -175,3 +175,52 @@ test("leave treats JSON-looking words as literal text in plain-text editors", as
   }
   await owner.clear();
 });
+
+test("PR-35 P1-43 installAccountCache owns 105-1b review keys and retains RETIRED tombstone when IndexedDB delete is blocked or errors", async t => {
+  const { local, session, fakeIndexedDB } = installFakeBrowserStorage(t);
+  const choiceKey = "molis-review-choice:/projects/p1/api/agent/reviews:rev-1";
+  const submissionKey = 'molis-review-submission:["/projects/p1/api/agent/reviews","rev-1","v1"]';
+
+  assert.equal(isAccountStorageOwned(choiceKey), true, "molis-review-choice: must be account-owned");
+  assert.equal(isAccountDraftKey(choiceKey), true, "molis-review-choice: must warn as an unsaved draft");
+  assert.equal(isAccountStorageOwned(submissionKey), true, "molis-review-submission: must be account-owned");
+  assert.equal(isAccountDraftKey(submissionKey), false, "molis-review-submission: is account state, not user draft");
+
+  // 1) Blocked deleteDatabase must keep RETIRED tombstone intact.
+  const origDelete = fakeIndexedDB.deleteDatabase;
+  fakeIndexedDB.deleteDatabase = () => {
+    const req: { onsuccess?: () => void; onerror?: () => void; onblocked?: () => void } = {};
+    queueMicrotask(() => req.onblocked?.());
+    return req;
+  };
+  const ownerA = installAccountCache("acct-blocked");
+  session.setItem(choiceKey, JSON.stringify({ version: "v1", choice: "approve" }));
+  session.setItem(submissionKey, JSON.stringify("sub-1"));
+  assert.equal(await ownerA.hasDrafts(), true);
+  assert.ok(Object.keys(session).some(k => k.startsWith("molis-account-cache:acct-blocked:") && k.endsWith(choiceKey)));
+  assert.ok(Object.keys(session).some(k => k.startsWith("molis-account-cache:acct-blocked:") && k.endsWith(submissionKey)));
+  await ownerA.clear();
+  assert.equal(session.getItem(choiceKey), null);
+  assert.equal(session.getItem(submissionKey), null);
+  const retiredAfterBlocked = JSON.parse(local.getItem("molis-account-retired-scopes") ?? "[]");
+  assert.ok(retiredAfterBlocked.includes("acct-blocked"), "tombstone stays when deleteDatabase is blocked");
+
+  // 2) Erroring deleteDatabase must also keep RETIRED tombstone intact.
+  fakeIndexedDB.deleteDatabase = () => {
+    const req: { onsuccess?: () => void; onerror?: () => void; onblocked?: () => void } = {};
+    queueMicrotask(() => req.onerror?.());
+    return req;
+  };
+  const ownerB = installAccountCache("acct-error");
+  await ownerB.clear();
+  const retiredAfterError = JSON.parse(local.getItem("molis-account-retired-scopes") ?? "[]");
+  assert.ok(retiredAfterError.includes("acct-blocked"), "prior blocked tombstone remains until cleared");
+  assert.ok(retiredAfterError.includes("acct-error"), "tombstone stays when deleteDatabase errors");
+
+  // 3) Once deleteDatabase succeeds, the next account page clears the tombstones.
+  fakeIndexedDB.deleteDatabase = origDelete;
+  const ownerC = installAccountCache("acct-ok");
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await ownerC.clear();
+  assert.equal(local.getItem("molis-account-retired-scopes"), null, "tombstone removed only after all deletes succeed");
+});

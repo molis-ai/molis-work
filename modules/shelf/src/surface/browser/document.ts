@@ -1,5 +1,5 @@
 import { SHELF_PLUGIN_ID } from "../../contract.js";
-import { admitFiles } from "./admit.js";
+import { admitFiles, showAdmissionError } from "./admit.js";
 import { renderBar } from "./bar.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
@@ -111,7 +111,8 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     // ⌘V still arrives as a paste event; anything else has to read the clipboard itself.
     if (event.code === "KeyV" && event.metaKey) return;
     event.preventDefault();
-    await shelveClipboard(page).catch(() => undefined);
+    try { await shelveClipboard(page); }
+    catch (error) { showAdmissionError(page, error); }
     return;
   }
   if (!matchesPanelKey(page, event, "delete")) return;

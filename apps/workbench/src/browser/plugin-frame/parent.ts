@@ -25,7 +25,7 @@ import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
 import { readFrameData, replyPageData } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
 import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
-import { frameContext } from "./context.js";
+import { frameContext, pageCharacterRun } from "./context.js";
 import { pageDrafts } from "./drafts.js";
 import { pageNavigation } from "./navigation.js";
 import { pageIntake } from "./intake.js";
@@ -561,8 +561,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     scope.listen(window, "hashchange", notifyOwnUrl);
   }
   const terminal = frameTerminal(port, scope, grant.page_id);
-  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id);
   let childReady = false;
+  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && childReady });
+  const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
     molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady, Boolean(editor));
@@ -656,11 +657,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
     grant.page_id, route, task);
-  const transfer = pageTransfer(port, scope, frame, pack.plugin_id);
+  const transfer = pageTransfer(port, scope, frame, pack.plugin_id, visible);
   port.onmessage = (event: MessageEvent<FrameUp>) => {
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
-    if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url"].includes(message.type)) return;
+    if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url", "character-run-target"].includes(message.type)) return;
     if (message.type === "draft-flushed") {
       const pending = flushes.get(message.id); if (!pending) return;
       flushes.delete(message.id);
@@ -695,7 +696,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else void saveSetting(editor, message, businessScope).then(reply);
       return;
     }
-    if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
+    if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready", "context-placement-flushed"].includes(message.type)) return;
     if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
     if (message.type === "shelf-settings-invoke") {
       if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
@@ -798,7 +799,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "terminal") { void terminal(message); return; }
-    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable") {
+    if (message.type === "character-run-target") { characterRun(message.active); return; }
+    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-placement-flushed") {
       if (scope.visible && message.type === "context-key") {
         const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
         if (paneId) host.focusPane?.(paneId);
@@ -939,7 +941,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     const active = document.activeElement;
     // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, directory pane, assistant, side panel) when a deferred frame finishes mounting.
     // A bar circle that only holds the focus for the place just chosen from its panel (`data-focus-holding`, bar-menus.ts) is not in use.
-    const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
+    const busyShell = Boolean(document.querySelector(":popover-open:not(.mw-transfer-stage), dialog[open]"))
       || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
         && !active.hasAttribute("data-focus-holding") && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], #shell-directory-pane, [data-work-bar], [data-side-panel]"));
     const ownPane = root.closest<HTMLElement>("[data-tab-pane]");

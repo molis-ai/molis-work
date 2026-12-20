@@ -27,6 +27,8 @@ export interface BoardFollow {
 const ROOM_BESIDE = 720;
 
 export const tasksOf = (page: Page): readonly AgentBoardTask[] => { const state = page.s.board?.state; return state && state.kind !== "loading" ? state.view?.tasks ?? [] : []; };
+/** Whether the board on show is freshly read from the Host (neither loading, unreadable, nor kept from before a cut). */
+export const boardVerified = (page: Page): boolean => page.s.board?.state.kind === "board" && !page.s.board.state.offline;
 
 /** Answers what the column waits for once it is news: whose board, and whose record is open. */
 export function tellColumn(page: Page) {
@@ -106,7 +108,7 @@ async function loadRound(page: Page, run: string) {
  */
 export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
-  if (!task) return;
+  if (!task || !boardVerified(page)) return;
   const { holder, attempt } = task, child = holder?.kind === "session" && holder.relation === "subtask" ? holder.subagent_id : undefined;
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {

@@ -18,9 +18,7 @@
     "gmail.error.resync": "前回の続きから同期できません。手動で全体の同期を開始してください。",
     "gmail.guide.mcp-connected-note": "Google Workspace 開発者プレビューへの参加資格が必要です。",
     "gmail.guide.mcp-link": "Gmail 公式 MCP を見る（開発者プレビュー）",
-    "gmail.guide.mcp-note": "Google Workspace 開発者プレビューへの参加資格が必要です。Molis Work ではまだ接続していません。",
     "gmail.guide.oauth-link": "Google OAuth クライアントを作成",
-    "gmail.guide.oauth-note": "Google Cloud クライアントとローカルのコールバックを設定します。初回接続は読み取り専用です。下書きの保存と送信には追加の許可が必要です。",
     "gmail.guide.token-note": "OAuth Playground で gmail.readonly のアクセストークンを取得して貼り付けてください。期限切れ後は再取得が必要です。",
     "gmail.setup.create-oauth-client": "OAuth クライアントを作成",
     "gmail.setup.enable-the-gmail-api": "Gmail API を有効化",
@@ -29,11 +27,11 @@
     "gmail.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "アカウントごとに分離して保存された Gmail の接続資格情報を使用します",
-    "gmail.mail.no-body": "読み取れるメール本文がありません（添付ファイルは読み取られません）",
+    "gmail.mail.no-body": "読み取れるメール本文がありません（添付ファイルは読み取られません）。",
     "gmail.mail.no-subject": "件名なしのメール",
-    "gmail.mail.from": "差出人：",
-    "gmail.mail.date": "日時：",
-    "gmail.mail.original": "元のメール：",
+    "gmail.mail.from": "差出人：{from}",
+    "gmail.mail.date": "日時：{date}",
+    "gmail.mail.original": "元のメール：{url}",
     "gmail.scope.unread-inbox": "未読の受信トレイ",
     "gmail.scope.unread-inbox-description": "受信トレイにあって未読のメールだけを読み込みます",
     "gmail.scope.inbox": "受信トレイ全体",
@@ -45,6 +43,7 @@
     "gmail.message.send": "Gmail で送信",
     "gmail.message.send.description": "宛先と必要に応じて Cc を指定し、プレーンテキストのメールを送信します。",
     "gmail.message.reply": "Gmail で返信",
-    "gmail.message.reply.description": "元の件名と threadId を使い、元のメールの message_id を in_reply_to に指定してプレーンテキストで返信します。"
+    "gmail.message.reply.description": "元の件名と threadId を使い、元のメールの message_id を in_reply_to に指定してプレーンテキストで返信します。",
+    "gmail.oauth.note": "Google Cloud クライアントとローカルのコールバックを設定します。初回接続は読み取り専用です。下書きの保存と送信には追加の許可が必要です。"
   }
 }

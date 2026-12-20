@@ -91,7 +91,8 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.deepEqual(data(call!), { source: "issue-draft", description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
   const output = call!.request?.output;
   assert.ok(typeof output === "object" && output.name && output.schema);
-  assert.ok(Number(call!.request?.timeout_ms) > 0 && Number(call!.request?.max_output_tokens) > 0);
+  assert.equal(call!.request?.timeout_ms, undefined, "P1-92: no fixed wall-clock timeout override");
+  assert.equal(call!.request?.max_output_tokens, undefined, "P1-92: no fixed output token cap override");
   // Naming it again finds the record without re-issuing creation_token; the model is not asked twice.
   const replayed = await drafts.name(draft_id, caller, fake.client);
   assert.deepEqual(replayed, { status: "saved", issue: saved });
@@ -236,8 +237,8 @@ test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each on
     ["issues.name_draft", "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
   assert.deepEqual([suggestName.capability_id, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
     ["issues.suggest_name", "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
-  // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.
-  assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["command", "operation", "command", "operation"]);
+  // Decision 107 #26: a read-only action is a query; metered model cost and model:invoke keep it out of auto-run panel reads.
+  assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["query", "query", "command", "operation"]);
   assert.deepEqual(capture.action.audiences, ["user"], "only the page's manual save makes a record from a draft with a given name");
   assert.ok(issuesManifest.permissions.some(row => row.permission === "model:invoke"), "Issues declares model:invoke");
   for (const [route_id, path, permission] of [["issues.name_draft", "/name-draft", "issues:write"], ["issues.suggest_name", "/suggest-name", "issues:read"]]) {
@@ -466,4 +467,40 @@ test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and
   assert.equal((r2 as { issue: Issue }).issue.id, draft_id);
   assert.equal(store.read(draft_id).title, "保存按钮无响应");
   assert.equal(count(), 1);
+});
+
+test("P1-91 P1-92 naming rejects truncated replies even when JSON closes and omits timeout_ms and max_output_tokens", async t => {
+  const { store, drafts, count } = await issues(t);
+  const draft_id = crypto.randomUUID();
+  await drafts.prepare({ draft_id, description: "保存后页面空白" }, caller);
+  const requests: Array<PluginModelRequest | undefined> = [];
+  const validReply = { status: "named", title: "保存后页面", type: "bug" };
+  const validText = JSON.stringify(validReply);
+  const truncatedClient = (json_invalid: boolean): PluginModelClient => ({
+    choices: () => [],
+    availability: () => ({ available: true, vision: false }),
+    async complete(_prompt, request) {
+      requests.push(request);
+      return { text: validText, value: json_invalid ? undefined : validReply, json_invalid, truncated: true, validateResult: () => {} } as never;
+    },
+  });
+  const suggest = (client: PluginModelClient) => issueActionHandlers(store, client)
+    .find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+
+  for (const json_invalid of [false, true]) {
+    const client = truncatedClient(json_invalid);
+    const expected = {
+      code: "issues.model_reply_invalid",
+      text_key: "common.error.model-output-truncated",
+      details: { json_invalid, text: validText, truncated: true },
+    };
+    await assert.rejects(drafts.name(draft_id, caller, client), expected);
+    await assert.rejects(suggest(client).handle(caller, { description: "保存后页面空白" }) as Promise<unknown>, expected);
+  }
+  assert.equal(requests.length, 4);
+  for (const request of requests) {
+    assert.equal(request?.timeout_ms, undefined);
+    assert.equal(request?.max_output_tokens, undefined);
+  }
+  assert.equal(count(), 0, "a truncated reply must never save an issue");
 });

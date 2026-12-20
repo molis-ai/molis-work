@@ -122,7 +122,7 @@ export class ShelfService {
     }
     return this.admit({ filename: "team-draft.txt", bytes, mime: "text/plain" });
   }
-  admitFolder(input: ShelfAdmitFolderInput): Promise<ShelfItemRecord> { return this.admissions.admitFolder(input); }
+  admitFolder(input: ShelfAdmitFolderInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitFolder(input, control); }
   admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> { return this.admissions.admitText(body, title, capture, control, undefined, options); }
   async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }
   captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt> { return this.admissions.captureUrl(url, control); }

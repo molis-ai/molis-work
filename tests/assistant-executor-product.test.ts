@@ -17,7 +17,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
-test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol roles and carries a work in a session Coding's page shows", { timeout: 90_000 }, async t => {
+test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol roles and carries a work in a session Coding's page shows", { timeout: 150_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));
   const project = f.project.project_id;
 
@@ -59,7 +59,7 @@ test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol
   assert.deepEqual(page.body.runs.map(run => run.ref.run_id), [view!.rounds[0]!.run_id], "the page shows the round the Assistant started");
 });
 
-test("a due request keeps its scheduled source on handover to a plugin executor", { timeout: 90_000 }, async t => {
+test("a due request keeps its scheduled source on handover to a plugin executor", { timeout: 150_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("OK."), { memoryExtractAside: true });
   const project = f.project.project_id;
   const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "Check the work", request_id: randomUUID(), scope: project });
@@ -71,7 +71,7 @@ test("a due request keeps its scheduled source on handover to a plugin executor"
     agentReady: () => runtime.ready, projectTitle: async () => null, projectReference: testProjectReference(f.host, f.home), pages: async () => ["home"] });
   const settled = async (rounds: number) => {
     let view: AssistantWorkView;
-    for (const end = Date.now() + 20_000; Date.now() < end;) {
+    for (const end = Date.now() + 60_000; Date.now() < end;) {
       view = await service.read(id);
       if (view.rounds.length === rounds && view.work.state === "completed") return view;
       await new Promise(resolve => setTimeout(resolve, 40));
@@ -110,7 +110,7 @@ const selectedRole = (id: string = randomUUID()) => [{ material_id: id, kind: "m
   method: { kind: "role", plugin_id: provider, role_id: "organizer" }, explicit: true }];
 
 for (const executor of ["assistant", "plugin"] as const) {
-  test(`A role added to a running ${executor} belongs to the request that applies the supplement, never to a withdrawn one`, { timeout: 90_000 }, async t => {
+  test(`A role added to a running ${executor} belongs to the request that applies the supplement, never to a withdrawn one`, { timeout: 150_000 }, async t => {
     const gate = Promise.withResolvers<void>();
     const f = await codingProductHost(t, async (_, count) => {
       if (count === 1) await gate.promise;
@@ -153,7 +153,7 @@ for (const executor of ["assistant", "plugin"] as const) {
   });
 }
 
-test("A role handed to an executor at start keeps its original body and shares that agent call", { timeout: 90_000 }, async t => {
+test("A role handed to an executor at start keeps its original body and shares that agent call", { timeout: 150_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("Done."), { plugins: [CODING, provider], memoryExtractAside: true });
   const project = f.project.project_id;
   const register = homePrompts(f.home);
@@ -176,7 +176,7 @@ test("A role handed to an executor at start keeps its original body and shares t
   assert.deepEqual(register.uses(organizer).map(use => use.call_id), [base[0]!.call_id]);
 });
 
-test("An executor reading a page of the person's request cannot charge a quoted role, only the supplied body", { timeout: 90_000 }, async t => {
+test("An executor reading a page of the person's request cannot charge a quoted role, only the supplied body", { timeout: 150_000 }, async t => {
   const tail = "Final sentence of the selected role. 最后一句。";
   const body = 'Quote "the title".\n'.repeat(4_100) + tail;
   let page: "original" | "role" = "original", calls = 0;

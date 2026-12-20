@@ -234,7 +234,7 @@ export const PRIMITIVE_PLUGIN_MENU = `
 
   .mw-popover, .mw-menu {
     min-width: 180px; padding: 6px; border: 0; border-radius: var(--radius-surface);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent), var(--shadow), inset 0 1px 0 var(--edge-highlight); color: var(--ink);
+    box-shadow: var(--shadow), inset 0 1px 0 var(--edge-highlight); color: var(--ink);
   }
   .mw-menu {
     hr { height: 0; margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }

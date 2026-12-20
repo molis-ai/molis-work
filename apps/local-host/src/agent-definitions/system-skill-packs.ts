@@ -24,6 +24,7 @@ export interface SystemSkillPack {
   bodies: readonly PluginAgentBody[];
   localePacks: KeptPackage['localePacks'];
   default_state: 'auto' | 'manual';
+  skill_default_states?: Readonly<Record<string, 'auto' | 'manual'>>;
   /** A declared resource's bytes, by its package path. */
   file(path: string): Uint8Array | undefined;
 }
@@ -43,14 +44,26 @@ export function systemSkillPacks(directory = systemSkillsDirectory()): readonly 
   try { names = readdirSync(directory).filter(name => name.endsWith('.json')).sort(); } catch { /* A build without system packs has no folder. */ }
   for (const name of names) {
     try {
-      const { default_state, manifest: declared, files } = JSON.parse(readFileSync(path.join(directory, name), 'utf8')) as {
-        default_state?: unknown; manifest: Record<string, unknown>; files: Array<{ path: string; content_base64: string }> };
+      const { default_state, skill_default_states: rawOverrides, manifest: declared, files } = JSON.parse(readFileSync(path.join(directory, name), 'utf8')) as {
+        default_state?: unknown; skill_default_states?: unknown; manifest: Record<string, unknown>; files: Array<{ path: string; content_base64: string }> };
       if (default_state !== 'auto' && default_state !== 'manual') throw new Error("Skill default_state must be auto or manual");
+      let skill_default_states: Record<string, 'auto' | 'manual'> | undefined;
+      if (rawOverrides !== undefined) {
+        if (!rawOverrides || typeof rawOverrides !== 'object' || Array.isArray(rawOverrides)) {
+          throw new Error("Skill skill_default_states must be an object");
+        }
+        skill_default_states = {};
+        for (const [skillId, state] of Object.entries(rawOverrides as Record<string, unknown>)) {
+          if (state !== 'auto' && state !== 'manual') throw new Error(`Skill default state for ${skillId} must be auto or manual`);
+          skill_default_states[skillId] = state;
+        }
+      }
       const payload = completeContentPackagePayload({ manifest: declared, files }, { publisher_id: 'molis-work' });
       const kept = readKeptPackage(payload);
       if (!declaresOnly(kept.manifest) || name !== `${kept.manifest.plugin_uuid}.json`) throw new Error("Expected a content-only system skill pack named by plugin UUID");
       const bytes = new Map(files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')]));
-      packs.push({ manifest: kept.manifest, digest: pluginPackageDigest(payload), bodies: 'agentBodies' in kept ? kept.agentBodies : [], localePacks: kept.localePacks, default_state, file: at => bytes.get(at) });
+      packs.push({ manifest: kept.manifest, digest: pluginPackageDigest(payload), bodies: 'agentBodies' in kept ? kept.agentBodies : [], localePacks: kept.localePacks, default_state,
+        ...(skill_default_states ? { skill_default_states } : {}), file: at => bytes.get(at) });
     } catch (error) { hostLog.warn('skills', 'system_pack_unreadable', error, { file: name }); }
   }
   read.set(directory, packs);

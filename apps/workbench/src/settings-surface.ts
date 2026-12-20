@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { escapeHtml, renderSettingsSection, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPlatformFrameSurface, renderPluginFrameSurface } from "./plugin-frame.js";
 import type { MolisWorkSettingsView, SettingsNotice } from "./settings-view.js";
@@ -25,7 +26,7 @@ function settingsNotice(notice: SettingsNotice, projectId?: string) {
   const note = state === "disabled" && projectId
     ? t("workbench.settings.plugin-not-enabled", { name: label })
     : t("workbench.unavailable-plugin-stage.check-plugin-status-then-reopen");
-  const href = projectId ? "/settings/plugins?project=" + encodeURIComponent(projectId) : "/settings/plugins";
+  const href = `/projects/${encodeURIComponent(projectId || PERSONAL_SPACE_PROJECT_ID)}/settings/plugins`;
   return renderSettingsSection({
     title: t.text("workbench.unavailable-plugin-stage.plugin-unavailable", { plugin: label }),
     attrs: { "data-settings-plugin-status": state, "data-plugin-id": plugin_id },

@@ -3,6 +3,7 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import { OFFSET_TIMESTAMP_FORMAT, nullableSchema as nullable, objectSchema as object, arraySchema as array, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
 export const text = { type: "string" } as const;
+// R8 identifier/timestamp protocol bounds.
 export const id = { ...text, minLength: 1, maxLength: 200 } as const;
 export const date = { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 export const time = { ...text, pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" } as const;
@@ -55,6 +56,7 @@ export type TodoLinkChange = Omit<InferActionInput<typeof linkChangeInput>, "id"
 export type TodoLinkInput = InferActionInput<typeof linkInput>;
 
 export const materialInput = object({ title: { ...text, minLength: 1, title: "材料名称（邮件主题、文件名）" }, text: { ...text, minLength: 1, title: "材料正文" },
+  // R8 metadata timestamp and short truncation-note bounds; full material `text` is unbounded.
   subject: nullable(subject), open: nullable(open), received_at: nullable({ ...text, maxLength: 40, title: "材料的发出或收到时间" }),
   read: { enum: ["read", "truncated", "failed"], title: "读成了多少：全文、只读了一部分、没读成" }, note: { ...text, maxLength: 200, title: "没读全时说明缺了什么" } }, ["title", "text"]);
 /** What the person chose for one candidate in the review; `accept_protected` names the protected fields to take from the material anyway. */

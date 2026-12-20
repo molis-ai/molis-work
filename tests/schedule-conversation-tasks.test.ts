@@ -80,7 +80,7 @@ test("LOGIC-04 a failed round still leaves its system turn when the task text ch
   const running = schedule.tick();
   try {
     await entered.promise;
-    db.prepare("UPDATE schedule_conversation_tasks SET title = ? WHERE task_id = ?").run("改过的标题", task.task_id);
+    ports.updateTask(task.task_id, { title: "改过的标题", instructions: "wait", hour: 9, minute: 0, notify_important: false });
     gate.resolve();
     await running;
     const stored = getScheduleConversationTask(db, task.task_id)!;
@@ -96,21 +96,96 @@ test("C3 an answer is saved when the task's title and instructions were edited w
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   const schedule = installation.scheduler(db, { now: () => clock.now });
   const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
+  let abortedDuringRun = false;
   installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
-    async run() { entered.resolve(); await gate.promise; return { text: "这一轮的回答", important: false }; },
+    async run() {
+      entered.resolve();
+      await gate.promise;
+      abortedDuringRun = control?.signal.aborted === true;
+      return { text: "这一轮的回答", important: false };
+    },
   }, () => clock.now, control));
   const task = ports.createTask({ title: "slow", instructions: "wait", hour: 9, minute: 0, notify_important: false });
   clock.now = new Date(2026, 8, 20, 9, 1);
   const running = schedule.tick();
   try {
     await entered.promise;
-    db.prepare("UPDATE schedule_conversation_tasks SET title = ?, instructions = ? WHERE task_id = ?").run("改过的标题", "改过的要求", task.task_id);
+    ports.updateTask(task.task_id, { title: "改过的标题", instructions: "改过的要求", hour: 18, minute: 30, notify_important: true });
     gate.resolve();
     await running;
     const stored = getScheduleConversationTask(db, task.task_id)!;
+    assert.equal(abortedDuringRun, false, "editing a running task through ports.updateTask must not abort the in-flight turn");
     assert.deepEqual([stored.turns.at(-1)?.kind, stored.turns.at(-1)?.text], ["assistant", "这一轮的回答"]);
     assert.equal(stored.title, "改过的标题", "the edit stands");
+    assert.equal(stored.instructions, "改过的要求");
+    assert.equal(stored.notify_important, true);
     assert.equal(stored.enabled, true);
+    assert.equal(schedule.get(task.job_id!)?.next_due_at, nextDailyLocalDue(18, 30, clock.now).toISOString(), "edited next run time is preserved");
+  } finally { gate.resolve(); await running; db.close(); }
+});
+
+test("P1-71 editing a running one-off task to a future time keeps the paid answer and new time; pause/delete still abort", async () => {
+  const db = scheduleDatabase(), clock = { now: new Date(2026, 8, 20, 8, 50) };
+  const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  let capturedSignal: AbortSignal | undefined;
+  const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  const schedule = installation.scheduler(db, { now: () => clock.now });
+  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
+  installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
+    async run() {
+      capturedSignal = control?.signal;
+      entered.resolve();
+      await gate.promise;
+      return { text: "单次付费回答", important: false };
+    },
+  }, () => clock.now, control));
+  const initialAt = new Date(2026, 8, 20, 9, 0).toISOString();
+  const futureAt = new Date(2026, 8, 21, 10, 0).toISOString();
+  const task = ports.createTask({ title: "once", instructions: "wait", hour: 9, minute: 0, repeat: "none", run_at: initialAt, notify_important: false });
+  clock.now = new Date(2026, 8, 20, 9, 1);
+  const running = schedule.tick();
+  try {
+    await entered.promise;
+    ports.updateTask(task.task_id, { title: "once-edited", instructions: "next-round", hour: 10, minute: 0, repeat: "none", run_at: futureAt, notify_important: false });
+    assert.equal(capturedSignal?.aborted, false, "rescheduling a running one-off task must not abort its in-flight turn");
+    gate.resolve();
+    await running;
+    const stored = getScheduleConversationTask(db, task.task_id)!;
+    assert.deepEqual([stored.turns.at(-1)?.kind, stored.turns.at(-1)?.text], ["assistant", "单次付费回答"]);
+    assert.equal(stored.enabled, true, "rescheduled one-off task stays enabled for its new future time");
+    assert.equal(schedule.get(task.job_id!)?.next_due_at, futureAt);
+
+    // Pause still aborts an in-flight turn.
+    const pauseGate = Promise.withResolvers<void>(), pauseEntered = Promise.withResolvers<void>();
+    let pauseSignal: AbortSignal | undefined;
+    installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
+      async run() { pauseSignal = control?.signal; pauseEntered.resolve(); await pauseGate.promise; return { text: "dropped", important: false }; },
+    }, () => clock.now, control));
+    clock.now = new Date(Date.parse(futureAt) + 60_000);
+    const pauseRun = schedule.tick();
+    try {
+      await pauseEntered.promise;
+      ports.setTaskEnabled(task.task_id, false);
+      assert.equal(pauseSignal?.aborted, true, "pausing a running task must still abort its signal");
+    } finally { pauseGate.resolve(); await pauseRun; }
+    assert.equal(getScheduleConversationTask(db, task.task_id)?.turns.at(-1)?.text, "单次付费回答");
+
+    // Delete still aborts an in-flight turn.
+    const deleteGate = Promise.withResolvers<void>(), deleteEntered = Promise.withResolvers<void>();
+    let deleteSignal: AbortSignal | undefined;
+    installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
+      async run() { deleteSignal = control?.signal; deleteEntered.resolve(); await deleteGate.promise; return { text: "dropped", important: false }; },
+    }, () => clock.now, control));
+    const nextFuture = new Date(2026, 8, 22, 10, 0).toISOString();
+    ports.updateTask(task.task_id, { title: "once-del", instructions: "wait", hour: 10, minute: 0, repeat: "none", run_at: nextFuture, notify_important: false });
+    clock.now = new Date(Date.parse(nextFuture) + 60_000);
+    const deleteRun = schedule.tick();
+    try {
+      await deleteEntered.promise;
+      ports.deleteTask(task.task_id);
+      assert.equal(deleteSignal?.aborted, true, "deleting a running task must still abort its signal");
+    } finally { deleteGate.resolve(); await deleteRun; }
+    assert.equal(getScheduleConversationTask(db, task.task_id), null);
   } finally { gate.resolve(); await running; db.close(); }
 });
 

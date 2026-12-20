@@ -267,3 +267,57 @@ test("F-plugins-rest-02: offline cross-device deterministic request_id collision
   assert.equal(b!.create({ title: "设备 B 离线待办", request_id: sharedRequestId }, access).item.id, fromB.id);
   assert.equal(a!.create({ title: "设备 A 离线待办", request_id: sharedRequestId }, access).item.id, fromA.id);
 });
+
+test("Decision 105: Todo keeps unknown extra fields on envelope, item, changes and requests across round-trip, conflicts and deletion", t => {
+  const f = fixture(t), [a, b] = f.stores;
+  const created = a!.create({ title: "前向兼容待办", request_id: "req-extra" }, access).item;
+  const first = f.take();
+  const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as {
+    format: number; spaceId: string; item: Record<string, unknown>; changes: Record<string, unknown>[]; requests: Record<string, unknown>[];
+  } & Record<string, unknown>;
+  const base = wire(first.value);
+  const rawItem = JSON.stringify(base.item).slice(1);
+  const enriched = JSON.parse(
+    JSON.stringify({
+      ...base,
+      envelope_tag: "v2",
+      item: "@",
+      changes: base.changes.map(row => ({ ...row, change_meta: "kept-change" })),
+      requests: base.requests.map(row => ({ ...row, request_meta: "kept-request" })),
+    }).replace('"item":"@"', `"item":{"future_priority":7,"__proto__":{"polluted":true},${rawItem}`),
+  ) as typeof base;
+
+  f.replicas[1]!.receive({ ...first, value: enriched });
+  assert.deepEqual(f.replicas[1]!.conflicts(), []);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+
+  b!.update(created.id, { notes: "B 补充" }, access);
+  const up = f.take(1);
+  const sent = wire(up.value);
+  assert.equal(sent.envelope_tag, "v2");
+  assert.equal(sent.item.notes, "B 补充");
+  assert.equal(sent.item.future_priority, 7);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(sent.item, "__proto__")?.value, { polluted: true });
+  assert.equal(sent.changes.find(row => row.change_id === base.changes[0]!.change_id)?.change_meta, "kept-change");
+  assert.equal(sent.requests[0]!.request_meta, "kept-request");
+
+  // Held conflict keeps unknown fields via readReceived and restores them when remote wins.
+  a!.update(created.id, { title: "A 冲突版" }, access);
+  const conflictVal = wire(up.value);
+  conflictVal.item.title = "远端胜出版";
+  conflictVal.item.future_priority = 9;
+  f.replicas[0]!.receive({ ...up, operationId: "todo-conflict-extra", revision: 99, value: conflictVal });
+  assert.equal(f.replicas[0]!.counts().conflicts, 1);
+  f.replicas[0]!.resolve(first.key, "remote");
+  a!.update(created.id, { notes: "A 再编辑" }, access);
+  const after = wire(f.replicas[0]!.next()!.value);
+  assert.equal(after.item.title, "远端胜出版");
+  assert.equal(after.item.future_priority, 9);
+  assert.equal(after.envelope_tag, "v2");
+
+  // Remote deletion clears kept extras cleanly.
+  f.replicas[1]!.receive({ ...first, operationId: "todo-delete-extra", revision: 100, value: null });
+  assert.throws(() => b!.get(created.id, access), { code: "todo.not_found" });
+  const extrasTable = (b!.database().get("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_replica_extras'") as { name: string }).name;
+  assert.equal((b!.database().get(`SELECT COUNT(*) AS n FROM ${extrasTable}`) as { n: number }).n, 0);
+});

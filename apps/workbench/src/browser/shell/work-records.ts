@@ -131,7 +131,17 @@ export function workRecordsFactory(host: { readonly route: (path: string) => str
     }
     scrolled = false;
   };
-  setInterval(tick, 1000);
+  let tickTimer: ReturnType<typeof setInterval> | undefined;
+  const startTimer = () => {
+    if (tickTimer !== undefined || document.visibilityState !== "visible") return;
+    tickTimer = setInterval(tick, 1000);
+  };
+  const stopTimer = () => {
+    if (tickTimer === undefined) return;
+    clearInterval(tickTimer);
+    tickTimer = undefined;
+  };
+  startTimer();
   document.addEventListener(
     "scroll",
     () => {
@@ -141,13 +151,24 @@ export function workRecordsFactory(host: { readonly route: (path: string) => str
   );
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      stopTimer();
       closeMinute();
       send(true);
+    } else {
+      tick();
+      startTimer();
     }
   });
   addEventListener("pagehide", () => {
+    stopTimer();
     closeMinute();
     send(true);
+  });
+  addEventListener("pageshow", () => {
+    if (document.visibilityState === "visible") {
+      tick();
+      startTimer();
+    }
   });
   /**
    * One interaction (a list shown, what was chosen from it, finding it): its stages share one reference. `ref` carries an interaction

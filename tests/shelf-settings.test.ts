@@ -117,9 +117,9 @@ test("the action bar order keeps known slots, drops strangers, and adopts new ac
   });
 });
 
-// W1-18-SHELF-FORMAT-01: a catalog is read only in its current shape; an older one is refused and left as it is (no read-time
-// defaults, specs/archive/repository-anti-corruption §4.1). Stored catalogs are brought to the current shape by maintenance instead.
-test("an old catalog without the new settings is refused and left unchanged", async () => {
+// 3C #53 (D-59 lenient parsing): a current-version catalog with partial settings and bad item rows isolates the bad rows
+// and normalizes settings without rewriting the file on read.
+test("a catalog with partial settings and invalid items skips bad items without bricking settings", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home);
     await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
@@ -134,8 +134,11 @@ test("an old catalog without the new settings is refused and left unchanged", as
     const bytes = JSON.stringify(catalog);
     writeFileSync(catalogPath, bytes);
     const reopened = openTestShelfStore(home);
-    assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
-    assert.equal(readFileSync(catalogPath, "utf8"), bytes, "the refused catalog is not rewritten");
+    const snapshot = reopened.snapshot();
+    assert.deepEqual(snapshot.materials, []);
+    assert.equal(snapshot.settings.drop_wheel_enabled, false);
+    assert.equal(reopened.settings().drop_wheel_enabled, false);
+    assert.equal(readFileSync(catalogPath, "utf8"), bytes, "read-time isolation does not rewrite the catalog");
   });
 });
 
@@ -178,7 +181,7 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
   });
 });
 
-test("a catalog whose jobs predate multi-material runs is refused and left unchanged", async () => {
+test("a catalog with a legacy job row isolates that job and keeps valid items usable", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home);
     const item = await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
@@ -195,11 +198,12 @@ test("a catalog whose jobs predate multi-material runs is refused and left uncha
       created_at: new Date().toISOString(),
       finished_at: new Date().toISOString(),
     }];
-    const bytes = JSON.stringify(catalog);
-    writeFileSync(catalogPath, bytes);
+    writeFileSync(catalogPath, JSON.stringify(catalog));
     const reopened = openTestShelfStore(home);
-    await assert.rejects(() => reopened.hide(item.item_id), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
-    assert.equal(readFileSync(catalogPath, "utf8"), bytes, "the refused catalog is not rewritten");
+    assert.deepEqual(reopened.snapshot().materials.map(entry => entry.item_id), [item.item_id]);
+    assert.deepEqual(reopened.snapshot().running_jobs, []);
+    await reopened.hide(item.item_id);
+    assert.deepEqual(reopened.snapshot().materials, []);
   });
 });
 

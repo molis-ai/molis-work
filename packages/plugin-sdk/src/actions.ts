@@ -57,6 +57,6 @@ export function hostBoundSession(caller: { readonly audience?: string; readonly 
 
 /** The project a project-scoped action was called in. The Kernel refuses such a call without one; this hands the handler the id as a string. */
 export function callerProject(caller: Pick<ActionCallContext, "project_id">): string {
-  if (!caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.assistant.error.project-required" });
+  if (!caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "common.error.project-required" });
   return caller.project_id;
 }

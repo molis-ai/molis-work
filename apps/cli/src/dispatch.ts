@@ -20,8 +20,8 @@ export interface CliCommandPorts {
   v1(args: string[]): Promise<number>;
 }
 
-const HELP_COMMANDS = "molis-work install | molis-work service <operation> | molis-work uninstall | molis-work plugin <operation> | molis-work home snapshot | molis-work v1 <operation>";
-const AVAILABLE_COMMANDS = "install, service <operation>, uninstall, plugin <operation>, home snapshot, v1 <operation>";
+const HELP_COMMANDS = "molis-work install | molis-work service <operation> | molis-work uninstall | molis-work plugin <operation> | molis-work home <snapshot|restore|originals> | molis-work server <operation> | molis-work v1 <operation>";
+const AVAILABLE_COMMANDS = "install, service <operation>, uninstall, plugin <operation>, home <snapshot|restore|originals>, server <operation>, v1 <operation>";
 /** Shared with `@molis-ai/molis-work-plugin-sdk`'s `responseWords`: localized words already chosen by the Host exit for a forwarded failure. */
 const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
 /** Shared with `@molis-ai/molis-work-storage`'s `resolveHomeDirectory` (`R59-ERROR-01`): explicit Home-entry startup refusal (`EACCES`/`ELOOP`). */

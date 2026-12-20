@@ -23,7 +23,7 @@ export default spec("stripe", "Stripe", "crm", { key: "stripe.connection.summary
     read: (json, ctx) => mapList(asRecord(json)?.data, "stripe", (row) => item({
       externalId: `stripe-${text(row.id)}`,
       title: text(row.type) || catalogFallback("catalog.fallback.stripe-event", undefined, ctx.locale),
-      occurredAt: typeof row.created === "number" ? new Date(row.created * 1000).toISOString() : undefined,
+      occurredAt: typeof row.created === "number" && Number.isFinite(row.created * 1000) ? new Date(row.created * 1000).toISOString() : undefined,
     })),
   },
 });

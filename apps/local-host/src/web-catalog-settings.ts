@@ -388,7 +388,8 @@ function settingsEditor(
           hint: entry.summary && resolveEntryText(entry.summary, "") };
         if (current?.state !== "ok") return row;
         const layer = entry.layers[0] ?? (plugin.scope === "project" ? "project" : "personal");
-        const { type, enum: options } = entry.schema;
+        const type = "type" in entry.schema ? entry.schema.type : undefined;
+        const options = entry.schema.enum;
         return { ...row, field: { layer, options, value: current.value, source: current.source,
           kind: type === "string" || type === "boolean" ? type : "json",
           revision: current.layer_revisions?.[layer] ?? current.revision } };
@@ -454,6 +455,8 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy": PAGE_CSP,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "same-origin",
   });
   response.end(renderMolisWorkSettings({
     section,
@@ -778,6 +781,8 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy": PAGE_CSP,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "same-origin",
   });
   response.end(renderMolisWorkSettings({
     section: sectionId,

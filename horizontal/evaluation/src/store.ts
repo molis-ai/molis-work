@@ -130,18 +130,41 @@ function redactWhen(when: EvaluationRecordedAnswer["when"]): EvaluationRecordedA
   );
 }
 
+function redactStepInput(input: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const redacted = redactJsonLike(input);
+  if (redacted && typeof redacted === "object" && !Array.isArray(redacted)) {
+    return redacted as Readonly<Record<string, unknown>>;
+  }
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => {
+      const entry = redactJsonLike({ [key]: value });
+      if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+        const pair = Object.entries(entry)[0];
+        if (pair) return pair;
+      }
+      return [redactSecrets(key), redactJsonLike(value)];
+    }),
+  );
+}
+
 /**
- * Redacts secrets in task materials and recorded capability answers before digesting or storing (`C-02`, `batches/63.md`).
+ * Redacts secrets in task materials, recorded capability answers, and setup step inputs before digesting or storing (`C-02`, `batches/63.md`).
  * The person's own words (`task.turns`) are never altered (Decision 91).
  */
 export function redactSampleSecrets(input: EvaluationSampleInput): EvaluationSampleInput {
   const task = input.task;
-  if (!task || (!task.materials?.length && !task.capabilities?.length)) return input;
+  if (!task || (!task.materials?.length && !task.capabilities?.length && !task.setup?.length)) return input;
   return {
     ...input,
     task: {
       ...task,
-      ...(task.materials ? { materials: task.materials.map(material => ({ ...material, text: redactSecrets(material.text) })) } : {}),
+      ...(task.materials ? {
+        materials: task.materials.map(material => ({
+          ...material,
+          title: redactSecrets(material.title),
+          text: redactSecrets(material.text),
+        })),
+      } : {}),
       ...(task.capabilities ? {
         capabilities: task.capabilities.map(capability => ({
           ...capability,
@@ -150,6 +173,12 @@ export function redactSampleSecrets(input: EvaluationSampleInput): EvaluationSam
             ...(answer.when !== undefined ? { when: redactWhen(answer.when) } : {}),
             ...(answer.output !== undefined ? { output: redactJsonLike(answer.output) } : {}),
           })),
+        })),
+      } : {}),
+      ...(task.setup ? {
+        setup: task.setup.map(step => ({
+          ...step,
+          input: redactStepInput(step.input),
         })),
       } : {}),
     },

@@ -12,7 +12,8 @@ import {
   MCP_SERVER_INFO as SERVER_INFO,
   createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
   type McpToolResult, type McpToolCallContext, type McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
-import { createMolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { RuntimeProjectConnection } from "./runtime-project-connection.js";
 import { runtimeContextHostFromEnvironment } from "./runtime-context.js";

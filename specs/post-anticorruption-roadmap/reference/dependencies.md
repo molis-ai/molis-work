@@ -1246,3 +1246,15 @@ flowchart LR
 [131-1](batches/131.md#batch-131-item-1) 复用 [34](batches/34.md#batch-34-item-1) 的历史、搜索和归属，[35-1](batches/35.md#batch-35-item-1) 的授权与资料采用，[91B-1](batches/91b.md#batch-91b-item-1) 的全局目录和对象导航。这三项是直接前置。页面与整理同批验收。
 
 [131-1](batches/131.md#batch-131-item-1) 按[已定分工](decisions.md#policy-sessions-workbench)独立排期。与 [115](batches/115.md#batch-115-item-6) 的控制、交接与持续跟进，以及 [118-2](batches/118.md#batch-118-item-2) 的引导底座改造均不互等。保留 [115-6 → 117-7](batches/117.md#batch-117-item-7) 原顺序。
+
+<a id="deps-2026-12-20-im"></a>
+
+### 第 132 批 IM 先做本地，1.0 后接团队（[决定 108](decisions.md#decision-108)）
+
+本期总验收新增 132，更新上文历次排期的范围。130 仍暂停，[外部会话 131](batches/131.md) 仍单独排期，两者都不计入本期总验收。本次只作规划。
+
+| 批次／子项 | 前置与交接 |
+| --- | --- |
+| [132-1](batches/132.md#batch-132-item-1)～132-5 | 以 91B-1 交付的工作台定样，依次接阅读、发送、话题和结论。共用讨论控制器与草稿，不依赖团队云端 |
+| [132-6](batches/132.md#batch-132-item-6) | 等 132-5、119-5 材料入稿、122-2 事项关联及 125-3a 的应用内提醒。原专项不反等 132，原生通知 125-3b 独立验收 |
+| [90](batches/90.md) → [REL-5](batches/rel-5.md) → [SRV-1](batches/srv-1.md) | 90 汇总 132 全部六项和本人本地体验结论。1.0 发行后按原顺序启动服务端批。SRV-4-1、SRV-6-A 与 SRV-6-C 消费本地成果，补齐团队交互、实现及双成员恢复 |

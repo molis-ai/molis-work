@@ -6,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { webEffectControl } from "./authorization-settings-control.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deletion-words.js";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";

@@ -2,8 +2,8 @@ import { existsSync, lstatSync } from "node:fs";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { publishedVersionUuids as readPublishedVersionUuids } from "@molis-ai/molis-work-service-placement";
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
-import { assertOwnPartitionFile } from "./partition-platform-services.js";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { assertOwnPartitionFile } from "./partition-plugin-scope.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { hasPersonalLibrary, withPartitionLibrary } from "./publishing-record.js";
 
 /**

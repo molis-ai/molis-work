@@ -3,7 +3,7 @@ import type { PluginInstanceRecord, PluginManifest, PluginStartContext } from "@
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { HOST_OWNED_IDS } from "./host-owned-ids.js";
 import { hasPackage, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
 
 /** The query a framed stage document is asked for with; without it the page is a direct visit and opens the workbench. */
@@ -53,8 +53,8 @@ export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], 
 const frozenDigests = new WeakMap<PluginManifest, string>();
 /** S-75: a row running a package on an id the Host owns, or on a UUID the release preinstalls whose listed package it is not, declares nothing. */
 const ownedIdTaken = (record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & { readonly package_digest: string }): boolean =>
-  HOST_CODE_OWNERS.ids.has(record.plugin_id) || HOST_CODE_OWNERS.preinstalled.has(record.plugin_id)
-    && !HOST_CODE_OWNERS.preinstalled.matches(record.plugin_id, record.package_digest, record.manifest_digest);
+  HOST_OWNED_IDS.ids.has(record.plugin_id) || HOST_OWNED_IDS.preinstalled.has(record.plugin_id)
+    && !HOST_OWNED_IDS.preinstalled.matches(record.plugin_id, record.package_digest, record.manifest_digest);
 
 /** S-75: whether a row runs a package on an id the Host owns, or on a UUID the release preinstalls whose listed package it is not. */
 export const takesOwnedId = (record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest" | "package_digest">): boolean =>

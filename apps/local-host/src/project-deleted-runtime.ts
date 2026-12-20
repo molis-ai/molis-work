@@ -1,5 +1,5 @@
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 
 /**
  * A deleted project's open runtime is closed first, whichever way the project was deleted (the Web page closes it
@@ -8,7 +8,7 @@ import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
  * never meets the old, unlinked database through a runtime that was left open.
  */
 export function registerProjectRuntimeOwner(host: MolisWorkLocalHost, home: string): () => void {
-  return projectDeletedHooksFor(home).register({
+  return projectDeletedRegistrar(home).register({
     id: "project-runtime",
     label: null,
     priority: -10,

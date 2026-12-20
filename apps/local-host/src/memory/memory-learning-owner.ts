@@ -6,7 +6,7 @@ import { memoryErrors, type MemoryService, type MemoryServicePorts, type MemoryC
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { runningPluginPlatform } from "../project-plugins.js";
+import { runningPluginPlatform } from "../project-plugin-state.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import { verifiedCaller } from "../plugin-callers.js";
 import { controlledMemoryService } from "./memory-effect.js";

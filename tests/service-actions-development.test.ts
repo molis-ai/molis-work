@@ -358,11 +358,17 @@ test("development and task actions reach the provider through the selected accou
       { ...record, fields }, { id: record.id }, { method: "PATCH", body: { fields } });
   });
 
-  await t.test("P1-74: definite HTTP refusals across all development write actions never become actions.outcome_unknown", async context => {
-    const cases: [string, string, string, [string, object, boolean?][]][] = [
+  await t.test("P1-74: declared HTTP refusals map deterministically while undeclared ambiguous refusals stay actions.outcome_unknown", async context => {
+    const restChecks: readonly (readonly [number, string])[] = [
+      [400, "service.invalid"], [401, "service.reauth_required"], [404, "service.not_found"], [403, "actions.outcome_unknown"],
+    ];
+    const graphqlChecks: readonly (readonly [number, string])[] = [
+      [400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "actions.outcome_unknown"],
+    ];
+    const cases: [string, string, string, [string, object, boolean?, (readonly (readonly [number, string])[])?][]][] = [
       ["airtable", "https://api.airtable.com", "data.records:write", [
-        ["airtable.record.create", { base: "app1", table: "tbl1", fields: { Done: true } }],
-        ["airtable.record.update", { base: "app1", table: "tbl1", id: "rec1", fields: { Done: false } }],
+        ["airtable.record.create", { base: "app1", table: "tbl1", fields: { Done: true } }, false, [...restChecks, [422, "service.invalid"]]],
+        ["airtable.record.update", { base: "app1", table: "tbl1", id: "rec1", fields: { Done: false } }, false, [...restChecks, [422, "service.invalid"]]],
       ]],
       ["cloudflare", "https://api.cloudflare.com", "cache.purge", [
         ["cloudflare.cache.purge", { zone: "z1", purge_everything: true }],
@@ -382,7 +388,8 @@ test("development and task actions reach the provider through the selected accou
       ["github", "https://api.github.com", "repo", [
         ["github.issue.create", { repositoryId: "R_1", title: "T" }, true],
         ["github.issue.comment", { subjectId: "PR_9", body: "hi" }, true],
-        ["github.issue.close", { owner: "a", repository: "b", number: 9, state: "closed" }],
+        ["github.issue.close", { owner: "a", repository: "b", number: 9, state: "closed" }, false,
+          [[400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "actions.outcome_unknown"], [404, "service.not_found"], [422, "service.invalid"]]],
         ["github.issue.reopen", { id: "I_1" }, true],
         ["github.pull.close", { id: "PR_9" }, true],
         ["github.pull.reopen", { id: "PR_9" }, true],
@@ -414,10 +421,11 @@ test("development and task actions reach the provider through the selected accou
           connectionId: account, serviceId, protocol: "token",
           grantedScopes: serviceId === "monday" ? [scope, "updates:write"] : [scope],
         }));
-        for (const [id, fields, mutation] of actions) {
+        for (const [id, fields, mutation, expectedChecks] of actions) {
           const properties = action(id).action.input_schema.properties as Record<string, { const: string }>;
           const input = mutation ? { query: properties.query!.const, variables: fields } : fields;
-          for (const [status, code] of [[400, "service.invalid"], [403, "service.forbidden"], [401, "service.reauth_required"]] as const) {
+          const checks = expectedChecks ?? (mutation ? graphqlChecks : restChecks);
+          for (const [status, code] of checks) {
             replies.push(new Response(null, { status }));
             await assert.rejects(client.invoke(person, { capability_id: id, provider_id: action(id).provider.provider_id }, { account, ...input }), { code });
             assert.equal(calls.splice(0).length, 1);

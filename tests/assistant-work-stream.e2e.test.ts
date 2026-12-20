@@ -1,16 +1,119 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
 import test from "node:test";
+import type { AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, wireText, type ModelWire } from "./fixtures/recording-text-model.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { openWork, putInput, seedWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
+import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 
 const answer = "document.querySelector('[data-assistant-thread] .assistant-msg--assistant')";
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+
+test("PWA-134: pause at a model boundary, resume the same round and stop only the selected work", { timeout: 120_000 }, async t => {
+  const boundary = Promise.withResolvers<void>(), independent = Promise.withResolvers<void>();
+  const stop = Promise.withResolvers<void>(), last = Promise.withResolvers<void>();
+  t.after(() => { boundary.resolve(); independent.resolve(); stop.resolve(); last.resolve(); });
+  const calls: ModelWire[] = [];
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, {
+    prepareHome: async home => { await recordingTextModel(t, home, async request => {
+      calls.push(request);
+      if (calls.length === 1) {
+        await boundary.promise;
+        return cogniaScriptedResponse({ name: "find-capabilities", input: {} });
+      }
+      if (calls.length === 2) { await independent.promise; return "独立核对完成。"; }
+      await last.promise;
+      return "后续查询结束。";
+    }); },
+  });
+  if (!browser) return;
+  const { command, sessionId, waitFor, evaluate, click } = browser;
+  const word = pageText("zh");
+  const state = "document.querySelector('[data-assistant-work-state]')";
+  const button = (kind: string) => '.assistant-summary [data-assistant-control="' + kind + '"]';
+  const visible = (kind: string) => `document.querySelector('${button(kind)}')?.checkVisibility()`;
+  const shown = (key: string) => `${state}?.checkVisibility() && ${state}.textContent === ${JSON.stringify(word("workbench.assistant-island." + key))}`;
+  await browser.setViewport(1440, 960);
+  await browser.navigate(() => command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, sessionId));
+  await waitFor(input);
+  const task = "列出项目可用的操作。", otherTask = "独立核对周报。";
+  await putInput(browser, task);
+  await click("[data-assistant-composer] [data-composer-send]");
+  await waitFor(CURRENT_WORK);
+  const id = await evaluate<string>(CURRENT_WORK);
+  const original = await waitWork(browser, id, v => v.rounds[0]?.phase === "running");
+  const run = original.rounds[0]!.run_id;
+  assert.ok(wireText(await untilSetup(async () => calls[0], "selected work at the provider")).includes(task));
+  const other = await browser.web.post<AssistantSendResult>("/projects/" + browser.projectId + "/api/assistant/send",
+    { text: otherTask, request_id: randomUUID(), scope: browser.projectId });
+  assert.notEqual(other.work.work_id, id);
+  assert.ok(wireText(await untilSetup(async () => calls[1], "independent work at the provider")).includes(otherTask));
+  await openDetails(browser);
+  await waitFor(visible("pause"));
+
+  // The request has succeeded, but the SDK can only pause at the next safe boundary.
+  const pause = await sendBarrier(browser, [{ urlPattern: "*/works/" + id + "/control", requestStage: "Response" }]);
+  try {
+    await click(button("pause"));
+    const response = await pause.next(15_000);
+    assert.equal(response.responseStatusCode, 200);
+    await pause.release(response);
+  } finally { await pause.close(); }
+  const pausing = await readWork(browser, id);
+  assert.deepEqual([pausing.rounds[0]?.phase, pausing.work.state, pausing.work.pending_control], ["running", "running", "pausing"]);
+  await waitFor(shown("pausing") + " && !" + visible("resume"));
+  boundary.resolve();
+  const paused = await waitWork(browser, id, v => v.rounds[0]?.phase === "paused" && v.work.state === "paused");
+  assert.equal(paused.work.pending_control, undefined);
+  await waitFor(shown("paused") + " && " + visible("resume"));
+  assert.equal(calls.length, 2, "no further request before Resume");
+  await click(button("resume"));
+  const next = await untilSetup(async () => calls[2], "the selected work continued");
+  assert.ok(wireText(next).includes(task));
+  assert.ok(next.messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_result")));
+  const resumed = await waitWork(browser, id, v => v.work.state === "running" && v.rounds[0]?.phase === "running");
+  assert.deepEqual(resumed.rounds.map(round => round.run_id), [run]);
+  assert.equal((await readWork(browser, other.work.work_id)).work.state, "running");
+  await waitFor(shown("progress") + " && " + visible("stop"));
+
+  // Delay delivery to the real adapter, without manufacturing a stop result.
+  assert.ok(browser.localHost);
+  const adapter = ensureSystemAgentService(browser.localHost, browser.homeDirectory).agentHost.adapter("prologue");
+  const control = adapter.control.bind(adapter);
+  let target: string | undefined;
+  t.mock.method(adapter, "control", async (ref: AgentRunRef, action: AgentRunControl) => {
+    if (action.kind === "stop") { target = ref.run_id; await stop.promise; }
+    return control(ref, action);
+  });
+  await click(button("stop"));
+  assert.equal(await untilSetup(async () => target, "stop reached the original adapter"), run);
+  const stopping = await readWork(browser, id);
+  assert.deepEqual([stopping.rounds[0]?.phase, stopping.work.state, stopping.work.pending_control], ["running", "running", "stopping"]);
+  await waitFor(shown("stopping") + " && !" + visible("pause"));
+  await browser.setViewport(390, 844, true);
+  await openDetails(browser);
+  await waitFor(shown("stopping"));
+  stop.resolve();
+  const ended = await waitWork(browser, id, v => v.work.state === "stopped" && v.rounds[0]?.phase === "stopped");
+  assert.equal(ended.work.pending_control, undefined);
+  assert.deepEqual(ended.rounds.map(round => round.run_id), [run]);
+  await waitFor(shown("stopped") + " && !" + visible("stop"));
+  const stillRunning = await readWork(browser, other.work.work_id);
+  assert.equal(stillRunning.work.state, "running");
+  independent.resolve();
+  const completed = await waitWork(browser, other.work.work_id, v => v.work.state === "completed");
+  assert.deepEqual(completed.rounds.map(round => round.run_id), [other.run_id]);
+  assert.equal(calls.length, 3, "no new round or replay on either work");
+});
 
 test("CUI-01: one live Assistant stream appends to the same reply; a reread never sends the message again", { timeout: 90_000 }, async t => {
   const text = new PassThrough({ objectMode: true });

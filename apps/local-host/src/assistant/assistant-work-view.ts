@@ -1,7 +1,7 @@
 import { readWorkbenchText, readWorkbenchRef } from "../ui-error-words.js";
 import { assistantChildActivity, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
-import type { AssistantServicePorts } from "./assistant-service-shared.js";
+import { pendingAssistantControl, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { assistantWorkEnding } from "./assistant-work-permissions.js";
 import { assistantSessionLifecycleProblem } from "./assistant-session-lifecycle.js";
@@ -41,6 +41,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,
   };
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
+    pending_control: pendingAssistantControl(work, state),
     reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step,
     character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
     work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
@@ -123,9 +124,10 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     if (sweepFailed) throw sweepFailed.error;
     const objects = stream?.objects ? { items: stream.objects.objects, next_cursor: stream.objects.objects_next_cursor } : await link.reads.workObjectPage(work, {});
     // Use the same lifetime receipt as archive, including after a reload or a grant in another window.
+    // An unreadable receipt cannot prove the ending, so keep the work view readable (needs-check).
     const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
       ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
-    const grant = owner && await assistantWorkEnding(owner, work)?.read();
+    const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
     return { ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
       ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,

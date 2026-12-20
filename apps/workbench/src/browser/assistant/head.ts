@@ -17,7 +17,7 @@ interface Options {
   conversation: ReturnType<typeof createConversation>;
   startersFor: () => Starter[];
   useStarter: (starter: Starter) => boolean;
-  stateLabel: (state: string) => string;
+  workLabel: (work: AssistantWork) => string;
   readText: ReadText;
   leaveDiscussion: () => void;
   askAssistant: () => void;
@@ -40,7 +40,7 @@ interface Options {
 }
 
 export function createHead({
-  WAITING, ringState, display, side, conversation, startersFor, useStarter, stateLabel, readText, leaveDiscussion,
+  WAITING, ringState, display, side, conversation, startersFor, useStarter, workLabel, readText, leaveDiscussion,
   askAssistant, setPanel, MAX_EVENTS, showWork, island, choices, targeting, switchTo, paintAim, info, input,
   thread, host, render, session, WORK_KIND, reload,
 }: Options) {
@@ -110,8 +110,8 @@ export function createHead({
     const live = about ? host.lineEvent?.(about.subject) : null;
     // (An event put back from the side panel after a reload comes without its name, WLN-28: the line names it.)
     const said = about ? { mark: (live || about).mark, title: live?.title || about.title, note: [live?.owner || about.owner, place].filter(Boolean).join(" · ") }
-      : own ? { mark: own.mark, title: own.title, note: stateLabel(work!.state) }
-      : work ? { mark: sparkle, title: work.title, note: stateLabel(work!.state) }
+      : own ? { mark: own.mark, title: own.title, note: workLabel(work!) }
+      : work ? { mark: sparkle, title: work.title, note: workLabel(work!) }
       : talk ? { mark: "", who: talk.title, title: talk.title, note: place }
       : { mark: sparkle, title: readText("workbench.assistant-tabs.new-work"), note: place };
     const next = JSON.stringify(said);
@@ -171,7 +171,7 @@ export function createHead({
     if (session.curId || session.curEvent) { if (emptyList.dataset.signature !== undefined) { delete emptyList.dataset.signature; emptyList.replaceChildren(); } return; }
     const starters = startersFor();
     const recent = session.works.filter((work) => !work.archived && !work.delegated_by).slice().sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
-    const signature = JSON.stringify([session.project?.id || "", starters.map((one) => [one.label, one.key || "", one.kind || ""]), recent.map((work) => [work.work_id, work.title, work.state, markOf(work)])]);
+    const signature = JSON.stringify([session.project?.id || "", starters.map((one) => [one.label, one.key || "", one.kind || ""]), recent.map((work) => [work.work_id, work.title, work.state, work.pending_control, markOf(work)])]);
     if (emptyList.dataset.signature === signature) return;
     emptyList.dataset.signature = signature;
     const parts = [];
@@ -194,7 +194,7 @@ export function createHead({
           typeableOrCap(input, session.signal);
         });
         const mark = markOf(work); if (mark) btnEl.dataset.mark = mark;
-        btnEl.append(el("span", "assistant-tab-mark"), el("span", "assistant-start-title", work.title), el("span", "assistant-start-state", stateLabel(work.state)));
+        btnEl.append(el("span", "assistant-tab-mark"), el("span", "assistant-start-title", work.title), el("span", "assistant-start-state", workLabel(work)));
         parts.push(btnEl);
       });
     }

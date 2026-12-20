@@ -19,6 +19,11 @@
     "summary": "跨服务发送材料的确认方式、授权有效范围和多轮会话是否适用仍待本人确认。如需改 Prologue 或换包，分别另行授权。",
     "source": "batches/104.md#scope-104-1"
   },
+  "131": {
+    "status": "approved",
+    "summary": "2026-12-20 本人确认外部会话页面与工作台内整理的高保真。115 的交接预演和产品实物验收不在此次确认范围内。",
+    "source": "decisions.md#policy-sessions-workbench"
+  },
   "90": {
     "status": "pending",
     "summary": "最终对账总表备齐后，请负责人审阅并签字收口。",

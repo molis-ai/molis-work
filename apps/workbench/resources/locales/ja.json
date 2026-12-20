@@ -3676,6 +3676,7 @@
     "workbench.agent-review.steer": "サブタスクへ追加指示を送る",
     "workbench.agent-review.step-next": "次の手順：{title}",
     "workbench.agent-review.step-finished": "完了：{title}",
+    "workbench.agent-review.step-continue-hint": "許可すると、このターンはここから後続の手順も続けて進み、新たな手順が完了したときに改めて確認します。",
     "workbench.agent-review.timeout": "タイムアウト",
     "workbench.agent-review.timeout-ms": "{milliseconds} ms",
     "workbench.agent-review.tool": "ツール操作",

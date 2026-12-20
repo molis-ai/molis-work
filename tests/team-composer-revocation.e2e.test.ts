@@ -60,12 +60,14 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const pages = openPagesStore(teamHome, projectId);
   const sharedNote = "Team note: ";
   const document = pages.create({ title: "Shared page", body: {type:"doc",content:[{type:"paragraph", attrs:{note:sharedNote}, content:[{type:"text",text:"Shared paragraph"}]}]} });
+  pages.comments.append({ page_id: document.id, thread_id: "posted", request_id: "seed", body: "Existing thread", anchor: { kind: "document" } });
   pages.close();
   const key = "molis.assistant.new-draft:" + projectId;
   const participant = {kind:"human",userId,id:"member"};
   const lease = {signal:new AbortController().signal,assertCurrent:assertTeamCurrent,async accessToken(){return "test";}};
   // Authorize the page and accept its seed, then withhold acknowledgements across navigation.
   let seed: unknown;
+  let setRoomReadOnly: (locked: boolean) => void;
   const teamRealtime = new PluginRealtimeRooms(()=>({endpoint:"https://sync.invalid",teamId,lease}),()=>false,async (_,target,signal)=>{
     const socket = roomSocket(data=>{
       const message = JSON.parse(data);
@@ -77,7 +79,9 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     signal.addEventListener("abort",()=>socket.terminate(),{once:true});
     setImmediate(()=>{
       if (seed && target.channel==="room" && !target.after) socket.emit("message",JSON.stringify(seed));
-      socket.emit("message",JSON.stringify({type:"ready",readOnly:false,participant}));
+      const ready = (readOnly: boolean) => socket.emit("message",JSON.stringify({type:"ready",readOnly,participant}));
+      if (target.channel === "room") setRoomReadOnly = ready;
+      ready(false);
     });
     return socket;
   });
@@ -114,18 +118,63 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID);
     const comments = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID, commentsOwner);
     const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PLUGIN_ID, openItem: document.id })}`;
-    const openComments = async (title = "Shared page") => {
+    const openComments = async (title = "Shared page", duringRestore?: () => Promise<void>) => {
       const { errorText } = await page.command<{ errorText?: string }>("Page.navigate", { url: pagesUrl });
       assert.equal(errorText, undefined, "a cancelled reload would still show the original drafts");
       await documentFrame.waitFor(`document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(title)}`);
       await page.wait(`document.querySelector('[data-side-tool="${commentsTab}"]:not([hidden])')`);
       assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
+      if (duringRestore) await duringRestore();
       await comments.waitFor("document.querySelector('[data-comment-form]:not([hidden]) textarea:not([disabled])')").catch(async error => {
         const state = await comments.evaluate('({text: document.body.innerText, comments: !!document.querySelector("[data-pages-comments]"), form: document.querySelector("[data-comment-form]")?.hidden, disabled: document.querySelector("[data-comment-draft]")?.disabled})');
         throw new Error(JSON.stringify(state), {cause: error});
       });
     };
     await openComments();
+    await documentFrame.waitFor("document.querySelector('.ProseMirror')?.isContentEditable === true");
+    await comments.click('[data-comment-mode="notes"]');
+    const noteField = "[data-comment-notes] textarea";
+    const noteFieldRef = `document.querySelector(${JSON.stringify(noteField)})`;
+    await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote)}`);
+    await comments.click(noteField);
+    await comments.evaluate(`${noteFieldRef}.setSelectionRange(${sharedNote.length}, ${sharedNote.length})`);
+    await page.command("Input.insertText", { text: note });
+    await comments.waitFor(`${noteFieldRef}?.hasAttribute('data-draft-kept') && ${noteFieldRef}.value === ${JSON.stringify(sharedNote + note)}`);
+    setRoomReadOnly!(true);
+    await documentFrame.waitFor("document.querySelector('.ProseMirror')?.isContentEditable === false");
+    await comments.click("[data-comment-notes] .mw-btn--secondary");
+    await comments.waitFor("document.querySelector('[data-comment-error]:not([hidden])')?.textContent.length > 0");
+    assert.equal(await comments.evaluate(noteFieldRef + ".value"), sharedNote + note);
+    assert.equal(await documentFrame.evaluate("document.querySelector('.ProseMirror [data-pages-note]').dataset.pagesNote"), sharedNote);
+    setRoomReadOnly!(false);
+    await documentFrame.waitFor("document.querySelector('.ProseMirror')?.isContentEditable === true");
+    await comments.click('[data-comment-mode="comments"]');
+    await comments.click('[data-comment-new]');
+    await comments.click("[data-comment-draft]");
+    await page.command("Input.insertText", { text: comment });
+    await comments.waitFor(`document.querySelector('[data-comment-draft][data-draft-kept]')?.value === ${JSON.stringify(comment)}`);
+    // Reopen from the editor between restoring the selected thread and receiving its actual text.
+    const reading = Promise.withResolvers<string>();
+    const off = browser.on("Fetch.requestPaused", (event, session) => {
+      if (session !== page.sessionId) return;
+      const body = JSON.parse((event.request as { postData?: string }).postData ?? "{}");
+      const requestId = String(event.requestId);
+      if (body.key?.startsWith("form-draft:pages-comment:") && !("value" in body)) reading.resolve(requestId);
+      else void page.command("Fetch.continueRequest", { requestId });
+    });
+    await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/host/plugin-page-drafts*" }] });
+    try {
+      await openComments("Shared page", async () => {
+        const requestId = await reading.promise;
+        await documentFrame.click("[data-pages-comments-open]");
+        assert.equal(await comments.evaluate("document.querySelector('[data-comment-draft]').disabled"), true);
+        await page.command("Fetch.continueRequest", { requestId });
+      });
+    } finally {
+      off();
+      await page.command("Fetch.disable");
+    }
+    await comments.waitFor(`document.querySelector('[data-comment-draft]').value === ${JSON.stringify(comment)}`);
     await documentFrame.waitFor("document.querySelector('.ProseMirror')?.isContentEditable === true");
     await documentFrame.click("[data-pages-title]");
     await documentFrame.evaluate("document.querySelector('[data-pages-title]').setSelectionRange(11,11)");
@@ -135,17 +184,6 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     await page.command("Input.imeSetComposition", {text:"yijun",selectionStart:5,selectionEnd:5});
     await page.command("Input.insertText", { text: ownBody });
     await documentFrame.waitFor(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);
-    await comments.click("[data-comment-draft]");
-    await page.command("Input.insertText", { text: comment });
-    await comments.waitFor(`document.querySelector('[data-comment-draft][data-draft-kept]')?.value === ${JSON.stringify(comment)}`);
-    await comments.click('[data-comment-mode="notes"]');
-    const noteField = "[data-comment-notes] textarea";
-    const noteFieldRef = `document.querySelector(${JSON.stringify(noteField)})`;
-    await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote)}`);
-    await comments.click(noteField);
-    await comments.evaluate(`${noteFieldRef}.setSelectionRange(${sharedNote.length}, ${sharedNote.length})`);
-    await page.command("Input.insertText", { text: note });
-    await comments.waitFor(`${noteFieldRef}?.hasAttribute('data-draft-kept') && ${noteFieldRef}.value === ${JSON.stringify(sharedNote + note)}`);
     for (const deadline = Date.now() + 5_000; savedDrafts(teamHome) < 3;) {
       assert.ok(Date.now() < deadline, "the side view stored its active thread and typed drafts in the team Home");
       await new Promise(resolve => setTimeout(resolve, 25));
@@ -159,6 +197,13 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     await openComments("Shared page"+ownTitle);
     await documentFrame.waitFor(`document.querySelector('[data-pages-title]').value === ${JSON.stringify("Shared page"+ownTitle)}
       && document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);
+    await comments.waitFor(`document.querySelector('[data-comment-draft]').value === ${JSON.stringify(comment)}`);
+    await comments.click("[data-comment-picker] summary");
+    await comments.click("[data-comment-threads] button");
+    await comments.waitFor("document.querySelector('[data-comment-messages] article p')?.textContent === 'Existing thread'");
+    await openComments("Shared page"+ownTitle);
+    await comments.waitFor("document.querySelector('[data-comment-messages] article p')?.textContent === 'Existing thread'");
+    await comments.click("[data-comment-new]");
     await comments.waitFor(`document.querySelector('[data-comment-draft]').value === ${JSON.stringify(comment)}`);
     await comments.click('[data-comment-mode="notes"]');
     await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote + note)}`);

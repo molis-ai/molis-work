@@ -21,18 +21,17 @@ export function mountComments(host: CommentSideHost): void {
   if (!teamDrafts) try{saved=JSON.parse(localStorage.getItem(keyFor())||'{}');}catch{/* A broken local draft does not replace server comments. */}
   let context: UiSideContext|null=null, threads: readonly PagesCommentThread[]=[], handed=false, opening: CommentOpening|null=null;
   let epoch=0,active='',mode='comments',busy=false,loadSeq=0,notesSeq=0,lastOpening: string|null=null,loaded: string|null=null;
-  const activePages=(saved.__active ||= {}) as Record<string,string>;
-  const savedDraft=(key: string)=>saved[key] as CommentDraft|undefined;
-  const activeKey = (id: string) => `pages-comment-active:${id}`;
+  // Only unsent top-level comments are resumable by target. Replies always belong to a posted thread.
+  type Selection = { active: string; pending: Record<string, string | null> };
+  const selections = (saved.__selections ||= {}) as Record<string, Selection>;
+  const savedDraft = (key: string) => saved[key] as CommentDraft | undefined;
+  const selectionKey = (id: string) => `pages-comment-selection:${id}`;
   const commentKey = (id: string) => `form-draft:pages-comment:${id}`;
-  const rememberActive=()=>{
-    if(!context) return;
-    const id=context.object_ref.id;
-    if (activePages[id] === active) return;
-    activePages[id]=active;
-    if(teamDrafts) void teamDrafts.write(activeKey(id), active).catch(draftFailed);
+  const remember = (id: string) => {
+    if (teamDrafts) void teamDrafts.write(selectionKey(id), JSON.stringify(selections[id])).catch(draftFailed);
     else persist();
   };
+  let posting: string | null = null, choice = 0;
   const draftKey=()=>context?.object_ref.id+':'+active;
   const draft=(): CommentDraft=>savedDraft(draftKey()) ?? (saved[draftKey()]={body:'',ai:false,reply_to:null,request_id:crypto.randomUUID()});
   const persist=()=>{
@@ -48,18 +47,29 @@ export function mountComments(host: CommentSideHost): void {
       if (id === draftKey() && value === serialize(draft())) keepDraft([area], true);
     }, draftFailed);
   };
-  const restoreComment = async () => {
-    if (!teamDrafts || !context || !active) return;
-    const id = draftKey(), before = serialize(draft());
-    try {
-      const raw = await teamDrafts.read(commentKey(id));
-      if (!raw || draftKey() !== id || serialize(draft()) !== before) return;
-      const value = JSON.parse(raw) as {fields?: {body?: string}; draft?: Omit<CommentDraft, "body">};
-      if (typeof value.fields?.body !== "string" || typeof value.draft?.request_id !== "string") return;
-      saved[id] = {...value.draft, body: value.fields.body};
-      paintDraft();
-      keepDraft([q('draft')], true);
-    } catch { draftFailed(); }
+  const restoreComment = async (key: string) => {
+    if (!teamDrafts || savedDraft(key)) return;
+    const raw = await teamDrafts.read(commentKey(key));
+    if (!raw || savedDraft(key)) return;
+    const value = JSON.parse(raw) as {fields?: {body?: string}; draft?: Omit<CommentDraft, "body">};
+    if (typeof value.fields?.body !== "string" || typeof value.draft?.request_id !== "string") throw new Error(uiText.text('pages.comments.draft-unsaved'));
+    saved[key] = {...value.draft, body: value.fields.body};
+  };
+  // A second opening or refresh must wait for the same selection AND its body, never expose an empty substitute.
+  const restoring = new Map<string, Promise<void>>();
+  const restoreSelection = (id: string) => {
+    if (selections[id]) return;
+    const pending = restoring.get(id);
+    if (pending) return pending;
+    const read = async () => {
+      const raw = await teamDrafts?.read(selectionKey(id));
+      const selection: Selection = raw ? JSON.parse(raw) : { active: '', pending: {} };
+      if (selection.active) await restoreComment(id + ':' + selection.active);
+      selections[id] = selection;
+    };
+    const work = read().finally(() => restoring.delete(id));
+    restoring.set(id, work);
+    return work;
   };
   const error = (text: string) => {
     q('error').textContent = text;
@@ -178,35 +188,48 @@ export function mountComments(host: CommentSideHost): void {
     paintDraft();
     paintRun();
   };
-  const choose = (id: string) => {
-    active = id;
+  const activate = (id: string, threadId: string, focusDraft: boolean) => {
+    const selection = selections[id]!;
+    active = threadId;
     handed = false;
-    rememberActive();
+    if (selection.active !== active) {
+      selection.active = active;
+      remember(id);
+    }
     q('picker').open = false;
     paint();
     q('discussion').scrollTop = 0;
-    q('picker').querySelector('summary')?.focus();
-    void restoreComment();
+    if (mode !== 'comments') return;
+    if (focusDraft) q('draft').focus();
+    else q('picker').querySelector('summary')?.focus();
   };
-  const fresh = (markId: string | null, excerpt?: string) => {
+  const choose = async (threadId: string, focusDraft = false) => {
     if (!context) return;
-    // Reopening a target resumes its unsent draft. A posted thread (including its pending reply) is never a new comment.
-    const prefix = context.object_ref.id + ':';
-    const posted = new Set(threads.map(thread => prefix + thread.thread_id));
-    const pending = Object.keys(saved).find(key => {
-      if (!key.startsWith(prefix) || key === prefix || posted.has(key)) return false;
-      const item = savedDraft(key);
-      return item && !item.message_id && !item.reply_to && (item.anchor?.mark_id ?? null) === markId;
-    });
-    active = pending ? pending.slice(prefix.length) : crypto.randomUUID();
-    handed = false;
-    draft().anchor = markId ? { kind: 'text', mark_id: markId } : { kind: 'document' };
-    draft().excerpt = excerpt ?? '';
-    rememberActive();
+    const id = context.object_ref.id, seq = ++choice;
+    const key = id + ':' + threadId;
+    try {
+      if (teamDrafts && !savedDraft(key)) await restoreComment(key);
+    } catch (cause) {
+      if (seq === choice) showFailure(cause, () => void choose(threadId, focusDraft));
+      return;
+    }
+    if (seq === choice && context?.object_ref.id === id) activate(id, threadId, focusDraft);
+  };
+  const fresh = (markId: string | null, excerpt?: string, focusDraft = true) => {
+    if (!context) return;
+    const id = context.object_ref.id, { pending } = selections[id]!;
+    const matches = (key: string) => pending[key] === markId && id + ':' + key !== posting;
+    const existing = matches(active) ? active : Object.keys(pending).find(matches);
+    if (existing) return void choose(existing, focusDraft);
+    const key = crypto.randomUUID();
+    pending[key] = markId;
+    saved[id + ':' + key] = {
+      body: '', ai: false, reply_to: null, request_id: crypto.randomUUID(),
+      anchor: markId ? { kind: 'text', mark_id: markId } : { kind: 'document' }, excerpt: excerpt ?? '',
+    };
+    choice++;
+    activate(id, key, focusDraft);
     persistComment();
-    q('picker').open = false;
-    q('discussion').scrollTop = 0;
-    paint();
   };
   const applyOpening = () => {
     if (!opening || opening.page_id !== loaded || opening.page_id !== context?.object_ref.id) return;
@@ -215,22 +238,26 @@ export function mountComments(host: CommentSideHost): void {
     mode = 'comments';
     paintMode();
     const thread = mark_id && threads.find(t => t.anchor.mark_id === mark_id);
-    if (thread) choose(thread.thread_id);
+    if (thread) void choose(thread.thread_id, true);
     else fresh(mark_id, excerpt);
-    q('draft').focus();
   };
   const load=async(signal?: AbortSignal)=>{
     if(!context)return;const id=context.object_ref.id,seq=++loadSeq;
     try{
-      if (teamDrafts && !active) {
-        const restored = await teamDrafts.read(activeKey(id));
-        if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
-        if (!active && restored) { active = restored; await restoreComment(); }
-      }
+      await restoreSelection(id);
+      if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
       const items = await readAllPages(pagePath(id), path => request<Page<PagesCommentThread>>(path, undefined, signal), signal);
-      if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
-      const top=q('discussion').scrollTop;
-      threads=items;loaded=id;if(!active)active=threads[0]?.thread_id||crypto.randomUUID();rememberActive();paint();
+      if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
+      const top = q('discussion').scrollTop;
+      const selection = selections[id]!;
+      threads = items;
+      loaded = id;
+      for (const thread of items) delete selection.pending[thread.thread_id];
+      if (!active) active = selection.active;
+      if (active) paint();
+      else if (items.length) await choose(items[0]!.thread_id);
+      else fresh(null, undefined, false);
+      if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
       q('discussion').scrollTop=top;applyOpening();
     }catch(e){
       if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
@@ -242,7 +269,7 @@ export function mountComments(host: CommentSideHost): void {
   q('ai').addEventListener('click',()=>{draft().ai=!draft().ai;persistComment();paintDraft();});
   q('include-draft').addEventListener('change',()=>{draft().includeDraft=q('include-draft').checked;persistComment();paintDraft();});
   q('reload').addEventListener('click',()=>{error('');void load();if(mode==='notes')void notes();});
-  q('new').addEventListener('click',()=>{fresh(null);q('draft').focus();});
+  q('new').addEventListener('click', () => fresh(null));
   q('reply').addEventListener('click', () => changeReply(null));
   q('form').addEventListener('submit',event=>{event.preventDefault();void send();});
   q('draft').addEventListener('keydown',event=>{if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();void send();}});
@@ -261,6 +288,7 @@ export function mountComments(host: CommentSideHost): void {
     if (!context) return;
     const id=context.object_ref.id,title=context.object_ref.title,threadId=active,d={...draft()},before=draftKey();handed=false;paintRun();paintDraft();error('');
     const expected = teamDrafts ? serialize(d) : null;
+    posting = before;
     try{
       const snapshot=d.ai&&d.includeDraft&&context.unsaved?await command({kind:'draft'}):null;
       const offer=d.ai?{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:PAGES_PLUGIN_ID},
@@ -268,6 +296,15 @@ export function mountComments(host: CommentSideHost): void {
       if(!d.message_id){const data=await request<{thread: PagesCommentThread}>(pagePath(id),{thread_id:threadId,request_id:d.request_id,body:d.body,
         ...(d.reply_to?{reply_to:d.reply_to}:{}),anchor:d.anchor?.kind==='text'?{...d.anchor,excerpt:d.excerpt||''}:d.anchor||{kind:'document'}});
         d.message_id=data.thread.messages.find(m=>m.request_id===d.request_id)!.message_id;if(savedDraft(before)?.request_id===d.request_id)savedDraft(before)!.message_id=d.message_id;persist();
+        const selection = selections[id]!;
+        if (Object.hasOwn(selection.pending, threadId)) {
+          delete selection.pending[threadId];
+          remember(id);
+        }
+        if (context?.object_ref.id === id) {
+          threads = [data.thread, ...threads.filter(thread => thread.thread_id !== threadId)];
+          paint();
+        }
         if(teamDrafts) void teamDrafts.compareAndSwap(commentKey(before), expected, null).catch(draftFailed);
       }
       // Handed to the Assistant, which offers 「让助理回复」; the page cannot start the reply itself (PG-057).
@@ -280,7 +317,12 @@ export function mountComments(host: CommentSideHost): void {
         await load();
         if (before === draftKey()) q('discussion').scrollTop = q('discussion').scrollHeight;
       }
-    }catch(e){if(before===draftKey()){showFailure(e);if(d.message_id)await load();}}
+    } catch (e) {
+      if (before === draftKey()) { showFailure(e); if (d.message_id) await load(); }
+      else if (context?.object_ref.id === id) showFailure(e, () => void choose(threadId, true));
+    } finally {
+      posting = null;
+    }
 
   };
   const commands=new Map<string,PendingCommentCommand>();
@@ -291,6 +333,7 @@ export function mountComments(host: CommentSideHost): void {
     const waiting={resolve,reject,timeout,page:context!.object_ref.id,value,epoch};commands.set(request_id,waiting);ask(request_id,waiting);
   });
   q('locate').addEventListener('click',()=>{const thread=threads.find(t=>t.thread_id===active);if(thread)void command({kind:'focus-mark',mark_id:thread.anchor.mark_id}).catch(e=>showFailure(e));});
+  const savingNotes = new Set<string>();
   const notes = async (signal?: AbortSignal, preserveDrafts = false) => {
     const id = context?.object_ref.id, seq = ++notesSeq, container = q('notes');
     if (!id) return;
@@ -302,7 +345,9 @@ export function mountComments(host: CommentSideHost): void {
       const noteKeys = data.notes.map(note => `note:${id}:${note.blockId}`);
       const stored = teamDrafts ? await Promise.all(noteKeys.map(key => teamDrafts.read(key))) : [];
       if (!current()) return;
-      if ((preserveDrafts || signal) && container.querySelector('textarea:focus')) return;
+      const focused = container.querySelector('textarea:focus');
+      if ((preserveDrafts || signal) && focused) return;
+      const editing = focused instanceof HTMLTextAreaElement ? focused : null;
       const top = container.scrollTop;
       container.replaceChildren();
       if (!data.notes.length) {
@@ -321,18 +366,30 @@ export function mountComments(host: CommentSideHost): void {
         area.rows = 2;
         const noteKey = noteKeys[index]!;
         area.dataset.fit = '';
+        area.dataset.blockId = note.blockId;
         area.value = (saved[noteKey] as string | undefined) ?? stored[index] ?? note.note;
+        const target = { index: note.index, blockId: note.blockId, version: data.version };
         const discuss = button(uiText.text('pages.comments.discuss'), () => {
-          void command({ kind: 'discuss-note', index: note.index, version: data.version })
+          void command({ kind: 'discuss-note', ...target })
             .catch(e => { if (context?.object_ref.id === id) showFailure(e); });
         });
         const saveNote = async () => {
+          if (savingNotes.has(noteKey)) return;
           const submitted = area.value;
           error('');
-          await command({ kind: 'save-note', index: note.index, version: data.version, note: submitted });
-          if (saved[noteKey] === submitted) delete saved[noteKey];
-          if (teamDrafts) await teamDrafts.compareAndSwap(noteKey, submitted, null);
-          else persist();
+          savingNotes.add(noteKey);
+          // An empty note removes the row. Keep other edits possible while a nonempty save is pending.
+          area.readOnly = !submitted.trim();
+          try {
+            const result = await command({ kind: 'save-note', ...target, note: submitted });
+            if (!result.saved) throw new Error(uiText.text('pages.comments.doc-changed'));
+            if (saved[noteKey] === submitted) delete saved[noteKey];
+            if (teamDrafts) await teamDrafts.compareAndSwap(noteKey, submitted, null);
+            else persist();
+          } finally {
+            area.readOnly = false;
+            savingNotes.delete(noteKey);
+          }
           if (context?.object_ref.id === id && mode === 'notes') await notes();
         };
         const save = button(uiText.text('pages.comments.save-note'), () => {
@@ -344,12 +401,14 @@ export function mountComments(host: CommentSideHost): void {
         area.addEventListener('input', () => {
           const changed = area.value !== note.note;
           save.disabled = !changed || save.hasAttribute('aria-busy');
-          if (changed) saved[noteKey] = area.value;
+          // Reverting to the old text while a different value is being saved is itself a new edit.
+          const keep = changed || savingNotes.has(noteKey);
+          if (keep) saved[noteKey] = area.value;
           else delete saved[noteKey];
           if (!teamDrafts) { persist(); return; }
           const value = area.value;
           keepDraft([area], false);
-          void teamDrafts.write(noteKey, changed ? value : null).then(() => {
+          void teamDrafts.write(noteKey, keep ? value : null).then(() => {
             if (area.value === value) keepDraft([area], true);
           }, draftFailed);
         });
@@ -358,6 +417,10 @@ export function mountComments(host: CommentSideHost): void {
         label.append(title, area);
         row.append(label, actions);
         container.append(row);
+        if (editing?.dataset.blockId === note.blockId) {
+          area.focus({ preventScroll: true });
+          area.setSelectionRange(editing.selectionStart, editing.selectionEnd, editing.selectionDirection);
+        }
       }
       container.scrollTop = top;
     } catch (e) {
@@ -397,7 +460,8 @@ export function mountComments(host: CommentSideHost): void {
         loadSeq++;
         notesSeq++;
         q('picker').open = false;
-        active = context ? activePages[context.object_ref.id] || '' : '';
+        choice++;
+        active = '';
         loaded = null;
         threads = [];
         handed = false;

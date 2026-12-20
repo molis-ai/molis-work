@@ -9,7 +9,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 type Sync<T> = () => T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
 type Pass = WeakMap<object, Map<unknown, unknown>>;
-const passStorage = new AsyncLocalStorage<Pass | undefined>();
+const DIRECTORY_PASS_SLOT = Symbol.for("molis.work.directory-pass.v1");
+function directoryPassStorage(): AsyncLocalStorage<Pass | undefined> {
+  const existing = Reflect.get(globalThis, DIRECTORY_PASS_SLOT) as AsyncLocalStorage<Pass | undefined> | undefined;
+  if (existing) return existing;
+  const created = new AsyncLocalStorage<Pass | undefined>();
+  Object.defineProperty(globalThis, DIRECTORY_PASS_SLOT, { value: created, enumerable: false, writable: false, configurable: false });
+  return created;
+}
+const passStorage = directoryPassStorage();
 
 /** A nested directory shares the reads of its enclosing pass. */
 export function inDirectoryPass<T>(run: Sync<T>): T {

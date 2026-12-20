@@ -169,15 +169,30 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
   await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("!document.querySelector('[data-cognia-rows]').textContent.includes('正在读取')");
   await evaluate("window.__ownerMarker='owner-page'");
-  const follow = (href: string) => child.evaluate(`(() => { const link = document.createElement("a"); link.setAttribute("href", ${JSON.stringify(href)}); document.body.append(link); link.click(); link.remove(); })()`);
+  const followSynthetic = (href: string) => child.evaluate(`(() => { const link = document.createElement("a"); link.setAttribute("href", ${JSON.stringify(href)}); document.body.append(link); link.click(); link.remove(); })()`);
+  const mountLink = (href: string) => child.evaluate(`(() => {
+    document.querySelector('[data-wbr24-link]')?.remove();
+    const link = document.createElement("a");
+    link.setAttribute("data-wbr24-link", "1");
+    link.setAttribute("href", ${JSON.stringify(href)});
+    link.textContent = "Go";
+    link.style.cssText = "position:fixed;left:24px;top:24px;z-index:2147483647;padding:8px 12px;background:#fff;color:#000;";
+    document.body.append(link);
+  })()`);
   const before = await evaluate<string>("location.href");
+  // C-05 / S-47: synthetic click without a trusted user gesture cannot hijack top-level navigation to another project home.
+  await followSynthetic(`/projects/${other}/`);
+  await child.evaluate("new Promise(resolve=>setTimeout(resolve,100))");
+  assert.deepEqual(await evaluate("[location.href, window.__ownerMarker]"), [before, "owner-page"], "synthetic cross-project link moved nothing");
   for (const refused of [`/projects/${other}/?openSurface=settings`, `/projects/${other}/desk`, `/projects/${other}/#x`, `/projects/${other}`, `/projects/${projectId}/`, `/projects/%${projectId.charCodeAt(0).toString(16)}${projectId.slice(1)}/`]) {
-    await follow(refused);
+    await mountLink(refused);
+    await child.click("[data-wbr24-link]");
     await child.evaluate("new Promise(resolve=>setTimeout(resolve,100))");
     assert.deepEqual(await evaluate("[location.href, window.__ownerMarker]"), [before, "owner-page"], `${refused} moved nothing`);
   }
-  // The owner document goes away under the page's click: the page's own answer to it may never arrive.
-  await navigate(() => follow(`/projects/${other}/`).catch(() => undefined));
+  // The owner document goes away under a real user click: the page's own answer to it may never arrive.
+  await mountLink(`/projects/${other}/`);
+  await navigate(() => child.click("[data-wbr24-link]").catch(() => undefined));
   await waitFor(`location.pathname === ${JSON.stringify(`/projects/${other}/`)} && window.__ownerMarker === undefined`, 15_000);
   assert.equal(await evaluate<string>("location.search"), "", "the home, with nothing named in it");
   assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within half a second is refused");

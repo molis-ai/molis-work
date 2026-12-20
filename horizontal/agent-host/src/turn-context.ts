@@ -33,8 +33,10 @@ export function turnContext({ adapter, request, session, character, picks, skill
   let said: Promise<ConversationLine[]> | undefined;
   return {
     message: () => original?.written_by === "person" ? { text: original.text, occurred_at: original.occurred_at } : null,
+    // Only what is recorded as the person's own words: a task put together for the model also holds the selection and files it was sent with,
+    // which have switches of their own.
     conversation: async (page, reader) => pageInOrder((await (said ??= conversationLines(adapter, session).catch(error => { said = undefined; throw error; })))
-      .flatMap(line => line.from === "tool" ? [] : [{ from: line.from === "agent" ? "assistant" as const : line.from === "person" ? "person" as const : "other" as const, text: line.text }])
+      .flatMap(line => line.from === "person" || line.from === "agent" ? [{ from: line.from === "agent" ? "assistant" as const : "person" as const, text: line.text }] : [])
       .reverse(), page, CONVERSATION_PAGE, reader, ["context.conversation", id]),
     files: (page, reader) => pageInOrder([
       ...picks.filter(attached).map(read => ({ ...broughtIn(read), media_type: null })),

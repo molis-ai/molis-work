@@ -245,5 +245,5 @@ test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its b
   assert.deepEqual(seen.slice(2), [undefined, undefined]);
   // A permission whose name only begins alike still ends every call the plugin has open (C-09).
   probe.behavior.beforeStart = async () => { await setServiceSwitch(host.permissions!.service, probe.id, project.project_id, "context-ledger:write", false); };
-  await assert.rejects(run("third"));
+  await assert.rejects(run("third"), { code: "plugin.grant_denied" });
 });

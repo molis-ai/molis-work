@@ -7,18 +7,16 @@ export type ConversationLine = { readonly from: "person" | "agent" | "host" | "u
 /** A session's place among its conversation's: its own rounds, and where the earlier ones are. */
 type ConversationPart = Pick<AgentSessionView, "continues" | "forked_from" | "runs">;
 
-/** Who wrote what a round was given: its task by the original it was started with, a supplement by its own source. */
-function writerOf(run: AgentRunView, { text, steer }: AgentRunView["turns"][number], first: boolean): "person" | "host" | "unrecorded" {
-  if (!steer) return first ? run.original_input?.written_by ?? "unrecorded" : "person";
-  return steer.source === undefined ? "unrecorded" : personalInputText(text, steer) === undefined ? "host" : "person";
-}
-
 /** One line per thing said or done, oldest first: the person's words and the Agent's replies whole, a tool call by its target and outcome. */
 function runLines(run: AgentRunView): ConversationLine[] {
   const said = run.turns.flatMap((turn, at) => {
-    const text = at === 0 ? run.original_input?.text ?? turn.text : turn.steer?.original?.text ?? turn.text;
-    if (!text.trim() || turn.steer?.state === "withdrawn" || turn.kind !== "user" && turn.kind !== "assistant") return [];
-    return [{ at: turn.sequence ?? 0, line: { from: turn.kind === "assistant" ? "agent" as const : writerOf(run, turn, at === 0), text } }];
+    const { kind, steer } = turn, original = at === 0 ? run.original_input : undefined;
+    // A supplement the person sent with a file or a selection is carried by a note; the words in it are still theirs.
+    const personal = steer && personalInputText(turn.text, steer), text = original?.text ?? personal ?? turn.text;
+    if (!text.trim() || steer?.state === "withdrawn" || kind !== "user" && kind !== "assistant" && personal === undefined) return [];
+    const from = kind === "assistant" ? "agent" as const : personal !== undefined ? "person" as const : steer?.source !== undefined ? "host" as const
+      : steer || at === 0 ? original?.written_by ?? "unrecorded" as const : "person" as const;
+    return [{ at: turn.sequence ?? 0, line: { from, text } }];
   });
   const done = run.activity.map(call => ({ at: call.sequence ?? 0, line: { from: "tool" as const, tool: call.name, target: call.target, state: call.state } }));
   return [...said, ...done].sort((a, b) => a.at - b.at).map(({ line }) => line);

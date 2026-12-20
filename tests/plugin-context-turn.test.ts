@@ -17,8 +17,8 @@ import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-sto
 
 const ref = (run_id: string) => ({ session_id: "s", run_id });
 /** A session with `said` rounds before the one being started; the runtime would already list the running one when a plugin asks. */
-function started(said: readonly (readonly [string, string])[], request: Partial<AgentStartRequest> = {}, picks: readonly AgentPickText[] = [], rest: Partial<Parameters<typeof turnContext>[0]> = {}) {
-  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }],
+function started(said: readonly (readonly [string, string])[], request: Partial<AgentStartRequest> = {}, picks: readonly AgentPickText[] = [], rest: Partial<Parameters<typeof turnContext>[0]> = {}, added: readonly object[] = []) {
+  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }, ...added],
     activity: [{ call_id: "c", name: "read-file", target: "a.md", state: "completed", summary: "", at: null, sequence: 2 }] }]));
   const session = { session: { session_id: "s", runtime_id: "probe" }, title: "整理周报", runs: [...runs.keys()].map(ref) } as unknown as AgentSessionView;
   const running = { ref: ref("now"), frozen: { model_id: "minimax-m4" } } as AgentRunView;
@@ -33,7 +33,9 @@ test("PCX-T01 the earlier conversation is what was said before this round, newes
   const rest = await context.conversation!({ page_size: 3, cursor: first!.next_cursor }, "plugin");
   assert.deepEqual(rest, { items: [{ from: "person", text: "第一句" }], next_cursor: null });
   const opened = await started([["宿主按时开的一轮", "已整理"], ["没记下是谁写的", "好"]]).conversation!({}, "plugin");
-  assert.deepEqual(opened!.items.map(line => line.from), ["assistant", "other", "assistant", "other"], "nothing is told as the person's words that is not recorded as theirs");
+  assert.deepEqual(opened!.items, [{ from: "assistant", text: "好" }, { from: "assistant", text: "已整理" }], "a task with no recorded writer may hold a selection or a file, which have switches of their own");
+  const added = await started([["第一句", "回答"]], {}, [], {}, [{ turn_id: "s", kind: "notice", text: "装好的补充，带着选中的文字", at: null, sequence: 4, steer: { id: "s", state: "read", source: "host", original: { text: "再加一条", source: "person" } } }]).conversation!({}, "plugin");
+  assert.deepEqual(added!.items[0], { from: "person", text: "再加一条" }, "what the person added with a selection is their words alone");
 });
 
 test("PCX-T02 the message is only what the person typed, never a task a plugin put together", async () => {

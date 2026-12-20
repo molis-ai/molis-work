@@ -21,8 +21,8 @@ const item = <const S extends object>(title: string, title_text: TextRef, descri
 export const PLUGIN_CONTEXT_ITEMS = {
   message: item("Read the person's message", { key: "workbench.plugin-context.message" }, "Read what the person typed for this turn, exactly as written.",
     object({ text, occurred_at: text })),
-  conversation: item("Read the earlier conversation", { key: "workbench.plugin-context.conversation" }, "Read what was said in this conversation before this turn, newest first. 'person' is only what is recorded as the person's own words; 'other' is what the platform or a plugin put in, or a message with no recorded writer.",
-    pageOf(object({ from: { enum: ["person", "assistant", "other"] }, text })), true),
+  conversation: item("Read the earlier conversation", { key: "workbench.plugin-context.conversation" }, "Read what was said in this conversation before this turn, newest first. A message that is not recorded as the person's own words is left out.",
+    pageOf(object({ from: { enum: ["person", "assistant"] }, text })), true),
   files: item("Read the turn's files", { key: "workbench.plugin-context.files" }, "Read the files the person attached to this turn. A picture has no text. When truncated is true the text is only part of the file, or null when this turn does not hold it.",
     pageOf(object({ id: text, title: text, media_type: nullableText, text: nullableText, truncated: { type: "boolean" } })), true),
   materials: item("Read the turn's materials", { key: "workbench.plugin-context.materials" }, "Read the notes, pages and other objects the person brought into this turn. When truncated is true the text is only part of the object, or null when this turn does not hold it.",

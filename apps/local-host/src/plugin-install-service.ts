@@ -538,8 +538,12 @@ export class PluginInstallService {
 
   /** Switches a package installation of the project off or on, or takes it off (BL-623); a plugin that did not come from a package is not touched here. */
   async control(input: ProjectPackageControl, who: { project_id: string }, caller?: InstallAuthority): Promise<PackageControlOutcome> {
-    return this.ports.packages.withInstallation(input.plugin_id, () =>
-      this.ports.control(who.project_id, input.action === 'enable' ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) }));
+    const lockOptions = input.action === 'uninstall' ? undefined : { partitionId: who.project_id };
+    return this.ports.packages.withInstallation(
+      input.plugin_id,
+      () => this.ports.control(who.project_id, input.action === 'enable' ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) }),
+      lockOptions,
+    );
   }
 
   async repair(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }> {

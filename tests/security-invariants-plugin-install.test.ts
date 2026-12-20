@@ -1090,6 +1090,60 @@ test("P2-8b control and repair serialize under withInstallation per plugin_id wi
     `control:disable:${PACKAGE_PLUGIN_ID}`,
     `repair:${PACKAGE_PLUGIN_ID}`,
   ]);
+
+  // Partition-local switches (enable/disable) in independent projects do not deadlock each other (S-84),
+  // while same-project control and Home-wide uninstall still serialize cleanly.
+  const partitionEvents: string[] = [];
+  const enteredEnableA = Promise.withResolvers<void>();
+  const releaseEnableA = Promise.withResolvers<void>();
+  const partitionService = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async () => {},
+    recordInstallConsent: async () => {},
+    installed: async () => [],
+    control: async (projectId, input) => {
+      partitionEvents.push(`start:${projectId}:${input.action}`);
+      if (projectId === "project-a" && input.action === "enable") {
+        enteredEnableA.resolve();
+        await releaseEnableA.promise;
+      }
+      partitionEvents.push(`end:${projectId}:${input.action}`);
+      return { state: input.action === "enable" ? "running" : input.action === "disable" ? "disabled" : "uninstalled" };
+    },
+  });
+  const enableA = partitionService.control({
+    action: "enable",
+    plugin_id: PACKAGE_PLUGIN_ID,
+    expected_installation: { scope: "project", install_id: PACKAGE_PLUGIN_ID, installation_generation: "1", manifest_digest: "digest" },
+    caller: fakeCaller,
+  }, { project_id: "project-a" }, fakeCaller);
+  await enteredEnableA.promise;
+
+  // Cross-project disable in project-b completes without blocking on project-a's in-flight enable.
+  await partitionService.control({ action: "disable", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, { project_id: "project-b" }, fakeCaller);
+  // Same-project disable in project-a and Home-wide uninstall must wait until project-a's enable finishes.
+  const disableA = partitionService.control({ action: "disable", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, { project_id: "project-a" }, fakeCaller);
+  const uninstallB = partitionService.control({ action: "uninstall", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, { project_id: "project-b" }, fakeCaller);
+  await Promise.resolve();
+  assert.deepEqual(partitionEvents, [
+    "start:project-a:enable",
+    "start:project-b:disable",
+    "end:project-b:disable",
+  ]);
+  releaseEnableA.resolve();
+  await Promise.all([enableA, disableA, uninstallB]);
+  assert.deepEqual(partitionEvents, [
+    "start:project-a:enable",
+    "start:project-b:disable",
+    "end:project-b:disable",
+    "end:project-a:enable",
+    "start:project-a:disable",
+    "end:project-a:disable",
+    "start:project-b:uninstall",
+    "end:project-b:uninstall",
+  ]);
 });
 
 test("P2-8c throwing inheritPredecessorGrants preserves obsolete package, rolls back committed install, and skips consent and reload", async t => {

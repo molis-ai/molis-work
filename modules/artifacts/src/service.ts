@@ -319,7 +319,7 @@ export class ArtifactsService<
     const reason = requiredText(input.reason, "reason");
     return this.#repository.immediate(() => {
       const artifact = this.requireOwnedVersion(input.project_id, input, input.actor_id);
-      if (artifact.availability === "unavailable") {
+      if (artifact.availability === "unavailable" && artifact.unavailable_reason !== null) {
         return {
           artifact,
           observed_event_cursor: this.options.eventCursor(input.project_id),

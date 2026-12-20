@@ -18,6 +18,7 @@ export interface ProjectVersionStores {
  */
 export type RestoredArtifactVersion = Omit<RegisterArtifactVersionInput, "project_id" | "actor_id" | "team_share_authorized"> & {
   version_uuid: string; owner_actor_id: string; availability: "available" | "unavailable"; lifecycle_state: "active" | "archived";
+  unavailable_reason?: string;
 };
 
 /** A local restore's identity belongs to the Host, never to the incoming bundle. */
@@ -53,13 +54,21 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
   return store.immediate(() => {
     assertOnlyBrought(artifacts, projectId, assets);
     return assets.map(asset => {
-      const { owner_actor_id, availability, lifecycle_state, ...record } = asset;
+      const { owner_actor_id, availability, lifecycle_state, unavailable_reason, ...record } = asset;
       const result = artifacts.commands.registerVersion({ ...record, project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, team_share_authorized: false,
         metadata: { ...normalizeArtifactMetadata(record.metadata), restore_source_owner_actor_id: owner_actor_id } });
       const version = { version_uuid: result.artifact.version_uuid };
-      if (availability === "unavailable") artifacts.commands.markUnavailable({ project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, ...version, reason: "原成果不可用，需要重新连接来源" });
-      if (lifecycle_state === "archived") artifacts.commands.archiveVersion({ project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, ...version });
-      return result;
+      let current = result.artifact;
+      if (availability === "unavailable" || record.content.available === false) {
+        current = artifacts.commands.markUnavailable({
+          project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, ...version,
+          reason: unavailable_reason?.trim() || "unavailable",
+        }).artifact;
+      }
+      if (lifecycle_state === "archived") {
+        current = artifacts.commands.archiveVersion({ project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, ...version }).artifact;
+      }
+      return { ...result, artifact: current };
     });
   });
 }

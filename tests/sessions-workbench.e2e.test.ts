@@ -67,7 +67,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     const directory = path.join(userHome, ".gemini", "tmp", "alpha", "chats");
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, "session-a.json"), JSON.stringify({
-      sessionId: "gem-a", cwd: alphaDir, summary: "Review mobile spacing",
+      sessionId: "gem-a", cwd: alphaDir, summary: "Review mobile spacing", lastUpdated: "2026-11-10T02:01:00Z",
       messages: [
         { type: "user", timestamp: "2026-11-10T02:00:00Z", content: "Review mobile spacing" },
         { type: "gemini", timestamp: "2026-11-10T02:01:00Z", content: "The search field fits at 390 px." },
@@ -362,7 +362,11 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
   await waitFor("document.querySelector('[data-org]:checked')?.checkVisibility()");
   const other = await ctx.anotherPage();
   await other.goto(base + "/?openPlugin=sessions");
-  await other.waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  const showing = (selector: string) => `document.querySelector('${selector}')?.checkVisibility()`;
+  // A second window can restore the item tab last selected in the first window.
+  await other.waitFor(`${showing("[data-sessions-back]")} || ${showing("[data-session-key]")}`);
+  if (await other.evaluate(showing("[data-sessions-back]"))) await other.evaluate("document.querySelector('[data-sessions-back]').click()");
+  await other.waitFor(showing("[data-session-key]"));
   await other.evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
   await other.waitFor("document.querySelector('[data-permit-project].is-current [data-permit-switch]')?.checked");
   await other.evaluate("document.querySelector('[data-permit-project].is-current [data-permit-switch]').click()");

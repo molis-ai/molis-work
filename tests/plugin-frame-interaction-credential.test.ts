@@ -991,8 +991,10 @@ test("PR-49 S4-2-P1-02: single click completes projectReview request()+decide() 
   Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
   Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
   Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: false } }, configurable: true });
-  Object.assign(globalThis, {
-    molisWorkRequest: async (url: string) => {
+  Object.defineProperty(globalThis, "molisWorkRequest", {
+    configurable: true,
+    writable: true,
+    value: async (url: string) => {
       calledUrls.push(url);
       if (url.endsWith("/api/host/plugin-page-check")) return {};
       if (url.endsWith("/api/project-approvals/request")) {
@@ -1021,7 +1023,7 @@ test("PR-49 S4-2-P1-02: single click completes projectReview request()+decide() 
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
     Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
     Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
-    (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest = prevRequest;
+    Object.defineProperty(globalThis, "molisWorkRequest", { value: prevRequest, configurable: true, writable: true });
   });
 
   const GOALS_PLUGIN_ID = builtinPluginUuid("goals");

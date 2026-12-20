@@ -1,5 +1,5 @@
-import { actionErrorFromAvailability, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionErrorFromAvailability, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { MEMORY_CONFIGURE_PERMISSION, MEMORY_PROVIDER_ID, memoryPreferenceMarkerPrefix, type MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { bindSettingsHandlers, defineSettingsActions, type SettingSnapshot, type SettingsOwner, type SettingsOwnerScope,
@@ -91,8 +91,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
   const refusal = memoryErrors.forbidden("Only the person can manage memory preferences", { key: "workbench.memory.error.person-only" });
   const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key } as const;
   function availability(caller: ActionCallContext): ActionAvailability {
-    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && isDirectHuman(caller) && !caller.host_plugin && !caller.calling_plugin_uuid
-      ? { available: true } : denied;
+    return isDirectLocalPerson(caller) ? { available: true } : denied;
   }
   function forPerson(binding: ActionHandlerBinding): ActionHandlerBinding {
     return { ...binding, availability, handle(caller, input) {

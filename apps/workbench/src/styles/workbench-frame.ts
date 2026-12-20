@@ -331,6 +331,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
   ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
+  ${READING}.sessions-axis{padding-inline:16px}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}>*{bottom:0!important;border-radius:18px!important;mask-image:none!important}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}

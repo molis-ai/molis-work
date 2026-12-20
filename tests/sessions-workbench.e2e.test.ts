@@ -784,6 +784,15 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
       await harness.command("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w <= 480 }, sessionId);
       const overflow = await evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
       assert.ok(overflow <= 0, `${theme} ${w}px horizontal overflow=${overflow}`);
+      const inside = await evaluate<boolean>(`(() => {
+        const pane = document.querySelector('.sessions-list-pane').getBoundingClientRect();
+        const row = document.querySelector('.sessions-row');
+        return [row, ...row.querySelectorAll('.sessions-row-title,.sessions-tool,time')].every(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= pane.left && rect.right <= pane.right;
+        });
+      })()`);
+      assert.ok(inside, `${theme} ${w}px must display the entire row including the icon, title and time`);
     }
   }
   await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");

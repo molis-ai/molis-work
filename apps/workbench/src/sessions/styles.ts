@@ -11,7 +11,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-detail .sessions-axis{padding-block-start:18px}
 .sessions-head,.sessions-source-top,.sessions-detail-top,.sessions-reader-footer,.sessions-first footer{display:flex;gap:10px;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
 .sessions-head h1,.sessions-detail-title{margin:0;font-size:24px;font-weight:var(--weight-title);line-height:1.35;overflow-wrap:anywhere}
-.sessions-axis :is(button:not(.mw-btn),summary){color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0;min-width:0}
+.sessions-axis :where(button:not(.mw-btn,.mw-select-picker__trigger,.mw-select-picker__item),summary){color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0;min-width:0}
 .sessions-axis button:disabled{cursor:default;opacity:.43}
 .sessions-axis :is(.sessions-head-actions,.sessions-detail-top,.sessions-detail-meta,.sessions-reader-footer,.sessions-detail-search,.sessions-first footer,.sessions-empty-card,[data-sessions-undo]) button:not(.mw-btn),
 .sessions-axis .sessions-link,.sessions-menu>summary{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;color:var(--ink-soft);border-radius:var(--r-control);padding:4px 6px}
@@ -31,14 +31,14 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-filter-row{border-radius:var(--r-control);border:1px solid var(--line);box-shadow:var(--lift-1)}
 .sessions-filter-row:focus-within{border-color:var(--ink-soft)}
 .sessions-filter-row :is(input,select){font:inherit;color:var(--ink);min-width:0;border:0;background:none;padding:0;height:36px}
-.sessions-filter-row input{flex:1;outline:none}
+.sessions-axis .sessions-filter-row input[type="search"]{flex:1;outline:none;border:0;box-shadow:none;appearance:none;border-radius:0}
 .sessions-filter-row select{max-width:38%;font-size:12px;color:var(--ink-soft);padding-left:10px;cursor:pointer;border-radius:0;border-inline-start:1px solid var(--line);height:20px}
 .sessions-filter-row .mw-select-picker{width:auto;max-width:38%;flex:none}
 .sessions-filter-row .mw-select-picker__trigger.mw-select{min-height:24px;height:24px;border:0;border-left:1px solid var(--line);border-radius:0;box-shadow:none;padding-left:12px;background-color:transparent;color:var(--ink-soft);font-size:12px}
 .sessions-filter-row [data-mw-select-label]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sessions-droid-bar{flex-wrap:wrap;padding-block:8px;justify-content:space-between}
 .sessions-day{color:var(--muted);font-size:12px;font-weight:var(--weight-control);margin:24px 0 7px}
-.sessions-axis .sessions-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24% 64px;text-align:left;gap:16px;width:calc(100% + 20px);margin-inline:-10px;padding:9px 10px;min-height:51px;border-radius:var(--r-row)}
+.sessions-axis .sessions-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24% minmax(64px,max-content);text-align:left;gap:16px;width:calc(100% + 20px);margin-inline:-10px;padding:9px 10px;min-height:51px;border-radius:var(--r-row)}
 .sessions-row-head{display:grid;min-width:0;gap:2px}
 .sessions-row-head strong,.sessions-row-head small,.sessions-tool>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sessions-row-head strong{font-size:14px;font-weight:var(--weight-title)}
@@ -48,7 +48,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-mark[data-mark="burst"]{color:var(--orange,#d9633d)}
 .sessions-mark[data-mark="sparkle"]{color:var(--blue,#526af0)}
 .sessions-mark[data-mark="magnifier"]{color:var(--purple,#7756b5)}
-.sessions-row time{text-align:right;font-variant-numeric:tabular-nums}
+.sessions-row time{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sessions-empty-card{display:grid;justify-items:start;margin-block:32px;gap:8px;font-size:13px;color:var(--muted)}
 .sessions-empty-card strong{color:var(--ink);font-size:15px}
 .sessions-first p{margin:12px 0 0;color:var(--muted);line-height:1.65}
@@ -107,6 +107,8 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-detail .mw-turn[data-who="you"] .mw-turn__head b,.sessions-detail .mw-who{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .sessions-detail .mw-turn[data-who="you"] .mw-turn__text{background:var(--wash);padding:10px 16px;border-radius:17px 17px 4px 17px;max-width:100%}
 .sessions-detail .mw-step{margin:0;padding:0;display:block;color:var(--muted);font-size:13px;min-width:0}
+.sessions-detail .mw-step details{background:none;box-shadow:none;border:0}
+.sessions-detail .mw-step summary{min-height:30px;line-height:30px;padding-inline:4px}
 .sessions-detail .mw-step code{display:block;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:12px}
 .sessions-detail .mw-transcript__hit[aria-current]{outline:2px solid var(--ink-soft);outline-offset:2px}
 .sessions-reader-footer{justify-content:flex-end;margin:26px -6px 0}
@@ -145,7 +147,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 @container plugin-stage (max-width:580px){
   .sessions-axis{padding-block-start:24px}
   .sessions-head h1,.sessions-detail-title{font-size:21px}
-  .sessions-axis .sessions-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;min-height:58px}
+  .sessions-axis .sessions-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;min-height:58px;padding-block:10px}
   .sessions-row-head{grid-column:1/-1}
   .sessions-tool{font-size:12px}
   .sessions-views{gap:18px;margin-top:18px}

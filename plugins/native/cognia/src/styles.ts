@@ -193,6 +193,11 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 .cognia-folder { position: absolute; inset: 0; z-index: 50; width: 100%; height: 100%; opacity: 0; }
 .plugin-stage-shell[data-dropping] .cognia-drop { background: var(--accent-soft); }
 
+/* A finger needs room: the number keeps its size in the line, only its hit area grows. */
+@media (pointer: coarse) {
+  .cognia-counts > button, button.cognia-beside { min-height: 44px; align-items: center; }
+  .cognia-cite { min-width: 44px; height: 44px; margin: -13px; border: 13px solid transparent; background-clip: padding-box; border-radius: 19px; vertical-align: middle; }
+}
 /* Narrow: a row takes two lines, and the filters go under the search box. */
 @container plugin-stage (max-width: 639px) {
   .cognia-find { flex-wrap: wrap; }
@@ -211,6 +216,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
   .mw-selection-bar__count { white-space: normal; small { display: block; margin: 0; } }
   .cognia-reading { grid-template-columns: 16px minmax(0, 1fr) 16px; padding-top: 16px; }
   .cognia-editor .mw-select-picker__trigger.mw-select { font-size: 13px; }
+  .cognia-workspace:has([data-cognia-bar="editor"]:not([hidden])) [data-placement-slot] { display: none; }
   .cognia-files > li { display: grid; gap: 0; }
 }
 `;

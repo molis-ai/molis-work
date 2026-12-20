@@ -404,6 +404,9 @@ export function createAssistant(host: Host) {
     describe: work => stateLabel(work.state) + " · " + scopeLabel(work.scope, work.scope_title),
     start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); },
     problem: () => listing.problem(), refresh: () => listing.loadWorks(true),
+    draft: id => composer.hasPending(id),
+    archive: id => composer.hasPending(id) ? drafts.retainForRestore(id) : undefined,
+    restored: id => drafts.restore(id),
   });
   const { paintList: paintFloating, setWorks, restore: restoreList } = createWorkList({
     directory: () => display.presentation?.on ? display.presentation : undefined,
@@ -451,7 +454,7 @@ export function createAssistant(host: Host) {
     tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll,
   });
   const composer = createComposer({
-    api,
+    api, permissions,
     refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices,
     openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog,
     control,

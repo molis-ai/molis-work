@@ -58,7 +58,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const place = () => {
     if (!on) delete workspace.dataset.assistantDirectory;
     else workspace.dataset.assistantDirectory = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
-    workspace.dispatchEvent(new Event("molis:assistant-directory"));
+    workspace.dispatchEvent(new Event("molis:assistant-directory", { bubbles: true }));
     fallback.setAttribute("aria-expanded", String(workspace.dataset.assistantDirectory !== "closed"));
     shade.hidden = !drawer;
   };
@@ -71,6 +71,11 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     place(); reading.show();
   };
   const closeDrawer = () => { if (drawer) toggle(false); };
+  const side = panel.querySelector<HTMLElement>("[data-assistant-side]")!;
+  const stops = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>("button, a[href], input, textarea, select, [tabindex], [contenteditable=true]")]
+      .filter(node => node.tabIndex >= 0 && !node.matches(":disabled") && !node.closest("[hidden], [inert]") && node.getClientRects().length);
+  const front = () => drawer ? directory.nav : !layout.spacious() && layout.sideOpen() ? side : undefined;
   const showDirectory = () => { toggle(true); directory.focus(); refresh(); };
   const set = (next: boolean) => {
     if (on === next) return;
@@ -106,7 +111,14 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   island.querySelector("[data-assistant-expand-menu]")?.addEventListener("click", maximize, { signal });
   retract.addEventListener("click", restore, { signal });
   tab.onclick = restore;
-  left.addEventListener("click", () => { if (on) toggle(workspace.dataset.assistantDirectory === "closed"); }, { signal });
+  document.addEventListener("molis:assistant-history", event => {
+    if (on) directory.step((event as CustomEvent<number>).detail);
+  }, { signal });
+  left.addEventListener("click", () => {
+    if (!on) return;
+    toggle(workspace.dataset.assistantDirectory === "closed");
+    if (drawer) directory.focus();
+  }, { signal });
   dismiss.addEventListener("click", closeDrawer, { signal });
   small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
   right.onclick = () => {
@@ -114,6 +126,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     const back = workspace.querySelector<HTMLButtonElement>("[data-side-files-preview][data-returnable] [data-side-files-action=back]");
     if (back) { back.click(); return; }
     reading.reopen(); layout.setSide(!layout.sideOpen()); reading.show();
+    if (front() === side) stops(side)[0]?.focus();
   };
   document.addEventListener("molis:side-shown", event => {
     if (!on) return;
@@ -122,13 +135,23 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     if (target || !document.body.hasAttribute("data-side-reading")) set(false);
   }, { signal });
   document.addEventListener("keydown", event => {
-    if (!on || event.defaultPrevented || event.isComposing || event.key !== "Escape" ||
+    if (!on || event.defaultPrevented || event.isComposing || (event.key !== "Escape" && event.key !== "Tab") ||
       document.querySelector("dialog[open], :popover-open, .mw-help-card, [data-work-task-float]:not(:empty)")) return;
+    const sheet = front();
+    if (event.key === "Tab") {
+      if (!sheet || document.body.hasAttribute("data-side-reading")) return;
+      const list = stops(sheet), at = list.indexOf(document.activeElement as HTMLElement);
+      if (at < 0 || (event.shiftKey ? at === 0 : at === list.length - 1)) {
+        event.preventDefault();
+        (event.shiftKey ? list.at(-1) : list[0])?.focus();
+      }
+      return;
+    }
     if (drawer) { closeDrawer(); left.focus(); }
+    else if (sheet === side && !document.body.hasAttribute("data-side-reading")) { layout.setSide(false); right.focus(); }
     else if (island.contains(event.target as Node)) return; // Composer handles menus, details and the conversation, inside out.
     else if (directory.nav.contains(event.target as Node) || header?.contains(event.target as Node)) {
-      if (!layout.spacious() && layout.sideOpen()) { layout.setSide(false); right.focus(); }
-      else restore();
+      restore();
     } else return;
     event.preventDefault();
   }, { signal });

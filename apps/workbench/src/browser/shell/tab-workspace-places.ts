@@ -137,6 +137,7 @@ export function createPlaces(
     entry.index = entry.stack.length - 1;
   };
   const syncHistoryButtons = () => {
+    if (document.body.hasAttribute("data-assistant-max")) return;
     const back = document.querySelector<HTMLButtonElement>("[data-workspace-history=back]");
     const forward = document.querySelector<HTMLButtonElement>("[data-workspace-history=forward]");
     if (!back || !forward) return;
@@ -211,6 +212,10 @@ export function createPlaces(
     }
   };
   const goHistory = (delta: number) => {
+    if (document.body.hasAttribute("data-assistant-max")) {
+      document.dispatchEvent(new CustomEvent("molis:assistant-history", { detail: delta }));
+      return true;
+    }
     // The shell's own back step is where a located target is left: tell the work records (OCL-07「返回」).
     const stepped = (moved: boolean) => {
       if (moved && delta < 0) workspace.host.returned();

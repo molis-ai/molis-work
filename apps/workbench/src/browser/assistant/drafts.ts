@@ -68,6 +68,18 @@ export function createDrafts({ newDraftKey, workAddress, store, host, api, sessi
      Edits persist immediately; the Host settles only the draft generation captured before the Send (B10-R3). */
   const going = new Map<string, Flight>(), later = new Map<string, string>(), writing = new Map<string, { text: string; promise: Promise<number> }>();
   const draftAdapters = new Map<string, Draft>();
+  // The attachments live on the adapter, never in storage. A list refresh can release
+  // it before the archive receipt arrives. Keep its identity only for a local restore.
+  const archived = new Map<string, Draft>();
+  const retainForRestore = (id: string) => {
+    const draft = draftAdapters.get(id);
+    return () => { if (draft) archived.set(id, draft); };
+  };
+  const restore = (id: string) => {
+    const draft = archived.get(id);
+    if (draft) draftAdapters.set(id, draft);
+    archived.delete(id);
+  };
   const draftFor = (id: string | null) => {
     const key = id || newDraftKey();
     if (!draftAdapters.has(key)) draftAdapters.set(key, makeDraft(id));
@@ -233,5 +245,5 @@ export function createDrafts({ newDraftKey, workAddress, store, host, api, sessi
     void (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
   };
 
-  return { writing, draftFor, promote, going, later, draftAdapters, worksArrived };
+  return { writing, draftFor, retainForRestore, restore, promote, going, later, draftAdapters, worksArrived };
 }

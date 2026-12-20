@@ -310,5 +310,6 @@ export function createMaterials({
     paintMats();
   };
 
-  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
+  const hasPicks = (draft: Draft) => Boolean(picks.get(draft)?.files.length || picks.get(draft)?.joined.size);
+  return { hasPicks, pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
 }

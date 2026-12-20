@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openWork, putInput, readWork, seedWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { pageText } from "./fixtures/page-text.js";
@@ -254,4 +255,205 @@ test("the smaller floating menu opens the project workspace and Escape unwinds o
   await escape();
   await waitFor("shown('[data-assistant-side-toggle]') && !one('.assistant-directory')");
   assert.deepEqual(await evaluate("[connections, liveConnections]"), [1, 1]);
+});
+
+async function pressKey(page: SendBrowser, key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) {
+  for (const type of ["keyDown", "keyUp"])
+    await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers }, page.sessionId);
+}
+
+async function projectConversation(t: Parameters<typeof sendBrowser>[0], pages = false) {
+  const page = await sendBrowser(t, true, pages ? ["pages"] : [], { replyText: "青松谷访谈纪要" });
+  if (!page) return;
+  const first = await seedWork(page, "访谈准备"), second = await seedWork(page, "工作计划");
+  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
+  await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  if (pages) await page.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("pages")}"]`);
+  await openWork(page, first);
+  await page.evaluate(helpers);
+  await page.waitFor("shown('[data-round]') && shown('[data-assistant-expand]')");
+  await page.click("[data-assistant-expand]");
+  await page.waitFor(`shown('[data-conversation="${second}"] .conversation-link')`);
+  return { page, first, second };
+}
+
+const row = (id: string) => `[data-conversation="${id}"]`;
+async function archiveWork(page: SendBrowser, id: string) {
+  await page.click(row(id) + " button");
+  await page.click(".conversation-menu button:last-child");
+  await page.click("[data-page-dialog=confirm] [type=submit]");
+  await page.waitFor(`!one('${row(id)}') && shown('[data-archive-undo]')`);
+}
+
+test("restoring a conversation preserves both kinds of pending material and requires a fresh explicit permission", { timeout: 90_000 }, async t => {
+  const setup = await projectConversation(t);
+  if (!setup) return;
+  const { page, first, second } = setup;
+  const { waitFor, click, evaluate } = page;
+  await putInput(page, "请核对两份资料", "待发文字");
+  await waitWork(page, first, v => v.work.draft === "请核对两份资料");
+  await evaluate(`(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["本地附件正文"], "核对.txt", { type:"text/plain" }));
+    editor.dispatchEvent(new ClipboardEvent("paste", { bubbles:true, clipboardData:data }));
+  })()`);
+  const both = "one('[data-assistant-context-strip]').innerText.includes('待发文字') && one('[data-assistant-composer] .mw-upload:not(.is-reading)')?.textContent.includes('核对.txt')";
+  await waitFor(both);
+  await archiveWork(page, first);
+  await click("[data-archive-undo]");
+  await waitFor("editor.value==='请核对两份资料' && shown('[data-round]')");
+  assert.ok(await evaluate(both));
+  const reopen = ".mw-composer-requirement button", dialog = "[data-assistant-permission-dialog]";
+  await click(reopen);
+  await waitFor(`one('${dialog}').open`);
+  await pressKey(page, "Escape", "Escape", 27);
+  await waitFor(`!one('${dialog}').open && shown('${reopen}')`);
+  assert.equal((await readWork(page, first)).rounds.length, 1);
+  await click(row(second) + " a");
+  await waitFor("editor.value==='' && !shown('.mw-composer-requirement')");
+  assert.equal(await evaluate("shown('[data-assistant-composer] .mw-upload') || shown('[data-assistant-context-strip]')"), false);
+  await click(row(first) + " a");
+  await waitFor(both);
+  await archiveWork(page, first);
+  await click("[data-assistant-retract]");
+  await click("[data-assistant-expand]");
+  await click("[data-archives]");
+  await waitFor("shown('.conversation-list>button')");
+  await click(".conversation-list>button");
+  await waitFor(`shown('${reopen}') && editor.value==='请核对两份资料'`);
+  assert.ok(await evaluate(both));
+  assert.equal(page.model!.requests.length, 2);
+  await click(reopen);
+  await waitFor(`one('${dialog}').open && !one('${dialog} [data-permission-save]').disabled`);
+  assert.equal(await evaluate(`one('${dialog} [name=mode]:checked').value`), "confirm");
+  await click(dialog + " [data-permission-save]");
+  await waitFor("!shown('.mw-composer-requirement')");
+  if (await evaluate(`one('${dialog}').open`)) await click(dialog + " [data-dialog-close]");
+  assert.equal(page.model!.requests.length, 2);
+  await click("[data-assistant-composer] [data-composer-send]");
+  await waitWork(page, first, v => v.rounds.length === 2 && v.work.state === "completed");
+  const round = (await readWork(page, first)).rounds[1]!;
+  assert.equal(round.text, "请核对两份资料");
+  assert.deepEqual(round.materials.map(item => item.title).sort(), ["待发文字", "核对.txt"].sort());
+  const search = (query: string) => evaluate(`fetch('/api/assistant/works/search', {
+    method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ query: ${JSON.stringify(query)}, archived: false })
+  }).then(r => r.json())`);
+  assert.deepEqual(await search("两份资料"), { items: [first], next_cursor: null });
+  assert.deepEqual(await search("本地附件正文"), { items: [], next_cursor: null });
+  assert.deepEqual(await search("待发文字的正文"), { items: [], next_cursor: null });
+  await archiveWork(page, first);
+  await click("[data-archive-undo]");
+  await waitFor(`shown('${reopen}')`);
+  await page.reloadPage();
+  await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  await openWork(page, first);
+  await evaluate(helpers);
+  await click("[data-assistant-expand]");
+  await waitFor(`shown('${reopen}') && shown('[data-round]')`);
+  assert.equal(page.model!.requests.length, 3);
+});
+
+test("assistant history and close shortcuts leave the underlying Pages tab and navigation untouched", { timeout: 90_000 }, async t => {
+  const setup = await projectConversation(t, true);
+  if (!setup) return;
+  const { page, first, second } = setup;
+  const { waitFor, click, evaluate } = page;
+  const current = "one('[data-titlebar-tabs] [data-tab-id][aria-current]')?.dataset.tabId";
+  const behind = await evaluate(current);
+  assert.ok(behind);
+  const back = "[data-workspace-history=back]", forward = "[data-workspace-history=forward]";
+  const mac = await evaluate("navigator.platform.includes('Mac')");
+  assert.ok(await evaluate(`one('${back}').disabled`));
+  await putInput(page, "未发送的提纲");
+  await waitWork(page, first, view => view.work.draft === "未发送的提纲");
+  await click(row(second) + " a");
+  await waitFor("editor.value==='' && shown('[data-round]')");
+  assert.ok(await evaluate(`shown('${row(first)} [data-conversation-draft]')`));
+  await click(back);
+  await waitFor("editor.value==='未发送的提纲' && shown('[data-assistant-retract]')");
+  await click(forward);
+  await waitFor(`one('[data-assistant-head]').dataset.about==='${second}'`);
+  await evaluate(`one('${back}').focus()`);
+  if (mac) await pressKey(page, "[", "BracketLeft", 219, 4);
+  else await pressKey(page, "ArrowLeft", "ArrowLeft", 37, 1);
+  await waitFor("editor.value==='未发送的提纲'");
+  await evaluate(`one('${forward}').focus()`);
+  if (mac) await pressKey(page, "]", "BracketRight", 221, 4);
+  else await pressKey(page, "ArrowRight", "ArrowRight", 39, 1);
+  await waitFor(`one('[data-assistant-head]').dataset.about==='${second}'`);
+  assert.equal(await evaluate(current), behind);
+  await click("[data-assistant-retract]");
+  await click("[data-assistant-expand]");
+  await click(row(first) + " a");
+  await waitFor("editor.value==='未发送的提纲'");
+  await pressKey(page, "w", "KeyW", 87, mac ? 4 : 2);
+  await waitFor("!one('.assistant-directory') && shown('[data-assistant-expand]')");
+  assert.equal(await evaluate(current), behind);
+  assert.equal(await evaluate(`one('${back}').disabled`), false);
+  assert.equal(await evaluate("editor.value"), "未发送的提纲");
+});
+
+test("directory searches visible replies, including archives, and drops stale matches", { timeout: 90_000 }, async t => {
+  const setup = await projectConversation(t);
+  if (!setup) return;
+  const { page, first, second } = setup;
+  const { waitFor, click, command, sessionId, evaluate } = page;
+  await archiveWork(page, second);
+  await click(".conversation-tools button:last-child");
+  const enter = async (query: string) => {
+    await evaluate("one('.conversation-tools input').select()");
+    await command("Input.insertText", { text: query }, sessionId);
+  };
+  await enter("青松谷");
+  await waitFor(`shown('${row(first)}') && one('.conversation-list').getAttribute('aria-busy')!=='true'`);
+  assert.equal(await evaluate("document.querySelectorAll('.conversation-link').length"), 1);
+  await enter("不存在的地点");
+  await waitFor("!one('.conversation-link') && one('.conversation-list').getAttribute('aria-busy')!=='true'");
+  await click("[data-archives]");
+  await waitFor("shown('.conversation-list>button')");
+  await enter("青松谷");
+  await waitFor("shown('.conversation-list>button') && one('.conversation-list').getAttribute('aria-busy')!=='true'");
+  assert.ok(await evaluate("one('.conversation-list>button').innerText.includes('工作计划')"));
+  // Keep one real result in flight while a newer search completes.
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!new URL(url instanceof Request ? url.url : url, location.href).pathname.endsWith('/api/assistant/works/search'))
+        return original(url, init);
+      window.fetch = original;
+      const data = await (await original(url, init)).json();
+      window.oldMatches = data.items;
+      await new Promise(resolve => { window.returnOldMatches = resolve; });
+      return Response.json(data);
+    };
+  })()`);
+  await enter("访谈");
+  await waitFor("!!window.returnOldMatches");
+  assert.deepEqual(await evaluate("window.oldMatches"), [second]);
+  await enter("无关文字");
+  await waitFor("!one('.conversation-list>button') && one('.conversation-list').getAttribute('aria-busy')!=='true'");
+  await evaluate("window.returnOldMatches(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await evaluate("shown('.conversation-list>button')"), false);
+  await enter("计划");
+  await waitFor("shown('.conversation-list>button') && one('.conversation-list').getAttribute('aria-busy')!=='true'");
+  await pressKey(page, "Escape", "Escape", 27);
+  assert.ok(await evaluate("shown('.assistant-directory') && !shown('.conversation-tools input')"));
+});
+
+test("keyboard focus stays in the front drawer and Escape returns to its trigger", { timeout: 90_000 }, async t => {
+  const setup = await projectConversation(t);
+  if (!setup) return;
+  const { page } = setup;
+  await page.setViewport(390, 844, true);
+  await page.waitFor("!shown('.assistant-directory') && !shown('.assistant-side')");
+  for (const [trigger, drawer] of [["[data-directory-toggle]", ".assistant-directory"], ["[data-assistant-info-toggle]", ".assistant-side"]] as const) {
+    await page.click(trigger);
+    await page.waitFor(`shown('${drawer}')`);
+    for (const shift of [0, 1, 1, 0, 0, 0, 0, 0, 0, 0]) {
+      await pressKey(page, "Tab", "Tab", 9, shift);
+      assert.ok(await page.evaluate(`one('${drawer}').contains(document.activeElement)`));
+    }
+    await pressKey(page, "Escape", "Escape", 27);
+    await page.waitFor(`!shown('${drawer}') && document.activeElement===one('${trigger}') && shown('[data-assistant-retract]')`);
+  }
 });

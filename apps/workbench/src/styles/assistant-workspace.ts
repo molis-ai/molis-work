@@ -40,6 +40,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .conversation-row [aria-current] { color:var(--ink); font-weight:600 }
   & .conversation-row :is([aria-current],[data-mark=waiting],[data-mark=running])::before { content:""; position:absolute; top:calc(50% - 2.5px); left:0; width:5px; height:5px; border-radius:50%; background:var(--accent) }
   & .conversation-row [data-mark=waiting]:not([aria-current])::before { background:var(--amber) }
+  & [data-conversation-draft] { width:6px; height:6px; margin-inline:4px; border-radius:50%; background:var(--muted); flex:none }
   & .conversation-row button { padding:0 6px; color:var(--muted) }
   & .assistant-directory [data-archives] { color:var(--muted); font-weight:500 }
   & .assistant-directory [data-archives][aria-pressed=true] { background:var(--nav-active); color:var(--ink) }
@@ -49,7 +50,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .conversation-menu button { width:100% }
   & .conversation-feedback, & .conversation-list p { padding:8px; color:var(--muted); font-size:12px }
   @media (hover:hover) {
-    & .conversation-row:not(:hover,:focus-within) .conversation-link:not([aria-current]) + button { opacity:0 }
+    & .conversation-row:not(:hover,:focus-within) .conversation-link:not([aria-current]) ~ button { opacity:0 }
   }
 
   & [data-assistant-island] .assistant-panel[data-max] {

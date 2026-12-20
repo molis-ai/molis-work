@@ -1,4 +1,6 @@
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -91,6 +93,35 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   assert.throws(() => drafts.save(work.work_id, "pending-0", []), { code: "assistant.invalid" });
   assert.throws(() => drafts.save(work.work_id, "pending-0", { answer: "changed" }, 0), { code: "assistant.invalid" });
   assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
+});
+
+test("conversation search returns only this person's readable work IDs, rechecking access on each page", async t => {
+  let denied: string | undefined;
+  const home = await openTestHome(t, { host: { overviewProjectAccess: (_, id) => id !== denied } });
+  const here = await home.createProject("Visible"), there = await home.createProject("Revocable");
+  const store = home.host.assistantStore!();
+  const create = (project: typeof here, actor_id: string = LOCAL_PERSON_ACTOR_ID, title = "June Notes") =>
+    store.create({ title, actor_id, scope: project.project_id, project_ref: project.reference, origin: null }).work_id;
+  const mine = Array.from({ length: 15 }, () => create(here));
+  create(here, "other");
+  const archived = create(here), privateDraft = create(here, LOCAL_PERSON_ACTOR_ID, "Draft");
+  store.update(LOCAL_PERSON_ACTOR_ID, archived, null, { archived: true });
+  store.update(LOCAL_PERSON_ACTOR_ID, privateDraft, null, { draft: "June Notes" });
+  const revocable = create(there);
+  const search = async (archived = false) => {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { items: string[]; next_cursor: string | null } = await home.web.post("/api/assistant/works/search",
+        { query: "june", archived, cursor });
+      ids.push(...page.items); cursor = page.next_cursor;
+    } while (cursor);
+    return ids.sort();
+  };
+  assert.deepEqual(await search(), [...mine, revocable].sort());
+  denied = there.project_id;
+  assert.deepEqual(await search(), mine.sort());
+  assert.deepEqual(await search(true), [archived]);
 });
 
 test("works and their related objects can be followed past the first page, within the requesting person's scope", async t => {

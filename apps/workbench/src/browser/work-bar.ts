@@ -598,7 +598,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     // A citation is still part of the conversation. Its reader returns to
     // the sentence and must survive the delayed workspace dismissal.
     if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
-    if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;
+    if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-workspace-history], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     // After the press has ended and its click has gone out, not on the press: putting the conversation away lays the page
     // out again (a side panel that shared the width takes it back), and a key that moved from under the pointer between

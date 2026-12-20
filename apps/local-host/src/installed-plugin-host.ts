@@ -424,13 +424,39 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
           if (elsewhere && elsewhere.package_digest === release.digest) {
             control.assertCurrent?.();
             await recovery.restoreOne(recordFor(pluginId) ?? elsewhere, control.assertCurrent);
-            await refreshPublicActions();
-            control.complete?.();
+            try {
+              await refreshPublicActions();
+              control.assertCurrent?.();
+              if (wasPersonal && !isPersonalScopePackage(next)) await onlyHere?.(pluginId);
+              control.assertCurrent?.();
+              await enableHere?.(pluginId, standing === undefined);
+              control.assertCurrent?.();
+              control.complete?.();
+            } catch (error) {
+              await stopHere(pluginId).catch(() => {});
+              throw error;
+            }
           } else {
-            await lifecycle(standing ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
+            try {
+              await lifecycle(standing ? 'upgrade' : 'install', release, {
+                ...control,
+                refresh: async () => {
+                  await refreshPublicActions();
+                  control.assertCurrent?.();
+                  if (wasPersonal && !isPersonalScopePackage(next)) await onlyHere?.(pluginId);
+                  control.assertCurrent?.();
+                  await enableHere?.(pluginId, standing === undefined);
+                },
+              });
+            } catch (error) {
+              if (!standing) {
+                owned.delete(pluginId);
+                await partitionHost()?.stopPlugin(pluginId, projectId).catch(() => {});
+                partitionHost()?.syncInstalledEntries(true);
+              }
+              throw error;
+            }
           }
-          if (wasPersonal && !isPersonalScopePackage(next)) await onlyHere?.(pluginId);
-          await enableHere?.(pluginId, standing === undefined);
           if (here) here = new Set([...here, pluginId]);
         } finally { installing.delete(pluginId); releaseHold?.(); }
         // What it enabled with it here (`dependencies[].enable_with`) starts too.

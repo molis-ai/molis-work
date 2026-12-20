@@ -1,6 +1,6 @@
+import type { ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { call } from "./api.js";
-import type { ImeGuard } from "./ime.js";
 import { blankNote, TONE_COLORS, toneOf, type Tone } from "./util.js";
 import { period } from "./views.js";
 import type { Draft, JellyHost, JellyOccurrence, JellyState, NoteEditor } from "./types.js";
@@ -12,6 +12,7 @@ export interface JellyPage {
   readonly state: JellyState;
   readonly today: string;
   readonly ime: ImeGuard;
+  readonly composing: WeakSet<EventTarget>;
   onNoteCompositionEnd(editor: NoteEditor, area: HTMLTextAreaElement, startValue: string): void;
   paint(): void;
   paintStatus(): void;
@@ -45,6 +46,7 @@ export function bindPageEvents(page: JellyPage): void {
     state,
     today,
     ime,
+    composing,
     onNoteCompositionEnd,
     paint,
     paintStatus,
@@ -301,13 +303,13 @@ export function bindPageEvents(page: JellyPage): void {
       return;
     }
     if (target.matches("[data-jelly-search]")) {
-      if (ime.isComposing(target) || (event as InputEvent).isComposing) return;
+      if (composing.has(target) || (event as InputEvent).isComposing) return;
       state.query = target.value;
       paint();
       return;
     }
     if (target.matches("[data-jelly-note-search]")) {
-      if (ime.isComposing(target) || (event as InputEvent).isComposing) return;
+      if (composing.has(target) || (event as InputEvent).isComposing) return;
       state.noteQuery = target.value;
       run(async () => {
         await loadNotes();
@@ -316,7 +318,7 @@ export function bindPageEvents(page: JellyPage): void {
       return;
     }
     if (target.matches("[data-jelly-note-body]")) {
-      if (ime.isComposing(target) || (event as InputEvent).isComposing) return;
+      if (composing.has(target) || (event as InputEvent).isComposing) return;
       const editor = target.closest("[data-jelly-day-note]") ? state.dayNote : state.note;
       editor.body = target.value;
       queueSave(editor);
@@ -367,11 +369,11 @@ export function bindPageEvents(page: JellyPage): void {
   });
   const composedStart = new WeakMap<EventTarget, string>();
   view.addEventListener("compositionstart", (event) => {
-    ime.start(event.target);
+    if (event.target) composing.add(event.target);
     if (event.target instanceof HTMLTextAreaElement) composedStart.set(event.target, event.target.value);
   });
   view.addEventListener("compositionend", (event) => {
-    ime.end(event.target, event.timeStamp);
+    if (event.target) composing.delete(event.target);
     const target = event.target as HTMLElement | null;
     if (target instanceof HTMLInputElement && target.matches("[data-jelly-search]")) {
       state.query = target.value;
@@ -405,10 +407,10 @@ export function bindPageEvents(page: JellyPage): void {
     } else if (day && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       openNew(day);
-    } else if (event.key === "Enter" && !ime.isTailEnter(event) && target.matches("[data-jelly-quick]")) {
+    } else if (event.key === "Enter" && !ime.isActive(event) && target.matches("[data-jelly-quick]")) {
       event.preventDefault();
       run(() => quickAdd(target as HTMLInputElement));
-    } else if (event.key === "Escape" && !event.isComposing && (state.draft || state.categoriesOpen) && !target.closest("[data-jelly-confirm]")) {
+    } else if (event.key === "Escape" && !ime.isActive(event) && (state.draft || state.categoriesOpen) && !target.closest("[data-jelly-confirm]")) {
       event.preventDefault();
       if (state.draft) run(() => closePanel());
       else closeCategories();

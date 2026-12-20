@@ -84,7 +84,9 @@ export async function sendOperation(fetcher: typeof fetch, url: URL, operation: 
     if (isRecord(error) && error.code === "account.upstream_invalid") throw error;
     throw failed("Account service response could not be read");
   }
-  const parsed = parseOperationResponse(operation, response.status, body);
+  let parsed: Record<string, unknown> | null;
+  try { parsed = parseOperationResponse(operation, response.status, body); }
+  catch { throw accountErrors.upstream_invalid("Account response does not match the contract", { key: "common.error.upstream" }); }
   if (!parsed) throw accountErrors.upstream_invalid("Account response does not match the contract", { key: "common.error.upstream" });
   if (response.status !== 200) throw upstreamFailure(response.status, parsed);
   return { requestId: String(parsed.requestId), data: parsed.data };

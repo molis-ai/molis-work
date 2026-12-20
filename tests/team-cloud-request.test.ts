@@ -656,6 +656,8 @@ test('team Memory preserves prefix/path/JSON/whitespace text and strips ordinary
     assert.deepEqual(forwarded.at(-1),{teamId:'team',clientId:'ok-' + id,confirmed:true,text});
   }
   const before = forwarded.length;
+  let deepNested: Record<string, unknown> = { leaf: 1 };
+  for (let i = 0; i < 101; i++) deepNested = { future: deepNested };
   for (const bad of [
     {clientId:'unconfirmed',text:'ok',confirmed:false},
     {clientId:'blank',text:'   '},
@@ -663,6 +665,17 @@ test('team Memory preserves prefix/path/JSON/whitespace text and strips ordinary
     {clientId:'ref',text:'ok',personal_memory:'mem-1'},
     {clientId:'secret',text:'ok',nested:{client_secret:'s'}},
     {clientId:'spoof',text:'ok',userId:'victim'},
+    {clientId:'secrets',text:'ok',secrets:['s']},
+    {clientId:'tokens',text:'ok',tokens:['t']},
+    {clientId:'cookies',text:'ok',cookies:['c']},
+    {clientId:'authTokens',text:'ok',authTokens:['t']},
+    {clientId:'userSecrets',text:'ok',userSecrets:['s']},
+    {clientId:'passcodes',text:'ok',passcodes:['123456']},
+    {clientId:'proofs',text:'ok',proofs:['p']},
+    {clientId:'jwt',text:'ok',jwt:'eyJ'},
+    {clientId:'sshKey',text:'ok',sshKey:'ssh-ed25519'},
+    {clientId:'signingKey',text:'ok',signingKey:'k'},
+    {clientId:'deep',text:'ok',extra:deepNested},
   ]) {
     const res = await post(bad);
     assert.equal(res.status,400);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   ActionError,
@@ -16,6 +17,17 @@ import {
   isDirectLocalPerson,
   type LocalPersonCaller,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
+import {
+  SENSITIVE_CREDENTIAL_KEY_EXACT,
+  SENSITIVE_CREDENTIAL_KEY_SUBSTRINGS,
+  SENSITIVE_CREDENTIAL_KEY_TOKENS,
+  SENSITIVE_KEY_MAX_DEPTH,
+  SENSITIVE_TEAM_KEY_EXACT,
+  containsSensitiveKey,
+  containsSensitiveTeamKey,
+  isSensitiveKey,
+  isSensitiveTeamKey,
+} from "@molis-ai/molis-work-contracts/platform/sensitive-keys";
 
 function baseLocalPerson(): LocalPersonCaller {
   return {
@@ -117,6 +129,128 @@ test("protocolSchemaFits checks oneOf, anyOf, and allOf combinators structurally
   assert.equal(protocolSchemaFits({ allOf: [{ type: "object", properties: { a: { type: "string" } } }, { type: "object", properties: { a: { type: "string", minLength: 1 } } }] }, { type: "object", properties: { a: { type: "string", minLength: 1 } } }, true), true);
   assert.equal(protocolSchemaFits({ allOf: [{ type: "object", properties: { a: { type: "string" } } }, { type: "object", properties: { a: { type: "number" } } }] }, { type: "object", properties: { a: { type: "string" } } }, true), false);
   assert.equal(protocolSchemaFits({ allOf: [{ type: "string" }, { type: "string", minLength: 1 }] }, { type: "string" }, false), true);
+
+  // P2-2 regressions: combinator branches must return once satisfied instead of falling through to top-level checks.
+  // 1. enum vs anyOf const
+  assert.equal(
+    protocolSchemaFits(
+      { type: "string", enum: ["a", "b", "c"] },
+      { anyOf: [{ type: "string", const: "a" }, { type: "string", const: "b" }] },
+      true,
+    ),
+    true,
+  );
+  assert.equal(
+    protocolSchemaFits(
+      { type: "string", enum: ["a"] },
+      { anyOf: [{ type: "string", const: "a" }, { type: "string", const: "b" }] },
+      true,
+    ),
+    false,
+  );
+  // 2. minLength vs anyOf minLength
+  assert.equal(
+    protocolSchemaFits(
+      { type: "string", minLength: 3 },
+      { anyOf: [{ type: "string", minLength: 3 }, { type: "string", minLength: 5 }] },
+      true,
+    ),
+    true,
+  );
+  assert.equal(
+    protocolSchemaFits(
+      { type: "string", minLength: 4 },
+      { anyOf: [{ type: "string", minLength: 3 }, { type: "string", minLength: 5 }] },
+      true,
+    ),
+    false,
+  );
+  // 3. minLength vs allOf minLength
+  assert.equal(
+    protocolSchemaFits(
+      { type: "string", minLength: 3 },
+      { allOf: [{ type: "string" }, { type: "string", minLength: 5 }] },
+      true,
+    ),
+    true,
+  );
+  assert.equal(
+    protocolSchemaFits(
+      { type: "string", minLength: 6 },
+      { allOf: [{ type: "string" }, { type: "string", minLength: 5 }] },
+      true,
+    ),
+    false,
+  );
+});
+
+test("C-02 sensitive-keys shared detector matches sensitive-keys.json fixture, accepts DAGs, and bounds recursion", () => {
+  const fixture = JSON.parse(
+    readFileSync(new URL("./fixtures/sensitive-keys.json", import.meta.url), "utf8"),
+  ) as {
+    max_depth: number;
+    credential_exact: string[];
+    credential_substrings: string[];
+    credential_tokens: string[];
+    team_exact: string[];
+    credential_sensitive: string[];
+    team_only_sensitive: string[];
+    allowed: string[];
+  };
+
+  assert.equal(SENSITIVE_KEY_MAX_DEPTH, fixture.max_depth);
+  assert.deepEqual([...SENSITIVE_CREDENTIAL_KEY_EXACT], fixture.credential_exact);
+  assert.deepEqual([...SENSITIVE_CREDENTIAL_KEY_SUBSTRINGS], fixture.credential_substrings);
+  assert.deepEqual([...SENSITIVE_CREDENTIAL_KEY_TOKENS], fixture.credential_tokens);
+  assert.deepEqual([...SENSITIVE_TEAM_KEY_EXACT], fixture.team_exact);
+
+  for (const key of fixture.credential_sensitive) {
+    assert.equal(isSensitiveKey(key), true, `credential_sensitive must match isSensitiveKey: ${key}`);
+    assert.equal(isSensitiveTeamKey(key), true, `credential_sensitive must match isSensitiveTeamKey: ${key}`);
+    assert.equal(containsSensitiveKey({ wrapper: { [key]: "v" } }), true, `nested credential key: ${key}`);
+    assert.equal(containsSensitiveTeamKey({ wrapper: { [key]: "v" } }), true, `nested team credential key: ${key}`);
+  }
+  for (const key of fixture.team_only_sensitive) {
+    assert.equal(isSensitiveKey(key), false, `team_only_sensitive must not match base isSensitiveKey: ${key}`);
+    assert.equal(isSensitiveTeamKey(key), true, `team_only_sensitive must match isSensitiveTeamKey: ${key}`);
+    assert.equal(containsSensitiveTeamKey({ wrapper: { [key]: "v" } }), true, `nested team key: ${key}`);
+  }
+  for (const key of fixture.allowed) {
+    assert.equal(isSensitiveKey(key), false, `allowed key must not match isSensitiveKey: ${key}`);
+    assert.equal(isSensitiveTeamKey(key), false, `allowed key must not match isSensitiveTeamKey: ${key}`);
+    assert.equal(containsSensitiveKey({ [key]: "ok" }), false, `allowed value: ${key}`);
+    assert.equal(containsSensitiveTeamKey({ [key]: "ok" }), false, `allowed team value: ${key}`);
+  }
+
+  // DAG backtracking: shared non-cyclic sub-objects must not be falsely flagged as cycles.
+  const shared = { futureFlag: true, note: "benign" };
+  assert.equal(containsSensitiveKey([shared, shared]), false);
+  assert.equal(containsSensitiveTeamKey({ left: shared, right: shared }), false);
+
+  // Exponential diamond DAG completes in linear time rather than hanging.
+  let diamond: unknown = { note: "leaf" };
+  for (let i = 0; i < 40; i++) diamond = [diamond, diamond];
+  assert.equal(containsSensitiveKey(diamond), false);
+
+  // True cycles fail closed.
+  const cyclic: Record<string, unknown> = { note: "cycle" };
+  cyclic.self = cyclic;
+  assert.equal(containsSensitiveKey(cyclic), true);
+  assert.equal(containsSensitiveTeamKey(cyclic), true);
+
+  // Depth bound: 100 nested objects pass, 101 and 12,000 fail closed without throwing RangeError.
+  let okNested: unknown = "leaf";
+  for (let i = 0; i < SENSITIVE_KEY_MAX_DEPTH; i++) okNested = { future: okNested };
+  assert.equal(containsSensitiveKey(okNested), false);
+  assert.equal(containsSensitiveTeamKey(okNested), false);
+
+  const tooDeep = { future: okNested };
+  assert.equal(containsSensitiveKey(tooDeep), true);
+  assert.equal(containsSensitiveTeamKey(tooDeep), true);
+
+  const deepJson = JSON.parse('{"a":'.repeat(12_000) + "1" + "}".repeat(12_000)) as unknown;
+  assert.equal(containsSensitiveKey(deepJson), true);
+  assert.equal(containsSensitiveTeamKey(deepJson), true);
 });
 
 test("bindArtifactCompare rejects missing or non-string origin.subject.id with ActionError in sync and async kept modes", async () => {

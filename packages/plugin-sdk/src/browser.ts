@@ -439,6 +439,23 @@ const motionToken = (name: string) => typeof document === "undefined" ? "" : get
 export function motionCurve(name = "--ease-quint", fallback = "ease-out"): string { return motionToken(name) || fallback; }
 export function motionDuration(name = "--dur-move", fallback = 250): number { return durationMs(motionToken(name), fallback); }
 
+/** Whether the page or system asks for still transitions (`data-craft-still` or `prefers-reduced-motion: reduce`). */
+export function isCraftStill(): boolean {
+  if (typeof document !== "undefined" && document.documentElement?.hasAttribute("data-craft-still")) return true;
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Run `change` through `window.molisReflow` unless motion is still or the helper is absent. */
+export function reflow(list: Element, change: () => void, options?: { readonly enter?: Keyframe[] }): void {
+  const run = typeof window !== "undefined" ? window.molisReflow : undefined;
+  if (run && !isCraftStill()) {
+    if (options !== undefined) run(list, change, options);
+    else run(list, change);
+  } else {
+    change();
+  }
+}
+
 /** Let the current movement finish before the next redraw. A cancelled animation has finished moving too.
  * Keep the list responsive even if a descendant keeps animating past three moves. */
 export async function waitForMotion(box: Element): Promise<void> {

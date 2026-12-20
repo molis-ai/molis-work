@@ -1,6 +1,6 @@
 {
   "revision": "48dd0d357b97b0c1a36d5f07b7618660f97d1da3",
-  "generatedAt": "2026-12-20T09:22:56Z",
+  "generatedAt": "2026-12-20T09:33:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10000,6 +10000,10 @@
     {
       "number": 3547,
       "title": "fix(workbench): pass stable draw callbacks to afterPress in work-bar"
+    },
+    {
+      "number": 3548,
+      "title": "修复输入框改版后的两项遗留问题，压减插件资源并同步事项线看板"
     }
   ]
 }

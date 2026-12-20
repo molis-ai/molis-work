@@ -1,6 +1,6 @@
 {
   "revision": "50493cdc70255d198f4a13f1b3c39b4e96ab0af7",
-  "generatedAt": "2026-12-20T11:15:56Z",
+  "generatedAt": "2026-12-20T11:35:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9974,6 +9974,10 @@
     {
       "number": 3553,
       "title": "fix(security): judge credential files by their real path in Git reads, imports and the Linux sandbox"
+    },
+    {
+      "number": 3554,
+      "title": "BL-310 验证 Coding 补充回执丢失后重发只生效一次"
     }
   ]
 }

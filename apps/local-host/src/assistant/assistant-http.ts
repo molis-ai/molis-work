@@ -1,3 +1,4 @@
+import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-capabilities.js";
 import { hostWorkTitler } from "./assistant-work-title.js";
@@ -31,9 +32,9 @@ import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, readNativePl
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
-import { existingPartitionPluginHost } from "../partition-plugin-host.js";
+import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
-import { currentProjectPluginState } from "../project-plugins.js";
+import { currentProjectPluginState } from "../project-plugin-state.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions as projectDirectoryContract } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -68,13 +69,12 @@ import { registerAssistantRuleActions } from "./assistant-rule-actions.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
 import { memoryHostFor } from "../memory/memory-host.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
-import { projectDeletedHooksFor } from "../project-deleted-hooks.js";
 import { purgeAssistantProject } from "./assistant-project-purge.js";
 import { actionErrorKind, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { AssistantQuestionDrafts } from "./assistant-questions.js";
 import { followAssistantWork } from "./assistant-stream.js";
-import { checkDelivery, requireComposerQuestion } from "./assistant-inputs.js";
+import { checkDelivery } from "./assistant-inputs.js";
 import { readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-work-access.js";
 import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.js";
 import { recordAssistantWorkStep } from "./assistant-work-records.js";
@@ -303,7 +303,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   existing?.workChanges();
   const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "removed" && reason !== "draft" && reason !== "subtasks") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
   // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
-  const disposeProjectOwner = projectDeletedHooksFor(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
+  const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   const workChanges = () => { progressClosed = true; if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
@@ -519,23 +519,19 @@ export const assistantPanelActions = {
     const { store, service } = of(entry);
     const control = assistantPermissionCaller(caller, entry.page);
     await control.beforeEffect();
-    const round = await service.reads.composerRun(work_id);
+    if (body.draft_revision !== undefined) throw assistantErrors.invalid("Question drafts cannot consume a message draft", { key: "common.error.invalid" });
+    const round = await service.reads.questionRun(work_id);
     control.assertCurrent();
-    // A delayed autosave from another window must never change a closed
-    // question's material. Moving composer words also binds the exact field.
-    if (body.draft_revision !== undefined) {
-      requireComposerQuestion(round, pageBody<NonNullable<AssistantSendInput["answer_to"]>>(body), "draft");
-    } else {
-      const question = round?.awaiting_input.find(item => item.pending_id === body.pending_id);
-      // An answered question leaves the pending list. Its receipt can still
-      // be on the way while the other window saves newer words (D91).
-      if (!round || round.ref.run_id !== body.run_id || !(question
-        ? question.answerable !== false && question.pending_revision === body.pending_revision
-        : store.permissionTransitions.isAnswering(work_id, round.ref.run_id, body.pending_id, body.pending_revision))) {
-        throw assistantErrors.stale("Question is no longer editable", { key: "workbench.assistant-send.draft-closed" });
-      }
+    // An answered question leaves the pending list. Its receipt can still
+    // be on the way while the other window saves newer words (D91).
+    const question = round?.awaiting_input.find(item => item.pending_id === body.pending_id);
+    if (!round || round.ref.run_id !== body.run_id || !(question
+      ? question.answerable !== false && question.pending_revision === body.pending_revision
+      : store.permissionTransitions.isAnswering(work_id, round.ref.run_id, body.pending_id, body.pending_revision))) {
+      throw assistantErrors.stale("Question is no longer editable", { key: "workbench.assistant-send.draft-closed" });
     }
-    return { ok: true, ...questionDrafts(store).save(work_id, String(body.pending_id ?? ""), body.values, body.draft_revision) };
+    questionDrafts(store).save(work_id, String(body.pending_id ?? ""), body.values);
+    return { ok: true };
   }, false, true),
   runCard: panel("works.cards.run", "local_write", "执行一张操作卡", ofItem,
     async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
@@ -990,10 +986,9 @@ function checkSendRequest(body: Record<string, unknown>): void {
         checkPageScope(body.scope);
         // A page marks the words it wrote itself ("page"); the marks of the Host's and the Assistant's own rounds are set in code and cannot be claimed from outside.
         if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("Only page-authored input may declare written_by", { key: "common.error.invalid" });
-        if (body.target !== undefined && body.target !== "answer" && body.target !== "steer") throw assistantErrors.invalid("Invalid send target", { key: "common.error.invalid" });
         if (body.auto_skills !== undefined && body.auto_skills !== false) throw assistantErrors.invalid("Only false is allowed for auto_skills", { key: "common.error.invalid" });
         // A correction names the input it corrects, in a work that has one; it is a supplement, never an answer. Only the id's
         // shape is checked: the runtime keeps `about` as a pointer without looking it up (D34), so an id that is not one of this
         // session's inputs names nothing, and the receipt shows 「更早的一条」.
-        if (body.about !== undefined && (typeof body.about !== "string" || !body.about || body.about.length > 200 || !body.work_id || body.target === "answer")) throw assistantErrors.invalid("Invalid correction reference or target", { key: "common.error.invalid" });
+        if (body.about !== undefined && (typeof body.about !== "string" || !body.about || body.about.length > 200 || !body.work_id)) throw assistantErrors.invalid("Invalid correction reference or target", { key: "common.error.invalid" });
 }

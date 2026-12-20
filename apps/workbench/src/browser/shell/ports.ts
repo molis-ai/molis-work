@@ -99,7 +99,14 @@ export interface DirectoryPlace {
   name: string;
   icon?: string;
 }
+export interface DirectoryDrop {
+  plugin: string;
+  title: string;
+  itemId?: string;
+  view?: string;
+}
 export interface DirectoryListHost {
+  drag?(event: PointerEvent, node: HTMLElement, entry: DirectoryDrop): void;
   route: Route;
   /** The list shows (its pane is open on it, not on the settings' own). */
   open(): boolean;

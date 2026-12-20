@@ -45,7 +45,7 @@ const write: ActionDefinition = { capability_id: "fixture.notes.write", operatio
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 
 // PWA-129 PWA-136: an answer goes to its own question; a late or misplaced one starts nothing.
-for (const path of ["question card", "composer", "composer disconnected"] as const) test(`${path}: an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing`, { timeout: 60_000 }, async t => {
+for (const path of ["question card", "chat pending receipt", "chat disconnected"] as const) test(`${path}: an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing`, { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-answers-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -78,39 +78,45 @@ for (const path of ["question card", "composer", "composer disconnected"] as con
     drafts.save(sent.work.work_id, question.pending_id, { text: answer });
     assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
     const target = { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}) };
-    if (path === "question card") await service.outcomes.answer(sent.work.work_id, { ...target, text: answer });
-    else {
-      const control = adapter.control.bind(adapter);
-      let accepted = false, attempts = 0;
-      const send = { work_id: sent.work.work_id, text: answer, request_id: "req-compose-answer", submission_id: "answer-123",
-        target: "answer" as const, answer_to: { ...target, pending_revision: question.pending_revision! } };
-      t.mock.method(adapter, "control", async (...args: Parameters<typeof control>) => {
-        if (args[1].kind !== "answer") return control(...args);
-        if (++attempts === 1) throw new ActionError("agent.answer_invalid", "Question rejected this answer", { text_key: "" });
-        await control(...args);
-        accepted = true;
-      });
-      await assert.rejects(service.send(send, { project_ref: project }), { code: "agent.answer_invalid" });
+    if (path !== "question card") {
+      const deliver = adapter.inputs!.send.bind(adapter.inputs!);
+      let attempts = 0, accepted = false;
+      const send = { work_id: sent.work.work_id, text: "保留我原来的语气", request_id: "req-chat", submission_id: "chat-123", steer_run_id: round.run_id };
+      const mixed = { ...send, target: "answer", answer_to: target };
+      await assert.rejects(service.send(mixed, { project_ref: project }), { code: "assistant.invalid" });
       assert.equal(store.requests.read("web-user", send.request_id).state, "not-sent");
-      if (path === "composer disconnected") {
+      t.mock.method(adapter.inputs!, "send", async (...args: Parameters<typeof deliver>) => {
+        attempts++;
+        const receipt = await deliver(...args);
+        accepted = true;
+        return receipt;
+      });
+      if (path === "chat disconnected") {
         const page = new AbortController();
         const current = () => { if (accepted) page.abort(); page.signal.throwIfAborted(); return true; };
         await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart: current }, undefined, current), { name: "AbortError" });
       } else {
         await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart() {
-          if (accepted) throw new ActionError("assistant.cancelled", "Page closed after answering", { text_key: "" });
+          if (accepted) throw new ActionError("assistant.cancelled", "Page closed after sending", { text_key: "" });
         } }), { code: "assistant.pending_request" });
       }
       const receipt = store.requests.read("web-user", send.request_id);
       assert.equal(receipt.state, "sent");
-      assert.equal(receipt.result.outcome, "answered");
+      assert.equal(receipt.result.outcome, "steered");
       assert.equal(receipt.result.submission_id, send.submission_id);
-      assert.equal(store.get("web-user", sent.work.work_id).continuation_hold, undefined, "an accepted answer cannot leave a paused work");
+      assert.equal(store.get("web-user", sent.work.work_id).continuation_hold, undefined);
       const replay = await service.send(send, { project_ref: project });
       assert.equal(replay.outcome, "repeated");
       assert.equal(replay.run_id, round.run_id);
-      assert.equal(attempts, 2, "replaying an accepted answer after the page closes cannot submit a third time");
+      assert.equal(attempts, 1, "recovering a receipt cannot send a duplicate");
+      const pending = (await service.read(sent.work.work_id)).rounds[0]!;
+      assert.equal(pending.phase, "awaiting-input");
+      assert.equal(pending.awaiting_input[0]?.pending_id, question.pending_id);
+      assert.equal(pending.turns.find(turn => turn.steer)?.text, send.text);
+      assert.equal(drafts.read(sent.work.work_id)[question.pending_id]?.text, answer);
+      assert.equal(requests.length, 1, "a message does not resume the unanswered question");
     }
+    await service.outcomes.answer(sent.work.work_id, { ...target, text: answer });
     const reviewing = await until(async () => { const view = await service.read(sent.work.work_id); return view.reviews.length ? view : undefined; }, "review");
     const results = requests[1].messages.flatMap((message: any) => message.content).filter((part: any) => part.type === "tool_result");
     assert.ok(results.some((part: any) => JSON.parse(part.content).value === answer), "the model in the original round receives the entire answer");
@@ -608,9 +614,10 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   }, "folder question");
   const [question] = round.awaiting_input;
   const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
-  // A stale composer cannot submit words to the folder chooser or switch to a supplement.
-  await assert.rejects(service.send({ work_id: ask.work.work_id, request_id: "req-folder-text", text: "Venue", target: "answer",
-    answer_to: { ...answer, pending_revision: question!.pending_revision! } }, caller), { code: "assistant.stale" });
+  // A message cannot answer the folder chooser, even with the correct question identity.
+  service.saveDraft(ask.work.work_id, "Venue");
+  const invalid = { work_id: ask.work.work_id, request_id: "req-folder-text", text: "Venue", target: "answer", answer_to: answer };
+  await assert.rejects(service.send(invalid, caller), { code: "assistant.invalid" });
   const waiting = (await service.read(ask.work.work_id)).work;
   assert.equal(waiting.state, "waiting-input", "a rejected answer cannot pause the pending question");
   assert.equal(waiting.draft, "Venue", "the unsent words remain a draft");

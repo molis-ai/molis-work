@@ -43,8 +43,7 @@ function zoneLabel(date: string, say: Say): string {
 }
 const draftText = (value: InteractionValues[string] | undefined): string | undefined => typeof value === "string" ? value : undefined;
 
-/** The field a questionnaire's text question is drawn as; the Assistant's composer writes into it by this id (R4). */
-export const textFieldId = (index: number): string => `t${index}`;
+const textFieldId = (index: number): string => `t${index}`;
 
 /** One questionnaire question that is not a choice, as its field: `t<n>`, `n<n>`, `d<n>` or `w<n>`, as `questionAnswer` reads it. */
 function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { id: string; control: InteractionControl } | undefined {

@@ -162,6 +162,8 @@ ${STAGE}{transition:filter var(--dur-move) var(--ease-quint),opacity var(--dur-m
 ${PAGE} .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:blur(14px);opacity:.22}
 ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
+${PAGE}.is-tab-dragging [data-directory="over"]>:is(.workbench-directory,.immersive-sidebar-scrim){opacity:0;pointer-events:none}
+${PAGE}.is-tab-dragging .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:none;opacity:1}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}

@@ -4,7 +4,8 @@ import { hostLog } from "./host-log.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { bindCall } from "@molis-ai/molis-work-kernel";
-import { runningProjectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
+import type { ProjectPluginPorts } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 
 /**
  * The project's folders changed (BL-521): one was added or removed, switched read-only or read-write, made the default, repaired or named for another device's. It goes

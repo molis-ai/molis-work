@@ -103,7 +103,7 @@ export function createConversation({
     node.ix = host.interaction(node, handlers); node.ixBase = JSON.stringify(node.ix.read());
     return node.ix!;
   };
-  const { flushQuestions, saveRound, releaseQuestions, renderQuestion, fillFor, forgetQuestions } = questionEditors({
+  const { flushQuestions, saveRound, releaseQuestions, renderQuestion, forgetQuestions } = questionEditors({
     session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll,
   });
 
@@ -447,7 +447,7 @@ export function createConversation({
     receipts.release(thread); connection.reset(); sources.reset(); lastBubble = undefined; folds.reset(); session.justSent = undefined;
   };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
-  return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fillFor, releaseQuestions, drawn, bindText };
+  return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }
 
 /** Save this reply as an evaluation question. The anchored menu owns placement, focus and dismissal. */

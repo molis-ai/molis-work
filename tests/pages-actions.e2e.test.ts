@@ -16,6 +16,32 @@ const chrome = sharedGoalChrome();
 /** Nothing waits to be stored: the save line says so for a moment, then falls silent. */
 const stored = "[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)";
 
+/** Hold the real write while the person keeps editing, then complete or interrupt the original request. */
+async function duringPagePost(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, urlPattern: string,
+  submit: () => Promise<void>, edit: () => Promise<void>, offline = false) {
+  const paused = Promise.withResolvers<string>();
+  const { sessionId, command } = browser;
+  const off = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session !== sessionId) return;
+    const requestId = String(event.requestId);
+    if ((event.request as { method: string }).method === "POST") paused.resolve(requestId);
+    else void command("Fetch.continueRequest", { requestId }, sessionId);
+  });
+  await command("Fetch.enable", { patterns: [{ urlPattern }] }, sessionId);
+  try {
+    await submit();
+    const requestId = await paused.promise;
+    try { await edit(); }
+    finally {
+      if (offline) await command("Fetch.failRequest", { requestId, errorReason: "ConnectionFailed" }, sessionId);
+      else await command("Fetch.continueRequest", { requestId }, sessionId);
+    }
+  } finally {
+    off();
+    await command("Fetch.disable", {}, sessionId);
+  }
+}
+
 test("Pages exports and prints the current draft, headings and dated cards while a save is pending", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -127,14 +153,213 @@ test("Pages: a meeting template opens in the editor, pins a version and shares i
     `/projects/${browser.projectId}/api/plugins/${id}/pages`);
   assert.ok(doc);
   assert.equal(doc.fixed_ordinal, 1);
-  await page.click("[data-pages-comments-open]");
-  await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)}`);
-  await comments.click("[data-comment-mode=notes]");
-  await comments.waitFor("document.querySelector('[data-comment-mode=notes]').getAttribute('aria-pressed') === 'true'");
+  // Make the first real thread list arrive after the person has selected Notes.
+  const reading = Promise.withResolvers<void>(), pending: string[] = [];
+  const off = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session !== browser.sessionId) return;
+    pending.push(String(event.requestId));
+    reading.resolve();
+  });
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/pages/*/comments*" }] }, browser.sessionId);
+  try {
+    await page.click("[data-pages-comments-open]");
+    await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)}`);
+    await reading.promise;
+    await comments.click("[data-comment-mode=notes]");
+    await comments.waitFor("document.querySelector('[data-comment-mode=notes]').getAttribute('aria-pressed') === 'true'");
+  } finally {
+    off();
+    try {
+      for (const requestId of pending) await browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
+    } finally { await browser.command("Fetch.disable", {}, browser.sessionId); }
+  }
+  await comments.waitFor("document.querySelector('[data-comment-draft]')?.disabled === false");
+  assert.equal(await comments.evaluate("document.querySelector('[data-comment-notes]').hidden"), false,
+    "a late response cannot take focus back from Notes");
   await comments.click("[data-comment-mode=comments]");
   await comments.waitFor("document.querySelector('[data-comment-discussion]:not([hidden]) [data-comment-new]')?.checkVisibility()");
   await comments.click("[data-comment-new]");
   await comments.waitFor("document.activeElement === document.querySelector('[data-comment-draft]')");
+});
+
+test("Pages comments: new drafts stay with the document, replies keep their target and block notes save in place", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, sessionId, command, origin } = browser;
+  await browser.setViewport(1024, 780);
+  const id = builtinPluginUuid("pages"), editor = await pluginFrameBrowser(t, browser, id);
+  const side = await pluginFrameBrowser(t, browser, id, `iframe[data-side-frame][src*="/side/${id}/comments"]`);
+  const store = openPagesStore(homeDirectory, projectId!);
+  const block = "试读从下周一开始。", initial = "请核对日期", updated = "改到下周三";
+  const [a, b] = (() => {
+    try {
+      return [store.create({ title: "产品周报与读者来信".repeat(10), body: { type: "doc", content: [
+        { type: "paragraph", attrs: { note: initial }, content: [{ type: "text", text: block }] },
+        { type: "paragraph", attrs: { note: "线下见面" }, content: [{ type: "text", text: "周五读者交流。" }] },
+      ] } }), store.create({ title: "活动日历" })] as const;
+    } finally { store.close(); }
+  })();
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${a.id}` }, sessionId));
+  await editor.waitFor(`document.querySelector('.ProseMirror')?.textContent.includes(${JSON.stringify(block)})`);
+  await editor.click("[data-pages-comments-open]");
+  const draft = "document.querySelector('[data-comment-draft]')";
+  await side.waitFor(`${draft} && !${draft}.disabled && document.querySelector('[data-comment-new]').checkVisibility()`);
+  const [commentsIcon, discussionIcon] = await browser.evaluate<string[]>(`['plugin:${id}/comments','discussion'].map(key =>
+    document.querySelector('[data-side-tool="' + key + '"] svg use')?.getAttribute('href'))`);
+  assert.ok(commentsIcon && discussionIcon && commentsIcon !== discussionIcon);
+  assert.equal(await editor.evaluate("document.querySelector('[data-pages-comments-open] svg use').getAttribute('href')"), commentsIcon);
+  assert.equal(await side.evaluate(`(() => {
+    const input = ${draft}.getBoundingClientRect(), title = document.querySelector('[data-comment-title]').getBoundingClientRect();
+    return Math.min(input.left, title.left, innerWidth - input.right, innerWidth - title.right) > 0 &&
+      document.documentElement.scrollWidth <= innerWidth && input.bottom <= innerHeight;
+  })()`), true, "long titles and the composer stay inside the narrow block");
+  const type = (text: string) => command("Input.insertText", { text }, sessionId);
+  const first = "请核对试读安排。", second = "报名截止日也一起确认。", pending = "单独开一条，不接在回复下面。";
+  await side.click("[data-comment-new]");
+  await type(first);
+  await side.click("[data-comment-new]");
+  assert.equal(await side.evaluate(draft + ".value"), first);
+  assert.equal(await side.evaluate(`[{ isComposing: true }, { keyCode: 229 }].every(init =>
+    ${draft}.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })))`),
+    true, "choosing an IME candidate leaves Enter to the input method");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
+  }
+  await side.waitFor(`document.querySelector('[data-comment-messages] article p')?.textContent === ${JSON.stringify(first)}`);
+  await side.click("[data-comment-messages] article button");
+  await side.waitFor(`document.querySelector('[data-comment-preview]')?.textContent === ${JSON.stringify(first)}`);
+  await type(second);
+  await side.click("[data-comment-reply]");
+  assert.equal(await side.evaluate(draft + ".value"), second);
+  await side.click("[data-comment-messages] article button");
+  await side.click("[data-comment-new]");
+  await type(pending);
+  await side.click("[data-comment-picker] summary");
+  await side.click("[data-comment-threads] button");
+  await side.waitFor(draft + ".value === " + JSON.stringify(second));
+  await side.click("[data-comment-send]");
+  await side.waitFor("document.querySelectorAll('[data-comment-messages] article').length === 2");
+  await side.click("[data-comment-new]");
+  assert.equal(await side.evaluate(draft + ".value"), pending);
+  const switchTo = async (doc: typeof a) => {
+    await editor.evaluate(`document.querySelector('button[data-page-id="${doc.id}"]').click()`);
+    await side.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)} && !${draft}.disabled`);
+  };
+  await switchTo(b);
+  assert.equal(await side.evaluate(draft + ".value"), "");
+  await switchTo(a);
+  assert.equal(await side.evaluate(draft + ".value"), pending);
+  await side.click("[data-comment-mode=notes]");
+  const field = "[data-comment-notes] textarea";
+  await side.waitFor(`document.querySelector('${field}')?.value === ${JSON.stringify(initial)}`);
+  const otherField = "[data-comment-notes] article:nth-of-type(2) textarea";
+  await side.click(otherField);
+  await side.evaluate(`document.querySelector('${otherField}').select()`);
+  await type("场地还在确认");
+  await side.click(field);
+  await side.evaluate(`document.querySelector('${field}').select()`);
+  await type(updated);
+  await side.click("[data-comment-notes] .mw-btn--secondary");
+  await editor.waitFor(`document.querySelector('.ProseMirror [data-pages-note]')?.dataset.pagesNote === ${JSON.stringify(updated)} && ${stored}`);
+  await side.waitFor("document.querySelector('[data-comment-notes] .mw-btn--secondary:disabled:not([aria-busy])')");
+  assert.equal(await side.evaluate(`document.querySelector('${otherField}').value`), "场地还在确认");
+  const noteSave = "[data-comment-notes] article:first-of-type .mw-btn--secondary";
+  const replaceNote = async (text: string) => {
+    await side.click(field);
+    await side.evaluate(`document.querySelector('${field}').select()`);
+    await type(text);
+  };
+  const inFlight = "请提前一天确认。";
+  await replaceNote(inFlight);
+  await duringPagePost(browser, `*/pages/${a.id}?*`, () => side.click(noteSave), () => replaceNote(updated));
+  await editor.waitFor(`document.querySelector('.ProseMirror [data-pages-note]')?.dataset.pagesNote === ${JSON.stringify(inFlight)} && ${stored}`);
+  await side.waitFor(`document.querySelector('${noteSave}:enabled:not([aria-busy])') && document.querySelector('${field}').value === ${JSON.stringify(updated)}`);
+  await side.click(noteSave);
+  await editor.waitFor(`document.querySelector('.ProseMirror [data-pages-note]')?.dataset.pagesNote === ${JSON.stringify(updated)} && ${stored}`);
+  await side.waitFor(`document.querySelector('${noteSave}:disabled:not([aria-busy])')`);
+  await side.click(field);
+  await side.evaluate(`document.querySelector('${field}').select()`);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, sessionId);
+  }
+  await duringPagePost(browser, `*/pages/${a.id}?*`, () => side.click(noteSave), () => replaceNote(updated));
+  await editor.waitFor(`!document.querySelector('.ProseMirror p:first-child[data-pages-note]') && ${stored}`);
+  await side.waitFor(`document.querySelector('${noteSave}:enabled:not([aria-busy])') && document.querySelector('${field}').value === ${JSON.stringify(updated)}`);
+  await side.click(noteSave);
+  await side.waitFor(`document.querySelector('${noteSave}:disabled:not([aria-busy])')`);
+  await side.click("[data-comment-mode=comments]");
+  assert.equal(await side.evaluate(draft + ".value"), pending);
+  await browser.setViewport(1024, 672);
+  await browser.click('[data-side-tool="files"]');
+  await side.waitFor("innerHeight > 0 && innerHeight < 300");
+  assert.equal(await side.evaluate(`(() => {
+    const send = document.querySelector('[data-comment-send]').getBoundingClientRect();
+    return send.width > 0 && send.width === send.height && send.bottom <= innerHeight &&
+      document.querySelector('[data-comment-discussion]').clientHeight > 0 && ${draft}.value === ${JSON.stringify(pending)};
+  })()`), true, "the pending draft, discussion and send action remain usable when a second panel opens");
+  const after = openPagesStore(homeDirectory, projectId!);
+  try {
+    const { items } = after.comments.list(a.id);
+    assert.equal(items.length, 1);
+    assert.deepEqual(items[0]!.messages.map(m => m.body), [first, second]);
+    assert.equal(items[0]!.messages[1]!.reply_to, items[0]!.messages[0]!.message_id);
+    assert.equal(after.comments.list(b.id).items.length, 0);
+    const paragraph = after.get(a.id).body.content![0] as { attrs: { note: string }; content: { text: string }[] };
+    assert.equal(paragraph.attrs.note, updated);
+    assert.equal(paragraph.content[0]!.text, block);
+    assert.equal((after.get(a.id).body.content![1] as { attrs: { note: string } }).attrs.note, "线下见面");
+  } finally { after.close(); }
+});
+
+test("Pages comments: opening another whole-document draft during a send creates two separate discussions", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, sessionId, command, origin } = browser;
+  const id = builtinPluginUuid("pages"), editor = await pluginFrameBrowser(t, browser, id);
+  const side = await pluginFrameBrowser(t, browser, id, `iframe[data-side-frame][src*="/side/${id}/comments"]`);
+  const store = openPagesStore(homeDirectory, projectId!);
+  const doc = (() => {
+    try { return store.create({ title: "两项讨论" }); } finally { store.close(); }
+  })();
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
+  await editor.waitFor("document.querySelector('[data-pages-title]')?.value === '两项讨论'");
+  await editor.click("[data-pages-comments-open]");
+  const draft = "document.querySelector('[data-comment-draft]')";
+  await side.waitFor(`${draft} && !${draft}.disabled && document.querySelector('[data-comment-new]').checkVisibility()`);
+  await side.click("[data-comment-draft]");
+  const first = "请核对图注", next = "另一个问题，封面谁来画？";
+  await command("Input.insertText", { text: first }, sessionId);
+  await duringPagePost(browser, "*/pages/*/comments*", () => side.click("[data-comment-send]"), async () => {
+    await side.click("[data-comment-new]");
+    assert.equal(await side.evaluate(draft + ".value"), "");
+    await command("Input.insertText", { text: next }, sessionId);
+  });
+  await side.waitFor(`${draft}.value === ${JSON.stringify(next)} && document.querySelector('[data-comment-send]:enabled:not([aria-busy])')`);
+  await side.click("[data-comment-send]");
+  await side.waitFor(`document.querySelector('[data-comment-messages] article p')?.textContent === ${JSON.stringify(next)}`);
+  const after = openPagesStore(homeDirectory, projectId!);
+  try {
+    const threads = after.comments.list(doc.id).items;
+    assert.equal(threads.length, 2);
+    assert.deepEqual(threads.map(thread => thread.messages.map(message => message.body)).sort(), [[first], [next]].sort());
+  } finally { after.close(); }
+  const interrupted = "请补上作者署名。", later = "第二版何时发布？";
+  await side.click("[data-comment-new]");
+  await command("Input.insertText", { text: interrupted }, sessionId);
+  await side.waitFor("document.querySelector('[data-comment-send]:enabled:not([aria-busy])')");
+  await duringPagePost(browser, "*/pages/*/comments*", () => side.click("[data-comment-send]"), async () => {
+    await side.click("[data-comment-new]");
+    await command("Input.insertText", { text: later }, sessionId);
+  }, true);
+  await side.click('[data-comment-error] [data-molis-failure-step="check_result"]');
+  await side.waitFor(`${draft}.value === ${JSON.stringify(later)} && document.querySelector('[data-comment-error]').hidden`);
+  await side.click("[data-comment-picker] summary");
+  await side.click("[data-comment-threads] button:last-child");
+  await side.waitFor(`${draft}.value === ${JSON.stringify(interrupted)}`);
+  await side.click("[data-comment-send]");
+  await side.waitFor(`document.querySelector('[data-comment-messages] article p')?.textContent === ${JSON.stringify(interrupted)}`);
+  await side.click("[data-comment-new]");
+  assert.equal(await side.evaluate(draft + ".value"), later);
 });
 
 // SYS-15-V1: selection, return to list and reopening keep the isolated document in sync with its shell.

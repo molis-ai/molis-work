@@ -20,7 +20,8 @@ import { bindLocalWebActions, invokeLocalWebCatalogAction } from "./local-web-ac
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleModelSettingsHttp } from "./web-model-settings.js";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions } from "./web-types.js";

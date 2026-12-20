@@ -8,7 +8,7 @@ import { format, inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { pluginHomeFor } from "./home-side.js";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-executor.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";

@@ -52,7 +52,7 @@ export interface Host {
 }
 
 // The Local Host enriches the public work response with the markup it draws for the current language.
-export type Question = AssistantRound["awaiting_input"][number] & { html: string; from_composer?: boolean; draft_from_composer?: string };
+export type Question = AssistantRound["awaiting_input"][number] & { html: string };
 export type Review = AssistantPendingReview & { html: string };
 export type Card = AssistantCard & { html: string };
 export type StableReply = import("@molis-ai/molis-work-plugin-sdk/page-globals").StreamTextOptions["stable"];

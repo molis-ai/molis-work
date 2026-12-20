@@ -2,7 +2,7 @@ import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { hostErrors } from "./host-errors.js";
-import { ProjectDeletedDeferred, projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deleted-owners.js";
 
 /**
@@ -33,7 +33,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
     if (!found) throw hostErrors.project_conversations_unremovable("Agent runtime cannot delete project sessions", { key: "common.error.project-conversations-unremovable" });
     return found;
   };
-  return projectDeletedHooksFor(ports.homeDirectory).register({ ...AGENT_SESSIONS_OWNER, alive: ports.alive,
+  return projectDeletedRegistrar(ports.homeDirectory).register({ ...AGENT_SESSIONS_OWNER, alive: ports.alive,
     check: async () => {
       if (!executes()) return elsewhere.check?.();
       if (runtimeExists()) await whileRuntimeIsOurs(lifecycle);

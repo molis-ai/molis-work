@@ -23,12 +23,12 @@ import { assistantErrors, controlRefused, reaskBusy } from "./assistant-errors.j
 import { assertStoredCharacter } from "./assistant-characters.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunControl, type ExecutorControl } from "./assistant-executor.js";
+import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { carriesExternalSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { ownerOf, roundGetsSidePanel, roundStartInput } from "./assistant-round-start.js";
-import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
 import { RUNTIME, sessionRef, assertSendCurrent, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { activityLocale, activityTitles, type CapabilityTitles } from "./assistant-present.js";
@@ -246,7 +246,7 @@ export class AssistantDispatch {
     return this.link.read(workId);
   }
 
-  /** A work carried by a plugin: its round starts, continues or is answered in the plugin's own session. */
+  /** A work carried by a plugin: its round starts or continues in the plugin's own session. */
   async executorDispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
     if (intent?.report_only) throw assistantErrors.unsupported("Plugin executor cannot run a report-only round", { key: "common.error.invalid" });
     if (materials.some(item => item.kind === "image")) throw assistantErrors.unsupported("Executor does not accept images", { key: "workbench.assistant.error.executor-images" });
@@ -283,21 +283,18 @@ export class AssistantDispatch {
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
       if (skills.length) throw assistantErrors.invalid("Named skills require a new executor turn", { key: "workbench.assistant.error.skills-next" });
-      // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
-      const deliver = async (control: ExecutorRunControl) => {
-        assertCurrent();
-        const response = await executor.control(sessionId, latest.ref.run_id, control).catch(error => {
-          if (!controlRefused(error)) intent?.handed?.();
-          throw error;
-        });
-        intent?.handed?.();
-        handoff?.accepted(latest.ref.run_id);
-        return response.receipt;
-      };
       const outcome = await this.inputs.deliver(latest, text, materials, context, {
-        answer: async control => { await deliver(control); },
         // Original authorship comes from the protected call, never a field of a plugin control.
-        send: ({ original: _original, ...send }) => deliver({ kind: "steer", ...send }),
+        send: async ({ original: _original, ...send }) => {
+          assertCurrent();
+          const response = await executor.control(sessionId, latest.ref.run_id, { kind: "steer", ...send }).catch(error => {
+            if (!controlRefused(error)) intent?.handed?.();
+            throw error;
+          });
+          intent?.handed?.();
+          handoff?.accepted(latest.ref.run_id);
+          return response.receipt;
+        },
       }, intent);
       assertCurrent();
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
@@ -410,16 +407,7 @@ export class AssistantDispatch {
       if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
       // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
       if (intent?.reask) throw reaskBusy();
-      const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, {
-        answer: control => inAssistantWorkEffect(adapter, inputEffect, async () => {
-          try { await adapter.control(latest.ref, control); }
-          catch (error) {
-            if (!controlRefused(error)) intent?.handed?.();
-            throw error;
-          }
-          intent?.handed?.();
-          handoff.accepted(latest.ref.run_id);
-        }),
+      const outcome = await this.inputs.deliver(latest, text, materials, context, {
         send: async input => {
           await authority.beforeStart?.();
           const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };

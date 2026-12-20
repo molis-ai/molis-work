@@ -592,19 +592,12 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * rounds the Host writes (a timed one) and the Assistant writes (a sub-task's brief) are marked by Host code, never claimed from outside.
    */
   written_by?: "page";
-  /**
-   * While the round under way waits on a question, the person chooses (specs/ai-input-receipts D14): `answer` answers its
-   * one free-text question, `steer` adds the words to the round. Absent is `steer`: the Host never decides it is an answer.
-   */
-  target?: "answer" | "steer";
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
   steer_run_id?: string;
-  /** Required for an answer. The round and question revision the person saw when sending. */
-  answer_to?: { run_id: string; pending_id: string; pending_revision: number };
   /**
    * How a supplement reaches the round under way (specs/ai-input-receipts §4.1; specs/unified-input-voice §4): `next-boundary`
    * (补充) when absent, `interrupt` (打断并改向) or `after-run` (下一轮再做). Only for an existing work's supplement: refused
-   * (`assistant.invalid`) with `target: "answer"`, on a new work, and for any other value. `interrupt` and `after-run` never start
+   * (`assistant.invalid`) on a new work or for an unknown mode. `interrupt` and `after-run` never start
    * a round: when the round has ended they wait in its session for the next one (outcome `queued`); a work with no round yet
    * refuses them (`assistant.state`).
    */
@@ -620,9 +613,9 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   request_id: string;
 }
 
-/** What one Send did: started a round, reached a running one, waits for the next (its round had just ended), or answered its question. */
+/** Receipt shared by messages and explicit subtask question actions. A chat message never answers a question. */
 export interface AssistantSendResult {
-  /** An explicit original-question request; absent on historical Send outcomes, including Send's own `answered`. */
+  /** Identifies the explicit question action that owns an answer receipt. */
   question_request?: { operation: "answer" | "resume-answer"; binding: AssistantSubtaskBinding; pending_id: string; fingerprint: string };
   /** The content attempt that won request_id, when the caller supplied one; replays and read-only checks preserve it. */
   submission_id?: string;

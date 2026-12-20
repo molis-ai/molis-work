@@ -143,7 +143,7 @@ export interface PluginPlatformOptions {
    */
   installDatabase?: import("@molis-ai/molis-work-plugin-runtime").PluginRuntimeDatabase;
   /** The (plugin, partition) instance's scope when this platform runs one plugin for the per-partition assembly; its libraries are the scope's. */
-  partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
+  partitionScope?: import("./partition-plugin-scope.js").PartitionPluginScope;
   /** Management-only registry handle (never runs plugins): skip attaching an empty supervisor to the artifact directories. */
   managementOnly?: boolean;
 }

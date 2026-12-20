@@ -2,6 +2,7 @@ import { installAccountCache } from './account-cache.js';
 import { accountCacheOwner, missingAccountCacheScope } from '../account-cache-owner.js';
 import { pageSessionScope } from '../account-cache-key.js';
 import { flushTypedDrafts } from './page-drafts.js';
+import { declaredUnsaved } from '@molis-ai/molis-work-design-system/unsaved-inputs';
 /**
  * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
  * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it the preparation ends as
@@ -25,6 +26,8 @@ export interface AccountTransition {
   readonly reloading: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;
+  /** Flush only the view about to be reopened in another container. Never lock the whole document for a tab move. */
+  saveBeforeMove(root: HTMLElement): Promise<boolean>;
   /**
    * Saves every view's drafts and locks the page; true when a view still holds typed text it does not keep across a reload, `'late'`
    * when the page's deadline passed before every save settled (that text counts as not kept).
@@ -76,6 +79,21 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     hasDrafts: () => accountCache.hasDrafts(),
     page(root, flush, dispose, resume) { pages.set(root, {flush, dispose, resume}); changed(); return () => { if (pages.delete(root)) changed(); }; },
     changed(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    async saveBeforeMove(root) {
+      if (invalidated || activePurpose) return false;
+      const views = [...pages].filter(([node]) => root.contains(node));
+      try {
+        const saved = await byDeadline(Promise.all(views.map(([, page]) => page.flush('reload'))));
+        return saved !== 'late' && !saved.some(Boolean) && !invalidated && !activePurpose &&
+          views.every(([node, page]) => pages.get(node) === page) &&
+          !!root.parentElement && !declaredUnsaved(root.parentElement);
+      } finally {
+        // An account transition that started while saving owns the lock and resumes these views itself.
+        if (!invalidated && !activePurpose) for (const [node, page] of views) {
+          if (pages.get(node) === page) page.resume();
+        }
+      }
+    },
     lock: () => lock(),
     async prepare(purpose) {
       if (invalidated) throw new Error('Account page has expired');

@@ -6,7 +6,7 @@ import { assertOwnerVersionListable } from '@molis-ai/molis-work-module-artifact
 import { blobReference } from '@molis-ai/molis-work-module-sync-replication';
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, readDatabaseSpace, type FixedVersionsDatabase } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, syncError, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
-import type { PartitionPluginScope } from './partition-plugin-assembly.js';
+import type { PartitionPluginScope } from './partition-plugin-scope.js';
 import { validCorrespondence } from './fixed-local-refs.js';
 import { FIXED_VERSION_WRITE_PERMISSION } from './plugin-fixed-versions.js';
 import { keptVersionHeld } from './kept-version-index.js';

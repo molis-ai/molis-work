@@ -361,15 +361,18 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     if (event.capability.startsWith("delegation:")) return;
     const localAccess = event.capability === capability.localFiles || event.capability === capability.localNetwork;
     if (key && localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
-    if (event.subjectKey.startsWith("plugin:")) {
-      const plugin = event.subjectKey.slice("plugin:".length);
-      // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1).
-      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
-      // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
-      if (event.capability.startsWith("service:")) storedAllows.end(event);
+    try {
+      if (event.subjectKey.startsWith("plugin:")) {
+        const plugin = event.subjectKey.slice("plugin:".length);
+        // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1).
+        abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
+        // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
+        if (event.capability.startsWith("service:")) storedAllows.end(event);
+      }
+    } finally {
+      // Broadcast ALL revocations (desktop/browser/MCP/space/plugin) to Home-level live subscribers (`C-09`), also when ending one thing failed.
+      if (key && !localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
     }
-    // Broadcast ALL revocations (desktop/browser/MCP/space/plugin) to Home-level live subscribers (`C-09`).
-    if (key && !localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};

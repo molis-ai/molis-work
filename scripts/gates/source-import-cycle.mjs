@@ -66,7 +66,7 @@ function shortestCircle(graph, start) {
 
 export function sourceImportCycleProblems(repositoryRoot, packageSource) {
   const directory = path.join(repositoryRoot, packageSource);
-  if (!fs.existsSync(directory)) return [];
+  if (!fs.existsSync(directory)) return [`[source-import-cycle] ${packageSource} is not there: point the check at where its files went`];
   const files = new Set(sourceFiles(directory)), graph = new Map();
   for (const file of files) {
     graph.set(file, loadedModules(file).map(specifier => path.resolve(path.dirname(file), specifier).replace(/\.js$/u, ".ts"))

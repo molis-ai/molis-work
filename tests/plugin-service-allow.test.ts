@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { capability, permissionScopeKey, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { createHostPermissions, onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
 import { createStoredServiceAllows } from "../apps/local-host/dist/plugin-service-allow.js";
 
 const PLUGIN_A = "00000000-0000-4000-8000-000000000010";
@@ -69,4 +73,19 @@ test("createStoredServiceAllows partition revocation only ends that partition an
     capability: capability.service("vcs:run"),
   });
   assert.equal(projBKilled, 0);
+});
+
+test("C-09 a running thing that fails to end does not keep the revocation from the Home's other listeners", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-service-allow-"));
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  const heard: string[] = [], stop = onHomePermissionRevoked(home, event => { heard.push(event.capability); });
+  t.after(() => { stop(); permissions.close(); rmSync(home, { recursive: true, force: true }); });
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const, running = capability.service("terminal:run");
+  const { grantId } = await permissions.service.recordGrant(me, { scope: { kind: "partition", partitionId: "proj-a" },
+    subjectKey: pluginSubjectKey(PLUGIN_A), capability: running, origin: "explicit_grant" });
+  let asked = 0;
+  permissions.storedAllows.whileAllowed(PLUGIN_A, "proj-a", "terminal:run", "exec", () => { asked += 1; throw new Error("cannot end"); });
+  await permissions.service.revoke(me, grantId).catch(() => undefined);
+  assert.equal(asked, 1);
+  assert.deepEqual(heard, [running]);
 });

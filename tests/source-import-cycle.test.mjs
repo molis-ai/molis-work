@@ -30,6 +30,12 @@ test("a circle of files is refused, named by its shortest way round, with the fi
   assert.match(found[0], /^\[source-import-cycle\] src\/deep\/(c\.ts -> src\/deep\/d\.ts -> src\/deep\/c|d\.ts -> src\/deep\/c\.ts -> src\/deep\/d)\.ts \(4 files of src /u);
 });
 
+test("a folder that moved away is reported, not passed over", t => {
+  const root = mkdtempSync(path.join(tmpdir(), "molis-import-cycle-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.match(sourceImportCycleProblems(root, "src")[0], /src is not there/u);
+});
+
 test("a file that loads itself is a circle", t => {
   assert.match(problems(t, { "a.ts": 'export * from "./a.js";' })[0], /src\/a\.ts -> src\/a\.ts \(1 files/u);
 });

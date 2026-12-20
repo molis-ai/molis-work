@@ -401,16 +401,19 @@ export function createClones(
     if (!plugin) return null;
     const canonical = workspace.plugins.findTopLevelSurface(plugin);
     if (isFramedSurface(plugin, canonical)) {
-      const existing =
-        body &&
-        ([...body.children].find(
-          (el) =>
-            (el as HTMLElement).dataset.workSurface === plugin && (el as HTMLElement).dataset.paneTab === frameKey && !claimed.has(el),
-        ) ||
-          (workspace.state.panes.length < 2
-            ? [...body.children].find((el) => (el as HTMLElement).dataset.workSurface === plugin && !claimed.has(el))
-            : null));
-      if (existing) return existing as HTMLElement;
+      const roots = [...body.children].filter(
+        (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.workSurface === plugin && !claimed.has(el),
+      );
+      const existing = roots.find((el) => el.dataset.paneTab === frameKey);
+      if (existing) return existing;
+      // Opening a record from its plugin page can reuse that client. A record with several
+      // open copies needs a separate editor per place, even when they share one pane.
+      if (workspace.state.panes.length < 2) {
+        const reusable = roots.find((el) => !pane.tabs.some((item) =>
+          item.kind === "item" && item.id !== el.dataset.paneTab && workspace.ops.tabKey(item) === el.dataset.paneKey,
+        ));
+        if (reusable) return reusable;
+      }
       const canonicalHasLiveFrame = Boolean(
         canonical?.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]") || canonical?.dataset.uiClientState === "loading",
       );

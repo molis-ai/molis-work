@@ -4,6 +4,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { moveTabToSide } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 const pages = builtinPluginUuid("pages"), todo = builtinPluginUuid("todo");
@@ -246,6 +247,88 @@ for (const withoutMoveBefore of [false, true]) test(`PTG-11 a document and its d
   await b.click(pane(right) + " " + tab(pages));
   await b.wait(pane(right) + " " + pageFrame);
   assert.equal(await b.evaluate(`document.querySelector('${pane(right)} ${pageFrame}') === pageBeforeGroupMove`), true, "the background page moved with the record");
+});
+
+const currentItem = '[data-tab-kind="item"][aria-current]';
+async function openProgramme(t: TestContext, withoutMoveBefore = false) {
+  const b = await open(t, withoutMoveBefore);
+  if (!b) return;
+  await b.click("[data-directory-toggle]");
+  await b.wait(row("Programme"));
+  await b.settle();
+  await b.click(row("Programme"));
+  await b.wait(currentItem);
+  await b.settle();
+  const id = await b.evaluate<string>(`document.querySelector('${currentItem}').dataset.tabId`);
+  return { b, id };
+}
+
+test("PTG-11 a same-pane copy has its own editor and leaves the original draft intact", sandboxTimeout, async t => {
+  const start = await openProgramme(t);
+  if (!start) return;
+  const { b, id } = start;
+  const frameFor = (key: string) => `[data-pane-tab="${key}"] > iframe[data-plugin-frame="${pages}"]`;
+  const original = await pluginFrameBrowser(t, b, pages, undefined, frameFor(id));
+  await original.clientReady();
+  await original.evaluate('window.draft = document.body.appendChild(document.createElement("textarea")); draft.value = "unfinished"');
+  await b.evaluate(`window.firstEditor = document.querySelector('${frameFor(id)}')`);
+  const copy = await b.start(currentItem + " .tab-item-trigger", 1);
+  await copy.move(body, .5, .45);
+  assert.equal(await b.edge(), "center");
+  await copy.drop();
+  const other = await b.evaluate<string>(`document.querySelector('${currentItem}').dataset.tabId`);
+  assert.notEqual(other, id);
+  await b.wait(frameFor(other));
+  assert.equal(await b.evaluate(`firstEditor === document.querySelector('${frameFor(id)}') && firstEditor !== document.querySelector('${frameFor(other)}')`), true);
+  const second = await pluginFrameBrowser(t, b, pages, undefined, frameFor(other));
+  await second.clientReady();
+  await second.evaluate('window.draft = document.body.appendChild(document.createElement("textarea")); draft.value = "another draft"');
+  await b.click(`[data-tab-id="${id}"] .tab-item-trigger`);
+  await b.wait(frameFor(id));
+  assert.equal(await original.evaluate("draft.value"), "unfinished");
+  await b.click(`[data-tab-id="${other}"] .tab-item-trigger`);
+  await b.wait(frameFor(other));
+  assert.equal(await second.evaluate("draft.value"), "another draft");
+});
+
+test("PTG-11 switching tabs after returning from the side panel keeps the main pane visible without moveBefore", sandboxTimeout, async t => {
+  const start = await openProgramme(t, true);
+  if (!start) return;
+  const { b, id } = start;
+  const record = `[data-tab-id="${id}"] .tab-item-trigger`;
+  await moveTabToSide(b, id);
+  const back = "[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]";
+  await b.wait(back);
+  await b.wait(focused + ` [data-work-surface="${pages}"] > iframe`);
+  await b.settle();
+  await b.click(back);
+  await b.wait(record);
+  await b.click(tab(pages));
+  await b.settle();
+  assert.equal(await b.count(focused), 1);
+  await b.wait(focused + ` [data-work-surface="${pages}"] > iframe`);
+  await b.click(record);
+  await b.wait(focused + ` [data-pane-tab="${id}"] > iframe`);
+});
+
+test("PTG-11 a slot after the last member of a manual group stays inside the group", sandboxTimeout, async t => {
+  const start = await openProgramme(t);
+  if (!start) return;
+  const { b, id } = start;
+  await b.click(row("Invitation"));
+  await b.wait(`${currentItem}:not([data-tab-id="${id}"])`);
+  await b.evaluate(`document.querySelector('${currentItem}').dispatchEvent(new MouseEvent("contextmenu",
+    { bubbles: true, cancelable: true, clientX: 300, clientY: 24 }))`);
+  await b.click('[data-tab-menu-action="new-group"]');
+  const group = "[data-tab-group] .tab-group-pages";
+  await b.wait(group);
+  await b.plugin(todo);
+  const source = `[data-tab-id="${id}"]`;
+  const drag = await b.start(source + " .tab-item-trigger");
+  await drag.move(group + " .tab-item-trigger", .8, .5);
+  assert.equal(await b.count(group + " .tab-item + [data-tab-reorder-slot]"), 1);
+  await drag.drop();
+  assert.equal(await b.count(group + " .tab-item + " + source), 1);
 });
 
 test("PTG-13 a center preview follows the actual third column when its neighbours reach their minimum width", sandboxTimeout, async t => {

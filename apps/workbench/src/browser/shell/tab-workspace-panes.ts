@@ -262,6 +262,23 @@ export function createPanes(
     if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
   };
+  const canMove = "moveBefore" in workspace.panesEl && typeof workspace.panesEl.moveBefore === "function";
+  const createSection = (paneId: string) => {
+    const section = document.createElement("section");
+    section.className = "tab-pane";
+    section.dataset.tabPane = paneId;
+    section.innerHTML = workspace.strip.paneMarkup();
+    workspace.panesEl.append(section);
+    return section;
+  };
+  const returningBody = (paneId: string) => {
+    // Without a state-preserving DOM move a section is tied to one live tab. A returning
+    // side-panel tab must not share it with the page that will be parked on the next apply.
+    const section = canMove
+      ? workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + paneId + '"]')
+      : createSection(paneId);
+    return section?.querySelector<HTMLElement>("[data-tab-pane-body]");
+  };
   // Reconcile live tabs before closing a pane or pruning its former tabs. A copy gets a new
   // place key, so only a move can take an existing plugin page and its unsaved edits.
   const arrangeSections = () => {
@@ -270,7 +287,6 @@ export function createPanes(
     for (const pane of workspace.state.panes) {
       for (const tab of pane.tabs) destinations.set(tab.id, { pane, tab });
     }
-    const canMove = "moveBefore" in workspace.panesEl && typeof workspace.panesEl.moveBefore === "function";
     const sections = new Map<string, HTMLElement>();
     const kept = new Set<HTMLElement>();
     const moves = new Map<HTMLElement, { pane: Pane; tab: Tab }>();
@@ -302,14 +318,7 @@ export function createPanes(
     }
     for (const pane of workspace.state.panes) {
       if (sections.has(pane.id)) continue;
-      let section = previous.find(el => el.dataset.tabPane === pane.id && !kept.has(el));
-      if (!section) {
-        section = document.createElement("section");
-        section.className = "tab-pane";
-        section.dataset.tabPane = pane.id;
-        section.innerHTML = workspace.strip.paneMarkup();
-        workspace.panesEl.append(section);
-      }
+      const section = previous.find(el => el.dataset.tabPane === pane.id && !kept.has(el)) ?? createSection(pane.id);
       sections.set(pane.id, section);
       kept.add(section);
     }
@@ -354,11 +363,7 @@ export function createPanes(
         markSplit();
         workspace.state.panes.forEach((pane) => {
           if (workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]')) return;
-          const section = document.createElement("section");
-          section.className = "tab-pane";
-          section.dataset.tabPane = pane.id;
-          section.innerHTML = workspace.strip.paneMarkup();
-          workspace.panesEl.append(section);
+          createSection(pane.id);
         });
         workspace.setWorkSurface(workspace.state.exclusive, false, false);
         return;
@@ -650,6 +655,7 @@ export function createPanes(
   return {
     paneById,
     paneFrameKey,
+    returningBody,
     apply,
     persist,
     readView,

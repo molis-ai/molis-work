@@ -28,7 +28,7 @@ export function createReorderPreview(
     }
   };
   const paint = (target: DropTarget, copy: boolean) => {
-    const key = [target.paneId, target.beforeId, copy].join("|");
+    const key = [target.paneId, target.beforeId, target.groupId, copy].join("|");
     if (key === reorderKey) return;
     const preview = tabIdsAfterMove(
       workspace.state,
@@ -38,6 +38,7 @@ export function createReorderPreview(
       target.paneId,
       target.beforeId,
       copy,
+      target.groupId,
     );
     const destStrip = stripFor(preview.paneId);
     const sourceEl = dragTab.node;
@@ -66,7 +67,8 @@ export function createReorderPreview(
     // A plugin's tab lands in its plugin's group, so the slot sits after its neighbour there; a whole group or a tab
     // from outside lands between groups, never inside one.
     const moving = workspace.state.panes.flatMap((pane) => pane.tabs).find((tab) => tab.id === dragTab.tabId)!;
-    const loose = !dragTab.members && workspace.ops.isLoose(moving);
+    const manual = preview.groupId && destStrip.querySelector<HTMLElement>('[data-tab-group="' + CSS.escape(preview.groupId) + '"] .tab-group-pages');
+    const loose = !manual && !dragTab.members && workspace.ops.isLoose(moving);
     const before =
       loose &&
       ids[at - 1] &&
@@ -83,7 +85,12 @@ export function createReorderPreview(
     dragSlot.move([...new Set([destStrip, ...(sourceStrip ? [sourceStrip] : [])])], () => {
       sourceEl.classList.toggle("is-tab-drag-source", !copy);
       previous?.remove();
-      if (before) before.after(slot);
+      if (manual) {
+        // The next tab can belong to a different group, even when the insertion point is the same.
+        const following = ids[next] && manual.querySelector<HTMLElement>('.tab-item[data-tab-id="' + ids[next] + '"]');
+        if (following) following.before(slot);
+        else manual.append(slot);
+      } else if (before) before.after(slot);
       else if (after) after.before(slot);
       else if (pad) pad.before(slot);
       else (destStrip.querySelector<HTMLElement>("[data-tab-scroll]") || destStrip).append(slot);

@@ -260,10 +260,8 @@ export function createOpenings(
     const tab = workspace.ops.moveToMain(workspace.state, tabId!);
     if (!tab) return;
     const node = tab.id === tabId && sideRoot(tabId);
-    const body = workspace.panesEl.querySelector<HTMLElement>(
-      '[data-tab-pane="' + workspace.state.focusedPaneId + '"] [data-tab-pane-body]',
-    );
-    if (node && body && workspace.clones.mountedObjects.has(node)) {
+    const body = node && workspace.clones.mountedObjects.has(node) && workspace.panes.returningBody(workspace.state.focusedPaneId);
+    if (node && body) {
       delete node.dataset.surfaceHost;
       workspace.clones.mountObject(
         body,

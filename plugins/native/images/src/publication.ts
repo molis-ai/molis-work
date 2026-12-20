@@ -95,6 +95,8 @@ export function bindImagePublications(service: ImagesService, projectId: string,
       if (!claim.settled && claim.active === 0 && requests.get(key) === claim) requests.delete(key);
     }
   };
+  const recipeResume = defineArtifactContinueAction(recipe.push.continue_action, recipe.produces.title, [...read, ...write],
+    { item_kind: recipe.push.kind, artifact_types: [{ artifact_type_id: recipe.produces.artifact_type_id, schema_version: recipe.produces.schema_version }] });
   const recipeBindings = recipe.bind(fixed, {
     snapshot(id) {
       const job = service.getJob(projectId, id);
@@ -106,18 +108,15 @@ export function bindImagePublications(service: ImagesService, projectId: string,
       return { media_type: "text/plain", text: [prompt, size, aspect_ratio].filter(Boolean).join("\n\n") };
     },
     save: async (value, caller, id) => open(await service.saveRecipe(id, checkedRecipe(value), caller)),
-  }).map(binding => binding.capability_id !== recipe.push.continue_action ? binding : {
-    ...binding,
-    handle: (caller: Parameters<typeof binding.handle>[0], rawInput: Parameters<typeof binding.handle>[1]) => {
-      const input = rawInput as { artifact?: unknown; request_id?: string };
-      if (!isFixedArtifact(input?.artifact as Parameters<typeof isFixedArtifact>[0])) return binding.handle(caller, rawInput);
-      const artifact = input.artifact as { version_uuid: string };
-      const requestId = typeof input.request_id === "string" ? input.request_id : undefined;
-      return runClaimed(artifact.version_uuid, requestId, () => Promise.resolve(binding.handle(caller, rawInput)));
-    },
-  });
+  }).filter(binding => binding.capability_id !== recipe.push.continue_action);
   return [
     ...recipeBindings,
+    bindArtifactContinue(recipeResume, [recipe.produces.artifact_type_id], async (artifact, caller, value, requestId) => {
+      if (!isFixedArtifact(artifact))
+        throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
+      const id = publishedCopyId(caller.project_id, artifact.version_uuid, requestId);
+      return runClaimed(artifact.version_uuid, requestId, async () => open(await service.saveRecipe(id, checkedRecipe(value as Recipe), caller)));
+    }, uuid => fixed.readJson(uuid, recipe.produces.artifact_type_id)),
     bindActionHandler(pin, async ({ subject_id }) => {
       const { bytes, mime } = service.picture(projectId, subject_id);
       const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id,

@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `5e258a0b0d`（2026-12-18，流式用量只增不减）
+## 当前包 · 官方 main `531ca84b7f`（2026-12-20，结构化接缝、原生空闲超时与 `repeatNotice`）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,995,028 字节**，SHA-256 为 `ba02d8045e731f46cbc877b59b6653fd8de8b7ca089173c04b259883d6dfc0dd`。官方提交为 `531ca84b7f181a6f12edd0eb692d845e1dfa92dd`，树为 `3d69c9ffb2095921dcfa7f373e753705261c3acd`。相对 `5e258a0b0d` 多一个首父提交 [#262](https://github.com/molis-ai/molis-prologue/pull/262)：
+
+- 暴露结构化接缝字段：`PrologueError.{budgetKind, deniedBy, reason}`、`EffectProposal.uiProposal`、`Held.deniedBy`、`ModelEvent.{deniedBy, meta}`、`runtime.probeModel` 返回 `{ code, httpStatus }`、`ModelDispatchAttempt.{route, fallbackIndex}` 与 `executeModelNetwork` 的 `onDispatched`。
+- 支持原生流式帧间空闲超时 `idleTimeoutMs` 与 `reason: "idle-timeout"`，以及单轮 `AgentStartInput.repeatNotice`。
+- 补齐 `.git` 硬保护与 `SurfaceRefusalReason` 的 `"capture-password"`。
+
+从两份独立的官方 `git archive` 使用 Node 24.15.0 与 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 194 个 Prologue 提交。上一份 `5e258a0b0d` 包（1,990,213 字节）可按 Git blob `508b9834effe44ae9ba0d4a11d6b1725529f97de` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `5e258a0b0d`（2026-12-18，流式用量只增不减）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,990,213 字节**，SHA-256 为 `62c691b1cbcea4ebe7481e3a6c0ae7ff3b960b8dea1565ccf4d3e67102b183e7`。官方提交为 `5e258a0b0dc3bd9f03cfb0989bf3982b10e29457`，树为 `2cfdac060798cf753e79e66c8e805d6e504f40ad`。用户于 2026-12-18 批准改 SDK 并换包（63-2a 用 MiniMax 真实模型评测时发现）。相对 `de052c46ae` 多一个首父提交 [#260](https://github.com/molis-ai/molis-prologue/pull/260)：
 

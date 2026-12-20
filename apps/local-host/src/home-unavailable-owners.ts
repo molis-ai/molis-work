@@ -73,13 +73,6 @@ const PLATFORM_LIBRARY_BLOCKS: Readonly<Record<string, UnavailableBlock>> = {
   home: { kind: "home" },
   observation: { kind: "home" },
   search: { kind: "home" },
-  assistant: { kind: "setting", page: "assistant" },
-  "agent-definitions": { kind: "setting", page: "kit" },
-  "agent-declarations": { kind: "setting", page: "kit" },
-  connectors: { kind: "setting", page: "connections" },
-  functions: { kind: "setting", page: "kit" },
-  characters: { kind: "setting", page: "characters" },
-  memory: { kind: "setting", page: "memory" },
 };
 
 const HOME: UnavailableBlock = { kind: "home" };
@@ -122,12 +115,7 @@ export function describeUnavailable(refusal: StoreRefusal): UnavailableOwner | u
     reason: refusal.newer ? "store_too_new" : REASON_OF_CODE[refusal.code] ?? "structure_mismatch", diagnostic_id: diagnosticId(refusal.path) };
 }
 
-/** A plugin's own tables, refused by the plugin's own database schema/version check (`packages/plugin-runtime`). */
-const PLUGIN_TABLE_REASON: Readonly<Record<string, UnavailableReason>> = {
-  "plugin.home_database.version_mismatch": "structure_mismatch",
-};
-
-export const isPluginTableRefusal = (code: string): boolean => Object.hasOwn(PLUGIN_TABLE_REASON, code) || Object.hasOwn(REASON_OF_CODE, code);
+export const isPluginTableRefusal = (code: string): boolean => Object.hasOwn(REASON_OF_CODE, code);
 
 /**
  * Why a plugin stopped over its own tables, when their schema shape or version is the reason: the plugin's stage then draws the card instead of a restart.
@@ -137,7 +125,7 @@ export const isPluginTableRefusal = (code: string): boolean => Object.hasOwn(PLU
 export function describePluginTablesRefusal(home: string, pluginId: string, library: string | null,
   refusal: { readonly code: string; readonly details?: Readonly<Record<string, unknown>> }): UnavailableOwner | undefined {
   if (!isPluginTableRefusal(refusal.code)) return undefined;
-  let reason = Object.hasOwn(PLUGIN_TABLE_REASON, refusal.code) ? PLUGIN_TABLE_REASON[refusal.code] : REASON_OF_CODE[refusal.code];
+  let reason = REASON_OF_CODE[refusal.code];
   if (!reason) return undefined;
   if (fromNewerVersion(refusal.details)) reason = "store_too_new";
   let path = `${library ?? "home"}#${pluginId}`;

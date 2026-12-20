@@ -4,7 +4,7 @@ import { withPageText } from "./fixtures/page-text.js";
 
 import {
   inspectThinkingChoice,
-  modelRequestShape,
+  modelEndpointUrl,
   providerHealth,
   type ModelProviderRecord,
   type ModelProviderStatus,
@@ -39,52 +39,45 @@ function provider(overrides: Partial<ModelProviderRecord> = {}): ModelProviderRe
   };
 }
 
-test("image request shapes preserve a full endpoint and encode a custom model as one Gemini path segment", () => {
+test("image endpoint urls preserve a full endpoint and encode a custom model as one Gemini path segment", () => {
   const endpoint = "https://gateway.example/v1/images/generations";
-  assert.equal(modelRequestShape({ api_format: "openai-images", base_url: endpoint }, "key", "custom").url, endpoint);
-  const gemini = modelRequestShape({ api_format: "gemini-images", base_url: "https://gateway.example/v1beta/" }, "key", "custom/v2");
-  assert.equal(new URL(gemini.url).pathname, "/v1beta/models/custom%2Fv2:generateContent");
-  assert.equal(gemini.headers["x-goog-api-key"], "key");
+  assert.equal(modelEndpointUrl({ api_format: "openai-images", base_url: endpoint }, "custom"), endpoint);
+  const gemini = modelEndpointUrl({ api_format: "gemini-images", base_url: "https://gateway.example/v1beta/" }, "custom/v2");
+  assert.equal(new URL(gemini).pathname, "/v1beta/models/custom%2Fv2:generateContent");
 });
 
 /** 这两个地址是对着真实服务验证过的，别改坏。 */
 test("两种格式的请求地址，就是真实跑通的那两个", () => {
-  const anthropic = modelRequestShape(
-    { base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages" }, "k");
-  assert.equal(anthropic.url, "https://api.minimaxi.com/anthropic/v1/messages");
-  assert.equal(anthropic.headers["x-api-key"], "k");
-  assert.equal(anthropic.headers["anthropic-version"], "2023-06-01");
-  assert.equal(anthropic.headers.authorization, undefined, "Anthropic 用 x-api-key，不带 Bearer");
-
-  const openai = modelRequestShape(
-    { base_url: "https://api.minimaxi.com/v1", api_format: "openai-chat-completions" }, "k");
-  assert.equal(openai.url, "https://api.minimaxi.com/v1/chat/completions");
-  assert.equal(openai.headers.authorization, "Bearer k");
-  assert.equal(openai.headers["x-api-key"], undefined);
+  assert.equal(
+    modelEndpointUrl({ base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages" }),
+    "https://api.minimaxi.com/anthropic/v1/messages");
+  assert.equal(
+    modelEndpointUrl({ base_url: "https://api.minimaxi.com/v1", api_format: "openai-chat-completions" }),
+    "https://api.minimaxi.com/v1/chat/completions");
 });
 
 test("Base URL 末尾的斜杠和已经写全的路径都不会被拼坏", () => {
   assert.equal(
-    modelRequestShape({ base_url: "https://x.test/anthropic/", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://x.test/anthropic/", api_format: "anthropic-messages" }),
     "https://x.test/anthropic/v1/messages");
   assert.equal(
-    modelRequestShape({ base_url: "https://x.test/v1/messages", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://x.test/v1/messages", api_format: "anthropic-messages" }),
     "https://x.test/v1/messages", "已经写到 /messages 就不再追加");
   // F-cf-10: /v1 base URLs do not double-prefix /v1/v1/messages, and hostnames containing "completion" still append /chat/completions.
   assert.equal(
-    modelRequestShape({ base_url: "https://api.anthropic.com/v1", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.anthropic.com/v1", api_format: "anthropic-messages" }),
     "https://api.anthropic.com/v1/messages");
   assert.equal(
-    modelRequestShape({ base_url: "https://api.anthropic.com/v1/", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.anthropic.com/v1/", api_format: "anthropic-messages" }),
     "https://api.anthropic.com/v1/messages");
   assert.equal(
-    modelRequestShape({ base_url: "https://completion-gateway.corp.example/v1", api_format: "openai-chat-completions" }, "k").url,
+    modelEndpointUrl({ base_url: "https://completion-gateway.corp.example/v1", api_format: "openai-chat-completions" }),
     "https://completion-gateway.corp.example/v1/chat/completions");
   assert.equal(
-    modelRequestShape({ base_url: "https://api.openai.com/v1/chat/completions", api_format: "openai-chat-completions" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.openai.com/v1/chat/completions", api_format: "openai-chat-completions" }),
     "https://api.openai.com/v1/chat/completions");
   assert.equal(
-    modelRequestShape({ base_url: "https://api.openai.com/v1/completions", api_format: "openai-chat-completions" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.openai.com/v1/completions", api_format: "openai-chat-completions" }),
     "https://api.openai.com/v1/completions");
 });
 

@@ -43,7 +43,7 @@ export function inspectCatalogFile(filename:string):{owner:string|null;version:n
   return result;
 }
 
-/** Existing local catalog schema metadata; the Host supplies identity and migration versions. */
+/** Existing local catalog schema metadata; the Host supplies identity and baseline schema version. */
 export class LocalCatalogMetadata {
   constructor(private readonly db: SqliteDatabase) {}
   create(): void {

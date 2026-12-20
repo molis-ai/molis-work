@@ -1,6 +1,6 @@
 # 定时任务按任务授权读取业务数据：第 18 批实施方案与开工前检查
 
-状态：已完成（2026-11-07）。P0 #1841、#1856，P2 #1879，P3 #1929 都已合入 main；P4 实走记录在 [evidence/18-p4-walkthrough.md](evidence/18-p4-walkthrough.md)；用户 2026-11-07 表示按验收通过处理。下面保留方案与决定的原文。
+状态：历史方案记录（2026-11-07 完成；**注意**：第 18 批引入的 Task Grants / `agent.task_grants.*` 与 `config/mcp-tools.json` 逐项授权均已在第 113 批 `P3a` 删除并统一收口至 `UnifiedPermissionService`，现行口径见 [S-08](../../docs/system/security-invariants/S-08.md)）。下面保留原方案与决定的历史文本。
 
 - **类型**：横向能力（按任务的动作授权）为主；产品线（Schedule 插件）；底层与架构（授权与安全边界）。按[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)第 1.1 节属**大需求**：跨 C1、宿主和 E 三处，带一处合同改动和安全边界变化。
 - **决策标记**：要决策：勾选界面定样（第 5 节）。可信写入放在平台确认面、由 D 落，统筹 2026-11-04 已定（第 8 节）。
@@ -105,7 +105,7 @@ agent:task:<project_id>:<plugin_install_id>:<subject_key>
 
 ### 3.6 Schedule 一侧
 
-- **新角色** `brief`：`workspace: "business"`、`execution: "read-only"`、`host_tools: []`（业务角色可用的宿主工具都不需要），提示词 `schedule-brief`：说明手边是经目录查到的只读能力、读不到就说读不到、回复第一行的 IMPORTANT 标记沿用。原 `reader` 角色不变。
+- **新角色** `brief`：`workspace: "business"`、`execution: "read-only"`、`host_tools: []`（业务角色可用的宿主工具都不需要），提示词 `schedule-brief`：说明手边是经目录查到的只读能力、读不到就说读不到（历史方案曾沿用回复首行 `IMPORTANT` 文本标记，**已由 D-90 取代**：重要性改走结构化字段，不再靠首行关键词解析）。原 `reader` 角色不变。
 - **任务种类不存表**：有任务主体授权的任务用 `brief`，没有的用 `reader`。到点时 Schedule 用一次 `agent.task_grants.list`（或按单个主体读）决定。所以 Schedule 的表、动作输入输出都不变，不碰 05 批的升级链（「首次改库结构前 U1 必须就位」）。
 - **就绪检查按种类**：`tasks.readiness` 的输出不变（`model`、`workspace`）；页面按任务种类解读：读数据的任务不要求工作区，要求至少一类已授权；读文件的任务照旧要工作区。
 - **归档清授权**：`tasks.archive` 成功后调 `agent.task_grants.clear`；对账作业（现有 `SCHEDULE_RECONCILE_JOB`）顺手清掉已归档或不存在任务的主体：没清成的 `clear` 留着重试；每次启动后扫一遍，用的是 Schedule 本来就要读的第一份 `list`（到点的一轮读它来选角色），对账作业自己不调，所以项目只是启动、没有任务到点时不产生任务授权调用（#1879 Full suite 的 `cli-goals-actions` 用例，2026-11-06）。

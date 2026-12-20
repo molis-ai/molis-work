@@ -10274,7 +10274,6 @@
     "workbench.observation.error.assistant-disabled": "アシスタントによる作業記録の利用はオフです。作業記録の設定で有効にできます。",
     "workbench.observation.error.evaluation-disabled": "評価での作業記録の利用はオフです。作業記録の設定で有効にできます。",
     "workbench.observation.error.export-disabled": "作業記録のエクスポートはオフです。作業記録の設定で有効にできます。",
-    "workbench.observation.error.upload-disabled": "作業記録のアップロードはまだ利用できません。",
     "workbench.observation.error.statistics-disabled": "利用状況の集計はオフです。作業記録の設定で有効にできます。",
     "workbench.observation.error.cross-project-person-only": "複数のプロジェクトの作業記録をまとめて閲覧できるのはご本人だけです。",
     "workbench.observation.error.outside-project": "閲覧できるのは現在のプロジェクトの作業記録だけです。",

@@ -43,7 +43,6 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
       assistant: "workbench.observation.error.assistant-disabled",
       evaluation: "workbench.observation.error.evaluation-disabled",
       export: "workbench.observation.error.export-disabled",
-      upload: "workbench.observation.error.upload-disabled",
       statistics: "workbench.observation.error.statistics-disabled",
     } as const satisfies Record<ObservationUse, string>;
     throw observationErrors.use_disabled(`Observation use disabled: ${effective}`, { key: keys[effective] });

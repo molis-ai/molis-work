@@ -96,12 +96,12 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
       assert.equal(name in statementsOf(baseline), false, `${name} is not the platform baseline's`);
     }
     const ownExtras = ["molis_attention_entries", "molis_attention_entries_status", "molis_overview_rows", "molis_overview_rows_remind"];
-    assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_missed_pulls", ...ownExtras].sort(),
-      "and the declaration holds the out rules, the missed pulls, attention, overview and nothing else");
+    assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", ...ownExtras].sort(),
+      "and the declaration holds the out rules, attention, overview and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
     // Sources may omit event times. Local observation, import and update times remain required.
     const optionalTimes = new Set(["feed_items.source_created_at", "feed_items.source_updated_at", "signals.occurred_at"]);
-    for (const table of [...MOVED_TABLES, "feed_out_rules", "feed_missed_pulls"]) {
+    for (const table of [...MOVED_TABLES, "feed_out_rules"]) {
       const current = shapeDeclared.tables[table]!;
       const historical = shapeBefore.tables[table]!;
       const expected = { ...historical, columns: historical.columns.map(column =>

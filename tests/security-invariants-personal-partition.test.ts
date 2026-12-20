@@ -270,7 +270,7 @@ test("UPP-01 partition path patterns accept projects/personal/*, reject retired 
   assert.equal(partitionOfRelativePath("projects/.staging-1/molis-work.db"), null);
 
   // A Home-level plugin table refusal (library === null) names the Home, never `projects/personal/`.
-  const homeRefusal = describePluginTablesRefusal(home, "01690c78-ebe1-41ac-9a8d-5bed907695ab", null, { code: "plugin.home_database.version_mismatch" });
+  const homeRefusal = describePluginTablesRefusal(home, "01690c78-ebe1-41ac-9a8d-5bed907695ab", null, { code: "storage.schema_version_mismatch" });
   assert.ok(homeRefusal);
   assert.equal(homeRefusal.project_id, null);
   assert.equal(homeRefusal.reason, "structure_mismatch");

@@ -20,8 +20,7 @@ const EXCEPTIONS: readonly (readonly [RegExp, string])[] = [
   [/^\/$/, "进入页：项目选择"],
   [/^\/onboarding(?:[/?]|$)/, "进入页：Onboarding"],
   [/^\/__ui\/catalog(?:[/?]|$)/, "开发规格板"],
-  [/^\/projects\/[^/]+\/side\//, "宿主排版的侧栏文档"],
-  [/^\/(?:continuity|im)(?:[/?]|$)/, "协作服务"],
+  [/^\/im(?:[/?]|$)/, "协作服务"],
   [/[?&]frame=workbench(?:&|$)/, "沙箱框里的文档"],
 ];
 const NAVIGATION = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", accept: "text/html" };

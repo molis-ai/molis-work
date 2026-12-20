@@ -56,7 +56,7 @@ Prologue 一刀另外要做到：
   - 审查卡和时间线写出用的是哪个检查器、配置的哪个版本；给模型的观察里没有这两项（§6.0p.4）。SDK 的命令回执里也没有这一项，Molis 不往回执里加字段。
 - **不从模型和文件里读命令**：
   - 不读 `package.json` 的 scripts、`Makefile`、`.editorconfig`、仓库里的任何配置文件来推出命令，也不自动「发现」检查器。
-  - 模型的写入调用只给路径和内容，执行器拿到的路径来自 SDK 的写入回执，不是模型的文字。模型调用里多写的字段（如 `checker`、`command`）由写入工具的合同拒（SDK 的 `write` 参数是 `additionalProperties: false`）。
+  - 模型的写入调用只给路径和内容，执行器拿到的路径来自 SDK 的写入回执，不是模型的文字。执行器忽略非合同字段（如 `checker`、`command`），不信任模型自填的命令；注：Prologue `113-7` 与决定 70 已去除非安全 `additionalProperties: false` 硬锁，但命令来源仍仅限人保存的配置（硬安全边界不变）。
   - 要从项目文件里推荐检查器，以后另开一片：只在设置页里列出候选，由人确认后保存。
 
 ### 6.0p.3 执行与预算
@@ -330,7 +330,7 @@ A0 执行记录（下列历史方案记录之后继续）：
 
 **历史验证基准（上一轮无构建集成）**：再次 fetch 后 `origin/main=70c5298054da92eab9b2b8837fa18716a2ae1b3c`，同一消费树的 detached HEAD 已从 `385987c6ae3d06a13b4e3b987e6c5c5245c31ec2` 无损前移至它。原 A0 实现树仍为 9f9bda551 + 原已审差异，不冒称最新主线。当前在途 PR 仅 #180/#178/#156；#388–#391 的已合入内容全部保留，Goals 输入接受/移除仍由 Goals 拥有，不等同于 SDK S1 回执。
 
-前移前保存消费者 full/staged/unstaged patch、状态、index 和 42 文件归档，以及原 A0 与 SDK 的暂存/未暂存差异，位置为 `/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/advance-385987c6a-to-70c529805`。仅在本消费者对备份 patch 做反向 `--index` 应用恢复旧基点，再 `git switch --detach` 新 main、`git apply --3way` 恢复 A0；没有 stash、提交、重置主检出或新建消费者。三方应用退出 0、无 unmerged 条目，无需人工选边。
+前移前保存消费者 full/staged/unstaged patch、状态、index 和 42 文件归档，以及原 A0 与 SDK 的暂存/未暂存差异，位置为 `<local-tmp>/molis-a0-package-validation-azs1pyf5/advance-385987c6a-to-70c529805`。仅在本消费者对备份 patch 做反向 `--index` 应用恢复旧基点，再 `git switch --detach` 新 main、`git apply --3way` 恢复 A0；没有 stash、提交、重置主检出或新建消费者。三方应用退出 0、无 unmerged 条目，无需人工选边。
 
 逐项内容核对：
 
@@ -345,16 +345,16 @@ A0 执行记录（下列历史方案记录之后继续）：
 
 上一轮开工重新 fetch，`origin/main=385987c6ae3d06a13b4e3b987e6c5c5245c31ec2`（#386 Alchemist 模型可用性/Home 配置、#387 Feed 嵌套 Goals beforeEffect）。原实现树仍是 `9f9bda551402e1bee03f0646f55791e5cb0e31d6`，不是最新主干。两点间主线改动与 A0 42 文件无直接交集，规则/Agent Host/公共合同未变；#388 在途 Goals 输入接受/移除不带入，也不等同于 S1 SDK 输入回执。
 
-独立临时消费树：`/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/molis-consumer`，detached HEAD 为上述 main，叠本线已审阅 scoped diff 和必要文档快照。本文仍只有本原实现树是可编辑事实源，临时树中的副本仅供安装/文档门禁验证，不另行维护进度。原 A0 的已暂存/未暂存内容保留；SDK 来源仍是 `<prologue-repo>-a0-integration` 的 c4b9fde3 + 已接受完整 S1，不带题型/CU。准备记录、差异和候选包放在 `/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5`。
+独立临时消费树：`<local-tmp>/molis-a0-package-validation-azs1pyf5/molis-consumer`，detached HEAD 为上述 main，叠本线已审阅 scoped diff 和必要文档快照。本文仍只有本原实现树是可编辑事实源，临时树中的副本仅供安装/文档门禁验证，不另行维护进度。原 A0 的已暂存/未暂存内容保留；SDK 来源仍是 `<prologue-repo>-a0-integration` 的 c4b9fde3 + 已接受完整 S1，不带题型/CU。准备记录、差异和候选包放在 `<local-tmp>/molis-a0-package-validation-azs1pyf5`。
 
 本轮先准备再等待资源；复用已有 Claude `build-lock.sh`，只参加同一个构建锁，不新造锁。该包装不能证明未参加者/全量/浏览器空闲，每次重命令前仍查真实进程；有界等待不超过约 10 分钟。SDK 构建、缺 dist 子进程用例、包消费者、离线 S1 消费和 Molis 默认路径按 §6.2 串行验证；结果在本节续记。正式 vendor 的干净来源与上游 main 要求不放宽，dirty 候选仅供临时树验证；合入/安装/真实验收仍各记事实，D7 未解除。
 
 本轮实际准备结果：
 
 - `git apply --check` 后将 A0 完整差异应用到临时消费树，与原实现树逐文件核对 42 文件一致；仅在临时树暂存这些文件，没有提交。主线新增的 Alchemist/Feed 内容保留，#388 未带入。原树已暂存内容未改，只有本文追加进度。
-- 临时树 `pnpm install --frozen-lockfile --offline --ignore-scripts` 通过（`/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/molis-install-preparation.log`），当前装的仍是原主线 SDK；这不是候选包消费证据。同版本 `better-sqlite3@12.8.0` 的 arm64 原生模块从原 A0 安装复制，没有编译。
-- SDK 基点、dirty:true 和 33 文件完整差异已保存为 `/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/sdk-source.json` 与 `prologue-a0-s1-source.patch`。没有生成 tgz，来源记录明确 `artifactStatus: not-built`，未捏造包哈希、最终提交或已合上游。
-- `/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/molis-a0.patch` 是此次应用的完整 scoped diff；`preparation.json` 记源/目标/基准，`original-status.txt` 保存准备时暂存状态；`resume-commands.md` 给出接续命令，`sdk-consumer/` 是待装包的空消费者目录。它们都是临时验证材料，需求与进度仍归本文。
+- 临时树 `pnpm install --frozen-lockfile --offline --ignore-scripts` 通过（`<local-tmp>/molis-a0-package-validation-azs1pyf5/molis-install-preparation.log`），当前装的仍是原主线 SDK；这不是候选包消费证据。同版本 `better-sqlite3@12.8.0` 的 arm64 原生模块从原 A0 安装复制，没有编译。
+- SDK 基点、dirty:true 和 33 文件完整差异已保存为 `<local-tmp>/molis-a0-package-validation-azs1pyf5/sdk-source.json` 与 `prologue-a0-s1-source.patch`。没有生成 tgz，来源记录明确 `artifactStatus: not-built`，未捏造包哈希、最终提交或已合上游。
+- `<local-tmp>/molis-a0-package-validation-azs1pyf5/molis-a0.patch` 是此次应用的完整 scoped diff；`preparation.json` 记源/目标/基准，`original-status.txt` 保存准备时暂存状态；`resume-commands.md` 给出接续命令，`sdk-consumer/` 是待装包的空消费者目录。它们都是临时验证材料，需求与进度仍归本文。
 - 有界等待/复查未获得时段：13:52 UTC 实际进程有全量 PID 469（integration-wave3-i1，约 6 分 45 秒）、另一全量 PID 40324（约 1 分 37 秒），以及构建 PID 48495/48548/50528。原始紧凑进程记录在 `resource-observation.log`。即使已有 build.lock 暂时空闲，全量仍禁止构建；未加入会绕过该条件的排队。
 - **本轮未运行**：SDK build、4 项缺 dist 的复验、packaged-consumer、pnpm pack、空目录 S1 包消费、Molis candidate 依赖/锁切换、默认构建/定向/门禁/Coding 浏览器/全量。原因是共享重验证时段未释放；没有重复已通过的源码测试或 CU 预演。此前源码证据继续保留，A0 仍非功能可用，D7 未解除。
 

@@ -471,7 +471,7 @@ export class EvaluationService {
   provider(): ActionProviderRegistration {
     const { definitions, handlers } = this.actions();
     return {
-      provider: { provider_id: EVALUATION_PROVIDER_ID, title: "端到端评测", title_text: { owner: "workbench", key: "workbench.provider.evaluation" }, kind: "system" },
+      provider: { provider_id: EVALUATION_PROVIDER_ID, title: "End-to-end evaluation", title_text: { owner: "workbench", key: "workbench.provider.evaluation" }, kind: "system" },
       definitions,
       handlers,
     };

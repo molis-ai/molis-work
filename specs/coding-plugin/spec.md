@@ -61,7 +61,7 @@
 ## 2. 设计稿
 
 定稿快照：[`ui/`](ui/README.md)，四张 1440×900 的静态 HTML。
-可编辑的原始画布在 Artifact：`https://claude.ai/artifact/W1wXuuLuGc9CuWfVCYYKpW`
+可编辑的原始画布在 Artifact：`<redacted-private-artifact>`
 （私有，未分享的人打不开；仓库里的快照才是定稿依据）。
 
 ## 3. 边界
@@ -151,7 +151,7 @@ Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、
 - **模型**：`services.model`。Manifest 把 `model:read` 列为必需；列表用 `choices()`，每次选模型用 `availability(selection)`；`complete()` 对 Coding 不可用（它没有声明 `model:invoke` 的动作）。`model:invoke` 写成可选，只给两处显式起草（提交说明、历史摘要）用：它们经平台的动作 `agent.draft-text` 起草，这一轮的模型调用仍归 Agent 运行时；人关掉它以后只有这两处不可用（PG-035，① 2026-10-22）。列表只有平台这一份（宿主里为 Coding 另算的那份与创作台里的第二份已删），所以过滤口径一致：停用的提供方与模型都不在其中。
 - **`ready`**：删掉。Agent 的能力处理器在被调用时自己初始化，Coding 不必再等。重启后找到挂着 Agent 运行的会话，Coding 直接起等待循环；它的第一次 `agent.collaboration.read` 失败（运行时没接上、起不来）就和 `agent.capability_unavailable` 一样结束循环，不再每 5 到 30 秒重试；下一次 `coding.state` 读或开一轮会再起一个。
 - **Goal 标题**：经 Goals 的公开读动作 `goals.list@1`（目录，一次带回大多数标题）和 `goals.contract.read@1`（目录不列的归档或丢弃的目标，按 id 读一次），二者都在 `capabilities.consumes` 里，由平台核授权。目录面板当场渲染、等不了一次动作，所以 Coding 记下最近一次读到的标题（进程内加写入插件私有存储，重启后还在）；页面一打开就读的 `coding.state`、会话读取、搜索条目和所选 Goal 都会刷新它。从没读到过的 Goal，目录首屏显示 Goal 的 id，页面里显示「关联 Goal 暂不可用」，和 Goal 读不到时一向的样子一样；读到过、现在读不到的，保持最近一次读到的标题。
-- **Character**（第 36 批改，[role-service-design](../onboarding-coverage/role-service-design.md) §5）：经 Characters 的两个公开动作 `characters.roles.list@1`（本项目的角色、能不能选与原因、两层默认和新任务的有效角色）与 `characters.roles.resolve@1`（会话没有自己的选择时，开第一轮前取有效角色），Coding 在 `capabilities.consumes` 里列出这两个；两者 `permissions: []`。Coding 只存稳定引用和标题，不存版本、不存正文，版本由 Agent 宿主起跑时钉住。`characters.execution@1` 仍然只给本人。
+- **Character**（第 36 批改，[role-service-design](../archive/onboarding-coverage/role-service-design.md) §5）：经 Characters 的两个公开动作 `characters.roles.list@1`（本项目的角色、能不能选与原因、两层默认和新任务的有效角色）与 `characters.roles.resolve@1`（会话没有自己的选择时，开第一轮前取有效角色），Coding 在 `capabilities.consumes` 里列出这两个；两者 `permissions: []`。Coding 只存稳定引用和标题，不存版本、不存正文，版本由 Agent 宿主起跑时钉住。`characters.execution@1` 仍然只给本人。
   - 决定（2026-10-21，评审与合并按防腐后果定）：PR 原稿给 `characters.execution` 加 `plugin` 受众，等于让任何声明了它、持 `artifact:read` 的插件读到本机程序路径和工作目录，信任边界比 Coding 实际要的宽；所以另开只答「能不能跑」的窄动作，`execution` 留在本人。
 
 1. **W5-01-CODING-23** Manifest：`model:read` 必需、`model:invoke` 可选（只给两处起草，PG-035），Coding 的动作没有任何一个声明 `model:invoke`；`capabilities.consumes` 里有 `agent.draft-text`；`capabilities.consumes` 里有 Goals 的 `goals.list`、`goals.contract.read` 与 Characters 的 `characters.roles.list`、`characters.roles.resolve`，没有 `characters.execution`。测试：`tests/coding-input-ports.test.ts`。

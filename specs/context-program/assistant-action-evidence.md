@@ -131,7 +131,7 @@
 **已完成（只到「写完」）**：
 
 - §13 现状核对（16.5）；#180 由统筹关闭，三行出处已在本分支的 `specs/coding-plugin/next-requirements.md`。
-- 方案、决策与波次（21.1–21.5）；可点切片（私有页面 `https://claude.ai/artifact/1PphQCPrX7CgnH5eSWK6FN`，本地副本、截图与隔离 Home 走查脚本 `walk-serve.mts` 在统筹共享笔记目录 `contextual-line/`）。
+- 方案、决策与波次（21.1–21.5）；可点切片（私有页面 `<redacted-private-artifact>`，本地副本、截图与隔离 Home 走查脚本 `walk-serve.mts` 在统筹共享笔记目录 `contextual-line/`）。
 - 交互线同意的 D24 与 FLOW-01…05（21.2），H3 的落点读取用法（21.4 W3-B）。
 - 部件参数：`renderInteractionNextSteps(steps, label, { max, more })`、`waiting`/`waitingLabel`、样式、组件板样张、`tests/interaction-components.test.ts` 新用例。
 - 派生函数：`apps/local-host/src/agent-next-steps.ts` 的 `interactionNextSteps` 与 `NEXT_STEP` id（经 `apps/local-host/src/index.ts` 导出），用例 `tests/agent-next-steps.test.ts`（FLOW-02…05，含 unknown 不重跑）。

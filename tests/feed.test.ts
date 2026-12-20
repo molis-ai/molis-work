@@ -16,9 +16,9 @@ function insertRssFeedItem(store: LocalProjectDatabase, itemId: string): void {
   const now = "2026-08-29T08:00:00.000Z";
   feedDb.prepare(`
     INSERT OR IGNORE INTO feed_sources (
-      source_id, kind, name, description, status, enabled, item_count,
+      source_id, kind, name, description, status, enabled,
       origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
-    ) VALUES ('source-rss', 'rss', '少数派', '公开 RSS', 'active', 1, 1,
+    ) VALUES ('source-rss', 'rss', '少数派', '公开 RSS', 'active', 1,
       'molis_work', ?, 'completed', NULL, ?, ?)
   `).run(now, now, now);
   feedDb.prepare(`

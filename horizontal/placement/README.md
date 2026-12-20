@@ -1,6 +1,6 @@
 # Placement service
 
-Where an object lives (the personal space or a project), who can see it, which work it relates to, and how to move it, copy it or turn it into other content. For requirements and semantics see [specs/archive/work-placement/spec.md](../../specs/archive/work-placement/spec.md).
+Where an object lives (the personal space or a project), who can see it, which work it relates to, and how to move it, copy it or turn it into other content.
 
 Package name: `@molis-ai/molis-work-service-placement`. A workspace-internal package, used through the repository build and Host assembly.
 
@@ -56,7 +56,7 @@ pnpm --filter @molis-ai/molis-work-service-placement build
 - Run after a change: `node scripts/run-tests.mjs tests/work-placement-restart.test.ts tests/work-placement.test.ts tests/placement-relation.test.ts tests/placement-relation-declarations.test.ts tests/placement-provider-ambiguity.test.ts tests/call-budget.test.ts tests/security-invariants-sync-outbound-scan.test.ts`
 
 - Run separately for project copy preview changes: `node scripts/run-tests.mjs tests/security-invariants-project-copy-preview.test.ts tests/security-invariants-project-copy.test.ts`.
-- Related handbooks: [specs/archive/work-placement/spec.md](../../specs/archive/work-placement/spec.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
+- Related handbooks: [docs/SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Further reading
 

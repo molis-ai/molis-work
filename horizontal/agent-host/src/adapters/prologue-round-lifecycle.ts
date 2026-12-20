@@ -270,7 +270,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           if (event.type === "usage" || event.type === "usage-recorded") {
             const receipt: PrologueUsageReceipt = event.receipt;
             listener({ ...event, receipt });
-          } else if (event.type === "failed" && event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id) {
+          } else if (event.type === "failed" && (event.error.reason === "idle-timeout" || (event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id))) {
             listener({ ...event, error: { ...event.error, stop_category: "model-idle" } });
           } else {
             listener(projectReminder(deps.index, input.session_id, projectPeerNotice(deps.runtime, at.session.ref, event)));

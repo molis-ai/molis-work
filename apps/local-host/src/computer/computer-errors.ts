@@ -23,6 +23,7 @@ export const computerErrors = defineErrorCodes("computer", {
   person_present: "cancelled",
   screen_locked: "unavailable",
   outside_target: "forbidden",
+  capture_password: "forbidden",
 }, { timeout: "check_result" });
 
 const REFUSAL = {
@@ -30,6 +31,7 @@ const REFUSAL = {
   "person-present": computerErrors.person_present,
   "screen-locked": computerErrors.screen_locked,
   "outside-target": computerErrors.outside_target,
+  "capture-password": computerErrors.capture_password,
 } as const;
 
 /** A desktop refusal: an owned error plus the reason Prologue reads. */

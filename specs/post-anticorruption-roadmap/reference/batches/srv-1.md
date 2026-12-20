@@ -4,7 +4,7 @@
 
 <a id="srv-1"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -58,7 +58,7 @@ M1（`1.0.0`，[REL-5](rel-5.md)）本机正式版发出之后（严守[决定 2
 3. `SRV-1-3` 同步合同、Outbox（BL-070）与直接对接 REL-4-C 唯一协议版本整数标记（决定 84 M-10）及 REL-4-A Postel 宽容读的 1.0.0 跨版兼容规则（不恢复重型休眠升级连续性引擎）（#srv-1-item-3）
 4. `SRV-1-4` 团队记忆来源、按决定 70 D-45 改为发布者随时收回（收回即停检索使用，温和告知已看过的人无法物理抹除，取消“永久不可撤回”二次弹窗）与 R15 访问隔离设计，及同步／共享／冲突／实时共编三语（zh/en/ja）定样切片（同步状态置左下账户头像圆点与菜单行，决定 53 ⑧）（#srv-1-item-4）
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [BL]: ../../../BACKLOG.md

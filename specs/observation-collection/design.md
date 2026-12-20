@@ -175,7 +175,7 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 | --- | --- | --- |
 | 哪次尝试实际改变了结果 | [动作出口](../../horizontal/observation/src/exit.ts)区分调用与父子关系，[Agent 适配器](../../horizontal/agent-host/src/adapters/prologue-run-observation.ts)记录运行和工具尝试。插件可按业务工作和版本补回执 | 63-1 已把工具编号带到动作和业务回执，并发尝试可以[逐次核对](../../docs/horizontal/observation.md#trace-attempt)。模型答复、动作成功和最终落地分别计量 |
 | 做法改变后有没有改善 | 已有生效的 Skill 正文、模型请求、记忆引用、对象版本与[采用和撤销回执](../../apps/local-host/src/automation-adoption.ts)等证据 | 仍需把纠正、实际生效的改动和后续同类任务连起来，独立比较效果、返工和成本。材料只有引用却读不到当时版本时，标缺证 |
-| 主动帮忙是否合时宜 | 记录可表达不行动、等待和未知。[工作台](../../apps/workbench/src/scripts/client/work-records.ts)已能区分部分候选的实际展示和选择 | 需从获准来源独立选机会样本，涵盖漏掉的机会、应保持安静、准备后没展示、被打断及最终获益。预置判定样本不能证明真实触达 |
+| 主动帮忙是否合时宜 | 记录可表达不行动、等待和未知。[工作台](../../apps/workbench/src/browser/shell/work-records.ts)已能区分部分候选的实际展示和选择 | 需从获准来源独立选机会样本，涵盖漏掉的机会、应保持安静、准备后没展示、被打断及最终获益。预置判定样本不能证明真实触达 |
 | 新插件和平台服务是否同样容易统计 | [插件声明](../../packages/contracts/src/platform/plugin-registration.ts)可随装卸进入覆盖表，平台有按服务绑定的记录器。共用查询、快照、授权和清理 | 63-1 把计数收进一个[统一汇总](../../docs/horizontal/observation.md#summarize)，插件和合同登记过的服务才算成果的证明方。任意服务写出 `completed` 仍不会自动具有业务证明力 |
 
 当前[覆盖登记](../../horizontal/observation/src/coverage-plan.ts)另有四类不可用信息。图片原件影响复评，子代理内部事件不全影响委托复盘，沙箱连接器回调会丢失首读或补读范围，外壳看不到隔离插件页内滚动。优先解决影响实际判断的缺证。隔离边界内无法获得的信息如实说明，不为凑覆盖而扩大读取。

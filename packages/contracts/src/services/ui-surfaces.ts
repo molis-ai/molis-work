@@ -37,7 +37,7 @@ export type HostSurfaceAction =
  * person is using the mouse and keyboard or has taken over; the screen is locked or the person is away; the point is
  * not on the target app.
  */
-export type HostSurfaceRefusal = "driver-unavailable" | "person-present" | "screen-locked" | "outside-target";
+export type HostSurfaceRefusal = "driver-unavailable" | "person-present" | "screen-locked" | "outside-target" | "capture-password";
 
 /**
  * What a desktop step leaves behind. The tree is the window after the step. A picture is attached only when that tree
@@ -58,7 +58,7 @@ export interface HostSurfaceRefusalError extends Error {
 
 export function isHostSurfaceRefusal(error: unknown): error is HostSurfaceRefusalError {
   const refusal = error instanceof Error ? (error as Partial<HostSurfaceRefusalError>).refusal : undefined;
-  return refusal === "driver-unavailable" || refusal === "person-present" || refusal === "screen-locked" || refusal === "outside-target";
+  return refusal === "driver-unavailable" || refusal === "person-present" || refusal === "screen-locked" || refusal === "outside-target" || refusal === "capture-password";
 }
 
 /** How the round that used a surface ended, as its run settled: a person or the Host stopping it is `stopped`. */

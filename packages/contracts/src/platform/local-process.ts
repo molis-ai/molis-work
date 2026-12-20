@@ -86,13 +86,13 @@ const REDIRECT_PREFIXES = [
   "GIT_CONFIG_VALUE_",
 ] as const;
 const REDIRECT_NAMES: ReadonlySet<string> = new Set([
-  "NPM_CONFIG_USERCONFIG", // the npmrc npm reads (mirror, proxy, private registry token); user decision 95
+  "NPM_CONFIG_USERCONFIG", // the npmrc npm reads (mirror, proxy, private registry token); 2026-12-03 user ruling (pre-release log, distinct from roadmap Decision 95)
   "NPM_CONFIG_GLOBALCONFIG",
   "NPM_CONFIG_PREFIX", // the global npmrc is `<prefix>/etc/npmrc`, and global installs go there
   "NPM_CONFIG_GIT", // the git npm runs to fetch a git dependency
   "NPM_CONFIG_NODE_GYP", // the node-gyp npm runs to build a native dependency
   "PNPM_CONFIG_NPM_PATH", // the npm pnpm runs for the commands it passes on
-  "GIT_CONFIG_GLOBAL", // the gitconfig git reads (identity, credential helper, `safe.directory`); user decision 96
+  "GIT_CONFIG_GLOBAL", // the gitconfig git reads (identity, credential helper, `safe.directory`); 2026-12-03 user ruling (pre-release log, distinct from roadmap Decision 96)
   "GIT_CONFIG_SYSTEM",
   "GIT_CONFIG_COUNT",
   "GIT_CONFIG_PARAMETERS",

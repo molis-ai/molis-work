@@ -1,6 +1,6 @@
 {
   "revision": "beba90e9f034a97e565b36bf4d25552c1b14511f",
-  "generatedAt": "2026-12-20T15:01:50Z",
+  "generatedAt": "2026-12-20T15:05:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -9999,12 +9999,12 @@
       "title": "feat(workbench): 从标签和左侧目录拖拽分屏，按落点预览布局"
     },
     {
-      "number": 3567,
-      "title": "fix(agent-host,contracts): emit structured value_text for oneOf/anyOf choices in gateway reviews"
-    },
-    {
       "number": 3569,
       "title": "fix(local-host): record BYOK team-ai attempt usage even on post-dispatch failure"
+    },
+    {
+      "number": 3571,
+      "title": "docs(backlog): 明确工作台原件阅读与助理共读范围"
     }
   ]
 }

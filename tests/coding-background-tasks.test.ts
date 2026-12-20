@@ -138,7 +138,7 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
   for (const file of ["web-catalog.ts", "web-catalog-routes.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);
 });
 
-test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (CODING-35) stays in the project and the English (CODING-50) follows", { timeout: 60_000 }, async t => {
+test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (W5-01-CODING-35) stays in the project and the English (W5-01-CODING-50) follows", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const alpha = await home.createProject("Alpha", [builtinPluginUuid("coding")]), beta = await home.createProject("Beta", [builtinPluginUuid("coding")]), unopened = await home.createProject("Unopened", [builtinPluginUuid("coding")]);
   const without = await home.createProject("Without Coding");

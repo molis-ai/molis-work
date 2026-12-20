@@ -24,7 +24,7 @@ async function exported(t: import("node:test").TestContext, title: string) {
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }) });
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title });
-  forms.update(form.id, { questions: [{ id: "q1", type: "text", title: "你的建议", required: false, order: 1 }] });
+  forms.update(form.id, { questions: [{ id: "q1", type: "text", title: "你的建议", required: false }] });
   const filename = async (definition: { capability_id: string }) => {
     const handler = handlers.find(item => item.capability_id === definition.capability_id)!;
     return (await (handler.handle(caller, { id: form.id }) as Promise<{ filename: string }>)).filename;

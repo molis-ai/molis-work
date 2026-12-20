@@ -355,7 +355,7 @@ test("S-attention-handling the person's handling holds by revision: a time, a co
   assert.equal((await shown())?.status, "done");
 
   // The owner's own next revision is its new state, shown over the earlier handling, which stays on record as what was seen.
-  goalsWriter.setStatus(row.entry_id, "in_progress", 1);
+  goalsWriter.setStatus(row.entry_id, "in_progress");
   const next = await shown();
   assert.equal(next?.status, "in_progress");
   assert.equal(next?.revision, 2);
@@ -363,9 +363,9 @@ test("S-attention-handling the person's handling holds by revision: a time, a co
 
   // The owner reporting the same state again is a new revision too: an item the person reopened shows as the owner's again.
   // What the person does after that, on the new revision, holds over the owner's repeat.
-  goalsWriter.setStatus(row.entry_id, "done", 2);
+  goalsWriter.setStatus(row.entry_id, "done");
   assert.equal((await inbox.setStatus(inbox.caller(), row, "open")).status, "open");
-  goalsWriter.setStatus(row.entry_id, "done", 3);
+  goalsWriter.setStatus(row.entry_id, "done");
   const repeated = await shown();
   assert.equal(repeated?.revision, 4, "the owner's repeat of the same state is a new revision");
   assert.equal(repeated?.status, "done", "the owner's repeat is shown over the person's earlier reopening");

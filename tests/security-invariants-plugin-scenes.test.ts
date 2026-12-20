@@ -204,7 +204,7 @@ for (const mutation of ["bind", "consume", "failed"] as const) {
       state.checked = checked; state.scrubControl = true;
       let revoked = false;
       const caller = { ...fixture.caller(), signal: abort.signal,
-        assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "caller was revoked"); } };
+        assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "caller was revoked", { text_key: "" }); } };
       const pending = fixture.invoke(mutation, caller).then(() => undefined, (error: unknown) => error);
       await Promise.race([state.entered.promise, pending.then(result => { if (result) throw result; })]);
       if (failure === "revoke") revoked = true;
@@ -273,7 +273,7 @@ for (const route of ["own", "consumed"] as const) {
       state.nested = { route, operation: "command" }; state.holdChild = true; state.scrubControl = true;
       let revoked = false;
       const caller = { ...fixture.caller(), signal: abort.signal,
-        assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "original scene revoked"); } };
+        assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "original scene revoked", { text_key: "" }); } };
       const pending = fixture.invoke("consume", caller).then(() => undefined, (error: unknown) => error);
       await Promise.race([state.entered.promise, pending.then(result => { if (result) throw result; })]);
       if (failure === "revoke") revoked = true;

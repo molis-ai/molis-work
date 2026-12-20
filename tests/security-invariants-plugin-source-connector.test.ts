@@ -75,14 +75,14 @@ interface Shape { declared?: string[]; held?: string[]; concurrent?: boolean; ki
 function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}, connections = manifest.connections) {
   const install_id = instance.install_id ?? INSTALL;
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
-    if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
+    if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销", { text_key: "" });
   } };
   const client = createPluginConnectorSourceClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); },
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); },
     // The Host asks a pure read as a read (总规范 §5.9 统筹口径二十四); here `granted` stands for the person's switch either way.
-    requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
+    requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); } });
   const inAction = <T>(run: () => T, shape: Shape = {}): T => {
     const declared = shape.declared ?? [CONNECTIONS, CONNECTOR], held = shape.held ?? declared, kind = shape.kind ?? "command";
     const definition: ActionDefinition = { capability_id: "example.connector.pull", operation: kind, action: {
@@ -488,7 +488,7 @@ test("S-97 J2A-01: a provider event without its ids, real times or an object pay
 
 test("S-97 C-02: what a provider's driver throws leaves as a fixed failure, never with the token or URL it carried", { timeout: 60_000 }, async t => {
   const leaks = [new Error(`GET https://work:${SECRET_VALUE}@api.example.com/notifications failed`),
-    new ActionError("actions.invalid", `token ${SECRET_VALUE} refused by https://api.example.com/?access_token=${SECRET_VALUE}`), `raw ${SECRET_VALUE}`];
+    new ActionError("actions.invalid", `token ${SECRET_VALUE} refused by https://api.example.com/?access_token=${SECRET_VALUE}`, { text_key: "" }), `raw ${SECRET_VALUE}`];
   for (const thrown of leaks) {
     const f = await hostRig(t), account = f.connect();
     f.bind(account.connection_id);
@@ -623,7 +623,7 @@ test("RAC-2615-OUTCOME the Runtime retains both successful and ordinary failed p
     const calls = fresh(), upstream = new Error("Fixture upstream failure");
     const { client, inAction } = rig(stub(calls, { async pull(_target, _request, run) {
       calls.pull += 1;
-      run.retainProvider(() => { if (!live) throw new ActionError("actions.provider_replaced", "原提供实例已变化"); });
+      run.retainProvider(() => { if (!live) throw new ActionError("actions.provider_replaced", "原提供实例已变化", { text_key: "" }); });
       if (fails) throw upstream;
       return RECEIPT;
     } }));

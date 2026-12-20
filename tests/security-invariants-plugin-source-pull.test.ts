@@ -155,7 +155,7 @@ test("S-97 RAC-1016: a call that loses its authority once a body is held writes 
   const told: string[] = [];
   await assert.rejects(probe.in(services => services.sourcePull!.connector!.pull(preset(entry, "pull-revoke-1"), {
     async hold(refs) { told.push(...refs); if (!revoked) { revoked = true; } },
-  }), probe.run, [FEED, CONNECTOR], { assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } }), { code: "actions.forbidden" });
+  }), probe.run, [FEED, CONNECTOR], { assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } }), { code: "actions.forbidden" });
   assert.equal(told.length, 1, "the pull stopped at the body that was held when the caller lost its authority");
   for (const ref of told) assert.equal(evidence().has(ref), false, "that body was not written");
 
@@ -404,7 +404,7 @@ test("RAC-2507 a pure presentation rechecks the original consumer authority afte
   t.after(() => runtime.stop(definition.manifest.plugin_uuid));
   const probe = await f.start("purecurrent", [FEED, CONNECTOR]); let current = true;
   const pending = probe.in(services => services.sourcePull!.vocabulary!.presentation("deferred-display", {}), probe.query, [FEED, CONNECTOR],
-    { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "read authority revoked"); } });
+    { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "read authority revoked", { text_key: "" }); } });
   const refused = assert.rejects(pending, { code: "actions.forbidden" });
   await entered.promise; current = false; release.resolve(); await refused;
   assert.equal(presentations, 1); assert.deepEqual(f.fetched, []);
@@ -423,7 +423,7 @@ test("F-hc2-26: public feed pull runs beforeDispatch authority check before the 
       {
         validate_authority: async () => {
           checks += 1;
-          if (checks >= 2) throw new ActionError("actions.forbidden", "revoked before rss dispatch");
+          if (checks >= 2) throw new ActionError("actions.forbidden", "revoked before rss dispatch", { text_key: "" });
         },
       },
     ),

@@ -147,7 +147,7 @@ async function runtimeSettingsServer(t: TestContext, ready: () => Promise<void>)
 }
 
 for (const [name, ready] of [
-  ["rejects", async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); }],
+  ["rejects", async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable", { text_key: "" }); }],
   ["never settles", () => new Promise<void>(() => {})],
 ] as const) {
   test(`FIX-4 Shelf's real data page returns without calling a runtime provider that ${name}`, { timeout: 20_000 }, async t => {
@@ -193,7 +193,7 @@ async function assertSettingsFailure(t: TestContext, get: () => Promise<Response
 }
 
 test("FIX-4 runtime failure on a dependent page remains a visible HTTP action error", { timeout: 20_000 }, async t => {
-  const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); });
+  const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable", { text_key: "" }); });
   await assertSettingsFailure(t, () => fixture.get(builtinPluginUuid("coding")), "runtime directory unavailable");
   assert.equal(fixture.readyQuery.mock.callCount(), 1);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
@@ -202,7 +202,7 @@ test("FIX-4 runtime failure on a dependent page remains a visible HTTP action er
 test("FIX-4 a settings data action's own failure is still visible without a runtime dependency", { timeout: 20_000 }, async t => {
   const fixture = await runtimeSettingsServer(t, async () => { throw new Error("unrequested runtime provider"); });
   const client = fixture.host.homeActionClient();
-  t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable"); });
+  t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable", { text_key: "" }); });
   t.mock.method(fixture.host, "homeActionClient", () => client);
   await assertSettingsFailure(t, () => fixture.get(SHELF_PLUGIN_ID), "settings data unavailable");
   assert.equal(fixture.readyQuery.mock.callCount(), 0);

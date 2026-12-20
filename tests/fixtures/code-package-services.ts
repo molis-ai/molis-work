@@ -55,7 +55,9 @@ export interface StartedPackage {
 
 export async function packageExtensionHost(home: string): Promise<ExtensionHost> {
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const launch = process.platform === "darwin" || process.platform === "linux"
+    ? await extensionHostLaunch(roots)
+    : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   return new ExtensionHost({ launch, silenceMs: 10_000 });
 }
 

@@ -30,6 +30,7 @@ async function prepareInbox(t: TestContext) {
   let answer = "  \n"; // A blank draft fails through Pages validation and leaves a recoverable generation.
   const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
     projectPlugins: ["feed", "inbox", "pages"],
+    requireChrome: true,
     prepareHome: async home => { model = await recordingTextModel(t, home, () => answer); },
   });
   assert.ok(b?.projectId);

@@ -270,7 +270,7 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   await entered;
   assert.equal(connectCount, 1, "concurrent callers coalesce onto one in-flight account.connect");
 
-  abortA.abort(new ActionError("actions.cancelled", "caller A cancelled"));
+  abortA.abort(new ActionError("actions.cancelled", "caller A cancelled", { text_key: "" }));
   const resA = await reqA as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
   assert.equal(resA?.result?.isError, true, "caller A returns an error result immediately when cancelled");
   assert.match(resA?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
@@ -295,7 +295,7 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   await entered;
   assert.equal(connectCount, 2, "new context starts a fresh account.connect");
 
-  abortSolo.abort(new ActionError("actions.cancelled", "solo cancelled"));
+  abortSolo.abort(new ActionError("actions.cancelled", "solo cancelled", { text_key: "" }));
   const resSolo = await reqSolo as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
   assert.equal(resSolo?.result?.isError, true, "solo caller returns an error result when cancelled");
   assert.match(resSolo?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);

@@ -66,8 +66,8 @@ test("UPG3-01 RAC-403 a refusal of anything that is not one of this Home's store
   assert.equal(storeRefusal(sqliteVersionRefusal("older.db", 1, 2))?.newer, false, "an older store is not a newer one");
   assert.equal(describeUnavailable(storeRefusal(unrelated)!), undefined);
   assert.equal(storeRefusal(new Error("storage.schema_version_mismatch")), undefined);
-  assert.equal(storeRefusal(new ActionError("storage.schema_version_mismatch", "no path")), undefined, "a refusal that names no path names no store");
-  assert.equal(storeRefusal(new ActionError("actions.execution_failed", "x", { details: { path: join("projects", "catalog.db") } })), undefined);
+  assert.equal(storeRefusal(new ActionError("storage.schema_version_mismatch", "no path", { text_key: "" })), undefined, "a refusal that names no path names no store");
+  assert.equal(storeRefusal(new ActionError("actions.execution_failed", "x", { text_key: "", details: { path: join("projects", "catalog.db") } })), undefined);
   assert.equal(describePluginTablesRefusal(home, builtinPluginUuid("goals"), null, { code: "plugin.project_database.shape_mismatch" }), undefined,
     "a plugin's tables that do not match their declaration are the plugin's own matter");
   const newer = describePluginTablesRefusal(home, builtinPluginUuid("goals"), null, { code: "plugin.home_database.version_mismatch", details: { recorded_version: 3, declared_version: 2 } });

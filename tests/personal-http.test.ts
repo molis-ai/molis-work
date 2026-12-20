@@ -345,7 +345,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
   const post=(path:string)=>browser(path,{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'account-flow-'+(++sequence)},body:'{}'});
   const status=async(query='')=>(await browser('/api/personal/status'+query)).json();
   try{
-    // WAS-11: an external top-level entry issues no credentials or login; only its same-origin follow-up may do so.
+    // unified-account v2 regression 11: an external top-level entry issues no credentials or login; only its same-origin follow-up may do so.
     const external=await fetch(origin+'/',{headers:{'sec-fetch-site':'cross-site','sec-fetch-dest':'document'}});
     assert.equal(external.status,200);assert.equal(external.headers.get('set-cookie'),null);
     const entry=await external.text();assert.match(entry,/location\.replace\(location\.href\)/);assert.doesNotMatch(entry,/molis-work-page-session|molisWorkRequest/);

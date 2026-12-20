@@ -1164,7 +1164,8 @@ test("C-05 SVG references cannot leave the file or name missing, hidden or non-g
       </linearGradient>
       <rect id="shape" width="20" height="20" fill="url(${target})" stroke="url(${target})" href="#paint"/>
     </svg>`);
-    assert.ok(clean?.includes("<rect"), target);
+    assert.ok(clean, target);
+    assert.ok(clean.includes("<rect"), target);
     assert.doesNotMatch(clean, /href=|url\(|onload=|style=|foreignObject|stop-color=/iu, target);
   }
   assert.equal(sanitizeSvgIcon('<svg><defs><path d="M0 0"/></defs></svg>'), null);

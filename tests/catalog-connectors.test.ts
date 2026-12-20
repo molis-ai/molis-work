@@ -54,7 +54,10 @@ test("account consent resolves in each service's installation language", () => {
     const words = pluginLocaleReader(manifest, readLocale)!;
     const reason = manifest.permissions.find(row => row.permission === "connections:use")?.reason_text;
     assert.ok(reason && "key" in reason, id);
-    for (const locale of ["zh", "en", "ja"] as const) assert.ok(words.pack(locale)?.messages[reason.key]?.trim(), id);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const msg = words.pack(locale)?.messages[reason.key];
+      assert.ok(typeof msg === "string" ? msg.trim() : msg, id);
+    }
   }
 });
 

@@ -37,7 +37,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   ensureStorageSpace(teamHome, team);
   let revoked = false;
   const assertTeamCurrent = () => {
-    if (revoked) throw new ActionError("actions.forbidden", "Team access ended");
+    if (revoked) throw new ActionError("actions.forbidden", "Team access ended", { text_key: "" });
   };
   t.after(bindTeamCatalogAuthority(teamHome, {
     assertCurrent: assertTeamCurrent,

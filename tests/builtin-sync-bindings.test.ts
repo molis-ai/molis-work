@@ -197,13 +197,13 @@ test('closed partition discovery isolates a preparation failure, continues with 
  const directory=existingPartitionPluginHost(home)!, first=definitions[0]!, second=definitions[1]!;
  const prepared:string[]=[];
  let revokeOnPrepare=false, revoked=false;
- let failure:Error=new ActionError('extension_host.plugin_stopped','private worker diagnostic');
+ let failure:Error=new ActionError('extension_host.plugin_stopped','private worker diagnostic', { text_key: "" });
  directory.declareFixtures([{definition:first,async preparePartitionSync(){
    prepared.push(first.manifest.plugin_uuid);revoked=revokeOnPrepare;
    throw failure;
  }},{definition:second,async preparePartitionSync(){prepared.push(second.manifest.plugin_uuid);}}]);
  const log:HostLogEntry[]=[];t.after(captureHostLog(log));
- const discover=()=>discoverRuntimeSyncCollections(home,space.spaceId,host,withCatalog,()=>{if(revoked)throw new ActionError('actions.forbidden','revoked');});
+ const discover=()=>discoverRuntimeSyncCollections(home,space.spaceId,host,withCatalog,()=>{if(revoked)throw new ActionError('actions.forbidden','revoked', { text_key: "" });});
  const rows=await discover();
  assert.deepEqual(prepared,ids);
  assert.equal(rows.some(row=>row.selection.plugin_uuid===ids[0]),false);

@@ -43,7 +43,7 @@ import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
-import type { PrologueEffects } from "./prologue-effects.js";
+import { assertJudgedRuntimeHost, type PrologueEffects } from "./prologue-effects.js";
 import { runModelParams } from "./prologue-run-params.js";
 import type { createPrologueSchedule } from "./prologue-schedule.js";
 import { createPrologueSubagents, childGrant, runLineage, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
@@ -84,12 +84,13 @@ export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
  * write is judged in `runtimeHost`'s storage (S-18), so a Runtime on the bare host would let it through. That storage carries a
  * mark only `prologueEffects` sets, so wiring the bare host, or a host whose storage was swapped for the bare one, does not
- * compile. The mark catches a wrong wiring, not a deliberate one: a copy that keeps the mark (`Object.assign`, a storage rebuilt
- * from pieces) still type-checks.
+ * compile. At runtime, `assertJudgedRuntimeHost` also checks identity in `prologueEffects`'s `WeakSet`, so a copy that keeps
+ * the mark (`Object.assign`, spread) is rejected synchronously too.
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
   checkGoal: ReturnType<typeof goalVerifier>, repeatNotice = true) {
+  assertJudgedRuntimeHost(effects?.runtimeHost);
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
     app: options.app,

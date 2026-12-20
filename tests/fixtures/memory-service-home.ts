@@ -43,7 +43,7 @@ export function scriptedMemoryExtraction() {
         evidence: (quoted.length ? quoted : data.sources.slice(0, 1)).map(source => ({ source_id: source.id, quote: proposal.quote })) };
     });
     return { value: "{}", structured: { drafts }, run_ref: { kind: "run", id: "memory-extractor-fixture", revision: 1 } as PrologueRunRef,
-      state: "completed", configuredModel: "bounded-fixture", reportedModels: [], usage: reply.usage, validateResult() {},
+      state: "completed", configuredModel: "bounded-fixture", reportedModels: [], usage: reply.usage, attempts: [], validateResult() {},
       ...(reply.promptIncludesCache === undefined ? {} : { prompt_includes_cache: reply.promptIncludesCache }) };
   };
   return { generate, set(next: typeof proposals) { proposals = next; }, reply(next: Partial<typeof reply>) { reply = { ...reply, ...next }; } };

@@ -238,7 +238,7 @@ test("SPC-07, ONB-30: removing the original scene retains a setting that a secon
       const cutoff = bindActionClient(running.host.actionClient(project.reference), () => ({
         ...person, assert_authority_current(ref, permissions) {
           person.assert_authority_current?.(ref, permissions);
-          if (watched.get(interrupted.adoption_id)?.state === "pending_verification") throw new ActionError("actions.cancelled", "页面已关闭");
+          if (watched.get(interrupted.adoption_id)?.state === "pending_verification") throw new ActionError("actions.cancelled", "页面已关闭", { text_key: "" });
         },
       }));
       await assert.rejects(cutoff.invoke(a.revert, undo), { code: "actions.cancelled" });
@@ -271,7 +271,7 @@ test("SPC-05/ONB-29: cancel after the owner commits, reopen, and reconcile the o
       const interrupted = bindActionClient(client, () => ({
         ...person, signal: stop.signal, assert_authority_current(ref, permissions) {
           original?.(ref, permissions);
-          if (committed.get()!.n === 1) stop.abort(new ActionError("actions.cancelled", "关闭了采用页面"));
+          if (committed.get()!.n === 1) stop.abort(new ActionError("actions.cancelled", "关闭了采用页面", { text_key: "" }));
           stop.signal.throwIfAborted();
         },
       }));
@@ -445,13 +445,13 @@ test("P1-10: the scene library pages drafts and adoptions by cursor, so every re
     assert.equal(first.drafts[0]!.source.draft_id, saved.at(-1), "newest first");
     assert.ok(first.drafts_next_cursor && first.adoptions_next_cursor, "more follow on both lists");
     const drafts = [...first.drafts.map(item => item.source.draft_id)], adoptions = [...first.adoptions.map(item => item.adoption_id)];
-    for (let cursor = first.drafts_next_cursor; cursor;) {
-      const page = await user.invoke(a.library, { drafts_cursor: cursor, page_size: 3 });
+    for (let cursor: string | null = first.drafts_next_cursor; cursor;) {
+      const page: typeof first = await user.invoke(a.library, { drafts_cursor: cursor, page_size: 3 });
       drafts.push(...page.drafts.map(item => item.source.draft_id));
       cursor = page.drafts_next_cursor;
     }
-    for (let cursor = first.adoptions_next_cursor; cursor;) {
-      const page = await user.invoke(a.library, { adoptions_cursor: cursor });
+    for (let cursor: string | null = first.adoptions_next_cursor; cursor;) {
+      const page: typeof first = await user.invoke(a.library, { adoptions_cursor: cursor });
       adoptions.push(...page.adoptions.map(item => item.adoption_id));
       cursor = page.adoptions_next_cursor;
     }

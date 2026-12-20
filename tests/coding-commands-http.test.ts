@@ -37,7 +37,7 @@ async function codingServer(t: test.TestContext) {
   // tests/security-invariants-prompt-commands.test.ts); a folder that is not the project's is refused, as the Host does.
   actions.registry.registerProvider({ provider: { provider_id: "host-reads-fixture", title: "宿主读取", kind: "system" }, definitions: [projectPromptCommandsCapability, personalPromptCommandsCapability],
     handlers: [{ ...projectPromptCommandsCapability, handle: async (_caller, given) => {
-      if ((given as { workspace_id: string }).workspace_id !== "work") throw new ActionError("actions.forbidden", "not this project's folder");
+      if ((given as { workspace_id: string }).workspace_id !== "work") throw new ActionError("actions.forbidden", "not this project's folder", { text_key: "" });
       return { commands: await projectPromptCommands(workspace) };
     } }, { ...personalPromptCommandsCapability, handle: async () => ({ commands: await personalPromptCommands() }) }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: molis, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",

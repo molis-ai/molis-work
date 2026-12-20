@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { actionReachesAudience, SEARCH_ENTRIES_INPUT_TYPE, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, SEARCH_ENTRIES_INPUT_TYPE, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { surfaceCompositionActions, type SurfaceCandidate } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { ensureSystemAgentService, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
@@ -94,7 +94,7 @@ test("the list follows the real directories: every usable row is there, and a pl
     return answer.body;
   };
   const allowed = { ...h.person, permissions: [...h.person.permissions, EXTERNAL_MCP_PERMISSION] };
-  const tools = async (caller = allowed) => (await list(caller)).filter(row => row.provider === "Review notes").map(row => ({ kind: row.kind, title: row.title }));
+  const tools = async (caller: ActionCallContext = allowed) => (await list(caller)).filter(row => row.provider === "Review notes").map(row => ({ kind: row.kind, title: row.title }));
   const { server } = await mcp<{ server: { id: string } }>("", { expected_version: 0, label: "Review notes", enabled: true, timeout_ms: 5000, transport: "stdio",
     workspace_id: f.workspaceId, executable: "node", argv: ["server.mjs"] });
   await mcp(`/${server.id}/control`, { action: "connect" });

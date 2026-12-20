@@ -59,6 +59,10 @@ test("R3-5 knowledge detail Undo clears matching stale draft while preserving ne
     const baseCard: KnowledgeCardRecord = {
       project_id: "proj-1",
       subject: { kind: "page", id: "undo-card-1" },
+      source_key: "pages",
+      provider_id: "pages",
+      plugin_id: "pages",
+      plugin_title: "Pages",
       title: "Original Title",
       brief: "Original Brief",
       keywords: ["alpha"],
@@ -68,11 +72,13 @@ test("R3-5 knowledge detail Undo clears matching stale draft while preserving ne
       state: "ready",
       revision: "1",
       organized_revision: "1",
-      content_policy: "full",
+      content_policy: "context",
       unstructured_reply: false,
       error: null,
       suggestion: null,
       updated_at: "2026-10-01T00:00:00Z",
+      organized_at: "2026-10-01T00:00:00Z",
+      open: null,
     };
 
     let currentCard = { ...baseCard };

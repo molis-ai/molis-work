@@ -18,7 +18,8 @@
   "files": [
     "../../packages/plugin-sdk/tooling/hosted-browser-text.d.ts",
     "../../apps/workbench/src/browser/appearance-entry.ts",
-    "../../apps/workbench/src/browser/language-entry.ts"
+    "../../apps/workbench/src/browser/language-entry.ts",
+    "../../apps/workbench/src/browser/onboarding-recovery-primitives.ts"
   ],
   "include": [
     "../../tests/**/*.ts"

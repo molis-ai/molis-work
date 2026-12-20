@@ -218,8 +218,8 @@ function caller() {
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...CALLER_PERMISSIONS], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; } };
-  return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
-    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
+  return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); },
+    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed", { text_key: "" }); } };
 }
 
 for (const target of TARGETS) {
@@ -335,7 +335,7 @@ test("S-18 Characters save: losing the original caller before commit rolls back 
     const abort = new AbortController();
     const context: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: [...charactersActions.update.action.permissions], signal: abort.signal,
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } };
     beforeCommit = () => { reached = true; if (failure === "cancel") abort.abort(); else if (failure === "revoke") revoked = true; };
     const saving = actions.client.invoke(context, charactersActions.update, edit);
     if (failure === "none") {

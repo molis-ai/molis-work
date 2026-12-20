@@ -259,10 +259,14 @@ test("an author's published kind compares kept content and only continues from t
     },
   });
   const id = "8e43f990-97be-478e-ad91-6fb430fba3e1";
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{ id,
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: "local-person", project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: [...new Set(note.actions.flatMap(action => action.action.permissions))] },
+    plugins: [{ id,
     actions: note.actions.map(action => ({ ...action, provider_id: id, provider: { provider_id: id, kind: "plugin", title: "Notes" }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(h => h.capability_id === ref.capability_id)!.handle({ ...caller, async beforeEffect() {} }, input),
-  }] });
+  }],
+  });
   const call = (capability_id: string, input: unknown) => boundActions.invoke(note.actions.find(action => action.capability_id === capability_id)!, input);
   assert.deepEqual(await call(note.push.pin_action, { subject_id: "a" }), { artifact: { version_uuid: uuid }, recovered: false });
   assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "same" });

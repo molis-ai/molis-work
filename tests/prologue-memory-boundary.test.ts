@@ -55,7 +55,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     assert.ok(!data.candidates.some(entry => entry.text.includes("uncorrelated")));
     return { value: "Extra prose also mentions the illustration.", structured: { positions: [chosen.position, chosen.position, -1] },
       run_ref: { kind: "run", id: "recall-fixture", revision: 1 }, state: "completed",
-      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+      configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   });
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     memory: { ...memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: () => {
@@ -182,11 +182,21 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const next = await adapter.start({ ...owner, session, role_id: "reader",
     task: "Continue the draft", role: { ...role, memory: recipe } });
   const terminal = await new Promise<AgentRunView>(resolve => {
-    adapter!.observe(next.ref, run => { if (["completed", "failed", "cancelled", "stopped"].includes(run.phase)) resolve(run); });
+    const unsubscribe = adapter!.observe(next.ref, run => {
+      if (["completed", "failed", "cancelled", "stopped"].includes(run.phase)) {
+        unsubscribe();
+        resolve(run);
+      }
+    });
   });
   assert.equal(terminal.phase, "completed", terminal.stop_reason);
   assert.deepEqual(tasks, ["Check release notes convention", query], "the selector receives the caller's entire query");
   assert.deepEqual(terminal.memory_recalled?.injected, expected);
-  assert.equal(JSON.parse(envelope.slice(UNTRUSTED.length)).origin, "memory", "the model sees only the generic source label");
+  const nextSent = JSON.parse(bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> };
+  const nextCarrying = nextSent.messages.filter(message => JSON.stringify(message.content).includes("CHANGELOG"));
+  assert.equal(nextCarrying.length, 1, "the memory reached the model once on the next turn");
+  const nextEnvelope = String(nextCarrying[0]!.content);
+  assert.ok(nextEnvelope.startsWith(UNTRUSTED), "under the runtime's fixed untrusted-data notice");
+  assert.equal(JSON.parse(nextEnvelope.slice(UNTRUSTED.length)).origin, "memory", "the model sees only the generic source label");
   assert.equal((await bound.list("user", caller.actor_id)).find(entry => entry.memory_id === memory.memory_id)?.origin, "test");
 });

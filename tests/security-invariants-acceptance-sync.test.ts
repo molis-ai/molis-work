@@ -29,7 +29,7 @@ function device(t: TestContext) {
   const records = new Set<string>();
   let revoked = false;
   const service = openAcceptance(store.db, "p1", { now: () => at, vouched: id => records.has(id) });
-  const replica = acceptanceReplica(store.db, "p1", "same-space", () => { if (revoked) throw new ActionError("actions.forbidden", "sync selection revoked"); });
+  const replica = acceptanceReplica(store.db, "p1", "same-space", () => { if (revoked) throw new ActionError("actions.forbidden", "sync selection revoked", { text_key: "" }); });
   const view = (): AcceptanceView => service.read(PROVIDER, { subjects: [SUBJECT] }).views[0]!;
   const rows = () => ["requirements", "deliveries", "checks", "decisions"].map(table =>
     JSON.stringify(store.db.prepare(`SELECT r.* FROM acceptance_${table} r JOIN acceptance_subjects s USING (subject_no) ORDER BY 2, 3, 4`).all()));

@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import {
   githubIntegrationManifest,
@@ -350,8 +351,8 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
   // The directory's own fallback, exercised through the production function: a package whose Manifest gives it no name shows its owner id,
   // so the source line still says where the card comes from instead of reading as the platform's own.
   const declarations = {
-    connectionServices: () => [{ declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
-      word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, guides: [] }],
+    connectionServices: () => [{ sendRequests: [], declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
+      word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, textOwner: pluginTextOwner({ plugin_uuid: "54485002-17ff-4c9c-8c04-b7719f9c898a" }) }],
     hasSource: () => false,
     integration: () => undefined,
     listIntegrations: () => [],

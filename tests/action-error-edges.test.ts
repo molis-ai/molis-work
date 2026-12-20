@@ -143,7 +143,7 @@ function placementOver(t: { after(fn: () => void): void }, client: ActionClient,
     ledger: createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id }),
     spaces: async () => [{ project_id: "personal", title: "个人空间", kind: "personal" }, { project_id: "q4", title: "Q4 新版发布", kind: "project" }],
     scope: async projectId => {
-      if (projectId === "removed") throw new ActionError("placement.project_missing", "Project missing");
+      if (projectId === "removed") throw new ActionError("placement.project_missing", "Project missing", { text_key: "" });
       return { client, caller: { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS } };
     },
     titles: { get: (kind, id) => titles.get(`${kind}:${id}`) ?? null, set: (kind, id, title) => { titles.set(`${kind}:${id}`, title); } },

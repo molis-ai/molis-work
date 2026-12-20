@@ -131,7 +131,7 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
   let unavailable = true;
   const diagnostic = "synthetic catalog failure at /tmp/private-home/catalog.sqlite";
   t.mock.method(MolisWorkProjectCatalog.prototype, "getProject", function (this: MolisWorkProjectCatalog, id: string) {
-    if (unavailable && id === projectId) throw new ActionError("actions.service_unavailable", diagnostic);
+    if (unavailable && id === projectId) throw new ActionError("actions.service_unavailable", diagnostic, { text_key: "" });
     return read.call(this, id);
   });
 

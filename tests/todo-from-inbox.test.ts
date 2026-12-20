@@ -74,10 +74,10 @@ test("RAC-135 a whole object or a passage made into a todo lands in the partitio
     const caller = person(TODO_ACTION_PERMISSIONS, partition.project_id), actions = host.actionClient(partition.reference);
     const offered = await actions.invoke(caller, todoActions.fragmentOffers, { request_id: text,
       fragment: { object: { ...object, id: "entry-" + granularity, title: text }, granularity,
-        targets: [{ kind: granularity === "object" ? "object" : "text_range", text }] } });
-    const input = offered.offers[0]!.input as TodoCreateInput;
+        targets: [{ kind: granularity === "object" ? "object" : "text_range", text }] } }) as { offers: Array<{ input: TodoCreateInput }> };
+    const input = offered.offers[0]!.input;
     assert.equal("placement" in input || "project_id" in input, false);
-    const created = await actions.invoke(caller, todoActions.create, input);
+    const created = await actions.invoke(caller, todoActions.create, input) as { item: { title: string } };
     assert.equal(created.item.title, text);
     assert.ok((await titles(partition)).includes(text));
     assert.equal((await titles(other)).includes(text), false);

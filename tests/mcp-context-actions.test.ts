@@ -146,11 +146,11 @@ for (const changed of ["project", "client"]) test(`context presentation rejects 
   const lifetime = new AbortController();
   const host = { homeDirectory: "/test-home", runtimeContext: { runtime_id: "fixture", stable_work_context_id: "session", host_declares_stable: true } };
   let resumeRead = false;
-  const present = createMcpContextPresenter({ homeHostUrl, connection, contextSignal: () => lifetime.signal, createError: (code, message) => new ActionError(code, message),
+  const present = createMcpContextPresenter({ homeHostUrl, connection, contextSignal: () => lifetime.signal, createError: (code, message) => new ActionError(code, message, { text_key: "" }),
     readGuidance: async () => {
       if (changed === "project") connection.accept({ projectId: "other", databasePath: "/other.db", webBaseUrl: "http://127.0.0.1:4173" }, host.runtimeContext);
       else lifetime.abort();
-      throw new ActionError("actions.forbidden", "Not granted");
+      throw new ActionError("actions.forbidden", "Not granted", { text_key: "" });
     }, readResumeSections: async () => { resumeRead = true; return []; } });
   // The Catalog shape is irrelevant to this race; presentation reads only its resolved connection.
   await assert.rejects(present({ connection: { project_id: "first", database_path: "/first.db" } } as never, host), { code: "mcp.context_changed" });

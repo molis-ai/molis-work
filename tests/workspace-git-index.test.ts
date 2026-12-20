@@ -1,5 +1,4 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
-import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test, { after } from "node:test";

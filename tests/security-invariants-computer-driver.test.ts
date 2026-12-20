@@ -540,6 +540,7 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
       configuredModel: "fixture-model",
       reportedModels: ["fixture-model"],
       usage: [],
+      attempts: [],
     };
   };
   const assessor = createDesktopActionRiskAssessor(home, () => fakeGenerate);
@@ -634,7 +635,7 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
     nextReply = async () => reply;
     assert.deepEqual(await assessOn(ok, POINT), malformed);
   }
-  for (const error of [new Error("network unavailable"), new ActionError("actions.timeout", "model timed out")]) {
+  for (const error of [new Error("network unavailable"), new ActionError("actions.timeout", "model timed out", { text_key: "" })]) {
     nextReply = async () => { throw error; };
     assert.deepEqual(await assessOn(ok, POINT), malformed);
   }
@@ -647,8 +648,8 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   let allowed = true;
   const revokingCtx = {
     session_id: "s-revoke",
-    beforeEffect() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
-    assertCurrent() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
+    beforeEffect() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check", { text_key: "" }); },
+    assertCurrent() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check", { text_key: "" }); },
   };
   nextReply = async () => {
     allowed = false;

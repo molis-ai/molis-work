@@ -13,7 +13,6 @@ import {
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
@@ -291,7 +290,7 @@ test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats）
   const read = codingRouteActions["coding.read-changeset"]!, schema = read.definition.action.input_schema;
   const round = { session_id: "session-1", run_id: "run-1" };
   for (const input of [round, { ...round, fixed: true }, { ...round, stats: true }]) assertActionInput(schema, input);
-  assert.throws(() => assertActionInput(schema, { ...round, stats: "1" }), ActionError, "stats 是布尔值");
+  assert.throws(() => assertActionInput(schema, { ...round, stats: "1" }), { code: "actions.input_invalid" }, "stats 是布尔值");
   assert.deepEqual(assertActionInput(schema, { ...round, lines: true }), round, "不认识的字段在处理器之前被丢掉（W1-b）");
   const request = (query: Record<string, string>): PluginRouteRequest => ({ method: "GET", pathname: "/sessions/session-1/runs/run-1/changeset", params: { sessionId: "session-1", runId: "run-1" }, query, body: {}, actor_id: "web-user" });
   const asked = read.toInput(request({ stats: "1" }));

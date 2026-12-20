@@ -146,7 +146,7 @@ test("the mixed shard projects the queue it will run, including delayed browser 
   assert.equal(result.loads[0]?.seconds, 24);
 });
 
-test("CIP-20 a product file that runs alone fills its runner: the planner adds its seconds whole and spreads such files across shards", () => {
+test("product subset rule 20: a product file that runs alone fills its runner: the planner adds its seconds whole and spreads such files across shards", () => {
   // Four product files at four jobs a runner: three short ones and one that declares `// @runs-alone:` (it starts its own processes).
   const entries = [
     { file: "tests/alone-a.test.ts", browser: false, alone: true },

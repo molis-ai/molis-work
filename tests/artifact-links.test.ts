@@ -235,8 +235,8 @@ test("RAC-2089 a refusal (forbidden, not found, an MCP client not granted the ac
   const restore = captureHostLog(entries);
   try {
     const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, declarer)(NOTES, ["N1"], caller);
-    for (const refusal of [new ActionError("actions.forbidden", "not yours"), new ActionError("actions.subject_unavailable", "gone", { kind: "not_found" }),
-      new ActionError("mcp.action_revoked", "this client was not granted it", { kind: "forbidden" })]) {
+    for (const refusal of [new ActionError("actions.forbidden", "not yours", { text_key: "" }), new ActionError("actions.subject_unavailable", "gone", { text_key: "", kind: "not_found" }),
+      new ActionError("mcp.action_revoked", "this client was not granted it", { text_key: "", kind: "forbidden" })]) {
       assert.deepEqual([...await failing(refusal)], []);
     }
     assert.deepEqual(entries, [], "refusals write nothing");
@@ -252,9 +252,9 @@ test("RAC-2493 a refusal is told by its kind, not by its code: the same code wit
   const restore = captureHostLog(entries);
   try {
     const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, declarer)(NOTES, ["N1"], caller);
-    assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted", { kind: "forbidden" }))], []);
+    assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted", { text_key: "", kind: "forbidden" }))], []);
     assert.deepEqual(entries, [], "a refusal writes nothing");
-    assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted"))], []);
+    assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted", { text_key: "" }))], []);
   } finally { restore(); }
   assert.deepEqual((entries as HostLogEntry[]).map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
     [["warn", "artifacts", "link_subjects_failed", { name: "ActionError", code: "mcp.action_revoked" }, { plugin_id: NOTES }]]);
@@ -284,7 +284,7 @@ test("RAC-2705 a workflow caller reads 「被谁引用」 named by the declaring
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   try {
-    const refusing = { invoke: async () => { throw new ActionError("actions.forbidden", "not for this caller"); } };
+    const refusing = { invoke: async () => { throw new ActionError("actions.forbidden", "not for this caller", { text_key: "" }); } };
     const removed = await linkedVersion(t, declarers(), artifactLinkSubjectsPort(refusing as never, notesDeclarer));
     removed.edge(NOTES, "note.cites", "N1");
     assert.deepEqual(await removed.links(workflowCaller), { plugins: [{ plugin_id: NOTES, plugin_title: "Notes", objects: [notesIdRow] }], other: 0 });
@@ -300,7 +300,7 @@ test("RAC-2706 a refused read is not logged; any other failure writes one line w
   const restore = captureHostLog(entries);
   try {
     const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, notesDeclarer)(NOTES, ["N1"], workflowCaller as never);
-    for (const refusal of [new ActionError("actions.forbidden", "not yours"), new ActionError("actions.subject_unavailable", "gone", { kind: "not_found" })]) {
+    for (const refusal of [new ActionError("actions.forbidden", "not yours", { text_key: "" }), new ActionError("actions.subject_unavailable", "gone", { text_key: "", kind: "not_found" })]) {
       assert.deepEqual([...await failing(refusal)], []);
     }
     assert.deepEqual(entries, [], "forbidden and not found are answers, not failures");

@@ -36,7 +36,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
-      if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", undefined, { next_step: "open_project_ai_read" });
+      if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { key: "" }, { next_step: "open_project_ai_read" });
       if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
         assert.ok(input.session_keys && input.session_keys.length <= EXTERNAL_SESSION_LIST_MAX);
         return { scope_revision: options.scope?.(input.session_keys) ?? "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
@@ -50,7 +50,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
           sources: [], unfiled_count: null, total: sessions.length, next_cursor: end < sessions.length ? String(end) : null, scope_revision: 1, trust: "untrusted" };
       }
       const session = sessions.find(one => one.key === input.session_key)!;
-      if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化");
+      if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化", { key: "" });
       options.reads?.push(session.key);
       options.onHistory?.();
       // Newest page first, two entries a page, so the reader goes back through older pages.
@@ -432,8 +432,8 @@ test("SRB-09 the reader is the project's AI: refused on a real Host while the pe
   const { reference } = await project("外部会话的项目");
   const ai = () => bindLocalWebProjectAiActions(host, reference, [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION]);
   await assert.rejects(ai().invoke(sessionsActions.list, { view: "project" }), (error: unknown) => error instanceof ActionError && error.code === "sessions.project_ai_read_off");
-  await assert.rejects(ai().invoke(sessionsActions.projectAiReadSet, { allowed: true }), (error: unknown) => error instanceof ActionError);
-  await assert.rejects(ai().invoke(sessionsActions.list, { view: "all" }), (error: unknown) => error instanceof ActionError, "never the person's wider view");
+  await assert.rejects(ai().invoke(sessionsActions.projectAiReadSet, { allowed: true }), { code: "actions.forbidden" });
+  await assert.rejects(ai().invoke(sessionsActions.list, { view: "all" }), { code: "actions.forbidden" }, "never the person's wider view");
   const person = bindLocalWebActions(host, reference, [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, "sessions:manage"]);
   const allowed = await person.invoke(sessionsActions.projectAiReadSet, { allowed: true });
   assert.equal(allowed.allowed, true);

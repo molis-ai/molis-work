@@ -24,7 +24,7 @@ const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
 };
 
 const productionFiles = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "apps", "packages", "horizontal", "modules", "plugins", "server", "tooling", "scripts", "examples"],
-  { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:ts|tsx|mts|mjs)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
+  { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:[cm]?[jt]sx?)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
 
 const parsed = new Map<string, ts.SourceFile>();
 const sourceOf = (file: string) => {

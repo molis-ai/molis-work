@@ -134,7 +134,7 @@ test("a 成果库 version with inline content is refused by the registration and
       .run(randomUUID(), artifact_id, visibility, IMPORTED_DOCUMENT_TYPE, `sha256:${"d".repeat(64)}`, now,
         title === null ? null : JSON.stringify({ kind: "imported", file_name: "raw.md" }), title, title === null ? null : "text/markdown");
     assert.throws(() => insert("library", "raw-inline", "Raw"), /CHECK constraint failed/u);
-    assert.equal(lib.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library'").get()?.n, 0);
+    assert.equal((lib.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library'").get() as { n: number } | undefined)?.n, 0);
     // The same row as a process item is what process items are: inline content, written as it is.
     lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, producer_binding_signature, created_at)
       VALUES ('raw-inline', 'internal', ?, 'person', ?, ?, ?)`).run(PROJECT, OWNER, OWNER, now);

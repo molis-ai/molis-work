@@ -289,7 +289,7 @@ test("Gmail encodes only reviewed plain fields and preserves the original reply 
   assert.ok(card.fields.some(row => row.value === JSON.stringify(message)));
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { ...message, to: "other@example.org" }, reviewed), { code: "actions.offer_changed" });
-  assert.deepEqual(sent, []);
+  assert.deepEqual([...sent], []);
   const receipt = { id: "m", threadId: "t" };
   answer(receipt);
   assert.deepEqual(await call(id, message, reviewed), receipt);

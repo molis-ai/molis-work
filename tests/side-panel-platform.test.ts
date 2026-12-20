@@ -378,7 +378,10 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     assert.ok(allocate.mock.calls.every(call => Number(call.arguments[0]) < large.length / 2), "no file-sized buffer");
     allocate.mock.restore();
     assert.deepEqual(await checkWorkspaceFile(selection, workspaces, true), { outcome: "file", size: large.length, fingerprint: text.fingerprint });
-    assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces).catch(() => ({ outcome: "refused" }))).outcome !== "bytes", true);
+    await assert.rejects(
+      readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces),
+      { code: "work.workspace.invalid_path", text_key: "common.error.invalid" },
+    );
     // The one read action names the whole-file mode, and says in its text who may use it: a plugin the Host runs, by its Manifest.
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts
     // runs those refusals).
@@ -420,9 +423,12 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
 function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
-  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", querySelectorAll: () => [], ...own }, {
-    get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
-  });
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => {
+    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", querySelectorAll: () => [], ...own };
+    return new Proxy(base, {
+      get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
+    });
+  };
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
   const edits: unknown[] = [];
   const createElement = () => {

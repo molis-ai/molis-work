@@ -191,7 +191,7 @@ test("RAC-129-LISTENER: refusal after accepting a Signal preserves the receipt a
     };
     const listener = new ListenerHost(fromProjectConnection(store.db), connectorWith(driver), signals.commands, controls);
     const input = { project_id: DEMO_PROJECT_ID, source_id: sourceId, connection_id: "fixture-connection", operation_id: "listener-authority-1", adapter: adapter(),
-      beforeEffect: async () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked"); } };
+      beforeEffect: async () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" }); } };
     const pending = listener.run(input), rejected = assert.rejects(pending, { code: "actions.revoked" });
     await entered.promise;
     assert.equal(controls.accepted, 1);

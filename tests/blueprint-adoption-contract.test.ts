@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { actionReachesAudience, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA,
+  CONTENT_ADOPTION_REVERT_INPUT_SCHEMA,
   contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
   type Blueprint, type BlueprintPartOrigin, type BlueprintSource, type ContentAdoptionReadOutput,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";

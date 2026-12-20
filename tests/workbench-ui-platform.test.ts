@@ -218,7 +218,7 @@ test("RAC-2682 only the route owner can supply page metadata and a dialog does n
       { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ] },
-    get render(): never { assert.fail("the host must not request a browser renderer"); },
+    get render(): never { return assert.fail("the host must not request a browser renderer"); },
   } as const;
   const item = { item_id: "a", title: "Original" };
   const options = { projection: "/projects/fixture/plugins/selected?frame=workbench", page_owner: GOALS_PLUGIN_ID, stage_data: {

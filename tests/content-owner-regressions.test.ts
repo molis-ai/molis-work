@@ -198,7 +198,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   const store = openCogniaStore(home), db = openPartitionLibraryDatabase(home, "personal", COGNIA_PLUGIN_ID), service = new ActionService();
   t.after(async () => { db.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const entered = deferred(), release = deferred(), grants = new Set(Object.values(cogniaActions).map(action => action.capability_id));
-  const check = (reference?: { capability_id: string }) => { if (reference && !grants.has(reference.capability_id)) throw new ActionError("actions.forbidden", "Origin grant revoked"); };
+  const check = (reference?: { capability_id: string }) => { if (reference && !grants.has(reference.capability_id)) throw new ActionError("actions.forbidden", "Origin grant revoked", { text_key: "" }); };
   const caller: ActionCallContext = { actor_id: "knowledge-owner", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS,
     validate_authority: check, assert_authority_current: check };
   const vault = join(home, "vault"); await mkdir(vault);
@@ -235,7 +235,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
 for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2-18-PPT-01: local Pages outline ${refusal === "edit" ? "keeps an edit made" : "preserves the original deck on " + refusal} during source reading`, async t => {
   const f = await owners(t), entered = deferred(), release = deferred(), controller = new AbortController();
   let revoked = false;
-  const check = (reference?: { capability_id: string }) => { if (revoked && reference?.capability_id === pptActions.outline.capability_id) throw new ActionError("mcp.permission_revoked", "Origin revoked"); };
+  const check = (reference?: { capability_id: string }) => { if (revoked && reference?.capability_id === pptActions.outline.capability_id) throw new ActionError("mcp.permission_revoked", "Origin revoked", { text_key: "" }); };
   const context: ActionCallContext = { ...f.caller, signal: controller.signal, validate_authority: check, assert_authority_current: check };
   const stop = f.service.registerProvider({ provider: f.provider(pptManifest), definitions: Object.values(pptActions), handlers: createPptActionHandlers({
     ...ownPptStores(run => run(f.ppt)), readPage: async (id, caller) => {
@@ -297,7 +297,7 @@ test("form conversion keeps duplicate headings, translated metadata and numeric 
   assert.equal(first.rows[0]!.cells[first.columns[3]!.id], "-18");
   assert.match((await f.bound.invoke(formActions.csv, { id: form.id })).content, /'-18/u);
   assert.match((await f.bound.invoke(datasetActions.export, { id: first.id })).csv, /'-18/u);
-  await f.bound.invoke(formActions.update, { id: form.id, questions: [...form.questions].reverse() });
+  await f.bound.invoke(formActions.update, { id: form.id, questions: [...form.questions].reverse().map(({ id, type, title, required, options }) => ({ id, type, title, required, ...(options ? { options: [...options] } : {}) })) });
   f.forms.submit(form.id, { first: "-20", second: "11" }, { source: "preview", requestId: "b" });
   const again = await send("two", true);
   assert.equal(again.id, first.id);

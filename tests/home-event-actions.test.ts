@@ -166,7 +166,7 @@ test("Home says nothing about plugins turned off in the project, but still repor
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, { capability_id: "home.recommendations.missing" }) });
-  const source = (id: string, title: string, availability: { available: false; code: string; reason: string }) => {
+  const source = (id: string, title: string, availability: { available: false; code: string; reason: string; text_key?: string }) => {
     const query = defineWorkEventsAction(id, ["unknown-note"], title, ["notes:read"]);
     service.registerProvider({ provider: { provider_id: id, title, kind: "plugin", plugin_id: id, project_id: caller.project_id! }, availability: () => availability,
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: id, title, icon: "note" }, events: [original] }) }] });
@@ -186,7 +186,7 @@ test("a recommendation read that fails never hides the events and leaves its cod
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, recommendations) });
   service.registerProvider({ provider: { provider_id: "7bf2559c-5c7c-404e-a808-13dfb56d4652", title: "Recommender", kind: "system", project_id: caller.project_id! }, definitions: [recommendations],
-    handlers: [{ ...recommendations, handle: () => { throw new ActionError("test.judgment_down", "判断服务没有回应：用户的笔记正文"); } }] });
+    handlers: [{ ...recommendations, handle: () => { throw new ActionError("test.judgment_down", "判断服务没有回应：用户的笔记正文", { text_key: "" }); } }] });
   const notesPluginId = "134a3c2e-ed1f-404a-9a16-36eddd71144d";
   const query = defineWorkEventsAction("test.notes.events", ["unknown-note"], "笔记事项", ["notes:read"]);
   service.registerProvider({ provider: { provider_id: notesPluginId, title: "Notes", kind: "plugin", plugin_id: notesPluginId, project_id: caller.project_id! },
@@ -221,7 +221,7 @@ test("RAC-2438 an unavailable source the project's plugin manifest lists is repo
   assert.deepEqual(unlisted, { events: [], issues: [] }, "a project that does not list the plugin hears nothing about it");
   assert.deepEqual(listed.issues, [`停用插件事项：${pageText("zh")("common.error.plugin-disabled")}`], "a listed plugin that cannot answer is shown");
   // A manifest lookup that fails is not "no manifest given": the person sees that the Home could not ask, instead of a plugin silently off.
-  const failed = await read("manifest-failed", async () => { throw new ActionError("host.catalog_unavailable", "项目目录尚未就绪，请稍后重试"); });
+  const failed = await read("manifest-failed", async () => { throw new ActionError("host.catalog_unavailable", "项目目录尚未就绪，请稍后重试", { text_key: "" }); });
   assert.deepEqual(failed.events, []);
   assert.deepEqual(failed.issues, ["首页事项：项目的插件清单读取失败（host.catalog_unavailable）"]);
 });

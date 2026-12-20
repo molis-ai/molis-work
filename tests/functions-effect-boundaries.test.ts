@@ -78,7 +78,7 @@ test("AAP-06 closing the Host during Functions preview refuses the result and le
   const { function: draft } = await actions.invoke(authoring.create, { primitive: "noul" });
   const { function: before } = await actions.invoke(authoring.update, { id: draft.id, patch: { instructions: "Evaluate", criteria: { true_description: "Yes", false_description: "No" } } });
   const pending = actions.invoke(authoring.preview, { id: draft.id, input: "Pending" });
-  const rejected = assert.rejects(pending, error => error instanceof ActionError);
+  const rejected = assert.rejects(pending, { code: "actions.host_closed" });
   await entered.promise;
   const closing = host.close();
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -111,7 +111,7 @@ for (const operation of ["preview", "invoke", "published"] as const) {
       const before = ports.read(value => value.get(record.id));
       const history = ports.read(value => value.listJudgments());
       const controller = new AbortController();
-      const caller = { ...owner, signal: controller.signal, validate_authority: async () => { if (!allowed) throw new ActionError("fixture.revoked", "Revoked"); } };
+      const caller = { ...owner, signal: controller.signal, validate_authority: async () => { if (!allowed) throw new ActionError("fixture.revoked", "Revoked", { text_key: "" }); } };
       pause = true;
       const ref = operation === "preview" ? authoring.preview : operation === "invoke" ? functionsActions.invoke : ruleFunctionAction(record);
       const input = operation === "preview" ? { id: record.id, input: "Pending" } : operation === "invoke" ? { function_key: record.function_key, input: "Pending" } : { content: "Pending" };

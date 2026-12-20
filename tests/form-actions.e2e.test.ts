@@ -367,7 +367,7 @@ test("Form keeps the answer on a refused card in the current language until the 
     assert.equal(options?.structured?.name, "form_draft");
     if (++generation === 1) return JSON.stringify({ status: "needs_input",
       questions: [{ prompt: "Who will answer?", options: [{ label: "Visitors" }, { label: "Members" }] }] });
-    if (generation === 2) throw new ActionError("actions.configuration_changed", "fixture binding changed");
+    if (generation === 2) throw new ActionError("actions.configuration_changed", "fixture binding changed", { text_key: "" });
     return JSON.stringify({ status: "done", questions: [{ type: "text", title: "New connection" }] });
   }, undefined, undefined, { chrome, projectPlugins: ["form"] });
   if (!browser?.projectId) return;

@@ -273,7 +273,7 @@ test("RAC-116-02: HTTP drawing logs a failed draft read without losing its persi
     assert.deepEqual(get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts, { [q.pending.pending_id]: { n0: "60" } });
     assert.ok(failureCallId);
     warning(f.entries, "assistant", "question_drafts_read_failed", failure, failureCallId);
-    refusal = new ActionError("assistant.not_found", "The work disappeared while its reply was being drawn");
+    refusal = new ActionError("assistant.not_found", "The work disappeared while its reply was being drawn", { text_key: "" });
     const missing = await f.request(q.path); assert.equal(missing.status, 200); assert.doesNotMatch(html(await missing.json()), /value="60"/);
     assert.equal(f.entries.filter(entry => entry.event === "question_drafts_read_failed").length, 1, "a normal missing work is not a storage warning");
     refusal = undefined;
@@ -308,7 +308,7 @@ test("RAC-116-03: a failed answer-context read preserves the real SDK refusal an
     refusal = undefined;
     const restored = await send("240"); assert.equal(restored.status, 400);
     assert.equal((await restored.json()).details.errors.n0, "不能超过 120 分钟", "the normal read supplies the question's own limit");
-    refusal = new ActionError("assistant.not_found", "The work disappeared while explaining the refused answer");
+    refusal = new ActionError("assistant.not_found", "The work disappeared while explaining the refused answer", { text_key: "" });
     const missing = await send("240"); assert.equal(missing.status, 400); assert.equal((await missing.json()).details.errors.q0, "这个数太大了");
     assert.equal(f.entries.filter(entry => entry.event === "answer_context_read_failed").length, 1);
     assert.equal(draftWrites, 0, "three refused answers keep the persisted draft without a write");

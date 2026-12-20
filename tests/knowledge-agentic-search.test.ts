@@ -240,7 +240,7 @@ test("PMAT-38 locate shows the model section trees without text and returns only
 
   await assert.rejects(() => locateSections({ question: "q", subjects }, outline, null), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required"
     && error.text_key === "common.error.model-required" && error.recovery === "open_model_settings");
-  const revoked = async () => { throw new ActionError("actions.authority_revoked", "已撤销"); };
+  const revoked = async () => { throw new ActionError("actions.authority_revoked", "已撤销", { text_key: "" }); };
   await assert.rejects(() => locateSections({ question: "q", subjects }, outline, locator, revoked), (error: unknown) => error instanceof ActionError && error.code === "actions.authority_revoked",
     "a call no longer current when the model answers returns nothing");
   const noPages = await locateSections({ question: "q", subjects: [{ kind: "page", id: "p1" }] }, subject => f.knowledge.outline(f.access(agent(undefined, ["goals:read", "search:read"])), { subject }), locator);
@@ -266,7 +266,7 @@ test("PMAT-39 every listed piece has a short ref, the same one wherever it is gi
 
   await assert.rejects(() => f.knowledge.read(asked, { subject: "k0000000" }), (error: unknown) => error instanceof ActionError && error.code === "knowledge.unknown" && error.text_key === "workbench.knowledge.error.missing");
   // A ref names the piece; it opens nothing the subject would not: the owner still decides with the caller's authority.
-  await assert.rejects(() => f.knowledge.read(f.access(agent(undefined, ["goals:read", "search:read"])), { subject: ref }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(() => f.knowledge.read(f.access(agent(undefined, ["goals:read", "search:read"])), { subject: ref }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("actions.") || error.code.startsWith("knowledge.")));
   f.manage.exclude(owner, { subject: page, excluded: true });
   await assert.rejects(() => f.knowledge.read(asked, { subject: ref }), (error: unknown) => error instanceof ActionError && error.code === "knowledge.excluded");
   assert.throws(() => f.knowledge.named(f.access({ ...agent(), project_id: null }), [ref]), (error: unknown) => error instanceof ActionError && error.code === "knowledge.scope");

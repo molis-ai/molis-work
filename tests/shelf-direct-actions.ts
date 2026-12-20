@@ -23,7 +23,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   const root = testShelfRoot(home), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));
   const files = (open: () => boolean) => {
     const at = (relative: string, kind?: "file" | "directory") => {
-      if (!open()) throw new ActionError("actions.expired", "文件写入作用域已结束");
+      if (!open()) throw new ActionError("actions.expired", "文件写入作用域已结束", { text_key: "" });
       const parts = relative.split("/"), top = entries.get(parts[0]!);
       if (/[\\\u0000]/u.test(relative) || parts.some(part => !part || part === "." || part === "..") || !top
         || (top === "file" && parts.length > 1) || (parts.length === 1 && kind && top !== kind)) throw new Error(`不在 Shelf 的文件声明内：${relative}`);

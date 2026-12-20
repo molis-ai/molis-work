@@ -152,7 +152,7 @@ async function platform(t: TestContext) {
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
   }
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment, failing],
-    handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }, { ...failing, handle: () => { throw new ActionError("actions.service_unavailable", "the judgment is down"); } }] });
+    handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }, { ...failing, handle: () => { throw new ActionError("actions.service_unavailable", "the judgment is down", { text_key: "" }); } }] });
   const ledger = () => withFunctionsService(home, service => service.listJudgments());
   // A row as some installation (or the Host, with none) left it in the ledger.
   const seed = (scene: string, subject: string, project: string, outcome: "ok" | "needs_review" = "ok", install?: string) => withFunctionsService(home, service => service.recordSceneJudgment({
@@ -184,7 +184,7 @@ function caller() {
   const controller = new AbortController();
   const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [JW, JR], signal: controller.signal,
     assert_authority_current: () => { controller.signal.throwIfAborted(); if (refusal) throw refusal; } };
-  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); }, cancel: () => controller.abort() };
+  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); }, cancel: () => controller.abort() };
 }
 
 /** Runs `step` inside an action of `item`, and gives what the ledger call returned or threw. */

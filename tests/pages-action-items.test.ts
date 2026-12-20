@@ -15,7 +15,7 @@ async function writingFixture(t: TestContext, answer: (request: ModelWire) => st
     principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
   const bound = bindActionClient(env.host.actionClient(project.reference), () => caller);
   const { document } = await bound.invoke(pagesActions.create, { title: "Plan", markdown: "Draft the brief, then invite the readers." });
-  const ask = (command: string) => bound.invoke(pagesActions.ai, { id: document.id, command, text: "Draft the brief, then invite the readers." });
+  const ask = (command: NonNullable<(typeof pagesActions.ai)["__types__"]>["input"]["command"]) => bound.invoke(pagesActions.ai, { id: document.id, command, text: "Draft the brief, then invite the readers." });
   return { requests: model.requests, ask };
 }
 

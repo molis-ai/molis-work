@@ -215,7 +215,7 @@ jobs:
             if (( ${#files[@]} == 0 )); then echo "::error::Specify one or more test files"; exit 1; fi
             node scripts/run-tests.mjs --skip-macos-only --fail-on-all-skipped --timeout-seconds 900 --retries 1 $BAIL "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/full-suite.log"
           else
-            node scripts/run-tests.mjs --skip-macos-only $STRATA_FLAGS --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timeout-seconds 900 --retries 1 $BAIL 2>&1 | tee "$RUNNER_TEMP/full-suite.log"
+            node scripts/run-tests.mjs --skip-macos-only --fail-on-all-skipped $STRATA_FLAGS --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timeout-seconds 900 --retries 1 $BAIL 2>&1 | tee "$RUNNER_TEMP/full-suite.log"
           fi
 
       # Timing hints only order the next run. An unavailable cache must not consume the shard's test budget.

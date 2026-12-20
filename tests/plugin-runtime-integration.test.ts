@@ -946,10 +946,10 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
 // PRERR-02: real start failure keeps only Runtime-owned refusals detailed; every failure is still recorded.
 test("PRERR-02: Runtime distinguishes its current refusals from plugin-raised and foreign common errors", async () => {
   const failures = [
-    platformRefusal(pluginErrors.state_invalid("原始状态拒绝")),
-    pluginErrors.state_invalid("插件伪造的状态拒绝"),
-    pluginErrors.storage_denied("private-store-fixture-detail"),
-    new ActionError("actions.forbidden", "foreign-fixture-detail", { kind: "forbidden" }),
+    platformRefusal(pluginErrors.state_invalid("原始状态拒绝", { key: "" })),
+    pluginErrors.state_invalid("插件伪造的状态拒绝", { key: "" }),
+    pluginErrors.storage_denied("private-store-fixture-detail", { key: "" }),
+    new ActionError("actions.forbidden", "foreign-fixture-detail", { text_key: "", kind: "forbidden" }),
   ];
   for (const [index, failure] of failures.entries()) {
     const pluginId = testPluginUuid(`prerr-02-${index}`);

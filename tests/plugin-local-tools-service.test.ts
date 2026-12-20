@@ -157,14 +157,14 @@ test("RAC-735 discovering and checking an executable never runs it", async t => 
 });
 
 test("completed local tool lookups release the shared caller signal", async () => {
-  const { getEventListeners } = await import("node:events");
+  const { EventEmitter } = await import("node:events");
   const { createPluginLocalToolsPort } = await import("../apps/local-host/dist/plugin-local-tools-service.js");
   const port = createPluginLocalToolsPort();
   const stop = new AbortController(), options = { signal: stop.signal };
   const declaration = { tools: [{ tool_id: "absent", binaries: ["molis-fixture-absent-tool"] }] };
   for (let i = 0; i < 12; i++) {
     await port.find(declaration, options);
-    assert.equal(getEventListeners(options.signal, "abort").length, 0);
+    assert.equal(EventEmitter.getEventListeners(options.signal, "abort").length, 0);
   }
   stop.abort();
   await assert.rejects(port.find(declaration, options), { name: "AbortError" });

@@ -30,7 +30,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
       const named = (definition as { provider_id?: string }).provider_id;
       const matching = rows.filter(one => one.views.some(view => view.capability_id === definition.capability_id && (named === undefined || view.provider.provider_id === named)));
-      if (matching.length !== 1) throw new ActionError(matching.length ? "actions.provider_ambiguous" : "actions.missing", "fixture resolution");
+      if (matching.length !== 1) throw new ActionError(matching.length ? "actions.provider_ambiguous" : "actions.missing", "fixture resolution", { text_key: "" });
       const row = matching[0]!;
       const role = roleOfCapability(row.prefix ?? row.plugin, definition.capability_id);
       reached.set(row.plugin, [...reached.get(row.plugin) ?? [], role]);

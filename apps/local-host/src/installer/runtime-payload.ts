@@ -1,9 +1,11 @@
 import { lstatOrNull } from "../file-reads.js";
 import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { installerErrors } from "./errors.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
+import { isIP } from "node:net";
 import path from "node:path";
 
 import { inspectSource } from "./home-source.js";
@@ -37,12 +39,15 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
   } catch {
     throw new Error("Release sync origin is invalid");
   }
+  const bareHost = parsed.hostname.replace(/^\[|\]$/gu, "").replace(/\.+$/u, "");
+  const nonPublicIp = isIP(bareHost) !== 0 && !isPublicAddress(bareHost);
   const testDomain = parsed.hostname === "test.molis.ai" || parsed.hostname.endsWith(".test.molis.ai");
   if (
     parsed.origin !== syncOrigin
     || parsed.protocol !== "https:"
     || parsed.origin === authOrigin
     || isLocalOnlyHostname(parsed.hostname)
+    || nonPublicIp
     || testDomain !== (expected === "test")
   ) {
     throw new Error("Release sync origin does not match its profile");

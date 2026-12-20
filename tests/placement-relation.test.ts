@@ -172,7 +172,7 @@ test("RAC-632 a failing owner does not hide the refusal: the error is the owner'
   const calls: string[] = [];
   const views = owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE);
   const refusing: ActionClient = fakeActionClient({ discover: async () => [...views, reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], invoke: async (_context, reference, input) => {
-    if (reference.capability_id.endsWith(".attach")) throw new ActionError("topics.closed", "话题已关闭");
+    if (reference.capability_id.endsWith(".attach")) throw new ActionError("topics.closed", "话题已关闭", { text_key: "" });
     return await directory(views, calls).invoke(caller, reference, input);
   } });
   await assert.rejects(serviceOver(t, refusing).attach(NOTE, "q4", TOPIC), { code: "topics.closed" });
@@ -197,7 +197,7 @@ test("RAC-639 two providers declaring a relation onto the same kind in one direc
     await assert.rejects(service.unlink(keyOf("t1")), refused);
     await assert.rejects(service.convert(makeTopic("r-ambiguous")), refused);
   }
-  assert.deepEqual(calls.filter(id => /^io\.example\.(topics|themes)\./.test(id)), [], "neither provider was asked anything");
+  assert.deepEqual(calls.filter(id => /^(?:d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87|a36a3beb-3382-44f1-ada6-9e3afdbb06ae)\./.test(id)), [], "neither provider was asked anything");
   // Both provider ids stay in the details. The person sees their names in a localized list.
   await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), {
     code: "placement.relation_ambiguous", details: { relation: "topic", providers },
@@ -211,7 +211,7 @@ test("RAC-639 two providers declaring a relation onto the same kind in one direc
   const twoNames: string[] = [];
   const named = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, [], "theme"), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   await assert.rejects(serviceOver(t, directory(named, twoNames)).attachTargets("q4", NOTE), { code: "placement.relation_ambiguous" });
-  assert.deepEqual(twoNames.filter(id => /^io\.example\.(topics|themes)\./.test(id)), []);
+  assert.deepEqual(twoNames.filter(id => /^(?:d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87|a36a3beb-3382-44f1-ada6-9e3afdbb06ae)\./.test(id)), []);
 });
 
 test("RAC-638 what a conversion made says which plugin keeps it, from the owner's reader; with no reader to say, it says nothing and names no kind", async t => {

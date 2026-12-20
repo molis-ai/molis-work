@@ -63,7 +63,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     assert.equal(response.status, 200, JSON.stringify(result).slice(0, 160));
     return result;
   } });
-  const large = new File([pdf(["Assistant route keeps the entire PDF"]), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
+  const large = new File([new Uint8Array(pdf(["Assistant route keeps the entire PDF"])), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
   const read = await client.upload(large, lifetime.signal);
   assert.equal(read.state, "attached");
   const attached = client.material(read.ref);

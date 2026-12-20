@@ -183,7 +183,7 @@ for (const path of ["plain", "reader tools"] as const) {
       const models = await twoModels(t, () => status(503));
       models.confirm(models.backup.origin);
       // Withdrawn once the first request has reached the default: the check before the next dispatch refuses it.
-      const beforeDispatch = () => { if (models.primary.keys.length > 0) throw new ActionError("actions.forbidden", "withdrawn"); };
+      const beforeDispatch = () => { if (models.primary.keys.length > 0) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); };
       await assert.rejects(models.generate()("say hello", { ...options, beforeDispatch }), { code: "actions.forbidden" });
       assert.deepEqual([models.primary.keys.length, models.backup.keys.length], [1, 0], "no retry and no switch once refused");
     });

@@ -168,7 +168,7 @@ test("the browser smokes run first, then the other files, then the quarantined o
   assert.deepEqual(listed.slice(-2), ["held-fail.test.ts", "held-pass.test.ts"]);
 });
 
-test("CIP-20 a file whose header says it runs alone runs after the smokes with the runner to itself, before the files that share it", () => {
+test("product subset rule 20: a file whose header says it runs alone runs after the smokes with the runner to itself, before the files that share it", () => {
   // It sleeps two seconds; the shared files are instant. Run beside them (two at a time) they would all finish first.
   const root = scratch({
     files: { ...basics(), "tests/heavy.test.ts": `// @runs-alone: starts its own child processes\n${sleeping(2)}`, "tests/ok-a.test.ts": passing, "tests/ok-b.test.ts": passing },

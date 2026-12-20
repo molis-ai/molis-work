@@ -65,7 +65,7 @@ async function fixture(t: TestContext) {
     // Only an open project has an owner to read it with: a closed one refuses, as the Host's does.
     indexer: async project_id => {
       opened.push(project_id);
-      if (project_id && !open.has(project_id)) throw new ActionError("search.project_closed", "项目未打开");
+      if (project_id && !open.has(project_id)) throw new ActionError("search.project_closed", "项目未打开", { text_key: "" });
       return { client: actions, caller: person(project_id) };
     },
     projects: async () => [{ project_id: "a", title: "甲项目", open: true }, { project_id: "b", title: "乙项目", open: true }, { project_id: "c", title: "丙项目", open: false }] });
@@ -238,7 +238,7 @@ test("W2-08-F05 SearchService.rebuild enforces C-09 cancel/authority before remo
     client: actions,
     caller: {
       ...person("a"),
-      assert_authority_current: () => { if (!authorized) throw new ActionError("actions.forbidden", "revoked"); },
+      assert_authority_current: () => { if (!authorized) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
     },
   }, { scope: "project" });
   authorized = false;

@@ -65,7 +65,7 @@ test("PPT checks authority again after reading the fixed version and before crea
   const { store, copy, caller, version_uuid, notices } = fixture(t, async uuid => { started.resolve(uuid); return result.promise; });
   let allowed = true;
   const waiting = copy({ ...caller, assert_authority_current() {
-    if (!allowed) throw new ActionError("actions.forbidden", "revoked");
+    if (!allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
   } });
   assert.equal(await started.promise, version_uuid);
   allowed = false;
@@ -97,7 +97,22 @@ test("PPT promote keeps empty title in fixed version when deck is untitled", asy
       latest: () => new Map(),
       fix: async input => {
         fixedTitle = input.title;
-        return { version_uuid: randomUUID(), version: 1, digest: "sha256:0", created_at: "2026-12-13T00:00:00.000Z", content_ref: "ref:0", size_bytes: 2 };
+        const version_uuid = randomUUID();
+        const sha256 = "0".repeat(64);
+        const fixed_at = "2026-12-13T00:00:00.000Z";
+        return {
+          version: {
+            version_uuid, object_kind: input.object_kind, object_id: input.object_id, ordinal: 1,
+            source_revision: input.source_revision ?? null, artifact_type_id: input.artifact_type_id,
+            schema_version: input.schema_version, title: input.title, media_type: "application/json",
+            sha256, size: 2, fixed_at, fixed_by: "reader", withdrawn_at: null, local_refs_json: null,
+          },
+          ref: {
+            owner: PPT_PLUGIN_ID, asset_uuid: version_uuid,
+            snapshot: { title: input.title, type: input.artifact_type_id, at: fixed_at, ordinal: 1, sha256, schema_version: input.schema_version, media_type: "application/json", size: 2 },
+          },
+          created: true,
+        };
       },
     },
   });

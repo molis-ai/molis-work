@@ -166,7 +166,7 @@ for (const persistentCrash of [false, true]) {
     t.mock.method(PluginHostExecutor.prototype, "start", function (this: PluginHostExecutor, ...args: Parameters<typeof start>) {
       const [definition, context] = args;
       if (definition.manifest.plugin_uuid !== PACKAGE_PLUGIN_ID) return start.apply(this, args);
-      return start.call(this, { ...definition, start() {
+      return start.call(this, { ...definition, async start() {
         starts++;
         if (starts === 2 || persistentCrash && starts > 2) throw new Error("fixture startup failure");
         return { views: [], actions: [
@@ -356,7 +356,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
     const action: ActionReference = { capability_id: pluginControlActions[name].capability_id };
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       assert.deepEqual((await actions.discover(person({ audience }))).filter(view => view.capability_id === action.capability_id), [], `${name}: ${audience} does not see it`);
-      await assert.rejects(actions.invoke(person({ audience, user_action }), action, inputs[name]), error => error instanceof ActionError, `${name}: ${audience} cannot call it`);
+      await assert.rejects(actions.invoke(person({ audience, user_action }), action, inputs[name]), refused("actions.forbidden"), `${name}: ${audience} cannot call it`);
     }
     await assert.rejects(actions.invoke(person(), action, inputs[name]), refused("actions.forbidden"), `${name}: the person's call without the entry's credential`);
     await assert.rejects(actions.invoke(person({ user_action, project_id: null }), action, inputs[name]), refused("actions.project_required"), `${name}: without a project`);

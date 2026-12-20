@@ -25,9 +25,12 @@ test("105-1: a space's command tier saves and undoes at the Host, then follows t
   const agents = ensureSystemAgentService(f.host, f.home);
   await agents.ready;
   let sandbox = true;
-  t.mock.method(agents.agentHost.adapter("prologue"), "commandSandbox", () => sandbox);
+  const prologue = agents.agentHost.adapter("prologue");
+  const originalSandbox = prologue.commandSandbox;
+  prologue.commandSandbox = () => sandbox;
+  t.after(() => { if (originalSandbox) prologue.commandSandbox = originalSandbox; else delete prologue.commandSandbox; });
   const allowed = () => f.host.permissions!.service.listGrantsSync({
-    scopeKey: "partition:" + project_id, subjectKey: "space:" + project_id, capabilityPrefix: permissionCapability.workspaceAuto,
+    scopeKey: `partition:${project_id}`, subjectKey: "space:" + project_id, capabilityPrefix: permissionCapability.workspaceAuto,
   }).some(grant => grant.effect === "allow");
   const harness = await chrome.harness();
   assert.ok(harness);

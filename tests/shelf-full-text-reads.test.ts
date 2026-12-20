@@ -146,7 +146,7 @@ test("an unreadable document explains why in the active language, without return
     assert.equal((await read(broken)).content, ja.messages["shelf.subject.unavailable"]);
     assert.equal((await read({ ...broken, relative_path: "" }, fail)).content, ja.messages["shelf.subject.document-missing"]);
     assert.equal((await read(broken, fail)).content, ja.messages["shelf.subject.extraction-failed"]);
-    const locked = await read(broken, async () => { throw new ActionError("material.locked_pdf", "private parser diagnostics"); });
+    const locked = await read(broken, async () => { throw new ActionError("material.locked_pdf", "private parser diagnostics", { text_key: "" }); });
     assert.equal(locked.content, ja.messages["shelf.subject.locked-pdf"]);
     const empty = await read(broken, async () => ({ text: "", pages: [], extractor: "pdf-text",
       coverage: { status: "insufficient", processed_pages: 1, total_pages: 1, issues: [] } }));
@@ -169,6 +169,6 @@ test("cancellation and revoked access cannot turn into a successful Shelf read",
   const controller = new AbortController();
   const cancelled = documentReader(pdf, async () => { controller.abort(); throw new Error("stopped"); }, controller.signal);
   await assert.rejects(cancelled.invoke(shelfActions.readDocument, { subject_id: pdf.item_id }), { name: "AbortError" });
-  const revoked = documentReader(pdf, async () => { throw new ActionError("actions.forbidden", "revoked"); });
+  const revoked = documentReader(pdf, async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); });
   await assert.rejects(revoked.invoke(shelfActions.readDocument, { subject_id: pdf.item_id }), { code: "actions.forbidden" });
 });

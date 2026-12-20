@@ -207,7 +207,7 @@ test('two devices that keep the same file in the 成果库 name the same body, c
   const device = async (now: () => string) => {
     const f = fixture(t, projectId, now), home = await mkdtemp(join(tmpdir(), 'molis-library-sync-'));
     t.after(() => rm(home, { recursive: true, force: true }));
-    const store = openAssetBlobStore(home), codec = createArtifactSyncContent('space-alice', { home, authorize: () => {}, bodies: store });
+    const store = openAssetBlobStore(home), codec = createArtifactSyncContent('space-alice', { authorize: () => {}, bodies: bodiesOf(home) });
     // A writer of library-kept versions names the version by what it is, so the same file is the same version UUID on every device.
     const keep = async (payload: unknown, version_uuid: string) => {
       const body = libraryBodyOf({ project_id: projectId, version_uuid, artifact_id: 'artifact' }, payload);

@@ -440,9 +440,13 @@ test("accepted-create replay cannot relabel a later edit as the original accepte
     const accepted = await env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version });
     await env.service.change(caller("later-edit"), { action: "update", memory_id: accepted.memory!.memory_id, expected_version: accepted.memory!.version, text: "Prefer detailed release summaries" });
     const before = env.ledger.revisions(accepted.memory!.memory_id);
-    await env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version }).catch(error => {
-      assert.match(String((error as { code?: string }).code), /CONFLICT|conflict/);
-    });
+    await assert.rejects(
+      env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version }),
+      error => {
+        assert.match(String((error as { code?: string }).code), /CONFLICT|conflict/);
+        return true;
+      },
+    );
     assert.deepEqual(env.ledger.revisions(accepted.memory!.memory_id), before);
     assert.equal((await env.raw.list("personal", "memory-owner"))[0]!.text, "Prefer detailed release summaries");
   } finally { await env.close(); }
@@ -1557,7 +1561,7 @@ test("D6 single-user Memory update, renew, disable and remove apply to the live 
   // (The Assistant's own forget tool is the change it may make here: switching one memory off.)
   await assert.rejects(memory.change(assistantCaller("mem-disable-assistant-stale"), { memory_id: memoryId, action: "disable",
     expected_version: live.version - 1 }), { code: "memory.conflict" }, "an assistant's stale version is refused");
-  assert.deepEqual([(await current(memoryId))?.text, (await current(memoryId))?.disabled], [live.text, live.disabled], "the person's newer edit stays");
+  assert.deepEqual([(await current(memoryId))?.text, (await current(memoryId))?.state, (await current(memoryId))?.state_reason], [live.text, live.state, live.state_reason], "the person's newer edit stays");
   // Look-alike: the same Assistant with the live version is not refused.
   const onLive = await memory.change(assistantCaller("mem-disable-assistant-live"), { memory_id: memoryId, action: "disable", expected_version: live.version });
   assert.equal(onLive.change.memory_id, memoryId, "the Assistant's change on the live version is not refused");

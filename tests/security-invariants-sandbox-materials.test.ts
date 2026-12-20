@@ -39,8 +39,8 @@ async function rig(t: TestContext) {
     async readSource() { throw new Error("not asked"); },
   };
   const client = createPluginMaterialsClient(manifest, port, { install_id: "install-sbx", installation_generation: "g1", project_id: "p",
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } });
   const { start } = await codePackageServices(t);
   const started = await start(CODE, { materials: client }, { project_id: "p" });
   const read = (options: { definition?: typeof READ; caller?: Partial<ActionExecutionContext>; outside?: boolean; method?: string } = {}) =>
@@ -69,7 +69,7 @@ test("S-60 RAC-231 a stopped installation, a taken-back grant and a cancelled ca
   r.state.granted = true; r.state.active = false;
   await assert.rejects(r.read(), code("actions.forbidden"));
   r.state.active = true;
-  await assert.rejects(r.read({ caller: { beforeEffect: async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销"); } } }), code("actions.forbidden"));
+  await assert.rejects(r.read({ caller: { beforeEffect: async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销", { text_key: "" }); } } }), code("actions.forbidden"));
   const cancelled = new AbortController(); cancelled.abort();
   await assert.rejects(r.read({ caller: { signal: cancelled.signal } }), { name: "AbortError" });
   assert.equal(r.reads.length, 0, "nothing was read");

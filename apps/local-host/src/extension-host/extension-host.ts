@@ -352,7 +352,7 @@ export interface ExtensionHostOptions {
   /** The ExtensionHost process: the confined command and its arguments (`launch.ts`). */
   readonly launch: ExtensionHostLaunch;
   /** The Home owns the listener. Only its network tiers can issue and revoke worker credentials. */
-  readonly forwarder?: Pick<NetworkForwarder, "port" | "issue" | "revoke">;
+  readonly forwarder?: Pick<NetworkForwarder, "port" | "socketPath" | "issue" | "revoke">;
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;

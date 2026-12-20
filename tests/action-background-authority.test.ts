@@ -13,7 +13,7 @@ const caller: ActionCallContext = { actor_id: "owner", audience: "user", princip
 test("S-18 RAC-50 RAC-51 accepted authority outlives its transport, while the original handler expires and revocation still refuses", async () => {
   const service = new ActionService(), abort = new AbortController();
   let execution!: ActionExecutionContext, retained!: RetainedActionAuthority, allowed = true, captures = 0;
-  const check = () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked"); };
+  const check = () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); };
   const dispose = service.registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system" }, definitions: [action],
     handlers: [{ ...action, availability: context => { context.assert_authority_current?.(); return { available: true }; },
       handle: context => { execution = context; retained = context.retainBackgroundAuthority!(); return null; } }] });
@@ -39,8 +39,8 @@ test("S-18 RAC-51 no separate transport authority keeps original cancellation", 
 test("S-18 RAC-50 a nested bound call preserves parent authority instead of replacing it with its own user grants", async () => {
   const service = new ActionService(), child = { ...action, capability_id: "probe.child" }; let retained!: RetainedActionAuthority;
   let parentAllowed = true, childAllowed = true;
-  const parentCheck = () => { if (!parentAllowed) throw new ActionError("actions.forbidden", "parent revoked"); };
-  const bound = bindActionClient(service, () => ({ ...caller, assert_authority_current: () => { if (!childAllowed) throw new ActionError("actions.forbidden", "child revoked"); } }));
+  const parentCheck = () => { if (!parentAllowed) throw new ActionError("actions.forbidden", "parent revoked", { text_key: "" }); };
+  const bound = bindActionClient(service, () => ({ ...caller, assert_authority_current: () => { if (!childAllowed) throw new ActionError("actions.forbidden", "child revoked", { text_key: "" }); } }));
   const dispose = service.registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system" }, definitions: [action, child], handlers: [
     { ...action, handle: context => bound.invoke(child, {}, context) },
     { ...child, handle: context => { retained = context.retainBackgroundAuthority!(); return null; } },
@@ -54,8 +54,8 @@ test("S-18 RAC-50 a nested bound call preserves parent authority instead of repl
 
 test("S-18 RAC-52 final synchronous authority and environment checks survive an asynchronous retained guard", async () => {
   const entered = deferred(), release = deferred(); let allowed = true, hold = false, retained!: RetainedActionAuthority, environment = true;
-  const service = new ActionService(undefined, { assertCurrent: () => { if (!environment) throw new ActionError("actions.host_closed", "closed"); } });
-  const check = () => { if (!allowed) throw new ActionError("actions.forbidden", "late revocation"); };
+  const service = new ActionService(undefined, { assertCurrent: () => { if (!environment) throw new ActionError("actions.host_closed", "closed", { text_key: "" }); } });
+  const check = () => { if (!allowed) throw new ActionError("actions.forbidden", "late revocation", { text_key: "" }); };
   const dispose = service.registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system" }, definitions: [action],
     handlers: [{ ...action, handle: context => { retained = context.retainBackgroundAuthority!(); return null; } }] });
   try {
@@ -72,7 +72,7 @@ test("W5-01-ALC-RES03 additional background permissions are a subset and remain 
   try {
     await assert.rejects(service.invoke(caller, action, {}), { code: "actions.forbidden" });
     const assertCurrent = (_reference?: unknown, required?: readonly string[]) => {
-      if (!allowed && required?.includes("probe:generate")) throw new ActionError("actions.forbidden", "generation revoked");
+      if (!allowed && required?.includes("probe:generate")) throw new ActionError("actions.forbidden", "generation revoked", { text_key: "" });
     };
     await service.invoke({ ...caller, permissions: ["probe:generate"], assert_authority_current: assertCurrent,
       validate_permissions: async required => assertCurrent(undefined, required) }, action, {});

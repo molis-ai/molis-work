@@ -82,8 +82,8 @@ function fixture(): Promise<Fixture> {
     const directories: VcsDirectoryPort = {
       async workspace(projectId, workspaceId, mode) {
         const folder = projectId === "p1" ? folders[workspaceId] : undefined;
-        if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder");
-        if (mode === "write" && !folder.writable) throw new ActionError("projects.directory_read_only", "read-only", { details: { workspace_id: workspaceId } });
+        if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder", { text_key: "" });
+        if (mode === "write" && !folder.writable) throw new ActionError("projects.directory_read_only", "read-only", { text_key: "", details: { workspace_id: workspaceId } });
         return folder;
       },
     };
@@ -94,13 +94,13 @@ function fixture(): Promise<Fixture> {
       plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
       environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, Git_Work_Tree: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_COUNT: "21", GIT_CONFIG_KEY_20: "core.hooksPath", GIT_CONFIG_VALUE_20: INHERITED_HOOKS, GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
-        if (!state.active) throw new ActionError("vcs.not_given", "stopped");
-        if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
+        if (!state.active) throw new ActionError("vcs.not_given", "stopped", { text_key: "" });
+        if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn", { text_key: "" });
       },
     });
     const call: VcsReadCall = {
       project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
-      check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked"); }, beforeEffect: () => state.before(), open: () => state.open,
+      check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); }, beforeEffect: () => state.before(), open: () => state.open,
     };
     const read = createVcsReadClient(install, () => call);
     return {
@@ -139,7 +139,7 @@ test("S-git-plugin-command-scope ① an installed package may declare vcs; a cal
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
   // The person's lasting allow of vcs:run, as the Host's permission service keeps it; `allowed` false is the person taking it back.
   const allow = { allowed: true };
-  const storedAllows = () => ({ whileAllowed: () => { if (!allow.allowed) throw new ActionError("plugin.grant_denied", "插件没有 vcs:run 授权"); return () => {}; }, end() {}, close() {} });
+  const storedAllows = () => ({ whileAllowed: () => { if (!allow.allowed) throw new ActionError("plugin.grant_denied", "插件没有 vcs:run 授权", { text_key: "" }); return () => {}; }, end() {}, close() {} });
   const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process, storedAllows };
   // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
@@ -505,11 +505,11 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   await refused(f, () => ended.run(status), "vcs.call_unbound", "after close");
   await refused(f, () => ended.allocate({ workspace_id: "out", name: "late" }), "vcs.call_unbound", "allocate after close");
   // The execution's beforeEffect refuses: nothing starts, nothing is written.
-  const fenced = f.writer({}, { before: async () => { throw new ActionError("agent.review_execution_stale", "stale"); } });
+  const fenced = f.writer({}, { before: async () => { throw new ActionError("agent.review_execution_stale", "stale", { text_key: "" }); } });
   await refused(f, () => fenced.run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "m" }), "agent.review_execution_stale", "write beforeEffect");
   await refused(f, () => fenced.writeReviewedFiles({ directory: dir, files: [{ path: "a.txt", before_fingerprint: sha256("one\n"), after_text: "uno\n", after_mode: "100644" }] }), "agent.review_execution_stale", "write beforeEffect for files");
   assert.equal(await readFile(path.join(f.out, "a.txt"), "utf8"), "one\n");
-  f.state.before = async () => { throw new ActionError("actions.forbidden", "revoked at the fence"); };
+  f.state.before = async () => { throw new ActionError("actions.forbidden", "revoked at the fence", { text_key: "" }); };
   try { await refused(f, () => f.read.run(status), "actions.forbidden", "read beforeEffect"); } finally { f.state.before = async () => {}; }
   // A cancelled execution, a revoked call, an ended call and a stopped installation.
   const controller = new AbortController(); controller.abort();
@@ -524,7 +524,7 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   const sourceRun = { session_id: "s1", run_id: "r1" };
   const asked: unknown[] = [];
   const guarded = createVcsInstall({ plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
-    sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started"); } } });
+    sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started", { text_key: "" }); } } });
   const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" };
   const readAs = (calling: typeof coding | null) => createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, calling,
     check: () => {}, beforeEffect: async () => {}, open: () => true }));
@@ -584,7 +584,7 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, op
   const install = createVcsInstall({
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
     directories: { async workspace(_project, id) {
-      if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
+      if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder", { text_key: "" });
       return { path: folders[id]!, writable: true };
     } },
     process: request => {
@@ -749,7 +749,7 @@ test("S-53 C-02 the configuration listing's values stay inside the check: a toke
   assert.equal(await v.cost(() => client.run(v.diff)), 0, "the check is held");
   await git(v.repo, "config", "core.worktree", path.join(v.root, "elsewhere"));
   let refusal: unknown;
-  await assert.rejects(() => client.run(v.diff), (error: unknown) => { refusal = error; return true; });
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => { refusal = error; return error instanceof ActionError && (error.code.startsWith("vcs.") || error.code.startsWith("actions.")); });
   await git(v.repo, "config", "--unset", "core.worktree");
   // A configuration Git cannot read, the token on the broken line: the listing fails and its output stays inside the check too.
   await client.run(v.diff);
@@ -757,7 +757,7 @@ test("S-53 C-02 the configuration listing's values stay inside the check: a toke
   const config = path.join(v.repo, ".git", "config"), kept = await readFile(config, "utf8");
   await writeFile(config, `${kept}[broken\n\ttoken = ${token}\n`);
   let unreadable: unknown;
-  await assert.rejects(() => client.run(v.diff), (error: unknown) => { unreadable = error; return true; });
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => { unreadable = error; return error instanceof ActionError && (error.code.startsWith("vcs.") || error.code.startsWith("actions.")); });
   await writeFile(config, kept);
   for (const failure of [refusal, unreadable]) {
     const error = failure as ActionError;

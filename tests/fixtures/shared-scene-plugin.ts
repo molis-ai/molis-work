@@ -121,7 +121,7 @@ interface StoredSession {
 }
 
 function recordOf(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ActionError("actions.input_invalid", "输入必须为对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ActionError("actions.input_invalid", "输入必须为对象", { text_key: "" });
   return value as Record<string, unknown>;
 }
 
@@ -176,7 +176,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
         for (const sessionId of new Set(sources.map(source => source.session_id))) {
           const record = byRuntimeSession(projectId, sessionId);
           if (!record || record.archived || record.project_id !== projectId || record.runtime_session_id !== sessionId)
-            throw new ActionError("actions.forbidden", "Alt Coder 来源会话已归档或不属于本插件");
+            throw new ActionError("actions.forbidden", "Alt Coder 来源会话已归档或不属于本插件", { text_key: "" });
         }
         assertCurrent?.();
       };
@@ -187,7 +187,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
             const sessionId = String(recordOf(raw).session_id);
             bindingCalls.push(sessionId);
             const record = sessions.get(`${projectId}:${sessionId}`);
-            if (!record) throw new ActionError("actions.not_found", "Alt Coder 会话不存在");
+            if (!record) throw new ActionError("actions.not_found", "Alt Coder 会话不存在", { text_key: "" });
             return {
               session_id: record.session_id,
               project_id: record.project_id,

@@ -166,7 +166,7 @@ test("BSH-05 a refused capture writes no process item, no port value and no even
   const revoking: ActionCallContext = { ...person(writing, m.project.project_id),
     validate_authority: async (reference: ActionReference) => {
       if (reference.capability_id === workspaceReadActions.file.capability_id) read = true;
-      else if (read && reference.capability_id === materialsActions.capture.capability_id) throw new ActionError("actions.forbidden", "revoked");
+      else if (read && reference.capability_id === materialsActions.capture.capability_id) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
     } };
   await refused("revoked after the read", () => m.call(materialsActions.capture, input, revoking), "actions.forbidden");
   assert.ok(read, "the file was read before the refusal");

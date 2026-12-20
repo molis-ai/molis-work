@@ -3,13 +3,13 @@ import test from "node:test";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { promptCommands } from "../plugins/native/coding/src/browser/main/prompt-commands.js";
-import { inputReceipts, type Sent } from "../plugins/native/coding/src/browser/input-receipts.js";
+import { inputReceipts } from "../plugins/native/coding/src/browser/input-receipts.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 const lostAnswer = () => { throw Object.assign(new Error("lost"), { code: "ui_host.outcome_unknown" }); };
 
 function receiptsWith(answer: { next: () => unknown }) {
-  const sent: { session: string; key: string }[] = [], landed: Sent[] = [];
+  const sent: { session: string; key: string }[] = [], landed: { readonly id: string; readonly text: string }[] = [];
   const receipts = inputReceipts({
     api: (async (path: string, _method: string, body: { key: string }) => { sent.push({ session: decodeURIComponent(path.split("/")[2]!), key: body.key }); return answer.next(); }) as never,
     q: (() => null) as never, translate: ((key: string) => key) as never, refresh: () => {}, show: () => {}, find: () => null,

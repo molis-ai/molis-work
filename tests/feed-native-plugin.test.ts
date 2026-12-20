@@ -1,6 +1,5 @@
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -227,10 +226,10 @@ function persistedDetail(overrides: Partial<PersistedFeedDetailModel["item"]> = 
 
 test("Workbench registers the Feed UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
+  host.register({ descriptor: { ...feedUiContribution.descriptor, plugin_id: FEED_PLUGIN_ID } });
   assert.deepEqual(host.list().map((item) => item.contribution_id), [FEED_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID)),
+    () => host.register({ descriptor: { ...feedUiContribution.descriptor, plugin_id: FEED_PLUGIN_ID } }),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
@@ -834,7 +833,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const entered = Promise.withResolvers<void>(), resumed = Promise.withResolvers<typeof entries>();
   waitForInbox = () => { entered.resolve(); return resumed.promise; };
   let current = true;
-  const pending = service.invoke({ ...caller, validate_authority: async () => { if (!current) throw new ActionError("actions.forbidden", "The original authority was withdrawn"); } }, feedQueryActions.reader, { object_id: item.item_id });
+  const pending = service.invoke({ ...caller, validate_authority: async () => { if (!current) throw new ActionError("actions.forbidden", "The original authority was withdrawn", { text_key: "" }); } }, feedQueryActions.reader, { object_id: item.item_id });
   await entered.promise; current = false; resumed.resolve(entries);
   await assert.rejects(pending, { code: "actions.forbidden" });
   assert.deepEqual(feed.getFeedItem(projectId, item.item_id), before, "owner queries and a refused late read do not alter the item");

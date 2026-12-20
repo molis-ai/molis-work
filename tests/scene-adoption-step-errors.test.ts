@@ -371,7 +371,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
           });
         }
         if (input.key === "notes.unknown_lock") {
-          throw new ActionError("notes.sqlite_lock_0x99", "RAW_DEBUG_SQLITE_LOCK_0x99", {
+          throw new ActionError("notes.sqlite_lock_0x99", "RAW_DEBUG_SQLITE_LOCK_0x99", { text_key: "",
             kind: "conflict",
           });
         }
@@ -402,7 +402,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
         });
       }
       if (input.key === "notes.undo_unknown") {
-        throw new ActionError("notes.revert_denied_raw", "RAW_DEBUG_UNDO_OWNER_REFUSED", {
+        throw new ActionError("notes.revert_denied_raw", "RAW_DEBUG_UNDO_OWNER_REFUSED", { text_key: "",
           kind: "forbidden",
         });
       }

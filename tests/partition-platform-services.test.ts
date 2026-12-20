@@ -928,8 +928,8 @@ test("S-98: a hold or a release still running after its action ended waits for t
     return null;
   }), { outcome: "ok", value: null });
   release();
-  await assert.rejects(lateHold, (error: Error & { code?: string }) => typeof error.code === "string", "a hold after its call ended is refused");
-  await assert.rejects(lateRelease, (error: Error & { code?: string }) => typeof error.code === "string", "a release after its call ended is refused");
+  await assert.rejects(lateHold, { code: "actions.expired" }, "a hold after its call ended is refused");
+  await assert.rejects(lateRelease, { code: "actions.expired" }, "a release after its call ended is refused");
   assert.ok(bodies.has(held), "the refused release deleted nothing");
   // Nothing was recorded for the late hold: giving its holder's holds back finds none, and the body nobody holds goes.
   assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),

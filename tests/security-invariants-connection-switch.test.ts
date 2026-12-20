@@ -159,7 +159,7 @@ test("S-108 RAC-2944 a plugin slot is switched only where binding it would pass:
 test("S-108 RAC-2945 a switch called off part way changes nothing more: what was switched stays, what was not is left", { timeout: 30_000 }, async t => {
   const { a, b, plugin_id, handler, bound } = await slotHome(t, true);
   let effects = 0;
-  await assert.rejects(Promise.resolve(handler.handle({ ...user, beforeEffect: async () => { if (++effects > 1) throw new ActionError("actions.cancelled", "已取消"); } } as never,
+  await assert.rejects(Promise.resolve(handler.handle({ ...user, beforeEffect: async () => { if (++effects > 1) throw new ActionError("actions.cancelled", "已取消", { text_key: "" }); } } as never,
     { from_connection_id: a.connection_id, to_connection_id: b.connection_id, usage_ids: [usage("install-declared", plugin_id, "account"), usage("install-undeclared", plugin_id, "account")] })),
   code("actions.cancelled"));
   assert.equal(bound(), 2, "the first was switched before the call was called off; the second still has the first account");

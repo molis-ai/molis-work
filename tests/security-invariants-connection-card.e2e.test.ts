@@ -53,7 +53,8 @@ type Sent = { url: string; method: string; body: { operation?: string; connectio
 const WAIT_MS = 30_000;
 
 async function open(t: TestContext) {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   await browser.setViewport(1440, 960);
   // A slower CI runner takes well over the shared 10 s for a card or a page to come up (the merge queue timed out at different steps
   // each run): every wait in this file has at least WAIT_MS. What is waited for is unchanged.
@@ -623,8 +624,8 @@ async function smallestWindowCard(t: TestContext, forge = false) {
     for await (const _chunk of request) { /* not called: only the account is picked */ }
     response.writeHead(500); response.end();
   });
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
-  if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const account = imageAccount(homeDirectory);
   const images = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));

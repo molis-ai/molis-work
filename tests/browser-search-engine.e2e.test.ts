@@ -34,9 +34,9 @@ test("the address bar waits for the person's choice, remembers it and follows ch
   const query = "東京  & = # $' 💡";
   await submit(query);
   await ui.waitFor("document.querySelector('[data-search-picker]')?.hidden === false");
-  assert.deepEqual(destinations, []);
+  assert.deepEqual<URL[]>(destinations, []);
   await ui.click('[data-browser-action="cancel-search"]');
-  assert.deepEqual(destinations, []);
+  assert.deepEqual<URL[]>(destinations, []);
   await submit(query);
   await ui.waitFor("document.querySelector('[data-search-picker]')?.hidden === false");
   await ui.click('[data-browser-action="choose-engine"][data-scope="duckduckgo"]');

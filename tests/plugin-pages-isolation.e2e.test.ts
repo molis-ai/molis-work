@@ -11,7 +11,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15: every registered client must actually open through the common isolated document, the platform's framed surfaces (the studio, 47-1 C) included.
 test("SYS-15 every registered plugin opens its isolated registered page", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for plugin-pages-isolation E2E");
   const packs = [...pluginSurfaceClients(), ...PAGE_REGISTRATIONS.filter(entry => entry.workbench.clientFactory).map(entry => ({ id: entry.manifest.plugin_uuid }))].sort((a, b) => Number(a.id === builtinPluginUuid("work-brief")) - Number(b.id === builtinPluginUuid("work-brief")));
   for (const pack of packs) await t.test(`SYS-15 ${pack.id} opens its isolated registered page`, { timeout: 25_000 }, async st => {
     const registration = [...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES].find(entry => entry.manifest.plugin_uuid === pack.id)!;

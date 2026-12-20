@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
-import { openConversation, TASK_COLUMN as column, TASK_COLUMN_SHOWN as shown } from "./fixtures/coding-conversation.js";
+import { openConversation, TASK_COLUMN as column } from "./fixtures/coding-conversation.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 

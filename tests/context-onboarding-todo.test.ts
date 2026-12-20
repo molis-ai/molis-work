@@ -13,7 +13,7 @@ import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
-import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, onboardingTakers, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, onboardingTakers, runWithLocale, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { adoptContextJourney, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, waitContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -129,15 +129,15 @@ for (const mode of ["missing", "cancelled"] as const) {
     let calls = 0;
     const { dir, id, ports } = await fixture(t, async () => { calls++; return TODOS; });
     const cancelled = new AbortController();
-    let missing: ActionError | undefined;
     // missing: the drafting action a taker declares is not one the Home has registered (contract-design §2.5: the platform calls what is declared).
-    const takers = (kind: Parameters<typeof onboardingTakers>[0]) => onboardingTakers(kind).map(taker => mode === "missing" && kind === "drafts"
-      ? { ...taker, take: { ...taker.take, capability_id: "todo.onboarding.unregistered" } } : taker);
+    const takers = <K extends Parameters<typeof onboardingTakers>[0]>(kind: K): readonly OnboardingTaker<K>[] =>
+      kind === "drafts" && mode === "missing"
+        ? onboardingTakers("drafts").map(taker => ({ ...taker, take: { ...taker.take, capability_id: "todo.onboarding.unregistered" } })) as unknown as readonly OnboardingTaker<K>[]
+        : onboardingTakers(kind);
     startContextJourney(dir, id, { ...ports, takers, take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
       if (definition.capability_id === "todo.onboarding.unregistered") {
         const client = await ports.take(home, projectId, definition, signal);
-        return fakeBoundActionClient({ discover: () => client.discover(), invoke: (action, input, control) =>
-          client.invoke(action, input, control).catch(error => { if (error instanceof ActionError) missing = error; throw error; }) });
+        return fakeBoundActionClient({ discover: () => client.discover(), invoke: (action, input, control) => client.invoke(action, input, control) });
       }
       if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
       const client = await ports.take(home, projectId, definition, AbortSignal.any([signal!, cancelled.signal!]));

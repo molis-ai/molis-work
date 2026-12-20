@@ -25,7 +25,7 @@ function read(files: Record<string, string>) {
   return scanTree({ files: Object.keys(files), read: (file: string) => files[file] ?? null });
 }
 
-test("the repository retains its TypeScript source scope and readText convention", () => {
+test("the repository scans .ts/.mts/.tsx/.js/.mjs/.cjs source scope and retains the readText convention", () => {
   const files = core();
   const result = read({ ...files,
     [DIR + "/src/view.spec.ts"]: 'readText("alpha.page.missing");',
@@ -33,8 +33,13 @@ test("the repository retains its TypeScript source scope and readText convention
     [DIR + "/src/view.test.mts"]: 'readText("alpha.page.test");',
     [DIR + "/src/view.tsx"]: 'readText("alpha.page.tsx");',
     [DIR + "/src/view.js"]: 'readText("alpha.page.js");',
+    [DIR + "/src/view.mjs"]: 'readText("alpha.page.mjs");',
+    [DIR + "/src/view.cjs"]: 'readText("alpha.page.cjs");',
   });
-  assert.deepEqual(result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(), ["alpha.page.missing", "原文"]);
+  assert.deepEqual(
+    result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(),
+    ["alpha.page.cjs", "alpha.page.js", "alpha.page.missing", "alpha.page.mjs", "alpha.page.tsx", "原文"],
+  );
 });
 
 test("PRM-10 4c: an unused word, a key built at runtime, a missing translation and a different argument each block the repository, and pass once undone", () => {
@@ -66,7 +71,21 @@ test("104-2 a raise site's message written in a person's words blocks the reposi
     'export const a = () => new ActionError("actions.not_found", "找不到");',
     'export const a = (name: string) => new Error(`读取 ${name} 失败`);',
     'export const a = (name: string) => new Error("Reading " + name + "失败");',
+    'export const a = () => new Error("エラー");',
+    'export const a = () => Error("タイムアウト");',
+    'export const a = () => new SyntaxError("解析エラー");',
+    'export const a = () => URIError("不正なURL");',
+    'const msg = "読み取り失敗"; export const a = () => new Error(msg);',
+    'const msg = "タイムアウト"; export const a = () => alphaErrors.gone(msg);',
   ]) assert.equal(raised(code).length, 1, code);
+  // Renamed import and typed defineErrorCodes declaration are detected via AST.
+  const typedAndRenamed = read({
+    ...clean,
+    [DIR + "/src/errors.ts"]: 'import { defineErrorCodes as makeErrors } from "@molis-ai/molis-work-plugin-sdk"; type Raiser = { gone: (m: string, t?: { key: string }) => Error }; export const typedErr: Raiser = makeErrors("alpha", { gone: "not_found" });',
+    [DIR + "/src/use.ts"]: 'import { typedErr } from "./errors.js"; export const a = () => typedErr.gone("エラー", { key: "alpha.error.missing" });',
+  });
+  assert.ok(typedAndRenamed.problems.some(issue => issue.includes("raise site")), typedAndRenamed.problems.join("\n"));
+  assert.ok(typedAndRenamed.problems.some(issue => issue.includes("alpha.error.missing")), typedAndRenamed.problems.join("\n"));
 });
 
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
@@ -446,7 +465,7 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
 
 test("P1-08 plugin mode ignores heuristic { key } data literals while blocking explicit text keys and keeping repository mode strict", () => {
   // 1. Third-party plugin without ui.locales: plain data objects with `{ key }` must not block or warn.
-  const noLocalesManifest = { plugin_uuid: ID, ui: { contributions: [] } };
+  const noLocalesManifest = { plugin_uuid: ID, ui: {} };
   const plainDataFiles: Record<string, string> = {
     "src/data.ts": [
       'export const tabs = [{ key: "cache.v1" }];',
@@ -612,6 +631,80 @@ test("P1-08 discoverWrappers aligns with scanFile in plugin mode for text_key, s
   );
   assert.ok(!issues.some(i => i.key === "notes.known"), JSON.stringify(issues));
   assert.ok(!issues.some(i => i.key === "raw-msg"), JSON.stringify(issues));
+});
+
+test("P1-87 cross-owner enforcement spans apps, packages, modules, horizontal, and catalog services with a strict bidirectional tracker", () => {
+  const TRACKER = "tooling/gates/translation-cross-owner.json";
+  const CATALOG = "plugins/official-integrations/catalog/";
+  const OWN = "bbf17499-9103-410e-a91d-7f34b49bffb7";
+  const MAIL = "141b6974-4801-4c93-a485-4b4349aa2342";
+  const pack = (directory: string, owner: string, key: string) => Object.fromEntries(["zh", "en"].map(tag => [`${directory}/${tag}.json`, messages(tag, { [key]: tag }, owner)]));
+  const base: Record<string, string> = {
+    ...core(),
+    "packages/design-system/resources/registry.json": JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/workbench", path: "resources/locales" }] }),
+    "apps/workbench/package.json": JSON.stringify({ name: "@molis/workbench" }),
+    "apps/workbench/resources/languages.json": JSON.stringify({ format_version: 1, default: "zh", languages: [
+      { tag: "zh", html_lang: "zh-CN", intl: "zh-CN", direction: "ltr", name: "简体中文" },
+      { tag: "en", html_lang: "en", intl: "en-US", direction: "ltr", name: "English" },
+    ] }),
+    ...pack("apps/workbench/resources/locales", "workbench", "workbench.title"),
+    [CATALOG + "src/fallback-text.ts"]: `const CATALOG_LOCALES = { default: "zh", available: ["zh", "en"], text_prefix: "catalog" } as const;\nexport const CATALOG_TEXT = { owner: "${OWN}", locales: CATALOG_LOCALES } as const;`,
+    [CATALOG + "src/services/mail/index.ts"]: `export const mailManifest = { plugin_uuid: "${MAIL}", name: "Mail", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "mail" } } };`,
+    [CATALOG + "src/index.ts"]: 'export function catalogIntegrationManifest(id) { return { plugin_uuid: id, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: id } } }; }',
+    [CATALOG + "src/catalog.ts"]: 'const CATALOG = [spec("notes", "Notes")];',
+    ...pack(CATALOG + "locales", OWN, "catalog.title"),
+    ...pack(CATALOG + "providers/mail/locales", MAIL, "mail.title"),
+    ...pack(CATALOG + "providers/notes/locales", "notes-owner", "notes.title"),
+    "horizontal/studio/src/manifest.ts": 'export const manifest = { plugin_uuid: "studio-id", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "studio" } } };',
+    ...pack("horizontal/studio/locales", "studio-id", "studio.title"),
+    "modules/shelf/src/manifest.ts": "export const m = {};",
+    ...pack("modules/shelf/locales", "system.shelf", "shelf.title"),
+  };
+
+  // Unlisted cross-owner calls fail across apps, packages, modules, horizontal surface, and catalog services (service-to-service & service-to-workbench).
+  const crossFiles: Record<string, string> = {
+    ...base,
+    "apps/workbench/src/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("alpha.page.open", { name: "x" });',
+    "packages/demo/src/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("alpha.page.open", { name: "x" });',
+    "modules/other/src/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("alpha.page.open", { name: "x" });',
+    "horizontal/studio/src/browser/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    [CATALOG + "src/services/mail/a.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("notes.title"); t("workbench.title");',
+    [CATALOG + "src/shared.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    "modules/shelf/src/ok.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("shelf.title"); t("workbench.title");',
+  };
+  const problems = read(crossFiles).problems.filter(p => p.includes("belongs to another producer"));
+  assert.deepEqual(problems.map(p => p.split(":")[0]).sort(), [
+    "apps/workbench/src/a.ts",
+    "horizontal/studio/src/browser/a.ts",
+    "modules/other/src/a.ts",
+    "packages/demo/src/a.ts",
+    CATALOG + "src/services/mail/a.ts",
+    CATALOG + "src/services/mail/a.ts",
+    CATALOG + "src/shared.ts",
+  ].sort(), problems.join("\n"));
+
+  // Bidirectional exact-count tracker: exact count passes, increase fails, stale higher count fails.
+  const shared = CATALOG + "src/shared.ts";
+  const trackedExact = read({
+    ...base,
+    [shared]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    [TRACKER]: JSON.stringify({ places: { [shared]: { count: 1, remove_by: "PR-57" } } }),
+  });
+  assert.equal(trackedExact.problems.filter(p => p.includes("belongs to another producer") || p.includes(TRACKER)).length, 0, trackedExact.problems.join("\n"));
+
+  const trackedIncrease = read({
+    ...base,
+    [shared]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title"); t("workbench.title");',
+    [TRACKER]: JSON.stringify({ places: { [shared]: { count: 1, remove_by: "PR-57" } } }),
+  });
+  assert.ok(trackedIncrease.problems.some(p => p.startsWith(shared) && p.includes("belongs to another producer")), trackedIncrease.problems.join("\n"));
+
+  const trackedStale = read({
+    ...base,
+    [shared]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    [TRACKER]: JSON.stringify({ places: { [shared]: { count: 2, remove_by: "PR-57" } } }),
+  });
+  assert.ok(trackedStale.problems.some(p => p.includes(TRACKER) && p.includes("lower its line")), trackedStale.problems.join("\n"));
 });
 
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {

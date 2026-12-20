@@ -186,7 +186,7 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   const f = fixture(t);
   // The door knows the request by the frozen entry credential it issued (`webEntryDoor`), not by the caller object.
   const door = new WeakSet<object>();
-  const call = reporter(f.layer, caller => { if (!caller.user_action || !door.has(caller.user_action)) throw new ActionError("actions.forbidden", "不是界面阶段路由"); });
+  const call = reporter(f.layer, caller => { if (!caller.user_action || !door.has(caller.user_action)) throw new ActionError("actions.forbidden", "不是界面阶段路由", { text_key: "" }); });
   const handwritten = person({ user_action: Object.freeze({ source: "web", conversation_ref: "c", message_ref: "m" }) });
   assert.throws(() => call(handwritten, [{ fact: "ui.stage", outcome: "succeeded" }]), /不是界面/u);
   const issued = Object.freeze({ source: "web", conversation_ref: "c", message_ref: "m" });

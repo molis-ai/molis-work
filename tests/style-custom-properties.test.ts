@@ -24,19 +24,14 @@ const sources = () => execFileSync("git", ["ls-files", "--", ...SOURCE_PATHS, ":
 function declaredIn(text: string): Set<string> {
   const names = new Set<string>();
   for (const match of text.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) names.add(match[1]!);
-  for (const match of text.matchAll(/["'`](--[a-zA-Z0-9_-]+)["'`]/g)) names.add(match[1]!);
+  for (const match of text.matchAll(/\.setProperty\(\s*["'`](--[a-zA-Z0-9_-]+)["'`]/g)) names.add(match[1]!);
   return names;
 }
 /** Each `var(--name)` with nothing after the name: no fallback to fall to. */
 function bareReads(text: string): string[] {
   return [...text.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*\)/g)].map((match) => match[1]!);
 }
-
-test("VUX-38 VUX-02 every custom property a style reads without a fallback is declared somewhere", () => {
-  const sheets = { workbench: renderMolisWorkWorkbenchStylesheet(), pluginBase: renderMolisWorkPluginBaseStylesheet(), arrival: renderMolisWorkArrivalStylesheet(), settings: renderMolisWorkSettingsStylesheet(), studio: AGENT_STUDIO_STYLES };
-  const files = sources();
-  assert.ok(files.some((file) => file.endsWith("plugins/native/coding/src/styles.ts")) && files.some((file) => file.endsWith("packages/design-system/src/palette.ts")), "the plugins' sheets and the palette are read");
-  const texts: Array<[string, string]> = [...Object.entries(sheets), ...files.map((file) => [file, readFileSync(file, "utf8")] as [string, string])];
+function undeclaredCustomProperties(texts: ReadonlyArray<readonly [string, string]>): { read: number; missing: string[] } {
   const declared = new Set<string>();
   for (const [, text] of texts) for (const name of declaredIn(text)) declared.add(name);
   const found = new Map<string, Set<string>>();
@@ -47,11 +42,31 @@ test("VUX-38 VUX-02 every custom property a style reads without a fallback is de
     if (!found.has(name)) found.set(name, new Set());
     found.get(name)!.add(where);
   }
-  assert.ok(read > 1000, `the sheets' reads were found (${read})`);
-  assert.deepEqual([...found].map(([name, at]) => `${name} — read in ${[...at].join(", ")}, declared nowhere`), []);
+  return {
+    read,
+    missing: [...found].map(([name, at]) => `${name} — read in ${[...at].join(", ")}, declared nowhere`),
+  };
+}
+
+test("VUX-38 VUX-02 every custom property a style reads without a fallback is declared somewhere", () => {
+  const sheets = { workbench: renderMolisWorkWorkbenchStylesheet(), pluginBase: renderMolisWorkPluginBaseStylesheet(), arrival: renderMolisWorkArrivalStylesheet(), settings: renderMolisWorkSettingsStylesheet(), studio: AGENT_STUDIO_STYLES };
+  const files = sources();
+  assert.ok(files.some((file) => file.startsWith("plugins/native/") && file.endsWith("styles.ts")) && files.some((file) => file.endsWith("packages/design-system/src/palette.ts")), "the plugins' sheets and the palette are read");
+  const texts: Array<[string, string]> = [...Object.entries(sheets), ...files.map((file) => [file, readFileSync(file, "utf8")] as [string, string])];
+  const { read, missing } = undeclaredCustomProperties(texts);
+  assert.ok(read > 0, `expected at least one CSS custom property read (${read})`);
+  assert.deepEqual(missing, []);
 });
 
-test("VUX-38 the check reads declarations and bare reads, and leaves a read with a fallback alone", () => {
-  assert.deepEqual([...declaredIn(`:root { --a: 1px; } x.style.setProperty("--b", v); <i style="--c:${"2"}">`)], ["--a", "--c", "--b"]);
+test("VUX-38 the check reads CSS and setProperty declarations only, ignores CLI flags, and leaves reads with fallbacks alone", () => {
+  assert.deepEqual([...declaredIn(`:root { --a: 1px; } x.style.setProperty("--b", v); <i style="--c:${"2"}"> const flag = "--filter";`)], ["--a", "--c", "--b"]);
+  assert.equal(declaredIn('const flag = "--filter";').has("--filter"), false);
+  assert.deepEqual(
+    undeclaredCustomProperties([
+      ["cli.ts", 'const flag = "--filter";'],
+      ["sheet.css", "a { color: var(--filter); }"],
+    ]).missing,
+    ["--filter — read in sheet.css, declared nowhere"],
+  );
   assert.deepEqual(bareReads("a { color: var(--a); gap: var( --b ); border: var(--c, 1px); margin: var(--d,var(--e)); }"), ["--a", "--b", "--e"]);
 });

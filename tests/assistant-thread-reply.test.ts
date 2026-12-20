@@ -64,7 +64,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       if (reference.capability_id === "assistant.threads.start") {
         return invoke({ ...caller, assert_authority_current: (ref, permissions) => {
           caller.assert_authority_current?.(ref, permissions);
-          if (!current) throw new ActionError("actions.revoked", "Original thread caller revoked");
+          if (!current) throw new ActionError("actions.revoked", "Original thread caller revoked", { text_key: "" });
         } }, reference, input);
       }
       if (armed && race === "stop-post-start-reader" && reference.capability_id === "pages.comments.context" && !intercepted) {

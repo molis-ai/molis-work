@@ -429,10 +429,10 @@ test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves n
   await assert.rejects(
     store.runJob({ recipe: "summarize", item_id: doc.item_id }, {
       beforeEffect: async () => {
-        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage", { text_key: "" });
       },
       assertCurrent: () => {
-        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage", { text_key: "" });
       },
     }),
     { code: "actions.forbidden" },
@@ -454,7 +454,7 @@ test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves n
   const runningJob = (await store2.snapshot()).running_jobs[0]!;
   await assert.rejects(
     store2.cancelJob(runningJob.job_id, {
-      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel"); },
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel", { text_key: "" }); },
     }),
     { code: "actions.forbidden" },
   );

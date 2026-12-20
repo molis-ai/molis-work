@@ -92,7 +92,7 @@ test("RAC-2480: reconnecting a non-protocol Gmail connection ends with \"add a n
   assert.equal(f.everything(), before, "the connection, its credentials and its bindings are as they were");
   assert.equal(connectorProtocolSecrets(f.home, NON_PROTOCOL).get("access") ?? null, null, "nothing of the new tokens was staged for it");
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "no connection was added in its place");
-  await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), /./u, "the state was consumed");
+  await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" }, "the state was consumed");
 });
 
 test("RAC-2482: the Gmail package holds no secret store, and the Host has no Gmail-only routes any more", async t => {

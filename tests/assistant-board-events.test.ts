@@ -57,7 +57,7 @@ test("Assistant board advances the live work through one shell event and one fol
   const reader = context.molisWorkSubscribeShellEvents({ frame(frame: ShellEventFrame) { events.push(frame); ready.resolve(); } });
   t.after(() => reader.close());
   const watcher = context.createFollower({
-    read: (id: string, signal: AbortSignal) => context.molisWorkRequest(board.route("/api/assistant/works/" + encodeURIComponent(id)), { signal }), current: () => "w", followed: () => true,
+    read: (id: string, signal: AbortSignal) => context.molisWorkRequest(board!.route("/api/assistant/works/" + encodeURIComponent(id)), { signal }), current: () => "w", followed: () => true,
     show: (next: { work: typeof work }) => { shown.resolve(next.work.title); return true; },
   });
   t.after(() => watcher.stop());

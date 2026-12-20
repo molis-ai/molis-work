@@ -453,3 +453,20 @@ test("SLIM-01 companion spec docs count as non-stale definitions and reserved pr
   assert.ok(report.problems.some(p => p.kind === "reserved-prefix" && p.where === "specs/bad-reserved/spec.md"), "reserved-prefix is still reported on the spec");
   assert.deepEqual(report.problems.filter(p => p.kind === "stale-reference"), [], "companion doc IDs, ranges, and reserved BL-* IDs are never false stale-references");
 });
+
+test("3C #57 --strict-refs blocks stale-reference and duplicate-id while allowing uncovered criteria", () => {
+  const uncovered = scratch(base((files) => {
+    files["tests/alpha.test.ts"] = 'test("QXALPHA-01 only", () => {});\n';
+  }));
+  assert.equal(check(uncovered, "--strict-refs").code, 0);
+  const stale = scratch(base((files) => {
+    files["tests/alpha.test.ts"] += 'test("QXALPHA-09 missing", () => {});\n';
+  }));
+  assert.equal(check(stale, "--strict-refs").code, 1);
+  const duplicate = scratch(base((files) => {
+    files["specs/alpha/spec.md"] = files["specs/alpha/spec.md"]!.replace("QXALPHA-02", "QXALPHA-01");
+  }));
+  assert.equal(check(duplicate, "--strict-refs").code, 1);
+  const live = spawnSync(process.execPath, [script, "--strict-refs"], { encoding: "utf8" });
+  assert.equal(live.status, 0, `${live.stdout}${live.stderr}`);
+});

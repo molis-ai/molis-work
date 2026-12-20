@@ -101,7 +101,7 @@ export const pluginIdsOf = (files, read) => {
 // concrete plugin identity (UUID, `io.molis.work.<id>`, `@molis-ai/molis-work-{plugin,integration}-<id>`, `<id>[.:_]<x>` compounds,
 // and legacy tokens) stays strictly blocked for ALL plugins including these words.
 const GENERIC_PLATFORM_WORDS = new Set([
-  "form", "git", "diff", "issues", "pages", "schedule", "todo", "inbox", "risk", "workflows", "images", "ppt",
+  "form", "git", "diff", "issues", "pages", "schedule", "todo", "inbox", "risk", "workflows", "images", "ppt", "zoom",
 ]);
 
 /** Blank out TypeScript line/block/JSDoc comments via the TS AST while preserving newlines and every runtime token. */
@@ -151,7 +151,7 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
       // A quoted short id in a DOM element-name position (`createElement("goals")`, `createElementNS(ns, …)`) names an
       // element, not a plugin (user 2026-12-05, §5.9 item 109); distinct plugin names in every other code position still count.
       ...(distinct.length ? [new RegExp(`(?<!\\bcreateElement\\(\\s*|\\bcreateElementNS\\(\\s*[^,()]*,\\s*)(["'\`])(?:${distinctAlt})\\1`, "g")] : []),
-      new RegExp(`(["'\`])(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)`, "g"),
+      new RegExp(`(["'\`])(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)|\`(?:${alternatives})[.:_]\\$\\{`, "g"),
       /\bUNTRUSTED_FEED_ITEM_DATA\b/g,
       ...(distinct.length ? [new RegExp(`(?<![\\w.-])\\.(?:${distinctAlt})-[a-z]`, "g")] : []),
       ...(distinct.length ? [new RegExp(`\\bdata-(?:${distinctAlt})-[a-z]`, "g")] : []),
@@ -165,30 +165,95 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
     + (distinct.some((id) => base.startsWith(`${id}-`) || base.startsWith(`${id}.`)) ? 1 : 0);
 };
 
-// G3, the path half (specs/plugin-specials-demotion §8, user 2026-11-24 「106 先加路径半」): a platform loop over partitions takes them from
-// `listPartitions()` (the personal space first, its root from `partitionRoot()`), never by listing the `projects/` directory itself or by
-
 // The platform's own interface words (decision 97, user 2026-12-14): a sentence there says what a plugin does without naming one. A plugin
-// is named by its display name in each language, read from its own dictionary (`<prefix>.directory.name`, including official-integration
-// provider dictionaries under `plugins/official-integrations/catalog/providers/<id>/locales/`); the short ids that are generic words are
-// left out as in code. `apps/workbench/resources/locales/catalog/*.json` holds dev component-board sample copy, not shipped platform copy,
-// so it is intentionally excluded. This list only makes the guardrail stricter (decision 90).
-const PLATFORM_DICTIONARY = /^(?:apps\/workbench\/resources|horizontal\/plugin-studio|modules\/shelf)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
+// is named by its display name in each language, read from its own dictionary (`<prefix>.directory.name` and `<prefix>.connection.title`,
+// including official-integration provider dictionaries under `plugins/official-integrations/catalog/providers/<id>/locales/`), and for
+// catalog integrations that declare their display name in code (`spec(id, name, ...)`, manifest `name`, or web-search `{ id, title }`).
+// Short generic ids are left out as in code. `apps/workbench/resources/locales/catalog/*.json` holds dev component-board sample copy, not
+// shipped platform copy, so it is intentionally excluded. `modules/local-collab/public/locales/*.json` uses a flat key->string map.
+// This list only makes the guardrail stricter (decision 90).
+const PLATFORM_DICTIONARY = /^(?:apps\/workbench\/resources|horizontal\/plugin-studio|modules\/shelf|modules\/local-collab\/public)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
 const PLUGIN_DICTIONARY = /^plugins\/(?:(?:native|official-integrations|content)|official-integrations\/catalog\/providers)\/([a-z0-9-]+)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
+const INTEGRATION_SPEC_SOURCE = /^plugins\/official-integrations\/catalog\/src\/(?:services\/([^/]+)\/(?:spec|index)\.ts|web-search\.ts)$/;
+// Molis Account OAuth login IdP keys name the external sign-in provider, not a plugin (coordinator ruling #220).
+const ACCOUNT_IDP_KEYS = new Set([
+  "workbench.account.sign-in-with-github",
+  "workbench.account.link-github",
+  "workbench.account.if-all-methods-lost-recover-original-method-through",
+]);
 const messagesOf = (text) => {
-  try { return JSON.parse(text ?? "{}").messages ?? {}; } catch { return {}; }
+  try {
+    const parsed = JSON.parse(text ?? "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (parsed.messages && typeof parsed.messages === "object" && !Array.isArray(parsed.messages)) return parsed.messages;
+      return parsed;
+    }
+    return {};
+  } catch { return {}; }
+};
+const stringsOf = (value) => {
+  if (typeof value === "string") return [value];
+  if (value && typeof value === "object" && !Array.isArray(value) && value.forms && typeof value.forms === "object" && !Array.isArray(value.forms)) {
+    return Object.values(value.forms).filter((entry) => typeof entry === "string");
+  }
+  return [];
 };
 
 /** Each plugin's display name per locale: { locale: [names] }. Exported for tests. */
 export const pluginDisplayNames = (files, read) => {
-  const names = {};
+  const byLocale = new Map();
+  const locales = new Set();
+  const add = (locale, id, value) => {
+    if (!id || GENERIC_PLATFORM_WORDS.has(id) || typeof value !== "string" || !value.trim()) return;
+    locales.add(locale);
+    if (!byLocale.has(locale)) byLocale.set(locale, new Set());
+    byLocale.get(locale).add(value.trim());
+  };
+  const shared = [];
   for (const file of files) {
     const match = PLUGIN_DICTIONARY.exec(file);
-    if (!match || GENERIC_PLATFORM_WORDS.has(match[1])) continue;
-    for (const [key, value] of Object.entries(messagesOf(read(file)))) {
-      if (key.endsWith(".directory.name") && typeof value === "string" && value.trim()) (names[match[2]] ??= []).push(value.trim());
+    if (match) {
+      locales.add(match[2]);
+      for (const [key, value] of Object.entries(messagesOf(read(file)))) {
+        if ((key.endsWith(".directory.name") || key.endsWith(".connection.title")) && typeof value === "string") {
+          add(match[2], match[1], value);
+        }
+      }
+      continue;
     }
+    const specMatch = INTEGRATION_SPEC_SOURCE.exec(file);
+    if (!specMatch) continue;
+    const text = read(file);
+    if (typeof text !== "string") continue;
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const prop = (object, name) => object.properties.find((item) => ts.isPropertyAssignment(item)
+      && (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) && item.name.text === name);
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "spec"
+        && node.arguments.length >= 2 && ts.isStringLiteralLike(node.arguments[0]) && ts.isStringLiteralLike(node.arguments[1])) {
+        shared.push([node.arguments[0].text, node.arguments[1].text]);
+      } else if (ts.isObjectLiteralExpression(node)) {
+        if (specMatch[1] && file.endsWith("/index.ts")) {
+          const uuid = prop(node, "plugin_uuid"), name = prop(node, "name");
+          if (uuid && name && ts.isStringLiteralLike(name.initializer)) shared.push([specMatch[1], name.initializer.text]);
+        } else if (file.endsWith("/web-search.ts")) {
+          const id = prop(node, "id"), title = prop(node, "title");
+          if (id && title && ts.isStringLiteralLike(id.initializer) && ts.isStringLiteralLike(title.initializer)) {
+            shared.push([id.initializer.text, title.initializer.text]);
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
+  for (const file of files) {
+    const dict = PLATFORM_DICTIONARY.exec(file);
+    if (dict) locales.add(dict[1]);
+  }
+  for (const locale of locales) for (const [id, name] of shared) add(locale, id, name);
+  const names = {};
+  for (const [locale, set] of byLocale) names[locale] = [...set];
   return names;
 };
 
@@ -198,7 +263,8 @@ export const countDictionaryPluginNames = (text, names) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return /^[\x20-\x7e]+$/.test(name) ? new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`) : new RegExp(escaped);
   });
-  return Object.values(messagesOf(text)).filter((value) => typeof value === "string" && patterns.some((pattern) => pattern.test(value))).length;
+  return Object.entries(messagesOf(text)).filter(([key, value]) => !ACCOUNT_IDP_KEYS.has(key)
+    && stringsOf(value).some((entry) => patterns.some((pattern) => pattern.test(entry)))).length;
 };
 
 /** Plugin names per platform source file and platform dictionary: { file: count }, only files with at least one. */

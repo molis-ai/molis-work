@@ -250,7 +250,7 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     role_id: "reader", task: "Coordinate two levels",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [agentPrompt("p", "Read.")] },
-  } as AgentStartRequest, { call_id: "call-nested-1" });
+  } as unknown as AgentStartRequest, { call_id: "call-nested-1" });
   assert.ok(onModelRequest);
 
   const grandchildBody = JSON.stringify({ model: "fixture", messages: [{ role: "user", content: "GRANDCHILD_TASK_BODY" }] });

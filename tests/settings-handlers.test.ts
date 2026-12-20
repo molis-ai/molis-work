@@ -95,7 +95,7 @@ function sqliteOwner(db: DatabaseSync, owner_id: string): SettingsOwner {
           writeChange(input) {
             const value = "set" in input.change ? input.change.set : undefined;
             if (value && typeof value === "object" && !Array.isArray(value) && typeof value.cap === "number" && value.cap > 10) {
-              throw ownerErrors.setting_invalid("Owner limit is 10");
+              throw ownerErrors.setting_invalid("Owner limit is 10", { key: "" });
             }
             writeLayer.run(scope.owner_id, scope.actor_id, input.layer === "project" ? scope.project_id : "", input.key, input.layer, value === undefined ? null : JSON.stringify(value));
           },
@@ -288,7 +288,7 @@ test("SPC-C02: revocation after the dispatcher effect check stops both new write
     let armed = false, revoked = false, scheduled = false;
     const api = settings(store.owner, { beforeEffect: async () => { entered.resolve(); await release.promise; armed = true; } });
     const pending = api.write(input, { ...caller, assert_authority_current() {
-      if (revoked) throw new ActionError("actions.forbidden", "Owner grant revoked");
+      if (revoked) throw new ActionError("actions.forbidden", "Owner grant revoked", { text_key: "" });
       if (armed && !scheduled) { scheduled = true; queueMicrotask(() => { revoked = true; }); }
     } });
     const rejected = assert.rejects(pending, { code: "actions.forbidden", message: "Owner grant revoked" });

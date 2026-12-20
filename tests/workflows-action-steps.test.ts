@@ -53,7 +53,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       await pauseTicket?.();
       if (failNext) { failNext = false; throw new Error("工单系统超时"); }
       tickets.push({ title: input.title, detail: input.detail ?? "", priority: input.priority });
-      if (failAfterWrite) { const code = failAfterWrite; failAfterWrite = undefined; throw new ActionError(code, "工单已写入，后续步骤失败"); }
+      if (failAfterWrite) { const code = failAfterWrite; failAfterWrite = undefined; throw new ActionError(code, "工单已写入，后续步骤失败", { text_key: "" }); }
       return { ticket_id: tickets.length, ...(tickets.length === 1 ? { note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) } : {}) };
     });
   const discard = defineAction<{ ticket_id: number }, { ok: true }>({ capability_id: "fixture.tickets.discard", operation: "command",
@@ -564,7 +564,7 @@ test("P1-03 S-inflight-dedupe C-08/C-09: real-host undoStep survives leader abor
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peer = waitForPeerAttach();
       pauseDiscard = async () => { entered.resolve(); await release.promise; };
       let leaderValid = true;
-      const assertLeader = () => { if (!leaderValid) throw new ActionError("actions.forbidden", "leader authority revoked"); };
+      const assertLeader = () => { if (!leaderValid) throw new ActionError("actions.forbidden", "leader authority revoked", { text_key: "" }); };
       let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
       try {
         leaderCall = client.invoke({
@@ -641,8 +641,8 @@ test("P1-03 S-inflight-dedupe C-08/C-09: real-host undoStep survives leader abor
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peer = waitForPeerAttach();
       pauseDiscard = async () => { entered.resolve(); await release.promise; };
       let leaderValid = true, peerValid = true;
-      const assertLeader = () => { if (!leaderValid) throw new ActionError("actions.forbidden", "leader revoked"); };
-      const assertPeer = () => { if (!peerValid) throw new ActionError("actions.forbidden", "peer revoked"); };
+      const assertLeader = () => { if (!leaderValid) throw new ActionError("actions.forbidden", "leader revoked", { text_key: "" }); };
+      const assertPeer = () => { if (!peerValid) throw new ActionError("actions.forbidden", "peer revoked", { text_key: "" }); };
       let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
       try {
         leaderCall = client.invoke({

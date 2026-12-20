@@ -29,7 +29,15 @@ for (const entrance of ["explicit", "outer"] as const) for (const revoke of ["cl
         classification: { scenes: ["common"], lifecycle: "long-term" } } };
     let rejected: unknown;
     await assert.rejects(entrance === "explicit" ? memory.withExecution!(control).write(input)
-      : f.adapter().withEffect(control, () => memory.write(input)), error => { rejected = error; return true; });
+      : f.adapter().withEffect(control, () => memory.write(input)), error => {
+      rejected = error;
+      if (!(error instanceof Error)) return false;
+      return revoke === "cancel"
+        ? /cancelled|abort/i.test(error.message) || error.name === "AbortError"
+        : revoke === "authority"
+          ? /authority|revoked/i.test(error.message) || (error as { code?: string }).code === "ERR_ASSERTION"
+          : /classification|form|disabled|denied|policy|not allowed|MEMORY_/i.test(error.message) || Boolean((error as { code?: string }).code);
+    });
     assert.ok(checks > 0, `the original asynchronous authority was actually exercised: ${String(rejected)}`);
     assert.deepEqual(await f.raw(person).list("personal", LOCAL_PERSON_ACTOR_ID), []);
     await f.close(); await f.open();

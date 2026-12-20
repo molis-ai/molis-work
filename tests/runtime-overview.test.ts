@@ -46,7 +46,7 @@ function harness(rows: readonly OverviewIndexRow[], answers: Record<string, (inp
   const calls: string[] = [];
   const projects = [reference("p1"), reference("p2")];
   const projectViews = (projectId: string) => [view(projectDecision("schedule"), SCHEDULE_PLUGIN_ID, projectId), view(projectDecision("feed"), FEED_PLUGIN_ID, projectId)];
-  const answer = (key: string, input: unknown) => { calls.push(key); const respond = answers[key]; if (!respond) throw new ActionError("actions.not_found", "没有"); return respond(input); };
+  const answer = (key: string, input: unknown) => { calls.push(key); const respond = answers[key]; if (!respond) throw new ActionError("actions.not_found", "没有", { text_key: "" }); return respond(input); };
   const homeViews = [view(homeOverview, "assistant", null), view(homeDecision, "assistant", null)];
   const client = (scope: string | null): RunsClient => ({
     discover: async () => scope === null ? homeViews : projectViews(scope),
@@ -106,7 +106,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
 
 test("RES-05 a Home owner that fails, times out or answers what cannot be drawn is named by its code; the partitions' runs are listed as usual", async () => {
   const { ports } = harness([row("p2", FEED_PLUGIN_ID, "pull", "2026-11-11T10:00:00.000Z", { needs: ["network"] }), row("p1", SCHEDULE_PLUGIN_ID, "t1", "2026-11-11T11:00:00.000Z", { needs: ["model"] })], {
-    "home:assistant.runs.overview": () => { throw new ActionError("assistant.unreadable", "PRIVATE owner words"); },
+    "home:assistant.runs.overview": () => { throw new ActionError("assistant.unreadable", "PRIVATE owner words", { text_key: "" }); },
   }, { online: false });
   const result = await runtimeOverview(ports);
   assert.deepEqual(result.upcoming.map(item => [item.run_id, item.waiting]), [["pull", true], ["t1", false]], "without a network the pull waits; the model one does not");
@@ -114,7 +114,7 @@ test("RES-05 a Home owner that fails, times out or answers what cannot be drawn 
   assert.deepEqual(result.unavailable_sources.map(issue => [issue.project_id, issue.provider_id, issue.code]), [[null, "assistant", "assistant.unreadable"]]);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE/u, "what an owner said in its error stays out");
   // D8: runtimeOverview has no 2s platform wall-clock kill; explicit provider timeouts are still recorded and caller AbortSignal cancels immediately.
-  const timedOut = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => { throw new ActionError("actions.timeout", "provider timed out"); } }).ports);
+  const timedOut = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => { throw new ActionError("actions.timeout", "provider timed out", { text_key: "" }); } }).ports);
   assert.deepEqual(timedOut.unavailable_sources.map(issue => issue.code), ["actions.timeout"]);
   const cancelled = new AbortController();
   const pendingOverview = runtimeOverview(harness([], { "home:assistant.runs.overview": () => new Promise(() => undefined) }).ports, cancelled.signal);
@@ -151,7 +151,7 @@ test("User 12-06 §5.3 UPP-37 missed partition runs are not listed for backfill 
   assert.deepEqual(asked, { home: told });
   assert.deepEqual(result.missed, [], "missed partition runs are never listed for backfill");
   assert.equal(result.expired.count, 0, "7-day expiry window removed");
-  assert.throws(() => runtimeExpiredSeenRequest({ through: "later" }), ActionError);
+  assert.throws(() => runtimeExpiredSeenRequest({ through: "later" }), { code: "actions.input_invalid" });
   assert.deepEqual(runtimeExpiredSeenRequest({ through: NOW }), { through: NOW });
 });
 

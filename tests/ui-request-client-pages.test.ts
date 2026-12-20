@@ -155,7 +155,7 @@ test("every shell that carries the copy buttons' program also carries the feedba
   const pages = {
     home: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }),
     side,
-    pluginDocument: renderPluginDocumentShell({ plugin_id: "p", title: "P", html: "<p></p>", lang: "zh", project_id: "p1", route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "scope" } }),
+    pluginDocument: renderPluginDocumentShell({ plugin_id: "p", title: "P", lang: "zh", project_id: "p1", route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "scope" } }),
     visualFoundation: VISUAL_FOUNDATION_CLIENT_SCRIPT,
   };
   for (const [name, page] of Object.entries(pages)) {

@@ -54,9 +54,9 @@ const widened = (schema: unknown, change: (copy: { properties: Record<string, Re
 
 test("S-composer-source-call UIC-01 the pick input holds only query, limit and near, and the subpath exports only the K0 contract", () => {
   assert.deepEqual(Object.keys(composer).sort(), ["COMPOSER_PICK_INPUT_SCHEMA", "COMPOSER_PICK_INPUT_TYPE", "COMPOSER_PICK_OUTPUT_SCHEMA", "COMPOSER_PICK_OUTPUT_TYPE", "composerErrors"]);
-  const input = COMPOSER_PICK_INPUT_SCHEMA as { properties: Record<string, unknown>; required: string[] };
+  const input = COMPOSER_PICK_INPUT_SCHEMA as { readonly properties: Record<string, unknown>; readonly required: readonly string[] };
   assert.deepEqual([Object.keys(input.properties), input.required], [["query", "limit", "near"], ["query", "limit"]]);
-  assert.deepEqual(Object.entries(composer.composerErrors).map(([reason, raise]) => [raise("x").code, raise("x").kind, reason]), [
+  assert.deepEqual(Object.entries(composer.composerErrors).map(([reason, raise]) => [raise("x", { key: "" }).code, raise("x", { key: "" }).kind, reason]), [
     ["composer.source_unavailable", "unavailable", "source_unavailable"], ["composer.subject_unreadable", "not_found", "subject_unreadable"],
   ]);
 });

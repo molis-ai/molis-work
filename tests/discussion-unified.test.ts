@@ -151,14 +151,14 @@ test("a confirmed message retires its receipt even when the shared draft changed
   const posted = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
   const ids: string[] = [];
   const request = page.molisWorkRequest;
-  page.molisWorkRequest = async (path, options) => {
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
     if (path.endsWith("/messages") && options?.body) {
       ids.push((options.body as { client_id: string }).client_id);
       posted.resolve();
       await ack.promise;
     }
     return request(path, options);
-  };
+  }, { show: request.show });
   const first = api.send("ok");
   await posted.promise;
   // Another editor can update the shared draft without touching this member's receipt.

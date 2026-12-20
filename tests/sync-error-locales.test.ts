@@ -83,7 +83,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
     }
   }
   // An unrecognized owner error can contain private content, even in the request language.
-  t.mock.method(service, 'restoreRecovery', async () => { throw new ActionError('fixture.sync_invalid', '私有插件诊断'); });
+  t.mock.method(service, 'restoreRecovery', async () => { throw new ActionError('fixture.sync_invalid', '私有插件诊断', { text_key: "" }); });
   t.mock.method(service, 'resolve', async () => {
     expandPluginSyncSelection({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:[]}]}, ['missing']);
   });

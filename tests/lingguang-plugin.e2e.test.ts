@@ -6,8 +6,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 
 test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved text in the right panel", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang", "todo"] });
-  assert.ok(browser);
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang", "todo"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
   const { navigate, command, sessionId, projectId, origin } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
   const side = await pluginFrameBrowser(t, browser, id, `[data-side-body="plugin:${id}/side"] iframe`);

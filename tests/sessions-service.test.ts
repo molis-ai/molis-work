@@ -819,7 +819,7 @@ test("decision 91: complete groups retain exact opening messages inline or by a 
         const input = parseFencedMaterials<PromptData>(prompt);
         calls.push({ input, materials: request?.text_materials ?? [] });
         const structured = { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: group.directory!, evidence: [] })) };
-        return { structured, value: JSON.stringify(structured), validateResult() {}, configuredModel: "fixture", reportedModels: [], usage: [],
+        return { structured, value: JSON.stringify(structured), validateResult() {}, configuredModel: "fixture", reportedModels: [], usage: [], attempts: [],
           run_ref: { kind: "run", id: "fixture", revision: 1 }, state: "completed" };
       },
     }));
@@ -1021,7 +1021,7 @@ test("session pages keep a stable sorting key across ties, filters and changes b
           [{}, ["a", "b", "c", "d", "e"]],
           [{ query: "éLaN", entry_ids: ["codex"] }, ["a", "c", "e"]],
         ] as const) {
-          const selection = { view: "all" as const, ...filters, ...("entry_ids" in filters ? { entry_ids: [...filters.entry_ids] } : {}) };
+          const selection = { view: "all" as const, ...("query" in filters ? { query: filters.query } : {}), ...("entry_ids" in filters ? { entry_ids: [...filters.entry_ids] } : {}) };
           const whole = await svc.list(selection, PERSON_CALLER);
           assert.deepEqual(keys(whole), expected);
           const collected: string[] = [];

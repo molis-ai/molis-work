@@ -30,7 +30,7 @@ const plan = { source: { version_uuid: randomUUID() }, title: "写志愿者提�
   steps: [{ id: "step-1", title: "写提醒", acceptance: "提醒写好" }, { id: "step-2", title: "发出去", acceptance: "发给全部志愿者" }] };
 
 /** A Coding conversation whose model is `reply`: it is told the round's step board, which turn this is and its own adapter. */
-async function conversation(t: TestContext, reply: (turn: number, plan: string, adapter: Adapter) => Promise<Response> | Response) {
+async function conversation(t: TestContext, reply: (turn: number, plan: number, adapter: Adapter) => Promise<Response> | Response) {
   const root = await mkdtemp(join(tmpdir(), "molis-conversation-board-"));
   const home = await mkdtemp(join(tmpdir(), "molis-conversation-board-home-"));
   t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]));

@@ -21,8 +21,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   // A project with the two plugins the slot's object comes from, as the person added them. With every shipped plugin, the page's first
   // slot read composed and read through some 990 actions while the rest of the page loaded; on a loaded CI runner that ran past the
   // read's own 3 s budget, the row came back unreadable and nothing read it again. The board is made without a Host of its own.
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"] });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], requireChrome: true });
+  assert.ok(b, "Chrome is required for security-invariants signed-surface-slots E2E");
   const { projectId, localHost, store } = b;
   assert.ok(projectId && localHost);
   const prefix = "/projects/" + projectId, client = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath: b.databasePath }));
@@ -193,8 +193,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
 
 test("IUI-02 IUI-13: an installed free reader displays its fallback only in the original trusted slot", { timeout: 90_000 }, async t => {
   // The signed package is the slot's only owner here: a project with no shipped plugin keeps its slot read to that package (see IUI-07).
-  const b = await openGoalBrowser(t, "user", seedBoard, null);
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { requireChrome: true });
+  assert.ok(b, "Chrome is required for security-invariants signed-surface-slots E2E");
   const { projectId, localHost } = b;
   assert.ok(projectId && localHost);
   const prefix = "/projects/" + projectId, caller = person(projectId);

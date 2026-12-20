@@ -144,7 +144,7 @@ test("BL-read-check-generation a project membership change invalidates the same 
       project_id, permissions: ["bl943:read"], beforeEffect: async () => {},
       assert_authority_current() {
         if (!catalog.projectPluginMembership(project_id).plugins.includes(plugin_id))
-          throw new ActionError("actions.plugin_disabled", "Plugin no longer in this project");
+          throw new ActionError("actions.plugin_disabled", "Plugin no longer in this project", { text_key: "" });
       },
     };
     runInPluginAction({ ...instance, definition: origin, caller }, () => {

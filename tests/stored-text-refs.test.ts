@@ -61,7 +61,7 @@ test("BL-action-card-outcome-text: a card keeps its outcome as a platform key wi
   deleted.target = { kind: "todo_item", id: "gone", revision: "3", title: "写周报" };
   assert.deepEqual((await run(k, deleted)).outcome, { owner: "workbench", key: "common.action-card.target-deleted", args: [{ name: "title", kind: "text", text: "写周报" }] });
 
-  k.reply = async () => { throw new ActionError("actions.outcome_unknown", "The owner has no receipt"); };
+  k.reply = async () => { throw new ActionError("actions.outcome_unknown", "The owner has no receipt", { text_key: "" }); };
   const unknown = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
   assert.equal(unknown.failure_code, "actions.outcome_unknown");
   assert.deepEqual(unknown.outcome, { owner: "workbench", key: "common.action-card.unknown" });
@@ -77,7 +77,7 @@ test("BL-action-card-outcome-text: a card keeps its outcome as a platform key wi
   assert.deepEqual([changed.status, changed.failure_code, changed.outcome], ["stale", "todo.conflict",
     { owner: reference.provider_id, key: "todo.error.updated", args: [{ name: "title", kind: "text", text: title }] }]);
   for (const text_key of [undefined, "other.error.title", "workbench.settings.title", "common.presentation.done"]) {
-    k.reply = async () => { throw new ActionError("todo.invalid", "Diagnostic only", { text_key }); };
+    k.reply = async () => { throw new ActionError("todo.invalid", "Diagnostic only", { text_key: text_key as string }); };
     const refused = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
     assert.deepEqual(refused.outcome, { owner: "workbench", key: "common.error.invalid" });
     assert.doesNotMatch(JSON.stringify(refused), /Diagnostic only/);
@@ -98,7 +98,7 @@ test("BL-action-card-outcome-text: a card keeps its outcome as a platform key wi
 
 test("BL-action-card-outcome-text: the same stored card reads in the language shown, on the Host's card too", async () => {
   const k = keeper("2026-10-20T09:00:00Z");
-  k.reply = async () => { throw new ActionError("todo.conflict", "version moved", { kind: "conflict" }); };
+  k.reply = async () => { throw new ActionError("todo.conflict", "version moved", { text_key: "", kind: "conflict" }); };
   const stale = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
   assert.equal(stale.status, "stale");
   assert.equal(stale.failure_code, "todo.conflict");

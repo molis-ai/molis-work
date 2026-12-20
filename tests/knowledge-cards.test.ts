@@ -646,7 +646,7 @@ for (const outcome of ["draft", "failure"] as const) {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     const organizer = new KnowledgeOrganizer({ store: f.cards,
       catalog: async project => settled(knowledgeCatalog(f.index, project).filter(piece => piece.subject.kind === "page").map(piece => ({ ...piece,
-        assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "source withdrawn"); } }))),
+        assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "source withdrawn", { text_key: "" }); } }))),
       writer: () => async () => { entered.resolve(); await release.promise; if (outcome === "failure") throw new Error("late model error"); return { title: "late draft", brief: "late body" }; },
     });
     t.after(async () => { release.resolve(); await organizer.close(); });
@@ -661,7 +661,7 @@ test("D0244-06 source withdrawal during model preparation is checked again at ac
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let current = true, sent = 0;
   const organizer = new KnowledgeOrganizer({ store: f.cards,
     catalog: async project => settled(knowledgeCatalog(f.index, project).filter(piece => piece.subject.kind === "page").map(piece => ({ ...piece,
-      assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "withdrawn before dispatch"); } }))),
+      assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "withdrawn before dispatch", { text_key: "" }); } }))),
     writer: () => async (_input, _signal, beforeDispatch) => { entered.resolve(); await release.promise; beforeDispatch?.(); sent++; return { title: "late", brief: "late" }; },
   });
   t.after(async () => { release.resolve(); await organizer.close(); });

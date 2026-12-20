@@ -87,10 +87,10 @@ test("assistantFailure and savedFailure block plugin-raised spoofing and preserv
   }
 
   // Host-raised (unmarked) agent.* codes still convert as expected.
-  assert.equal(assistantFailure(new ActionError("agent.model_not_configured", "none")).code, "actions.model_required");
-  assert.equal(assistantFailure(new ActionError("agent.session_busy", "busy")).text_key, "workbench.assistant-error.session-busy");
+  assert.equal(assistantFailure(new ActionError("agent.model_not_configured", "none", { text_key: "" })).code, "actions.model_required");
+  assert.equal(assistantFailure(new ActionError("agent.session_busy", "busy", { text_key: "" })).text_key, "workbench.assistant-error.session-busy");
   assert.equal(
-    assistantFailure(new ActionError("agent.storage_busy", "busy")).text_key,
+    assistantFailure(new ActionError("agent.storage_busy", "busy", { text_key: "" })).text_key,
     "workbench.assistant-error.agent-service-use-another-process-try-again-shortly",
   );
 
@@ -413,6 +413,7 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
   const noRuntime = pluginSourceRunResolver(() => ({
     defaultDirectory: async () => ({ workspace_id: "w-1", canonical_path: "/tmp/w-1", realpath_verified: true } as never),
     runtime: async () => undefined,
+    queue: async () => assert.fail("unused"),
     workspaces: async () => [],
     writable: async () => [],
     operations: async () => undefined,
@@ -422,6 +423,7 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
 
   const noSubagents = pluginSourceRunResolver(() => ({
     defaultDirectory: async () => ({ workspace_id: "w-1", canonical_path: "/tmp/w-1", realpath_verified: true } as never),
+    queue: async () => assert.fail("unused"),
     workspaces: async () => [],
     writable: async () => [],
     operations: async () => undefined,
@@ -506,6 +508,7 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
           assertActive() {},
           ports: () => reviewMode === "no-ports" ? undefined : {
             defaultDirectory: async () => ({ workspace_id: "w-1", canonical_path: "/tmp/w-1", realpath_verified: true } as never),
+            queue: async () => assert.fail("unused"),
             workspaces: async () => [{ workspace_id: "w-1", canonical_path: "/tmp/w-1", realpath_verified: true } as never],
             writable: async () => ["w-1"],
             runtime: async () => undefined,
@@ -530,7 +533,7 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
                 proposal_fingerprint: "fp-1",
                 document: {
                   shape: "operation",
-                  action_text: { key: `${pluginUuid}.summary` },
+                  action_text: { owner: pluginUuid, key: `${pluginUuid}.summary` },
                   fields: [],
                 },
               }, {
@@ -651,7 +654,7 @@ test("local-host non-connector unavailable paths throw actions.unavailable witho
     plugin_id: pluginUuid,
     install_id,
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    ...(project_id ? { project_id } : {}),
+    project_id: project_id ?? null,
     declaration: { manifest: agentManifest },
     signal: new AbortController().signal,
     assertActive() {},

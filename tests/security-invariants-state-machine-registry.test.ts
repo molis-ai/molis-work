@@ -102,7 +102,7 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     const broken = runtime.install({ definition: preinstalled(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
     const sound = runtime.install({ definition: preinstalled(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
-    await assert.rejects(runtime.start(broken), error => error instanceof Error && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
+    await assert.rejects(runtime.start(broken), error => error instanceof Error && /state machine/i.test(error.message) && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
     assert.notEqual(runtime.get(broken).state, "running", label);
     assert.equal(runtime.contribution(broken), null, label);
     await runtime.start(sound);

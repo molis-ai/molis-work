@@ -361,7 +361,7 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
     const row = rules.find(([, selector]) => selector.trim() === "[data-dimmed]");
     const controls = rules.find(([, selector]) => selector.includes(":where([data-dimmed])"));
     assert.ok(row?.[2].includes("var(--muted)") && row[2].includes("var(--faint)"), name);
-    assert.ok(controls?.[2].includes("var(--text)"), name);
+    assert.ok(controls && controls[2].includes("var(--text)"), name);
     const targets = controls[1].split(/[(),\s]+/u);
     for (const tag of ["button", "a", "input", "select"]) assert.ok(targets.includes(tag), `${name} keeps ${tag} readable`);
     for (const [, , declarations] of rules) assert.doesNotMatch(declarations, /opacity|pointer-events/u, name);

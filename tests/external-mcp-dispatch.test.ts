@@ -314,8 +314,8 @@ test("P1-02: concurrent external MCP auto-reconnect isolates leader/follower can
   armInit();
   let a3Authorized = true;
   const callA3 = library.call!(owner, tool, { note: "from-A3-revoked" }, {
-    assertCurrent: () => { if (!a3Authorized) throw new ActionError("actions.forbidden", "leader-revoked"); },
-    beforeDispatch: async () => { if (!a3Authorized) throw new ActionError("actions.forbidden", "leader-revoked"); },
+    assertCurrent: () => { if (!a3Authorized) throw new ActionError("actions.forbidden", "leader-revoked", { text_key: "" }); },
+    beforeDispatch: async () => { if (!a3Authorized) throw new ActionError("actions.forbidden", "leader-revoked", { text_key: "" }); },
   });
   await initEntered.promise;
   const b3 = waitJoined();

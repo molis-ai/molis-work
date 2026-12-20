@@ -1072,7 +1072,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
             text: "Extracted quarterly revenue table from Word document.",
             extractor: "office-fixture",
             pages: [],
-            coverage: { status: "complete", processed_pages: 1, total_pages: 1, issues: [] },
+            coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] },
           };
         },
       },

@@ -99,7 +99,7 @@ function waitProvider(host: MolisWorkLocalHost, reference: Projects[number]) {
 function revocableCaller(permissions: string[]) {
   const controller = new AbortController();
   const state = { allowed: true, controller };
-  const refuse = () => { if (!state.allowed) throw new ActionError('actions.forbidden', 'Authority revoked'); };
+  const refuse = () => { if (!state.allowed) throw new ActionError('actions.forbidden', 'Authority revoked', { text_key: "" }); };
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions, signal: controller.signal,
     validate_authority: async () => refuse(), assert_authority_current: () => refuse() };
   return { state, caller };

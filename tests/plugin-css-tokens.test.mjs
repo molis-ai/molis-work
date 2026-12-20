@@ -57,7 +57,7 @@ test("all shipping plugin stylesheets reference only defined CSS tokens and defi
   const sourceFiles = execFileSync("git", ["ls-files", "plugins"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
-  }).trim().split("\n").filter(file => /^plugins\/[^/]+\/[^/]+\/src\/.+\.(?:ts|css)$/.test(file) && !/\.test\./.test(file));
+  }).trim().split("\n").filter(file => /^plugins\/[^/]+\/[^/]+\/src\/.+\.(?:[cm]?[jt]sx?|css)$/.test(file) && !/\.test\.|\.d\.ts$/.test(file));
 
   assert.ok(sourceFiles.length > 0, "expected at least one shipping plugin source file");
   const sourceOf = new Map(sourceFiles.map(file => [file, fs.readFileSync(path.join(REPO_ROOT, file), "utf8")]));

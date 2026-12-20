@@ -121,7 +121,7 @@ test("B4 batch: two owner groups are accepted before first physical failure and 
     applyBatch: async () => { throw new Error("first physical batch failed"); },
   })) });
   const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "project", action: "remove", items: [a, b, a2].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) };
-  await assert.rejects(failing.changeBatch({ ...person, operation_id: "confirm" }, selection), error => { t.diagnostic(JSON.stringify({ error: String(error), ...(error as object) })); return true; });
+  await assert.rejects(failing.changeBatch({ ...person, operation_id: "confirm" }, selection), { code: "memory.unavailable" });
   assert.equal(f.ledger().forgetting.read().decisions.length, 2);
   assert.deepEqual((await service.page(person, { scope: "project" })).items, []);
   await f.close(); service = await f.open();

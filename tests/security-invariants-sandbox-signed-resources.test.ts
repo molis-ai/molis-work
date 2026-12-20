@@ -67,7 +67,7 @@ async function execute(cmd, services, caller) {
     if (cmd.op === 'material.claim') { await materials.claimOriginal(cmd.key); return 'claimed'; }
     if (cmd.op === 'material.original') return Array.from((await materials.readOriginal(cmd.key)).bytes);
     return 'unknown command';
-  } catch (error) { return { code: error.code ?? 'error', message: error.message }; }
+  } catch (error) { return { code: error.code, message: error.message }; }
 }
 export default {
   start(context) {
@@ -489,7 +489,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   // A source is read from any public address (decision 70: no list of domains); one that does not answer, or a redirect to one, fails and hands back nothing.
   for (const url of ["https://outside.t397.example/", "https://docs.t397.example/redirect"]) {
     const failed = await r.call({ op: "material.fetch", url });
-    assert.ok(failed.code, url + ": " + JSON.stringify(failed)); assert.doesNotMatch(JSON.stringify(failed), /real article served through TLS/u);
+    assert.ok(failed.code === "material.source.private_address" || failed.code === "material.source.dns_unavailable", url + ": " + JSON.stringify(failed)); assert.doesNotMatch(JSON.stringify(failed), /real article served through TLS/u);
   }
   const local = createServer((_request, response) => response.end(`<article>${tls.article}</article>`));
   await new Promise<void>(resolve => local.listen(0, "127.0.0.1", resolve));

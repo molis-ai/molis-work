@@ -313,7 +313,7 @@ test("RCPT-381: a call cancelled, revoked or disabled before its handler writes 
     const count = async () => (await r.events(goal_id)).length;
     const before = await count();
     await assert.rejects(r.actions.invoke({ ...mcp, signal: AbortSignal.abort(stopped) }, goalsActions.acknowledge, input), error => error === stopped);
-    await assert.rejects(r.actions.invoke({ ...mcp, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销"); } }, goalsActions.acknowledge, input), { code: "actions.revoked" });
+    await assert.rejects(r.actions.invoke({ ...mcp, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销", { text_key: "" }); } }, goalsActions.acknowledge, input), { code: "actions.revoked" });
     r.gate.availability = { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" };
     await assert.rejects(r.actions.invoke(mcp, goalsActions.acknowledge, input), { code: "actions.plugin_disabled" });
     r.gate.availability = { available: true };

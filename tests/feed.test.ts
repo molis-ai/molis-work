@@ -187,14 +187,12 @@ test("Feed disposition updates reject archived shortcuts", async () => {
         DEMO_PROJECT_ID,
         inboxEntries[0]!.entry_id,
         "done",
-        inboxEntries[0]!.revision,
       );
       assert.equal(completed.status, "done");
       const completedAgain = feed.setInboxEntryStatus(
         DEMO_PROJECT_ID,
         completed.entry_id,
         "done",
-        completed.revision,
       );
       // The owner's write is always a new revision, the same status included, so a repeat is shown over the person's earlier handling
       // (whether an entry was handled is judged by revision).

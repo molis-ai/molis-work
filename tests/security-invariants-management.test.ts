@@ -113,7 +113,7 @@ for (const mode of ["cancel", "disconnect"] as const) {
     const rejected = assert.rejects(operation, { code: mode === "cancel" ? "actions.cancelled" : "actions.delivery_unknown" });
     await entered; assert.ok(signal);
     const aborted = new Promise<void>(done => { if (signal!.aborted) done(); else signal!.addEventListener("abort", () => done(), { once: true }); });
-    if (mode === "cancel") controller.abort(new ActionError("actions.cancelled", "用户取消管理调用"));
+    if (mode === "cancel") controller.abort(new ActionError("actions.cancelled", "用户取消管理调用", { text_key: "" }));
     else env.server.closeAllConnections();
     await rejected; await aborted; release();
     for (let attempt = 0; attempt < 300 && !env.host.callLog!.list(env.project.project_id).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);
@@ -165,7 +165,7 @@ for (const door of ["installed", "embedded"] as const) {
       .then(reply => reply, (error: unknown) => error);
     await hold.entered; assert.ok(hold.signal);
     const aborted = hold.aborted();
-    controller.abort(new ActionError("actions.cancelled", "用户取消管理调用"));
+    controller.abort(new ActionError("actions.cancelled", "用户取消管理调用", { text_key: "" }));
     await aborted;
     const outcome = await deciding; hold.release();
     const code = outcome instanceof Error ? (outcome as { code?: string }).code
@@ -219,7 +219,7 @@ for (const door of ["command line", "embedded MCP"] as const) {
       { code: "actions.cancelled" });
     await hold.entered; assert.ok(hold.signal, "the decision waits in the Host with the request's signal");
     const aborted = hold.aborted();
-    controller.abort(new ActionError("actions.cancelled", "用户取消管理调用"));
+    controller.abort(new ActionError("actions.cancelled", "用户取消管理调用", { text_key: "" }));
     // In this process the decision waits on the hold itself: once the Host has seen the cancellation, let it go on and find it.
     await aborted; hold.release(); await rejected;
     for (let attempt = 0; attempt < 300 && !host.callLog!.list(projectId).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);

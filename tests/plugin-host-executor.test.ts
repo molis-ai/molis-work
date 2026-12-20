@@ -100,7 +100,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       const count = Number(services.storage!.get("visits") ?? "0") + 1;
       const descriptor = { contribution_id: "example.notes", kind: "primary-page" as const,
         label: "Notes", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] };
-      const page = { descriptor, get render(): never { assert.fail("the host must not access a plugin renderer"); } };
+      const page = { descriptor, get render(): never { return assert.fail("the host must not access a plugin renderer"); } };
       services.ui.register(page);
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
@@ -278,7 +278,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
   const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
   const reference = { capability_id: ownerAction.capability_id, provider_id: installed.plugin_id };
-  const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
+  const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current", { text_key: "" }); } };
   try {
     await runtime.start(installed.install_id);
     const publicRows = await actions.client.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
@@ -291,7 +291,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     const stopGate = Promise.withResolvers<void>(); release = stopGate.promise; entered = Promise.withResolvers<void>();
     const old = executor.invokeOwnedAction(expected, reference, {}, control); await entered.promise;
     await runtime.stop(installed.install_id); await runtime.start(installed.install_id); stopGate.resolve();
-    await assert.rejects(old, error => error instanceof ActionError);
+    await assert.rejects(old, { code: "actions.plugin_unavailable" });
     assert.equal(writes, 1, "new activation cannot revive an old pending invocation");
     await assert.rejects(executor.invokeOwnedAction({ ...expected, installation_generation: "different-installation" }, reference, {}, control), { code: "actions.provider_stopped" });
     await assert.rejects(executor.invokeOwnedAction({ ...expected, plugin_id: "another-owner" }, reference, {}, control), { code: "actions.provider_stopped" });

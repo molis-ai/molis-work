@@ -120,7 +120,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
     return { actions: [
       bind(contract, input => {
         const goalId = input.goal_id as string;
-        if (!goals.has(goalId)) throw new ActionError("goals.not_found", `no goal ${goalId}`);
+        if (!goals.has(goalId)) throw new ActionError("goals.not_found", `no goal ${goalId}`, { text_key: "" });
         return { goal: { goal_id: goalId, project_id: DEMO_PROJECT_ID } };
       }),
       bind(goalEntryActions.directoryItem, () => null),
@@ -237,9 +237,9 @@ function caller(permissions: readonly string[], refuseFrom?: number) {
   let checks = 0;
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: abort.signal,
     // The authority is asked again at every point the platform has to trust the caller; from `refuseFrom` on, it is gone.
-    assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
+    assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } };
   // The Host cancels a call whose connection went away with this reason (action-gateway-http.ts).
-  return { context, checks: () => checks, cancel: () => abort.abort(new ActionError("actions.cancelled", "调用连接已断开")) };
+  return { context, checks: () => checks, cancel: () => abort.abort(new ActionError("actions.cancelled", "调用连接已断开", { text_key: "" })) };
 }
 
 const receive = (requestId: string) => ({ request_id: requestId, title: `T ${requestId}`, body: `body of ${requestId}` });
@@ -596,7 +596,7 @@ function fakes() {
     log.push("actor:" + actorId); bound = true;
     try { return body(); } finally { bound = false; }
   } };
-  const write = (what: string) => { if (!bound) throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); log.push("write:" + what); };
+  const write = (what: string) => { if (!bound) throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction", { text_key: "" }); log.push("write:" + what); };
   const command: ActionDefinition = { capability_id: "t.command", operation: "command", action: standIn<ActionDefinition["action"]>({}) };
   const query: ActionDefinition = { capability_id: "t.query", operation: "query", action: standIn<ActionDefinition["action"]>({}) };
   const context = standIn<ActionExecutionContext>({ actor_id: "person", audit_actor_id: "audited", beforeEffect: async () => { log.push("before"); } });
@@ -626,7 +626,7 @@ test("RAC-509 writing() does not let a handler write after it awaited; what it d
 
 test("RAC-509 writing() rolls back what a handler wrote when it fails in its synchronous part, and surfaces nothing unobserved", async () => {
   const { log, database, ports, write, command, context } = fakes();
-  const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: () => { write("first"); throw new ActionError("feed.invalid_transition", "refused"); } }]);
+  const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: () => { write("first"); throw new ActionError("feed.invalid_transition", "refused", { text_key: "" }); } }]);
   await assert.rejects(wrapped!.handle(context, {}) as Promise<unknown>, { code: "feed.invalid_transition" });
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:first", "rollback"]);
 });
@@ -644,7 +644,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
       return { entry: { entry_id: "entry-1", status: "done", revision: 1 }, created: false };
     },
     setInboxEntryStatus: () => {
-      throw new ActionError("feed.invalid_transition", "reopen refused");
+      throw new ActionError("feed.invalid_transition", "reopen refused", { text_key: "" });
     },
     flushPendingInboxJudgments: async () => {
       assert.fail("judgment must not run after failed admission");
@@ -1240,7 +1240,7 @@ const delivery = (key: string, sender = SENDER) => ({ notification_id: `n-${key}
 function platformCaller(refuseFrom?: number, identity: Pick<ActionCallContext, "actor_id" | "audience" | "principal"> = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "workflow", principal: { kind: "system" } }) {
   let checks = 0;
   const context: ActionCallContext = { ...identity, project_id: DEMO_PROJECT_ID, permissions: [...RECEIVER.permissions],
-    assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
+    assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } };
   return { context, checks: () => checks };
 }
 
@@ -1270,7 +1270,7 @@ test("RAC-1027 only the platform's notification service delivers: a person, a wo
   const before = written();
   for (const identity of [{ actor_id: OWNER, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: OWNER, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: OWNER } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } },
     { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } }]) {
-    await assert.rejects(f.client.invoke(platformCaller(undefined, identity).context, RECEIVER.reference, delivery("refused")), ActionError, JSON.stringify(identity));
+    await assert.rejects(f.client.invoke(platformCaller(undefined, identity).context, RECEIVER.reference, delivery("refused")), { code: "actions.forbidden" }, JSON.stringify(identity));
   }
   // The platform's identity without the permissions the action declares is refused too.
   await assert.rejects(f.client.invoke({ ...platformCaller().context, permissions: ["feed:read"] }, RECEIVER.reference, delivery("no-permissions")), { code: "actions.forbidden" });
@@ -1432,7 +1432,7 @@ test("RAC-1032 a sync judges what it brought in by the retained bodies, which on
 test("RAC-1215 a judgment of the Inbox that fails after a committed sync reports that failure, not a source change", { timeout: 30_000 }, async t => {
   const f = await judging(t);
   await f.rule({ source_id: f.sourceId });
-  f.seen.onInbox = async () => { throw new ActionError("plugin.source_pull_call_required", "服务只在本插件自己的并行动作里给"); };
+  f.seen.onInbox = async () => { throw new ActionError("plugin.source_pull_call_required", "服务只在本插件自己的并行动作里给", { text_key: "" }); };
   await assert.rejects(
     f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }),
     (error: unknown) => error instanceof ActionError && error.code === "plugin.source_pull_call_required",
@@ -1475,7 +1475,7 @@ test("RAC-1028 a notification the platform delivers is judged after its commit a
 test("RAC-1028 D4-d: a judgment that fails after a delivered notification keeps the item, the other judgments still run, and the platform logs only the code", async t => {
   const f = await delivering(t);
   await f.rule({ contains: "judged" });
-  f.seen.onInbox = async () => { throw new ActionError("inbox.rule_store_down", "rule store: 用户的笔记正文"); };
+  f.seen.onInbox = async () => { throw new ActionError("inbox.rule_store_down", "rule store: 用户的笔记正文", { text_key: "" }); };
   const log: HostLogEntry[] = [], restore = captureHostLog(log);
   let row: Awaited<ReturnType<typeof f.send>>;
   try { row = await f.send("judged-2"); } finally { restore(); }
@@ -1497,7 +1497,7 @@ test("RAC-1028 D4-d: a judgment that fails after a delivered notification keeps 
 test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a delivered notification records the failure in the ledger by its code, and the Inbox and Home still judge", async t => {
   const f = await delivering(t);
   await f.rule({ contains: "judged" });
-  f.seen.onJudge = async () => { throw new ActionError("functions.model_down", "模型不可用：用户的笔记正文"); };
+  f.seen.onJudge = async () => { throw new ActionError("functions.model_down", "模型不可用：用户的笔记正文", { text_key: "" }); };
   const log: HostLogEntry[] = [], restore = captureHostLog(log);
   let row: Awaited<ReturnType<typeof f.send>>;
   try { row = await f.send("judged-3"); } finally { restore(); }
@@ -2019,7 +2019,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
       else await bind(negative, null);
       expected = await read();
     }
-    if (fault === "cancel") abort.abort(new ActionError("actions.cancelled", "调用已取消"));
+    if (fault === "cancel") abort.abort(new ActionError("actions.cancelled", "调用已取消", { text_key: "" }));
     if (fault === "grant") {
       // The real activation is stopped and the person switches connections:use off in the permission service (perm-11b); no copied
       // context or fake control revokes this pull.
@@ -2171,7 +2171,7 @@ for (const change of ["pause", "configure", "delete", "cancel", "revoke", "pause
     const source_id = registered.source.source_id, input = { source_id };
     if (change === "pause-after-terminal") await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input);
     waiting = true;
-    const context = { ...original.context, assert_authority_current() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during plan"); } };
+    const context = { ...original.context, assert_authority_current() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during plan", { text_key: "" }); } };
     const before = [fetched, f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", source_id), f.holds().length];
     const pending = f.client.invoke(context, feedSourceActions.sync, input).then(() => null, (error: unknown) => error);
     await entered.promise;
@@ -2199,7 +2199,7 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
     const f=await syncing(t,{custom:true});
     f.feeds.set(f.entry.feed_url,feedXml([{id:"held-ref",title:"A held body"}]));
     f.pauseLedger(()=>{entered.resolve();return release.promise;});
-    const context={...original.context,assert_authority_current(){if(!allowed)throw new ActionError("actions.forbidden","revoked while holding");}};
+    const context={...original.context,assert_authority_current(){if(!allowed)throw new ActionError("actions.forbidden","revoked while holding", { text_key: "" });}};
     const input={source_id:f.sourceId};
     const pending=f.client.invoke(context,feedSourceActions.sync,input).then(()=>null,(error:unknown)=>error);
     await Promise.race([entered.promise, pending.then(error => { throw error ?? new Error("sync completed before the expected Home hold"); })]);
@@ -2377,7 +2377,7 @@ test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing sy
       occurredAt: now,
       attention: { reason: "source_rule" },
     }, undefined, () => {
-      throw new ActionError("actions.cancelled", "aborted inside step");
+      throw new ActionError("actions.cancelled", "aborted inside step", { text_key: "" });
     });
   }, { code: "actions.cancelled" });
 

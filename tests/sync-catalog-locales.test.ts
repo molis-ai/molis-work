@@ -30,7 +30,7 @@ test('the sync API presents catalog refusals in the request language', async () 
     ['catalog.sync_project_scope','当前个人空间','this personal space','この個人スペース'],
   ] as const) {
     for (const [lang, words] of [['zh',zh],['en',en],['ja',ja]] as const) {
-      const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic');});
+      const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic', { text_key: "" });});
       assert.equal(status,409);
       assert.equal(data.code,code);
       assert.ok(data.error.includes(words), data.error);
@@ -75,7 +75,7 @@ test('journal refusals expose a stable code with its own words in every settings
     assert.equal(refusal.details?.reason,'sync.apply_failed');
     for (const [lang,words] of [['zh',zh],['en',en],['ja',ja]] as const) {
       // A saved failure can carry just the journal code, without its more specific live reason.
-      const response=await settings(lang,async()=>{throw new ActionError(refusal.code,'private diagnostic');});
+      const response=await settings(lang,async()=>{throw new ActionError(refusal.code,'private diagnostic', { text_key: "" });});
       assert.equal(response.status,409);
       assert.equal(response.data.error,words);
     }

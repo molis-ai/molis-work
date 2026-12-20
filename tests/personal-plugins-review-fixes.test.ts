@@ -306,7 +306,7 @@ test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候�
 
 test("错误类型来自 contracts；退役的错误不是插件导出", () => {
   assert.equal("MolisWorkV1Error" in goalsPluginExports, false, "W3-02-H-01 the retired error is not a plugin export");
-  const error = new ContractsError("pages.unavailable", "当前环境不能发出 Artifact");
+  const error = new ContractsError("pages.unavailable", "当前环境不能发出 Artifact", { text_key: "" });
   assert.equal(error.name, "ActionError");
 });
 

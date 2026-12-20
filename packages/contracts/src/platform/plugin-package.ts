@@ -27,9 +27,9 @@ export interface PluginPackagePayload {
   files: PluginPackageFile[];
 }
 
-export interface PluginPackageBundle {
+export type PluginPackageBundle = {
   payload: PluginPackagePayload;
-}
+};
 
 /**
  * The code package format: one format for every plugin with code, official or not, and it runs in the ExtensionHost (113 X-2a). A

@@ -252,9 +252,17 @@ test("S-03 a mutation without the Origin, the token or the one-time key is refus
   for (const [what, key] of [["no key", undefined], ["a key of 7 characters", "a".repeat(7)], ["a key of 201 characters", "a".repeat(201)], ["an empty key", ""]] as const) {
     const answer = await post(good(host, { "x-molis-work-idempotency-key": key }));
     assert.equal(answer.status, 400, `${what}: ${answer.body}`);
+    const body = JSON.parse(answer.body) as { code?: string; text_key?: string };
+    assert.equal(body.code, "actions.input_invalid", what);
+    assert.equal(body.text_key, "workbench.http.request-missing-valid-one-time-operation-key", what);
   }
-  // Boundaries that are allowed: 8 and 200 characters reach the handler.
-  for (const length of [8, 200]) assert.equal((await post(good(host, { "x-molis-work-idempotency-key": "k".repeat(length) }))).status, 400);
+  // Boundaries that are allowed: 8 and 200 characters pass the idempotency-key gate and reach the handler (which rejects `{}`).
+  for (const length of [8, 200]) {
+    const answer = await post(good(host, { "x-molis-work-idempotency-key": "k".repeat(length) }));
+    assert.equal(answer.status, 400, `key length ${length}: ${answer.body}`);
+    const body = JSON.parse(answer.body) as { code?: string; text_key?: string };
+    assert.notEqual(body.text_key, "workbench.http.request-missing-valid-one-time-operation-key", `key length ${length} must pass the idempotency-key gate`);
+  }
 });
 
 test("S-03 a refused mutation does not use up its key; a replayed one and a second one in flight are 409", { timeout: 60_000 }, async t => {

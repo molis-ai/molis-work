@@ -28,7 +28,7 @@ test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑�
   assert.equal((await actions.invoke(formActions.artifactCompare, { artifact: questionnaire! })).state, "same");
 
   const { dataset } = await actions.invoke(datasetActions.create, { title: "分数" });
-  await actions.invoke(datasetActions.update, { id: dataset.id, columns: [{ id: "c1", name: "姓名", type: "text", order: 1 }], rows: [] });
+  await actions.invoke(datasetActions.update, { id: dataset.id, columns: [{ id: "c1", name: "姓名", type: "text" }], rows: [] });
   assert.equal((await actions.invoke(datasetActions.snapshot, { id: dataset.id, note: "编辑历史" })).version.note, "编辑历史");
   const pinnedTable = await actions.invoke(datasetActions.promote, { id: dataset.id });
   assert.equal(pinnedTable.ordinal, 1);

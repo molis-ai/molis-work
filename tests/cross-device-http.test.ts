@@ -96,7 +96,7 @@ test("D0017 unknown HTTP failures expose only a correlated code and preserve exp
     assert.doesNotMatch(JSON.stringify(refusal), /private access diagnostic/);
     assert.equal(diagnostic.some(line=>line.includes("server.request_failed")),false);
     // R-07: structured ActionError instances keep their HTTP status instead of collapsing to 503.
-    failure=new ActionError("actions.conflict","state moved",{kind:"conflict"});
+    failure=new ActionError("actions.conflict","state moved",{ text_key: "",kind:"conflict"});
     const conflict=await fetch(server.origin+"/im/api/session");
     assert.equal(conflict.status,409);
     assert.equal((await conflict.json()).code,"actions.conflict");

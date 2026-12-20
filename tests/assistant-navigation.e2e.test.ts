@@ -269,7 +269,7 @@ test("First role picker uses this work’s live tools and directory in personal 
     await page.waitFor(focused);
     await key("ArrowDown");
     await page.waitFor("document.activeElement.matches('[data-task-role-picker] [role=option]')");
-    const options = await page.evaluate<Array<[string, boolean]>>("Array.from(document.activeElement.parentElement.querySelectorAll('[role=option]'), o => [o.textContent, o.disabled])");
+    const options: Array<[string, boolean]> = await page.evaluate<Array<[string, boolean]>>("Array.from(document.activeElement.parentElement.querySelectorAll('[role=option]'), o => [o.textContent, o.disabled])");
     assert.equal(options.find(([name]) => name.includes("查原件"))?.[1], false);
     assert.equal(options.find(([name]) => name.includes("运行程序"))?.[1], true);
     assert.equal(options.some(([name]) => name.includes("只在个人目录")), i === 1);

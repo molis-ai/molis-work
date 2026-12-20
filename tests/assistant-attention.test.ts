@@ -165,7 +165,7 @@ for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "
     const add = (signal?: AbortSignal) => {
       const withdrawn = permissions.revocationSignal(key);
       return actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], ...(signal ? { signal } : {}),
-        assert_authority_current: () => { if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); } }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
+        assert_authority_current: () => { if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); } }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
     };
     const written = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n);
     const before = written(), adding = assert.rejects(add(cancel.signal), change === "cancelled" ? { name: "AbortError" }
@@ -231,7 +231,7 @@ test("P1-10 / localhost-05 assistant attention rules persist past 50 without sil
   const service = new AssistantService(store, {
     personalSpace,
     pages: async () => ["home", PAGES_PLUGIN_ID],
-    host: async () => new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue() }),
+    host: async () => new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) }),
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => "项目",
   }, "web-user");

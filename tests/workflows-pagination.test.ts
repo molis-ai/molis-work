@@ -59,7 +59,7 @@ function stationStubs(getItems: () => WorkflowStartItem[]): IsolatedActionStub[]
       kind: operation === "query" ? "query" : "operation",
       effect: operation === "query" ? "read" : "local_write",
       scope: "project",
-      audiences: ["user", "workflow"],
+      audiences: ["user", "workflow", "plugin"],
       permissions: [],
       subject_kinds: [],
       workflow_content: { protocol: 1, id: "stub-notes", title: "Notes", icon: "file-text", role },
@@ -119,7 +119,7 @@ function stepStub(id: string, title: string, providerId: string, providerTitle: 
         kind: "operation",
         effect,
         scope: "project",
-        audiences: ["user", "workflow"],
+        audiences: ["user", "workflow", "plugin"],
         permissions: [],
         subject_kinds: [],
         input_schema: { type: "object", properties: { title: { type: "string", title: "Title" } }, required: ["title"] },
@@ -141,7 +141,7 @@ function judgmentStub(id: string, title: string, choices: string[]): IsolatedAct
         kind: "judgment",
         effect: "local_write",
         scope: "project",
-        audiences: ["user", "workflow"],
+        audiences: ["user", "workflow", "plugin"],
         permissions: [],
         subject_kinds: [],
         input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
@@ -236,7 +236,7 @@ test("workflows.stations.items cursor-paginates deterministically, preserves can
   }
   await assert.rejects(
     harness.boundActions.invoke(w.stationItems, { plugin: "stub-notes", page_size: 0 }),
-    { code: "workflows.invalid", text_key: "common.error.invalid" },
+    { code: "actions.input_invalid", text_key: "common.error.invalid" },
   );
 
   // Unmounted sibling actions stay physically blocked by the isolated harness.

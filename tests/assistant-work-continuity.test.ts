@@ -69,8 +69,8 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const project = { project_id: "project", storage_key: "memory:project" };
   const bump = (id: string, text: string, expected?: number) => {
     const current = notes.get(id);
-    if (!current) throw new ActionError("notes.not_found", "没有这条笔记");
-    if (expected !== undefined && expected !== current.version) throw new ActionError("notes.conflict", "笔记已改变");
+    if (!current) throw new ActionError("notes.not_found", "没有这条笔记", { text_key: "" });
+    if (expected !== undefined && expected !== current.version) throw new ActionError("notes.conflict", "笔记已改变", { text_key: "" });
     const value = { text, version: current.version + 1 };
     notes.set(id, value);
     return { note: { id, ...value } };
@@ -81,7 +81,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
       { ...update, handle(_c, input) { const value = input as { id: string; text: string; expected_version?: number }; return bump(value.id, value.text, value.expected_version); } },
       { ...subject, handle(_c, input) {
         const id = (input as { subject_id: string }).subject_id, value = notes.get(id);
-        if (!value) throw new ActionError("notes.not_found", "没有这条笔记");
+        if (!value) throw new ActionError("notes.not_found", "没有这条笔记", { text_key: "" });
         return subjectContext({ subject: { kind: "note", id }, revision: String(value.version), title: value.text.slice(0, 20), content: value.text, open: { surface: NOTES_PLUGIN_ID, id } });
       } },
     ] });

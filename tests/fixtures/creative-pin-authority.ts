@@ -69,7 +69,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
     let stale = false;
     const caller: ActionCallContext = { ...person, signal: controller.signal, assert_authority_current() {
       person.assert_authority_current?.();
-      if (stale) throw new ActionError(change === "replace" ? "actions.provider_changed" : "actions.forbidden", label);
+      if (stale) throw new ActionError(change === "replace" ? "actions.provider_changed" : "actions.forbidden", label, { text_key: "" });
     } };
     afterWrite = statement => {
       if (!sql.test(statement) || stage === "associated" && !owner.kept && !statement.includes(owner.table)) return;

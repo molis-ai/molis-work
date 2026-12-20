@@ -303,12 +303,12 @@ test("concurrent organizer retries check their own cancellation, permissions and
   const cancelled = await joinExtraction(f, request_id, { signal: stop.signal });
   let revoked = false, recheck = false;
   const denied = await joinExtraction(f, request_id, { validate_authority: () => {
-    if (revoked) throw new ActionError("actions.forbidden", "revoked while waiting");
+    if (revoked) throw new ActionError("actions.forbidden", "revoked while waiting", { text_key: "" });
   } });
   const retry = await joinExtraction(f, request_id, { validate_authority: async () => {
     if (recheck) { checking.resolve(); await checked.promise; }
   } });
-  stop.abort(new ActionError("actions.cancelled", "cancel this retry alone"));
+  stop.abort(new ActionError("actions.cancelled", "cancel this retry alone", { text_key: "" }));
   await assert.rejects(cancelled.result, { code: "actions.cancelled" });
   assert.equal(f.prompts.length, 1);
   assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
@@ -446,7 +446,7 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   // The page can say why: a used-up model quota and a model the caller may not use are told apart from the rest.
   for (const [kind, failure] of [["rate_limited", "quota"], ["forbidden", "permission"]] as const) {
     let attempts = 0;
-    const refused = fixture(t, () => { if (++attempts > 1) throw new ActionError("agent_host.refused", "refused", { kind }); return JSON.stringify({ candidates: [], reference_only: [] }); });
+    const refused = fixture(t, () => { if (++attempts > 1) throw new ActionError("agent_host.refused", "refused", { text_key: "", kind }); return JSON.stringify({ candidates: [], reference_only: [] }); });
     assert.deepEqual((await refused.me.invoke(organize.extract, { materials })).batch.materials.map(material => material.failure), [null, failure]);
   }
   // Every part failing that way reports the model's own error, with no batch.
@@ -459,7 +459,7 @@ test("one long material keeps the candidates from its successful part when the n
   let calls = 0;
   const f = fixture(t, () => {
     if (++calls === 1) return exampleAnswer();
-    throw new ActionError("agent_host.refused", "quota", { kind: "rate_limited" });
+    throw new ActionError("agent_host.refused", "quota", { text_key: "", kind: "rate_limited" });
   });
   const material = { ...MAIL, text: MAIL.text + "附".repeat(40_000) };
   const { batch } = await f.me.invoke(organize.extract, { materials: [material] });

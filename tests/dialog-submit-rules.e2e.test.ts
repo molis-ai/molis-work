@@ -290,7 +290,10 @@ async function submitAudit(browser: Browser) {
         for (const line of sent) counts.set(line, (counts.get(line) ?? 0) + 1);
         for (const [line, count] of counts) if (count > 1) result.twice.push(`${where} (${how}): 「${form.primary}」 sent ${line} ${count} times`);
         await requests.refuse();
-        await pause(700);
+        await browser.waitFor(
+          "(() => { const el = document.querySelector('[data-ov-layer]'); return !el || !el.open || !el.querySelector('[data-loading], [aria-busy=true]'); })()",
+          5_000,
+        ).catch(() => undefined);
         const after = await inspect<{ open: boolean; values: string[]; said: string[]; busy: boolean; samePage: boolean }>(AFTER);
         result.lines.push(`${where} (${how}): 「${form.primary}」 → ${sent.length ? sent.join(", ") : "nothing sent"}; open ${after.open}; said ${JSON.stringify(after.said)}`);
         // Enter in a field sends what is in it: it does not take the dialog away (a Cancel button that comes first would).
@@ -349,7 +352,7 @@ const SYNTHETIC = (how: "good" | "twice" | "closes" | "silent" | "cancelFirst", 
   document.getElementById('vux-behind').focus({ preventScroll: true });
   ${modal ? "dialog.showModal();" : "dialog.show();"} dialog.dataset.ovLayer = ''; return true; })()`;
 
-test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 3_600_000 }, async (t) => {
+test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 180_000 }, async (t) => {
   const set = await setUp(t); if (!set) return;
   const { browser, viewFor, screens, direct, names } = set;
   const seen = { dialogs: [] as string[], presses: 0 };

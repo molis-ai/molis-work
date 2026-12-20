@@ -145,7 +145,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: connId,
     service_id: "sentry",
     origins: CATALOG_SERVICE_REQUEST_PROFILES.sentry.origins,
-    install_id: undefined,
+    install_id: "source-test",
     granted: () => true,
   });
   const described = await port.describe();
@@ -158,7 +158,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: connId,
     service_id: "github",
     origins: ["https://api.github.com"],
-    install_id: undefined,
+    install_id: "source-test",
     granted: () => true,
   });
   const crossDescribed = await crossServicePort.describe();
@@ -174,7 +174,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: tokenConn.connection_id,
     service_id: "sentry",
     origins: CATALOG_SERVICE_REQUEST_PROFILES.sentry.origins,
-    install_id: undefined,
+    install_id: "source-test",
     granted: () => true,
   });
   const tokenDescribed = await tokenPort.describe();
@@ -225,7 +225,7 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   // 1. Connector connections HTTP write refused when accountCurrent throws account.switched
   const existing = withConnectorConnections(home, store =>
     store.createToken({ serviceId: "github", displayName: "Original", token: randomUUID() }));
-  const switched = () => { throw new ActionError("account.switched", "账号已切换", { kind: "conflict" }); };
+  const switched = () => { throw new ActionError("account.switched", "账号已切换", { text_key: "", kind: "conflict" }); };
 
   const patchRes = fakeResponse();
   await handleConnectorConnectionsHttp(
@@ -278,7 +278,7 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
     0,
     host,
     "token",
-    () => { if (!allowAccount) throw new ActionError("account.switched", "账号已切换", { kind: "conflict" }); },
+    () => { if (!allowAccount) throw new ActionError("account.switched", "账号已切换", { text_key: "", kind: "conflict" }); },
   );
   assert.equal(personalRes.status(), 409);
   assert.equal(personalRes.json().code, "account.switched");
@@ -361,7 +361,7 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   const hooks = projectDeletedHooksFor(home);
   assert.equal(hooks.owners().some(owner => owner.id === pluginUuid), false, "before install, plugin is not a deletion owner");
   const unknown = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid },
-    reason: "unreadable", diagnostic_id: "diag-missing" }, null, "/", home));
+    reason: "structure_mismatch", diagnostic_id: "diag-missing", project_id: null }, null, "/", home));
   assert.equal(unknown.title, "插件", "a missing installation has no name to show");
 
   const manifest: PluginManifest = {
@@ -436,13 +436,13 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   assert.equal(zhPageDir?.name, "外部笔记中文名");
 
   // Both names now come from installed packages in the current UI language.
-  const extUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
-  const extUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
+  const extUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "structure_mismatch", diagnostic_id: "diag-ext", project_id: null }, null, "/", home));
+  const extUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "structure_mismatch", diagnostic_id: "diag-ext", project_id: null }, null, "/", home));
   assert.equal(extUnavailableZh.title, "外部笔记中文名");
   assert.equal(extUnavailableEn.title, "External Notes EN");
   const todoId = builtinPluginUuid("todo");
-  const builtinUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "unreadable", diagnostic_id: "diag-builtin" }, null, "/", home));
-  const builtinUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "unreadable", diagnostic_id: "diag-builtin" }, null, "/", home));
+  const builtinUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "structure_mismatch", diagnostic_id: "diag-builtin", project_id: null }, null, "/", home));
+  const builtinUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "structure_mismatch", diagnostic_id: "diag-builtin", project_id: null }, null, "/", home));
   assert.equal(builtinUnavailableZh.title, "待办");
   assert.equal(builtinUnavailableEn.title, "Todo");
 

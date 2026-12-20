@@ -32,7 +32,8 @@ test("a package requests project facts and linked versions as itself, under the 
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     const { page } = await response.json() as { page: UiPageData };
     assert.deepEqual(page.data, { artifact_subject_id: "A" });
-    assert.ok(page.context?.creatable_kinds.some(item => item.plugin_id === pages));
+    assert.ok(page.context);
+    assert.ok(page.context.creatable_kinds.some(item => item.plugin_id === pages));
     assert.ok(page.context.artifacts);
     return page.context.artifacts;
   };

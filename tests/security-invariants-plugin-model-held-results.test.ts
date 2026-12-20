@@ -54,13 +54,13 @@ async function openProbe() {
   const definition = definePlugin({ manifest, async start(context) {
     const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive() {},
       installationPermissions: manifest.permissions.map(row => row.permission), requireGrant(permission: string) {
-        if (state.revoked && permission === MODEL) throw pluginErrors.grant_denied(`Plugin 没有 ${MODEL} grant`);
+        if (state.revoked && permission === MODEL) throw pluginErrors.grant_denied(`Plugin 没有 ${MODEL} grant`, { key: "" });
         context.requireGrant(permission);
       } };
     const port: PluginModelPort = { choices: () => [], availability: () => ({ available: true }),
       async complete(_owner, _prompt, dispatch) {
         await dispatch.beforeDispatch();
-        return { text: "回答", validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变"); } };
+        return { text: "回答", validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变", { text_key: "" }); } };
       } };
     const model = createPluginModelClient(manifest, port, gate), backgroundClient = createPluginBackgroundClient(gate).client;
     // What a platform write service does: check the running call, then write the row.

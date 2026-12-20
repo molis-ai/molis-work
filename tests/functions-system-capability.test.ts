@@ -457,7 +457,7 @@ test("home dock HTTP binds a published function at the scene without executing w
 });
 
 test("Functions' declared failures surface from the Module with their code and kind", () => {
-  const error = functionsErrors.invalid("x");
+  const error = functionsErrors.invalid("x", { key: "" });
   assert.deepEqual([error.code, error.kind], ["functions.invalid", "invalid"]);
 });
 

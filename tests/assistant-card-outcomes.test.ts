@@ -63,7 +63,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     local.actionRegistry(project).registerProvider({ provider: { provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895", kind: "plugin", title: "Receipts" },
       definitions: [definition], handlers: [{ ...definition, async handle(context) {
         calls++;
-        if (outcome === "before-effect") throw new ActionError("actions.service_unavailable", "Not dispatched");
+        if (outcome === "before-effect") throw new ActionError("actions.service_unavailable", "Not dispatched", { text_key: "" });
         await context.beforeEffect();
         receipts.prepare("INSERT INTO receipts VALUES (?)").run("committed");
         if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "The owner has no confirmed receipt", { text_key: "common.error.outcome-unknown" });

@@ -130,7 +130,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     ["actions.input_invalid", 400], ["actions.connection_required", 503], ["actions.plugin_unavailable", 503],
   ];
   for (const [code, status] of platform) {
-    const answer = await edge.fail(new ActionError(code, "平台的失败"));
+    const answer = await edge.fail(new ActionError(code, "平台的失败", { text_key: "" }));
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
@@ -165,7 +165,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
     assert.deepEqual([error.code, actionHttpStatus(error)], [code, status], code);
   };
   expect(capture(() => catalog.getProject("no-such-project")), "catalog.project_not_found", 404);
-  await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return true; });
+  await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return (error as ActionError).code === "catalog.invalid_name"; });
   expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: builtinPluginUuid("goals"), actor_id: "user" })), "catalog.project_not_found", 404);
   const project = await catalog.createProject({ display_name: "目录项目", actor_id: "user" });
   expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 400);
@@ -177,7 +177,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
     actor_id: "user", key: "terminal", subject: "goal-1", runtime: "command", launch_command: "/bin/cat", launch_args: [], title: "cat" }, directory));
   const service = new hostModule.ProjectDeletionService(async (_options, operation) => operation(catalog), { isPanelAlive: id => id === panel.panel_id, releaseProject: async () => undefined });
   await assert.rejects(service.deleteProject(home, { project_id: project.project_id, actor_id: "user", delete_confirmed: true, idempotency_key: "delete-with-terminal" }),
-    (error: unknown) => { expect(error, "catalog.project_terminal_live", 409); return true; });
+    (error: unknown) => { expect(error, "catalog.project_terminal_live", 409); return (error as ActionError).code === "catalog.project_terminal_live"; });
 });
 
 test("W3-02-G2 MCP context_resolve names a catalog at another version and its versions without rewriting its facts", async t => {
@@ -219,7 +219,7 @@ for (const leavesRow of [false, true]) {
     const ordinary = { actual_schema_version: 9, supported_schema_min: 1, supported_schema_max: 8, recovery: "new_or_fork_session_then_context_resolve" };
     const forgedId = "11111111-1111-1111-1111-111111111111";
     const details = { ...ordinary, code: "forged.code", call_id: forgedId };
-    const failure = new ActionError("storage.schema_version_mismatch", "目录读取器版本过旧", { details });
+    const failure = new ActionError("storage.schema_version_mismatch", "目录读取器版本过旧", { text_key: "", details });
     // The public catalog port fails inside the real MCP message scope. A failed Home read is a real Host settlement,
     // so the recorded case proves that its displayed number finds a row, without manufacturing a call-id marker.
     // Only the MCP's own catalog read fails. The server also gives this runner to the Home it shares, and a Home read may reach the catalog
@@ -296,7 +296,7 @@ async function artifactEdge(t: TestContext, failure: { current: unknown }, invok
   const handle = hostModule.createLocalArtifactHttp();
   // As the server runs it: what the edge does not answer as a refusal goes to the Host's unhandled-error exit.
   return serve((request, response, url) => hostModule.runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
-    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
+    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, openOriginal: async () => { throw new Error("unused"); }, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
   }).catch(error => { hostModule.sendUnhandledWebError(response, error, request); return true; })), t);
 }
 
@@ -305,11 +305,11 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   const edge = await artifactEdge(t, failure);
   // The body says the dictionary words of the code's own key, never the raise site's message.
   const cases: Array<[ActionError, number, string]> = [
-    [new ActionError("actions.plugin_disabled", "Plugin is off in this project"), 403, "common.error.plugin-disabled"],
-    [new ActionError("actions.forbidden", "No permission"), 403, "common.error.forbidden"],
-    [new ActionError("actions.missing", "Artifact not found"), 404, "common.error.not-found"],
-    [new ActionError("actions.input_invalid", "Invalid input"), 400, "common.error.invalid"],
-    [new ActionError("actions.connection_required", "Connection needed"), 503, "common.error.connection-required"],
+    [new ActionError("actions.plugin_disabled", "Plugin is off in this project", { text_key: "" }), 403, "common.error.plugin-disabled"],
+    [new ActionError("actions.forbidden", "No permission", { text_key: "" }), 403, "common.error.forbidden"],
+    [new ActionError("actions.missing", "Artifact not found", { text_key: "" }), 404, "common.error.not-found"],
+    [new ActionError("actions.input_invalid", "Invalid input", { text_key: "" }), 400, "common.error.invalid"],
+    [new ActionError("actions.connection_required", "Connection needed", { text_key: "" }), 503, "common.error.connection-required"],
   ];
   for (const [error, status, key] of cases) {
     failure.current = error;
@@ -323,7 +323,7 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).
 test("the artifact edge keeps the original action refusal in its language and says it in the page's language otherwise", async t => {
-  const failure: { current: unknown } = { current: new ActionError("actions.missing", "External source refused the original") };
+  const failure: { current: unknown } = { current: new ActionError("actions.missing", "External source refused the original", { text_key: "" }) };
   const edge = await artifactEdge(t, failure);
   const english = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
   const chinese = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
@@ -499,11 +499,11 @@ test("the project-reference route answers by kind, and an escape that does not d
     catch (error) { hostModule.sendUnhandledWebError(response, error, request); }
   }), t);
   const get = (reference: string) => edge.send("GET", `/api/project-references/${reference}`);
-  failure.current = new ActionError("actions.forbidden", "没有权限");
+  failure.current = new ActionError("actions.forbidden", "没有权限", { text_key: "" });
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [403]);
-  failure.current = new ActionError("host.project_reference_not_found", "项目内引用文件不存在", { kind: "not_found" });
+  failure.current = new ActionError("host.project_reference_not_found", "项目内引用文件不存在", { text_key: "", kind: "not_found" });
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [404]);
-  failure.current = new ActionError("artifacts.workspace_unconfirmed", "项目没有可确认的工作区", { kind: "conflict" });
+  failure.current = new ActionError("artifacts.workspace_unconfirmed", "项目没有可确认的工作区", { text_key: "", kind: "conflict" });
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [409]);
   const bad = await get("%E0%A4%A");
   assert.deepEqual([bad.status, bad.body.code], [400, "host.project_reference_invalid"]);

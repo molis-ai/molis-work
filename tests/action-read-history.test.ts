@@ -55,7 +55,7 @@ test("Coding state propagates workspace permission and availability failures", a
   // The catalog below lists every shipped plugin as written there, not as the person turned it on: their agreement to what runs programs
   // (Git's and Coding's vcs:run; batch 113 #2627) is recorded as their enable records it, or Git and Coding do not start.
   await recordProjectEnabledConsentAtHome(home, DEMO_PROJECT_ID, [...BUILTIN_PLUGIN_IDS]);
-  let failure = new ActionError("actions.forbidden", "workspace-refusal-fixture");
+  let failure = new ActionError("actions.forbidden", "workspace-refusal-fixture", { text_key: "" });
   let reads = 0;
   // The project's folders are read from the Home catalog (`projects.directories.get@1`, project-workspace-actions.ts), as the production
   // Host is wired: here the catalog's read of them fails. The catalog lists the project with every plugin the app ships: a partition it
@@ -78,7 +78,7 @@ test("Coding state propagates workspace permission and availability failures", a
     assert.ok(state);
     const caller = { ...base, permissions: state.action.permissions };
     for (const code of ["actions.forbidden", "actions.connection_unavailable"]) {
-      failure = new ActionError(code, "workspace-refusal-fixture");
+      failure = new ActionError(code, "workspace-refusal-fixture", { text_key: "" });
       await assert.rejects(host.actionClient(ref).invoke(caller, state, {}), { code, message: "workspace-refusal-fixture" });
     }
     assert.ok(reads >= 2, "the project's folders must actually be read");

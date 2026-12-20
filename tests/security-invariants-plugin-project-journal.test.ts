@@ -176,8 +176,8 @@ function caller(permission: string, extra: Partial<ActionCallContext> = {}) {
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; }, ...extra };
-  const failures = { cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
-    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
+  const failures = { cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); },
+    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed", { text_key: "" }); } };
   return { context, ...failures };
 }
 
@@ -407,7 +407,7 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
   const scope = partitionPluginScope(home, DEMO_PROJECT_ID, id, id);
   mkdirSync(scope.root, { recursive: true });
   const opened = openPartitionPluginDatabase(scope, home, manifest, permission => {
-    if (permission === JOURNAL && !journalAllowed) throw new ActionError("actions.forbidden", "journal revoked");
+    if (permission === JOURNAL && !journalAllowed) throw new ActionError("actions.forbidden", "journal revoked", { text_key: "" });
   }, { install_id: id, installation_generation: "1" }, undefined, HOST_ACTOR);
   t.after(() => opened.close());
 

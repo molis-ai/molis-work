@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createOwnScheduleJobs, createScheduleActionPorts, createScheduleRunsHandlers, scheduleManifest as manifest,
@@ -15,10 +16,13 @@ test("the directory follows enabled tasks' next due time and marks only a live e
     return run();
   } });
   const id = manifest.plugin_uuid;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
     id, actions: manifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "schedule", provider_id: id }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
-  }] });
+  }],
+  });
   const tasks = createScheduleActionPorts({ db, schedule, now });
   const create = (title: string, hour: number) => tasks.createTask({ title, hour, minute: 0, instructions: "Read", notify_important: false });
   const later = create("Afternoon", 15), first = create("Morning", 10), paused = create("Paused", 9);

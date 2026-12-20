@@ -82,7 +82,9 @@ before(async () => {
   home = await realpath(await mkdtemp(join(tmpdir(), "code-package-home-")));
   await mkdir(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const launch = process.platform === "darwin" || process.platform === "linux"
+    ? await extensionHostLaunch(roots)
+    : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   host = new ExtensionHost({ launch, silenceMs: 1_000 });
 });
 after(async () => {

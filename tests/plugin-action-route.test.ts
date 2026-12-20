@@ -122,12 +122,12 @@ test("a route answers a failed action with the status of its kind and one body",
   ] as const) {
     // A code whose meaning implies the person's next step carries it (`platformErrorRecovery`).
     const recovery = platformErrorRecovery(code);
-    assert.deepEqual(await answer(new ActionError(code, "原因")), { status, body: { error: "原因", code, ...(recovery ? { recovery } : {}) } }, code);
+    assert.deepEqual(await answer(new ActionError(code, "原因", { text_key: "" })), { status, body: { error: "原因", code, ...(recovery ? { recovery } : {}) } }, code);
   }
   // An owner's own code answers by the kind its declaration gave it, and its details reach the body.
-  assert.deepEqual(await answer(exampleErrors.gone("找不到")), { status: 404, body: { error: "找不到", code: "example.gone" } });
-  assert.deepEqual(await answer(exampleErrors.too_big("太大")), { status: 413, body: { error: "太大", code: "example.too_big" } });
-  assert.deepEqual(await answer(exampleErrors.stale("已变化", undefined, { current_version: 3 })), { status: 409, body: { error: "已变化", code: "example.stale", details: { current_version: 3 } } });
+  assert.deepEqual(await answer(exampleErrors.gone("找不到", { key: "" })), { status: 404, body: { error: "找不到", code: "example.gone" } });
+  assert.deepEqual(await answer(exampleErrors.too_big("太大", { key: "" })), { status: 413, body: { error: "太大", code: "example.too_big" } });
+  assert.deepEqual(await answer(exampleErrors.stale("已变化", { key: "" }, { current_version: 3 })), { status: 409, body: { error: "已变化", code: "example.stale", details: { current_version: 3 } } });
   // Another realm's ActionError (a Runtime bundle holds its own copy of the class) is read by shape.
   assert.deepEqual(await answer(Object.assign(new Error("别处的"), { code: "actions.forbidden" })), { status: 403, body: { error: "别处的", code: "actions.forbidden" } });
   // Ruling A6 / C-02: any failure without a domain code hides raw Error.message behind common.error.internal.
@@ -161,7 +161,7 @@ test("a route whose request mapper rejects the request answers 400 actions.input
   });
   assertRouteRefusal(await route.handle(routeRequest("not an object")), 400, "actions.input_invalid", "common.error.invalid", /input mapping/i);
   // A mapper that raises one of ours keeps its own code and kind.
-  const coded = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, () => { throw exampleErrors.gone("没有这一条"); });
+  const coded = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, () => { throw exampleErrors.gone("没有这一条", { key: "" }); });
   assert.deepEqual(await coded.handle(routeRequest({ value: 1 })), { status: 404, body: { error: "没有这一条", code: "example.gone" } });
 });
 

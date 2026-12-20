@@ -69,7 +69,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
     const result = await originalList(...args); if (gate) { gate = false; entered.resolve(); await release.promise; } return result;
   });
   try {
-    const pending = client.invoke({ ...scope, signal: abort.signal, validate_authority: () => { if (!granted) throw new ActionError("actions.revoked", "Grant withdrawn"); } }, ref, {});
+    const pending = client.invoke({ ...scope, signal: abort.signal, validate_authority: () => { if (!granted) throw new ActionError("actions.revoked", "Grant withdrawn", { text_key: "" }); } }, ref, {});
     const stopped = pending.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }));
     await Promise.race([entered.promise, pending.then(() => { throw new Error("call completed before the revision gate"); }, () => { throw new Error("call failed before the revision gate"); })]);
     if (change === "cancel") abort.abort(); else granted = false;

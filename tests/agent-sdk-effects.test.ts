@@ -175,7 +175,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   const inspector = createNodeHost({ storageRoot }), indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
   let current = true, holding = true, providerCalls = 0;
-  const controller = new AbortController(), assertCurrent = () => { controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original caller revoked"); };
+  const controller = new AbortController(), assertCurrent = () => { controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original caller revoked", { text_key: "" }); };
   const beforeEffect = async () => {
     assertCurrent();
     // The actual intent is already committed: this wait is at a subsequent SDK storage commit, before Run acceptance.
@@ -195,7 +195,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   assert.deepEqual((await adapter.readSession(session)).runs, []);
   assert.equal((await adapter.readSession(session)).recovery, undefined, "the rejected prepared intent is removed, not accepted as unknown work");
   const detached = new AbortController(); let detachedCurrent = true;
-  const guard = () => { detached.signal.throwIfAborted(); if (!detachedCurrent) throw new ActionError("actions.forbidden", "foreground ended"); };
+  const guard = () => { detached.signal.throwIfAborted(); if (!detachedCurrent) throw new ActionError("actions.forbidden", "foreground ended", { text_key: "" }); };
   const third = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "Accepted" }]);
   const background = await client.invoke(as(plugin_caller, { signal: detached.signal, beforeEffect: async () => guard(), current: guard }), agent.startRun, request(third));
   detachedCurrent = false; detached.abort(); response.resolve();
@@ -295,7 +295,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
         // leaves this checkpoint unreachable and permits C, which the outcomes below reject.
         held = true; entered.resolve(); invalidate();
       }
-      controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original switch revoked");
+      controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original switch revoked", { text_key: "" });
     };
     const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
       const payload = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
@@ -305,7 +305,8 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
     });
     t.after(async () => { release.resolve(); response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "One running session" }]);
-    const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer." }]);
+    const startArgs: [string, AgentStartInput] = ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer." }];
+    const handle = await client.invoke(as(plugin_caller), agent.startRun, startArgs);
     await network.promise;
     const requested = (id: string): [AgentSessionRef, AgentRunRef, AgentRunControl] => [session, handle.ref, { kind: "switch-model", provider_id: "fixture", model_id: id }];
     await client.invoke(as(plugin_caller), agent.controlRun, requested("peer"));
@@ -376,8 +377,9 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const plugin_caller = await issuedCaller(probe, starter, reference.project_id);
     t.after(async () => { response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "Switch then revoke" }]);
-    const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer.",
-      ...(invalidation === "character-removed" ? { character: { kind: "personal" as const, character_id: "verifier" } } : {}) }]);
+    const startArgs: [string, AgentStartInput] = ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer.",
+      ...(invalidation === "character-removed" ? { character: { kind: "personal" as const, character_id: "verifier" } } : {}) }];
+    const handle = await client.invoke(as(plugin_caller), agent.startRun, startArgs);
     await network.promise;
     await client.invoke(as(plugin_caller), agent.controlRun, [session, handle.ref, { kind: "switch-model", provider_id: "fixture", model_id: "peer" }]);
     assert.equal((await adapter.read(handle.ref)).model_switch?.requested, "B", "the SDK accepted the switch for the next model call");

@@ -454,10 +454,20 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     task_id: string;
     title: string;
     instructions: string;
+    hour: number;
+    minute: number;
+    notify_important: boolean;
     enabled: boolean;
+    unread: boolean;
+    job_id: string | null;
+    repeat: "daily" | "none";
     run_at: string | null;
     last_run_at: string | null;
     last_error: string | null;
+    created_at: string;
+    updated_at: string;
+    clock_label: string;
+    next_due_at: string | null;
     subject: { kind: string; id: string } | null;
     turns: [];
   }
@@ -485,6 +495,19 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
 
   let riskActionsMap: Map<string, (caller: ActionExecutionContext, input: unknown) => unknown> = new Map();
   const harness = createIsolatedPluginHarness({
+    defaultCaller: {
+      actor_id: "isolated-user",
+      project_id: "proj-1",
+      audience: "user",
+      principal: { kind: "human", entry: "workbench" },
+      permissions: [...new Set([
+        ...RISK_READ,
+        ...RISK_WRITE,
+        ...scheduleActions.list.action.permissions,
+        ...scheduleActions.createTask.action.permissions,
+        ...scheduleActions.deleteTask.action.permissions,
+      ])],
+    },
     stubs: [
       {
         view: scheduleView(scheduleActions.list),
@@ -492,7 +515,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
           const input = raw as { subject?: { kind: string; id: string } };
           const matched = [...tasks.values()].filter(item =>
             !input.subject || (item.subject?.kind === input.subject.kind && item.subject?.id === input.subject.id));
-          return { tasks: matched };
+          return { jobs: [], tasks: matched, operations: [], next_cursor: null, alarm_total: 0 };
         },
       },
       {
@@ -500,14 +523,25 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
           const task_id = `stub-task-${++seq}`;
+          const now = new Date().toISOString();
           const created: StubTask = {
             task_id,
             title: input.title,
             instructions: input.instructions,
+            hour: 9,
+            minute: 0,
+            notify_important: false,
             enabled: true,
+            unread: false,
+            job_id: null,
+            repeat: "none",
             run_at: input.at ?? null,
             last_run_at: null,
             last_error: null,
+            created_at: now,
+            updated_at: now,
+            clock_label: "09:00",
+            next_due_at: input.at ?? null,
             subject: input.subject ?? null,
             turns: [],
           };
@@ -775,7 +809,7 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
         directory: {
           discover: async () => [],
           discoverOne: async () => null,
-          invoke: async () => { throw new ActionError(scheduleErrorCode, "Schedule disabled"); },
+          invoke: async () => { throw new ActionError(scheduleErrorCode, "Schedule disabled", { text_key: "" }); },
           check: async () => {},
         },
       },

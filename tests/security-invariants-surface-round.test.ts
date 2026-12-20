@@ -82,7 +82,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
         closing.set(ref.id, work); return work;
       },
     },
-    effects: { remember() {}, forget: () => 0, releaseRun: () => 0 },
+    effects: { remember() {}, forget: () => 0 },
   };
   const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref));
   t.after(() => host.close());
@@ -385,7 +385,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Original request",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
-  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
     read: async () => pending,
     async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary_text: ["Original request"], fields: [] }; },
     async reference() { await hold("reference"); return { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "original", version: "version" }; },
@@ -407,7 +407,7 @@ test("Decision 70: an open approval pending waits without wall-clock expiry refu
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), now });
   const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Wait for person",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
-  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
     read: async () => pending,
     document: async () => ({ kind: "tool-operation", tool: "surface-act", summary_text: ["Wait for person"], fields: [] }),
     reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),

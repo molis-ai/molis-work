@@ -79,7 +79,7 @@ test("C-09: the caller's cancel and refusal end the judgment with no answer; wit
   await assert.rejects(cancelled.judge({ questions: QUESTIONS, material: MATERIAL, signal: stop.signal }), { name: "AbortError" });
 
   const refused = await judgeWith(t, () => assert.fail("a refused judgment is never sent"));
-  const forbidden = new ActionError("actions.forbidden", "Caller lost access");
+  const forbidden = new ActionError("actions.forbidden", "Caller lost access", { text_key: "" });
   await assert.rejects(refused.judge({ questions: QUESTIONS, material: MATERIAL, beforeDispatch: () => { throw forbidden; } }), error => error === forbidden);
 
   const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "host-judgment-none-")));

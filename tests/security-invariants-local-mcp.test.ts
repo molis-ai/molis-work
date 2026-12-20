@@ -242,7 +242,7 @@ test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configur
 
 test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled connections stop their actual child", async t => {
   const home = await openTestHome(t), plan = input(home.home);
-  await assert.rejects(connectLocalMcp(home.home, plan, { beforeDispatch() { throw new ActionError("actions.forbidden", "Revoked"); } }), { code: "actions.forbidden" });
+  await assert.rejects(connectLocalMcp(home.home, plan, { beforeDispatch() { throw new ActionError("actions.forbidden", "Revoked", { text_key: "" }); } }), { code: "actions.forbidden" });
   assert.equal(existsSync(join(home.home, "child-pid")), false);
   const controller = new AbortController(); let checks = 0;
   await assert.rejects(connectLocalMcp(home.home, plan, { signal: controller.signal, beforeDispatch() { if (++checks === 2) controller.abort(); } }), { name: "AbortError" });

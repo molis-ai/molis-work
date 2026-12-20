@@ -17,8 +17,8 @@ import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-br
 const chrome = sharedGoalChrome();
 
 test("Goals frame draws its tree, dialogs, canvas, board, selected history and peer refresh from scoped reads", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const project_id = b.projectId!;
   const app = goalApplicationFor(b.store, project_id);
   const person = { project_id, actor_kind: "user" as const, actor_id: "goal-browser" };
@@ -91,8 +91,8 @@ test("Goals frame draws its tree, dialogs, canvas, board, selected history and p
 });
 
 for (const collection of ["archive", "trash"]) test(`the directory opens a current Goal from ${collection}`, { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const { goals, origin, projectId, command, sessionId, navigate } = b;
   const project = "/projects/" + projectId;
   await b.setViewport(1440, 900);
@@ -126,8 +126,8 @@ for (const collection of ["archive", "trash"]) test(`the directory opens a curre
 });
 
 test("the narrow Goals toolbar leaves room for help next to the Japanese create label", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const project_id = b.projectId!;
   goalApplicationFor(b.store, project_id).goalEvents.createIntent({
     project_id, actor_kind: "user", actor_id: "goal-browser", goal_id: "TOOLS", title: "準備", outcome: "確認", idempotency_key: "create-tools",
@@ -150,8 +150,8 @@ test("the narrow Goals toolbar leaves room for help next to the Japanese create 
 });
 
 test("a title longer than a tab caption opens its Goal with the original text", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  assert.ok(b);
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const project_id = b.projectId!;
   const title = "<b>打样</b> 🧭".padEnd(UI_ITEM_TITLE_LIMIT, "云") + "终";
   goalApplicationFor(b.store, project_id).goalEvents.createIntent({
@@ -177,8 +177,8 @@ test("a title longer than a tab caption opens its Goal with the original text", 
 
 for (const change of ["board", "update", "missing on board", "missing in document"]) {
   test(`Goals respects the latest ${change} while its first document is in flight`, { timeout: 90_000 }, async t => {
-    const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-    if (!b) return;
+    const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+    assert.ok(b, "A dedicated Chrome is required");
     const project_id = b.projectId!;
     const { goalEvents } = goalApplicationFor(b.store, project_id);
     const person = { project_id, goal_id: "A", actor_kind: "user" as const, actor_id: "goal-browser" };
@@ -244,8 +244,8 @@ for (const change of ["board", "update", "missing on board", "missing in documen
 }
 
 test("a reused Goals frame restores each work tab after an asynchronous read and reload", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const { goals } = b;
   b.observePageClient(GOALS_PLUGIN_ID, "window.goalFrame = host;");
   const url = b.origin + "/projects/" + b.projectId + "/?openPlugin=" + GOALS_PLUGIN_ID;
@@ -278,8 +278,8 @@ test("a reused Goals frame restores each work tab after an asynchronous read and
 });
 
 test("the creation dialog keeps its project and the same Goal reopens from its direct link and after reload", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const { goals } = b;
   const project = b.projectId!;
   const base = b.origin + "/projects/" + project;
@@ -320,8 +320,8 @@ test("the creation dialog keeps its project and the same Goal reopens from its d
 });
 
 test("a restored Goal frame expands the pinned artifact version with a scoped structured read", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const { goals } = b;
   const project_id = b.projectId!;
   goalApplicationFor(b.store, project_id).goalEvents.createIntent({
@@ -359,8 +359,8 @@ test("a restored Goal frame expands the pinned artifact version with a scoped st
 });
 
 test("long titles on a Goal keep the original progress link and the fixed version usable", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const { store, goals, projectId, localHost, homeDirectory } = b;
   assert.ok(localHost && projectId);
   const project = molisWorkHostProjectReference({ projectId, databasePath: b.databasePath });
@@ -419,8 +419,8 @@ test("long titles on a Goal keep the original progress link and the fixed versio
 
 for (const retryRead of [false, true]) test("the Goals frame confirms a tree and records a separate event decision through the project review port" +
   (retryRead ? " with a failed document read and retry" : ""), { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
   const { goals, projectId: project_id } = b;
   assert.ok(project_id);
   const app = goalApplicationFor(b.store, project_id);

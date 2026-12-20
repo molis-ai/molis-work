@@ -96,7 +96,7 @@ test("RAC-357-U1 reinstall requires a synchronous cleanup capability, also after
 });
 
 test("RAC-357-U1 reinstall validates grants before cleaning, preserves ActionError and maps an ordinary Host cleanup failure", async t => {
-  for (const failure of [new ActionError("plugin.declaration_invalid", "unsafe owner-files path"), new Error("KV deletion unavailable")])
+  for (const failure of [new ActionError("plugin.declaration_invalid", "unsafe owner-files path", { text_key: "" }), new Error("KV deletion unavailable")])
   await t.test(failure.name + ": " + failure.message, async () => {
     const stored = new MemoryPluginRuntimeRepository();
     let writes = 0, cleanups = 0;
@@ -1044,7 +1044,7 @@ test("a start the runtime committed stays supervised when its caller turned stal
   const { executor, stops } = countingExecutor();
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   // The caller turns stale right after the runtime committed the start (its record reads running).
-  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale"); };
+  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale", { text_key: "" }); };
   let announced = 0;
   supervisor.observeActivation(() => { announced += 1; });
   await assert.rejects(supervisor.start([{ definition: probe("1.0.0"), grants: [] }], { assertCurrent: stale }), { code: "actions.provider_replaced" });
@@ -1098,8 +1098,8 @@ test("P1-14 assertCurrent-only last-waiter revocation preserves the refusal with
   const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
   writes.length = 0;
 
-  const errA = new ActionError("actions.cancelled", "caller A revoked before assertCurrent");
-  const errB = new ActionError("actions.cancelled", "caller B revoked in beforeEffect");
+  const errA = new ActionError("actions.cancelled", "caller A revoked before assertCurrent", { text_key: "" });
+  const errB = new ActionError("actions.cancelled", "caller B revoked in beforeEffect", { text_key: "" });
   let aRevoked = false, pauseB = false, bAssertCalls = 0;
   const bJoining = Promise.withResolvers<void>(), bInBeforeEffect = Promise.withResolvers<void>(), bRelease = Promise.withResolvers<void>();
 
@@ -1177,7 +1177,7 @@ test("P1-14 captureStartControl caches an assertCurrent-only refusal without bef
   await runtime.start(id);
   writes.length = 0;
 
-  const revoked = new ActionError("actions.cancelled", "upgrade caller revoked once");
+  const revoked = new ActionError("actions.cancelled", "upgrade caller revoked once", { text_key: "" });
   let threwOnce = false, callsAfterThrow = 0;
   // One-shot assertCurrent (no beforeEffect): throws once after candidate start and would succeed if called again after stopActivation.
   const assertCurrent = () => {

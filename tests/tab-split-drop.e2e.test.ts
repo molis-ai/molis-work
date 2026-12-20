@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 
 const chrome = sharedGoalChrome();
@@ -14,13 +15,18 @@ const focused = "[data-tab-pane].is-focused";
 const pane = (id: string) => `[data-tab-pane="${id}"]`;
 type Box = { left: number; top: number; width: number; height: number; bottom: number; right: number };
 
-async function open(t: TestContext) {
+async function open(t: TestContext, withoutMoveBefore = false) {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo"] });
   if (!b) return;
   for (const title of ["Invitation", "Programme"]) {
     await b.web.post(`/projects/${b.projectId}/api/plugins/${pages}/pages`, { title, markdown: title + " for our next meeting." });
   }
   await b.setViewport(1440, 900);
+  if (withoutMoveBefore) {
+    await b.command("Page.addScriptToEvaluateOnNewDocument", {
+      source: "if (window === window.top) delete Element.prototype.moveBefore",
+    }, b.sessionId);
+  }
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
   const wait = (selector: string) => b.waitFor(`document.querySelector(${JSON.stringify(selector)})?.getClientRects().length > 0`);
@@ -177,9 +183,10 @@ test("PTG-12 the directory opens a record in the target pane, keeps the source, 
   await b.wait(focused + ' [data-work-surface="home"]');
 });
 
-test("PTG-11 a document leaves its group on its own, then goes back through the other strip", sandboxTimeout, async t => {
-  const b = await open(t);
+for (const withoutMoveBefore of [false, true]) test(`PTG-11 a document and its draft move out of the group and back ${withoutMoveBefore ? "without moveBefore" : "with moveBefore"}`, sandboxTimeout, async t => {
+  const b = await open(t, withoutMoveBefore);
   if (!b) return;
+  assert.equal(await b.evaluate("typeof Element.prototype.moveBefore === 'function'"), !withoutMoveBefore);
   await b.click("[data-directory-toggle]");
   await b.wait(row("Programme"));
   await b.settle();
@@ -188,8 +195,26 @@ test("PTG-11 a document leaves its group on its own, then goes back through the 
   await b.wait(trigger);
   const origin = await b.current();
   const id = await b.evaluate<string>(`document.querySelector('[data-tab-kind="item"]').dataset.tabId`);
+  const root = `[data-pane-tab="${id}"]`;
+  const frame = await pluginFrameBrowser(t, b, pages, undefined, `${root} > iframe[data-plugin-frame="${pages}"]`);
+  await frame.clientReady();
+  await b.evaluate(`window.originalFrame = document.querySelector('${root} > iframe'); window.originalGrant = originalFrame.parentElement.dataset.pluginPage`);
+  await frame.evaluate(`(() => {
+    const draft = document.body.appendChild(document.createElement("textarea"));
+    draft.id = "unsaved-editor";
+    draft.value = "draft before the move";
+    draft.setSelectionRange(2, 7);
+  })()`);
+  const checkDraft = async (target: string) => {
+    assert.equal(await b.evaluate(`document.querySelector('${pane(target)} ${root} > iframe') === originalFrame &&
+      originalFrame.parentElement.dataset.pluginPage === originalGrant`), true);
+    assert.deepEqual(await frame.evaluate(`(() => {
+      const draft = document.getElementById("unsaved-editor");
+      return draft && [draft.value, draft.selectionStart, draft.selectionEnd];
+    })()`), ["draft before the move", 2, 7]);
+  };
   const drag = await b.start(trigger);
-  await drag.move(body, .08, .45);
+  await drag.move(pane(origin) + " " + body, .08, .45);
   assert.equal(await b.edge(), "left");
   await drag.drop();
   const left = await b.current();
@@ -199,6 +224,10 @@ test("PTG-11 a document leaves its group on its own, then goes back through the 
   await b.wait(pane(origin) + " " + tab(pages));
   const chosen = `[data-tab-id="${id}"][aria-current]`;
   await b.wait(pane(left) + " " + chosen);
+  await checkDraft(left);
+  const pageFrame = `[data-work-surface="${pages}"]:not([hidden]) > iframe[data-plugin-frame]`;
+  await b.wait(pane(origin) + " " + pageFrame);
+  await b.evaluate(`window.pageBeforeGroupMove = document.querySelector('${pane(origin)} ${pageFrame}')`);
   const back = await b.start(trigger);
   await back.move(pane(origin) + " " + tab(pages), .8, .5);
   assert.equal(await b.count("[data-tab-reorder-slot]"), 1);
@@ -206,6 +235,42 @@ test("PTG-11 a document leaves its group on its own, then goes back through the 
   assert.equal(await b.current(), origin);
   await b.wait(pane(origin) + " " + chosen);
   assert.equal(await b.count(trigger), 1);
+  await checkDraft(origin);
+  const group = await b.start(pane(origin) + " " + tab(pages));
+  await group.move(pane(origin) + " " + body, .92, .45);
+  await group.drop();
+  const right = await b.current();
+  assert.notEqual(right, origin);
+  await b.wait(pane(right) + " " + chosen);
+  await checkDraft(right);
+  await b.click(pane(right) + " " + tab(pages));
+  await b.wait(pane(right) + " " + pageFrame);
+  assert.equal(await b.evaluate(`document.querySelector('${pane(right)} ${pageFrame}') === pageBeforeGroupMove`), true, "the background page moved with the record");
+});
+
+test("PTG-13 a center preview follows the actual third column when its neighbours reach their minimum width", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  const first = await b.current();
+  const split = await b.start(tab(pages), 1);
+  await split.move(body, .94, .45);
+  await split.drop();
+  const right = await b.current();
+  const again = await b.start(pane(first) + " " + tab(pages), 1);
+  await again.move(pane(first) + " " + body, .06, .4);
+  await again.drop();
+  await b.setViewport(820, 780);
+  await b.settle();
+  const target = await b.box(pane(right));
+  assert.ok(target.width > 240 && target.width < 365);
+  const center = await b.start(pane(first) + " " + tab(pages), 1);
+  await center.move(pane(right) + " " + body, .52, .4);
+  assert.equal(await b.edge(), "center");
+  await b.settle();
+  const preview = await b.box(overlay);
+  assert.ok(preview.left >= target.left && preview.left - target.left < 10);
+  assert.ok(preview.right <= target.right && target.right - preview.right < 10);
+  await center.drop(true);
 });
 
 test("PTG-11 strip sorting keeps a slot and a phone-width window cannot acquire a hidden split", sandboxTimeout, async t => {

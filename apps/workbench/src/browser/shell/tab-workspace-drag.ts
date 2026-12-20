@@ -38,11 +38,7 @@ export function createDrag(workspace: Pick<Workspace,
       else ops.openPlugin(state, plugin);
       if (view) ops.writeView(state, state.focusedPaneId, view);
     } else if (edge) ops.splitPane(state, paneId, edge, copy ? "copy" : "move", tab.paneId, tab.tabId);
-    else {
-      ops.moveTab(state, tab.paneId, tab.tabId, paneId, beforeId, copy);
-      const active = ops.activeTab(state);
-      if (groupId && !tab.members && active) ops.addTabToGroup(state, paneId, active.id, groupId);
-    }
+    else ops.moveTab(state, tab.paneId, tab.tabId, paneId, beforeId, copy, groupId);
     workspace.column = "main";
     if (entry) workspace.setMobileView("document");
     panes.apply(entry ? ops.focused(state) : undefined);
@@ -109,8 +105,9 @@ export function createDrag(workspace: Pick<Workspace,
       const key = [target.paneId, target.edge, copy, stage.left, top, stage.width, height, foot, focusedOnly].join("|");
       if (!release && key === lastZone) return valid;
       lastZone = key;
-      const box = focusedOnly ? { x: 0, y: 0, w: 100, h: 100 } : focusedPaneBoxAfterDrop(workspace.state, ops, target, copy, tab?.paneId, tab?.tabId,
-        target.edge ? { width: stage.width, height } : undefined);
+      const box = focusedOnly ? { x: 0, y: 0, w: 100, h: 100 } : focusedPaneBoxAfterDrop(
+        workspace.state, ops, target, copy, tab?.paneId, tab?.tabId, { width: stage.width, height },
+      );
       if (!box) return false;
       const left = stage.left + stage.width * box.x / 100;
       const right = left + stage.width * box.w / 100;

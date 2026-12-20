@@ -258,7 +258,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     if (!next && prev?.groupId && !prev.pinned) return prev.groupId;
     return undefined;
   };
-  const moveTab = (state, fromId, tabId, toId, beforeId, copy = false) => {
+  const moveTab = (state, fromId, tabId, toId, beforeId, copy = false, targetGroupId = undefined) => {
     const from = state.panes.find((pane) => pane.id === fromId);
     const to = state.panes.find((pane) => pane.id === toId);
     const tab = from?.tabs.find((item) => item.id === tabId);
@@ -274,7 +274,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
       pruneEmptyGroups(from);
     }
     if (!next.pinned) {
-      const groupId = groupIdAtInsert(to.tabs, next.id, beforeId);
+      const groupId = to.groups.find(group => group.id === targetGroupId)?.id ?? groupIdAtInsert(to.tabs, next.id, beforeId);
       if (groupId) next.groupId = groupId;
       else delete next.groupId;
     }
@@ -316,7 +316,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     }
     const next = { ...active, id: mode === "move" ? active.id : uid() };
     delete next.groupId;
-    place({ id: uid(), tabs: [next], activeTabId: next.id, groups: [], viewPlugin: source.viewPlugin || active.plugin });
+    place({ id: uid(), tabs: [next], activeTabId: next.id, groups: [], viewPlugin: active.kind === "system" ? null : active.plugin });
     if (mode === "move") {
       source.tabs = source.tabs.filter((tab) => tab.id !== active.id);
       if (source.activeTabId === active.id) source.activeTabId = source.tabs[0]?.id || null;
@@ -554,13 +554,13 @@ export function withPluginGroups(base, settlePane, loose) {
     // A pinned or manually grouped plugin tab has left the automatic group.
     return { moving, followers: loose(moving) ? ops.pluginGroup(pane, moving.plugin).filter((tab) => tab !== moving) : [] };
   };
-  ops.moveTab = (state, fromId, tabId, toId, beforeId, copy = false) => {
+  ops.moveTab = (state, fromId, tabId, toId, beforeId, copy = false, targetGroupId = undefined) => {
     const from = paneOf(state, fromId), group = movingGroup(from, tabId, !copy && fromId !== toId);
     const tab = from?.tabs.find((candidate) => candidate.id === tabId), to = paneOf(state, toId);
     // A plugin tab is not doubled: copied where its plugin already has a tab, it shows that plugin's page there.
     const head = copy && tab?.kind === "plugin" && to?.tabs.find((candidate) => candidate.kind === "plugin" && candidate.plugin === tab.plugin);
     if (head) { to.activeTabId = head.id; state.focusedPaneId = to.id; return settle(state); }
-    base.moveTab(state, fromId, tabId, toId, beforeId, copy);
+    base.moveTab(state, fromId, tabId, toId, beforeId, copy, targetGroupId);
     if (group) relocate(state, from, paneOf(state, toId), group.moving, group.followers);
     return settle(state);
   };

@@ -1,4 +1,4 @@
-import type { LayoutNode, Pane } from "./tabs.js";
+import type { LayoutNode, Pane, Tab } from "./tabs.js";
 import { isCurrentTabWorkspace } from "../../tab-workspace-ops.js";
 import { splitDimensions, splitTreeFits, TAB_SASH_HALF, TAB_SASH_INSET } from "../../tab-split-drop.js";
 import type { Workspace } from "./tab-workspace.js";
@@ -262,6 +262,65 @@ export function createPanes(
     if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
   };
+  // Reconcile live tabs before closing a pane or pruning its former tabs. A copy gets a new
+  // place key, so only a move can take an existing plugin page and its unsaved edits.
+  const arrangeSections = () => {
+    const previous = [...workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane], :scope > [data-parked-tab]")];
+    const destinations = new Map<string, { pane: Pane; tab: Tab }>();
+    for (const pane of workspace.state.panes) {
+      for (const tab of pane.tabs) destinations.set(tab.id, { pane, tab });
+    }
+    const canMove = "moveBefore" in workspace.panesEl && typeof workspace.panesEl.moveBefore === "function";
+    const sections = new Map<string, HTMLElement>();
+    const kept = new Set<HTMLElement>();
+    const moves = new Map<HTMLElement, { pane: Pane; tab: Tab }>();
+    for (const section of previous) {
+      for (const node of section.querySelectorAll<HTMLElement>(":scope > [data-tab-pane-body] > [data-pane-tab]")) {
+        const key = node.dataset.paneTab!;
+        const destination = destinations.get(key);
+        if (!destination || destination.tab.plugin !== node.dataset.workSurface || !workspace.clones.mountedObjects.has(node)) continue;
+        const { pane } = destination;
+        if (canMove) {
+          if (section.dataset.tabPane !== pane.id) moves.set(node, destination);
+          continue;
+        }
+        // WebKit without moveBefore reloads an iframe even on insertBefore. Keep a connected
+        // section per mounted tab there, and assign its grid position when the tab is shown.
+        kept.add(section);
+        if (paneFrameKey(pane) === key) {
+          sections.set(pane.id, section);
+          section.dataset.tabPane = pane.id;
+          delete section.dataset.parkedTab;
+        } else {
+          section.hidden = true;
+          section.dataset.parkedTab = key;
+          delete section.dataset.tabPane;
+          section.classList.remove("is-focused");
+          section.querySelector("[data-tab-strip]")?.replaceChildren();
+        }
+      }
+    }
+    for (const pane of workspace.state.panes) {
+      if (sections.has(pane.id)) continue;
+      let section = previous.find(el => el.dataset.tabPane === pane.id && !kept.has(el));
+      if (!section) {
+        section = document.createElement("section");
+        section.className = "tab-pane";
+        section.dataset.tabPane = pane.id;
+        section.innerHTML = workspace.strip.paneMarkup();
+        workspace.panesEl.append(section);
+      }
+      sections.set(pane.id, section);
+      kept.add(section);
+    }
+    for (const [node, { pane, tab }] of moves) {
+      const body = sections.get(pane.id)!.querySelector<HTMLElement>("[data-tab-pane-body]")!;
+      workspace.clones.mountObject(body, {
+        plugin: workspace.clones.ownerOf(node)!, surface: tab.plugin, itemId: tab.itemId, view: tab.view, placeKey: tab.id, reason: "restore",
+      }, node);
+    }
+    return previous.filter(section => !kept.has(section));
+  };
   // A cover stays attached after its first visit. Moving it would reload its frames and lose drafts.
   const showCover = (current?: HTMLElement) => {
     const host = workspace.exclusiveEl;
@@ -364,8 +423,7 @@ export function createPanes(
       const mountedNow = new Set<Element>();
 
       const removedCanonicalIds = new Set<string>();
-      workspace.panesEl.querySelectorAll<HTMLElement>("[data-tab-pane]").forEach((section) => {
-        if (workspace.state.panes.some((pane) => pane.id === section.dataset.tabPane)) return;
+      arrangeSections().forEach((section) => {
         section
           .querySelectorAll<HTMLElement>(":scope > [data-tab-pane-body] > [data-pane-clone]")
           .forEach((child) => workspace.clones.disposeClone(child));
@@ -394,21 +452,12 @@ export function createPanes(
       });
       workspace.clones.prunePaneClones(removedCanonicalIds);
       workspace.clones.promoteSurvivingClones(removedCanonicalIds);
-      // Create missing pane sections in state.panes order so DOM/Tab order stays stable across reloads,
-      // then mount surfaces for already-populated panes first so splitting never steals a live surface.
+      // Mount already-populated panes first so splitting never steals a live surface.
       const populatedPanes = new Set(
         [...workspace.panesEl.querySelectorAll<HTMLElement>("[data-tab-pane]")]
           .filter((el) => el.querySelector<HTMLElement>("[data-tab-pane-body] > *"))
           .map((el) => el.dataset.tabPane),
       );
-      workspace.state.panes.forEach((pane) => {
-        if (workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]')) return;
-        const section = document.createElement("section");
-        section.className = "tab-pane";
-        section.dataset.tabPane = pane.id;
-        section.innerHTML = workspace.strip.paneMarkup();
-        workspace.panesEl.append(section);
-      });
       const orderedPanes = [...workspace.state.panes].sort((a, b) => {
         const aExists = populatedPanes.has(a.id);
         const bExists = populatedPanes.has(b.id);

@@ -1031,6 +1031,40 @@ test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip 
   assert.equal(isCurrentTabWorkspace(badPlugin), false);
 });
 
+test("PTG-13 splitting the only system page keeps the saved layout readable, including an Option drop", () => {
+  const ops = grouped();
+  for (const mode of ["move", "copy"]) {
+    const state = ops.create(), source = ops.focused(state);
+    const tab = { id: "system:one", kind: "system", owner: "work-item", plugin: "", itemId: "one", title: "One" };
+    source.tabs.push(tab);
+    source.activeTabId = tab.id;
+    ops.splitPane(state, source.id, "right", mode, source.id, tab.id);
+    const restored = JSON.parse(JSON.stringify(state));
+    assert.ok(isCurrentTabWorkspace(restored));
+    assert.equal(restored.panes.length, 2);
+    assert.deepEqual(ops.activeTab(restored), tab);
+    assert.equal(ops.shownPlugin(restored.panes[0]), "home");
+    assert.equal(restored.panes[0].tabs.length, 0);
+  }
+});
+
+test("PTG-11 a group drop affects only the dragged tab or its copy, including a drop back in place", () => {
+  const ops = grouped(), state = ops.create(), pane = ops.focused(state);
+  const first = ops.openItem(state, PAGES_PLUGIN_ID, "X");
+  ops.addTabToNewGroup(state, pane.id, first.id);
+  const group = pane.groups[0]!.id;
+  const dragged = ops.openItem(state, PAGES_PLUGIN_ID, "A");
+  ops.addTabToGroup(state, pane.id, dragged.id, group);
+  const other = ops.openItem(state, TODO_PLUGIN_ID, "B");
+  const saved = structuredClone(state);
+  ops.moveTab(state, pane.id, dragged.id, pane.id, dragged.id, false, group);
+  assert.deepEqual(state, saved);
+  ops.moveTab(state, pane.id, other.id, pane.id, undefined, true, group);
+  assert.equal(other.groupId, undefined);
+  assert.notEqual(ops.activeTab(state)?.id, other.id);
+  assert.equal(ops.activeTab(state)?.groupId, group);
+});
+
 test("a plugin left in the background after closing its record can split beside home", () => {
   const ops = grouped(), state = ops.create();
   const first = ops.focused(state);

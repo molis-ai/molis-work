@@ -29,12 +29,13 @@ export interface SplitDropTarget {
   paneId?: string;
   edge?: string | null;
   beforeId?: string;
+  groupId?: string;
 }
 
 export interface SplitDropOps {
   normalizeLayout(state: SplitDropState): unknown;
   splitPane(state: SplitDropState, targetPaneId: string, edge: string, mode: "copy" | "move" | "empty", sourcePaneId?: string, sourceTabId?: string | null): unknown;
-  moveTab(state: SplitDropState, sourcePaneId: string, sourceTabId: string, targetPaneId: string, beforeId: string | undefined, copy: boolean): unknown;
+  moveTab(state: SplitDropState, sourcePaneId: string, sourceTabId: string, targetPaneId: string, beforeId: string | undefined, copy: boolean, groupId?: string): unknown;
 }
 
 export const clampSplitRatio = (ratio?: number) => Math.min(0.85, Math.max(0.15, ratio || TAB_SPLIT_RATIO));
@@ -79,7 +80,7 @@ export const focusedPaneBoxAfterDrop = (state: SplitDropState, ops: SplitDropOps
   ops.normalizeLayout(next);
   if (sourcePaneId && sourceTabId) {
     if (target.edge) ops.splitPane(next, target.paneId, target.edge, copy ? "copy" : "move", sourcePaneId, sourceTabId);
-    else ops.moveTab(next, sourcePaneId, sourceTabId, target.paneId, target.beforeId, copy);
+    else ops.moveTab(next, sourcePaneId, sourceTabId, target.paneId, target.beforeId, copy, target.groupId);
   } else if (target.edge) {
     // A directory entry opens in a fresh pane and leaves the original document in place.
     ops.splitPane(next, target.paneId, target.edge, "empty");

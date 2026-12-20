@@ -63,7 +63,6 @@ export interface DragTab {
 }
 export interface DropTarget extends SplitDropTarget {
   paneId: string;
-  groupId?: string;
   strip?: boolean;
 }
 export interface SideView {
@@ -160,6 +159,6 @@ export interface TabOps extends SideOps {
   removeTabFromGroup(state: WorkspaceState, paneId: string, tabId: string): void;
   setGroupColor(state: WorkspaceState, paneId: string, groupId: string, color: string): void;
   setGroupTitle(state: WorkspaceState, paneId: string, groupId: string, title: string): void;
-  moveTab(state: WorkspaceState, fromId: string, tabId: string, toId: string, beforeId?: string, copy?: boolean): void;
+  moveTab(state: WorkspaceState, fromId: string, tabId: string, toId: string, beforeId?: string, copy?: boolean, groupId?: string): void;
   splitPane(state: WorkspaceState, paneId: string, edge: string, mode: string, sourcePaneId?: string, sourceTabId?: string | null): void;
 }

@@ -418,7 +418,7 @@ export function createClones(
         canonical &&
           canonical.parentElement !== workspace.pool &&
           canonical.parentElement !== body &&
-          canonical.closest<HTMLElement>("[data-tab-pane]"),
+          canonical.closest<HTMLElement>("[data-tab-pane], [data-parked-tab]"),
       );
       const canonicalInThisPaneOtherTab = Boolean(
         canonical &&

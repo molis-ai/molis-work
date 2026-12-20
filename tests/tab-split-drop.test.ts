@@ -62,6 +62,11 @@ test("a proposed directory drop respects the available room and neighbours witho
   assert.equal(Math.round(enough!.w * 8), 244, "the parent grows to accommodate two panes and a gap");
   assert.equal(focusedPaneBoxAfterDrop(state, ops, { paneId: first }, false)?.paneId, first);
   assert.deepEqual(state, saved);
+  const right = state.focusedPaneId;
+  ops.splitPane(state, first, "left", "empty");
+  const center = focusedPaneBoxAfterDrop(state, ops, { paneId: right }, false, undefined, undefined, { width: 800, height: 600 });
+  assert.equal(Math.round(center!.x * 8), 488, "a centered drop starts after both columns at their minimum widths");
+  assert.equal(Math.round(center!.w * 8), 312);
 });
 
 test("the split sash retains its handle, hit width and quiet focus treatment", () => {

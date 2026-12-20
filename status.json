@@ -1,6 +1,6 @@
 {
   "revision": "a73ee39a784250d9a40fcf00a284f126821b34fb",
-  "generatedAt": "2026-12-20T06:58:03Z",
+  "generatedAt": "2026-12-20T07:19:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9968,6 +9968,10 @@
     {
       "number": 3525,
       "title": "docs,chore(gates): audit batch B9 — PR-23, PR-24, PR-63..65"
+    },
+    {
+      "number": 3526,
+      "title": "fix(issues): match deleted screenshot by content key instead of object reference"
     }
   ]
 }

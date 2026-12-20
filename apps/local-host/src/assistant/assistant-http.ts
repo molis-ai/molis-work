@@ -80,7 +80,7 @@ import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.j
 import { recordAssistantWorkStep } from "./assistant-work-records.js";
 import { cancelConnectorAuthorizationsForSession } from "../connectors/oauth.js";
 import { assistantSetupMaterial } from "./assistant-setup-material.js";
-import { currentRoundPageContext } from "./assistant-external-sessions.js";
+import { assistantTurnContext } from "./assistant-turn-context.js";
 import { pageChoices } from "./assistant-pages.js";
 import { hostLog } from "../host-log.js";
 import { assistantConnectionCard } from "./assistant-connection-card.js";
@@ -228,14 +228,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
-    authority: async (work, origin, locale, namedSkills, autoSkills, categories, files) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
+    authority: async (work, origin, locale, namedSkills, autoSkills, categories, sent) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"), service.delegation(work),
       (view, call) => service.dispatcher.trackUnsettled(work, view, call), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
-      view => service.dispatcher.noteDispatched(work, view), () => {
-        const snapshot = currentRoundPageContext(store.rounds(work.work_id).at(-1)?.context);
-        return snapshot ? { url: null, title: snapshot.source.title ?? snapshot.source.surface, provenance: "client_reported" } : undefined;
-      }, locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
-      assistantWorkConnections(ports.homeDirectory, store, work, categories), files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: files }),
+      view => service.dispatcher.noteDispatched(work, view), assistantTurnContext(work, sent ?? store.rounds(work.work_id).at(-1) ?? { materials: [], context: null }), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
+      assistantWorkConnections(ports.homeDirectory, store, work, categories), sent && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files }),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.

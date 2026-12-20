@@ -1,0 +1,69 @@
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission, type PluginContextItem, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { ALL_PLUGINS_SUBJECT_KEY, capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { authorizationSettingsControl } from "./authorization-settings-control.js";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { directoryWordResolver, installationText } from "./ui-text-provider.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import type { WebRequestContext } from "./web-route-table.js";
+import { webManagementAuthenticated } from "./web-sessions.js";
+
+const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
+const HOME = { kind: "home" } as const;
+const itemCapability = (item: PluginContextItem) => capability.service(pluginContextPermission(item));
+
+/** The plugins of this Home by the names the person knows them by, whether or not they run now. */
+function pluginNames(home: string): { plugin_uuid: string; title: string }[] {
+  return installedPluginDeclarations(home).flatMap(({ plugin_id, manifest, record }) => !manifest || record?.state === "uninstalled" ? []
+    : [{ plugin_uuid: plugin_id, title: record ? pluginNameWords(manifest, directoryWordResolver(installationText(record, home))).name : manifest.name }])
+    .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** Which plugins may read what the person is working on. Only what the person turned off is stored, in the permission service alone. */
+export async function readPluginContextSettings(service: UnifiedPermissionService, plugins: readonly { plugin_uuid: string; title: string }[]): Promise<PluginContextSettings> {
+  const { items } = await service.listGrants(PERSON, { scopeKey: "home", capabilityPrefix: capability.pluginContext, effect: "deny" }, { page_size: Number.MAX_SAFE_INTEGER });
+  const off = new Set(items.map(row => JSON.stringify([row.subjectKey, row.capability])));
+  const isOff = (subject: string, name: string) => off.has(JSON.stringify([subject, name]));
+  return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.map(({ plugin_uuid, title }) => {
+    const subject = pluginSubjectKey(plugin_uuid);
+    return { plugin_uuid, title, enabled: !isOff(subject, capability.pluginContext), off: PLUGIN_CONTEXT_ITEM_IDS.filter(item => isOff(subject, itemCapability(item))) };
+  }) };
+}
+
+/** One switch: every plugin, one plugin, or one item of one plugin. */
+export async function switchPluginContext(service: UnifiedPermissionService, plugins: readonly { plugin_uuid: string }[], body: Record<string, unknown>): Promise<void> {
+  const { plugin_uuid, item, enabled } = body;
+  const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+  if (typeof enabled !== "boolean") throw invalid("enabled must be a boolean");
+  if (item !== undefined && (plugin_uuid === undefined || !PLUGIN_CONTEXT_ITEM_IDS.includes(item as PluginContextItem))) throw invalid("item must be a context item of one plugin");
+  const plugin = plugin_uuid === undefined ? undefined : plugins.find(row => row.plugin_uuid === plugin_uuid);
+  if (plugin_uuid !== undefined && !plugin) throw new ActionError("actions.missing", "Plugin is not installed", { text_key: "workbench.installed-plugin.not-found" });
+  await service.patchToggle(PERSON, { scope: HOME, subjectKey: plugin ? pluginSubjectKey(plugin.plugin_uuid) : ALL_PLUGINS_SUBJECT_KEY,
+    capability: item === undefined ? capability.pluginContext : itemCapability(item as PluginContextItem), enabled });
+}
+
+/** `GET` and `POST /api/settings/plugin-context`: the person's own switches, refused to a plugin's page and to anything but their settings (C-05). */
+export async function handlePluginContextSettingsHttp({ request, response, url, serverOptions, localHost }: WebRequestContext): Promise<boolean> {
+  if (url.pathname !== "/api/settings/plugin-context" || request.method !== "GET" && request.method !== "POST") return false;
+  const control = authorizationSettingsControl(request, response, localHost, serverOptions.assertAccountCurrent);
+  try {
+    control.assertCurrent();
+    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Only the person may change what plugins read", { text_key: "common.error.forbidden" });
+    const service = localHost.permissions?.service, home = serverOptions.homeDirectory;
+    if (!service || !home) throw new ActionError("actions.service_unavailable", "Plugin context settings need a Home", { text_key: "common.error.unavailable" });
+    const plugins = pluginNames(home);
+    if (request.method === "POST") {
+      const body = await readLocalWebBody(request);
+      control.assertCurrent();
+      await switchPluginContext(service, plugins, body);
+    }
+    const state = await readPluginContextSettings(service, plugins);
+    control.assertCurrent();
+    sendLocalWebJson(response, 200, state);
+  } catch (error) {
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
+  } finally { control.dispose(); }
+  return true;
+}

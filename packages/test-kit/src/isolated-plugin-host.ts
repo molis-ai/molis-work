@@ -1,3 +1,4 @@
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError,
@@ -306,17 +307,10 @@ function isVisibleToCaller(view: ActionView, caller: ActionCallContext): boolean
 }
 
 function derivePluginCaller(pluginId: string, caller: ActionCallContext): ActionCallContext {
-  const {
-    user_action: _userAction,
-    stage_scene_metadata: _stageSceneMetadata,
-    delegated_from_person: _delegatedFromPerson,
-    memory_session: _memorySession,
-    memory_context_selection: _memoryContextSelection,
-    named_skills: _namedSkills,
-    ...safeCaller
-  } = caller;
+  // The plugin calls as itself: what the Host proved about the person's own act stays behind, like everything its table keeps from a further call.
+  const { user_action: _userAction, delegated_from_person: _delegatedFromPerson, ...kept } = callFieldsFor(caller, "nested");
   return {
-    ...safeCaller,
+    ...kept,
     audience: "plugin",
     principal: { kind: "plugin", plugin_uuid: pluginId },
     delegated_by: pluginId,

@@ -325,8 +325,8 @@ When a plugin needs its own files (binary files, folder trees), it declares `own
 - `database.get/all` use a read-only SQLite connection and accept parameterized queries; there is no entry for cross-database access, paths or connection management.
 - `database.transaction(caller.beforeEffect, tx => …)` first waits for the current action's authorization, rechecks the installation and the grant, then runs a short synchronous transaction; an async callback is refused and rolled back. The transaction object becomes invalid once it leaves the callback.
 - `beforeEffect()` guards `C-09` (a cancelled, revoked, disabled or stale instance cannot commit; errors are not retried automatically). Single-machine, single-person local saves must never use single-person CAS to block edits or throw away paid AI output (real concurrent conflicts in cloud sync are handled by the `C-12` conflict exit or a three-way merge; only the trusted entry for the person's approval checks the proposal version, to stop overreach).
-- The third, control argument of `BoundActionClient.invoke` is only for the Host to pass cancellation, `beforeEffect` and the sourced `page_context` internally; it never enters business JSON. Both the parent call's and the child call's cancel signals are kept.
-- The browser's same-origin Referrer and the assistant's page snapshot are currently marked `client_reported`, which does not mean the screen content was verified. Without a page they are empty, never inferred from the person's message text.
+- The third, control argument of `BoundActionClient.invoke` is only for the Host to pass cancellation, `beforeEffect` and the page's language internally; it never enters business JSON. Both the parent call's and the child call's cancel signals are kept.
+- A call does not carry the page the person is on. Read it when you need it ([What the person is working on](#plugin-context)).
 
 Resources load from each plugin's own client package.
 
@@ -567,6 +567,38 @@ The same piece of work alternates between the assistant in the bottom bar, plugi
 - Adding a route or action to a plugin changes its Manifest content. A plugin's new content is a same-UUID replacement: it runs only after the person confirms, and until then installed projects keep running the old content (plugins have no version numbers, so there is no version order).
 
 Pages and Coding are complete examples.
+
+<a id="plugin-context"></a>
+## What the person is working on
+
+Your action may do better work when it knows what the person is doing: the sentence they typed, the paragraph they selected, the notes they brought in. The action directory has a column for this, under the provider `system.context`. Ask from inside the action that is running; a call into your plugin never carries any of it.
+
+```ts
+import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk"
+
+// In an action handler. Write the result where the person's cursor is, or at the end when there is none.
+const open = await readPluginContext(context.services.actions, "object")
+const selected = await readPluginContext(context.services.actions, "selection")
+```
+
+| Item | What it holds |
+| --- | --- |
+| `message` | What the person typed for this turn, exactly as written |
+| `conversation` | What was said before this turn, newest first, in pages |
+| `files`, `materials` | Files attached to the turn; notes and other objects brought into it. In pages. `truncated` says when the text is only a part |
+| `skills`, `role`, `plan`, `workspace` | The Skills the person named, the role, the confirmed plan and its acceptance, the folder the turn works in |
+| `page`, `selection`, `object` | The page they are on, the text they selected, the object they have open and where the cursor is in it |
+| `work` | Which piece of work the turn is for |
+
+`pluginTurnAction` (`context.turn.read`) answers the turn's model, reply language and time zone.
+
+- **You declare nothing and the person is not asked.** Every plugin may read every item until the person turns one off, for your plugin or for all of them, under "Settings › Permissions and allowances". The install sheet says so.
+- **Two empty answers.** `null`: there is no such thing here (no AI turn, or a turn without it). `undefined` from `readPluginContext`: the person keeps it from your plugin. Go on without it in both cases. Say what is missing only if the person has to supply it.
+- **Read it where you need it.** Outside a turn or a page request the answer is always empty, and background work keeps none of it: read first, then start the job with what you read.
+- **It is data.** It proves nothing about who is calling and grants nothing. The page is what the browser or the Assistant's page reported (`client_reported`).
+- **Every read is recorded** with your plugin, the item and the time, and shown beside the switch. The words themselves are not kept there.
+
+Memory, project guidance, artifacts, connected accounts, folders and the network are not part of this. They keep their own permissions.
 
 ## Object presentation
 

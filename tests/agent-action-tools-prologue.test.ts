@@ -162,7 +162,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       resolveCharacter: () => { if (!characterActive) throw new Error("Character disabled"); return structuredClone(character); },
       // Removing the member takes its fixed versions away: a round that runs with one stops at its next dispatch.
       readCharacter: () => { if (!characterActive) throw new Error("Character removed"); return structuredClone(character); },
-      actions: async (_runtime, validate) => {
+      actions: async (_runtime, { validate } = {}) => {
         const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
           invoke: async (ref, input, signal) => { if (removeOnInvoke) { removeOnInvoke = false; characterActive = false; } const auth = await current(signal); return auth.service.invoke(auth.context, ref, input); } };
@@ -264,7 +264,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
     await allowClientActions(mcpHost, actor, "p", [(await local.inspectActions(caller, project))[0]!]);
     return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: ["read-file"] }] },
-      actions: async (_runtime, validate) => {
+      actions: async (_runtime, { validate } = {}) => {
         const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
           invoke: async (ref, input, signal) => { const auth = await current(signal); return auth.service.invoke(auth.context, ref, input); } };

@@ -4,7 +4,7 @@ import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-con
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
 import { agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./character-import.js";
 import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -25,7 +25,6 @@ import type {
   AgentRunHandle,
   AgentRuntimeAdapter,
   AgentRoundSkill,
-  AgentSessionRef,
   AgentSessionView,
   AgentSkillOwner,
   AgentStartRequest,
@@ -34,7 +33,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
-import type { AgentStartAuthority } from "./index.js";
+import type { AgentRoundCalls, AgentStartAuthority } from "./index.js";
 
 /**
  * The stages of the Host's start check (AgentHost.start): each freezes one part of what a round may do from the Plugin's
@@ -329,16 +328,13 @@ export function startGuards(authority: AgentStartAuthority, character: AgentFroz
 }
 
 /** Where the round's actions come from: the runtime must take action tools, and the Host must grant this plugin some. */
-interface ActionSource {
+export interface ActionSource {
   adapter: AgentRuntimeAdapter;
   runtimeId: string;
   authority: AgentStartAuthority;
-  session: AgentSessionRef;
-  validateCharacter: (() => void) | undefined;
   execution: AgentRoleExecution;
-  memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
-  /** The round's frozen consumer and named list, for the Host's own `system.skills` calls the round's tools make (§2.3). */
-  skillRound: ActionSkillRound;
+  validateCharacter: (() => void) | undefined;
+  round: Omit<AgentRoundCalls, "validate">;
 }
 
 type SupportedActionSource = ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> };
@@ -349,7 +345,7 @@ function assertActionsSupported(source: ActionSource): asserts source is Support
 
 /** The Host's grant for a source its caller has already checked with `assertActionsSupported`. */
 async function grantedActions(source: SupportedActionSource): Promise<AgentActionClient> {
-  return source.authority.actions(source.runtimeId, source.validateCharacter, source.session, source.skillRound, source.memory);
+  return source.authority.actions(source.runtimeId, { ...source.round, validate: source.validateCharacter });
 }
 
 /**

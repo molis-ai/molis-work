@@ -1,4 +1,5 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONTEXT_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { OBSERVATION_PROVIDER_ID, type ObservationFactInput, type ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
@@ -81,16 +82,19 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   if (context.audit_actor_id) detail.client = context.audit_actor_id;
   // The person's own page (the workbench, or a management command): what it read is already on their screen; the rule keeps its digest only.
   const pageRead = action.operation === "query" && context.audience === "user";
+  // What a plugin read of the person's work: that it read it is the record (which installation, when, which item). The words themselves are
+  // the conversation's and are kept there, not a second time here. The provider is the Host's own, so no plugin can claim the rule.
+  const contextRead = action.provider_id === PLUGIN_CONTEXT_PROVIDER_ID, reader = contextRead && context.principal.kind === "plugin" ? context.principal.plugin_uuid : undefined;
   // A draft the person has not sent is kept as saved, not as said: neither its words nor the result that echoes them. The flag is the
   // provider's word, so it holds only for the person's own call: an Agent, MCP client, workflow or plugin writing through the same action
   // is a write like any other and keeps its content (OCL-05), so a provider cannot use it to leave others' calls unrecorded.
   const unsentDraft = action.draft === true && context.audience === "user";
   const evidence: PendingEvidence[] = outcome === "succeeded" && unsentDraft
     ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }]
-    : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead)]
+    : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead || contextRead)]
     : outcome === "refused" ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }]
       : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
-  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }], detail, occurred_at: new Date(observation.started_at).toISOString(),
+  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }, ...(reader ? [{ kind: "plugin", id: reader }] : [])], detail, occurred_at: new Date(observation.started_at).toISOString(),
     ...(action.plugin ? { conditions: { plugin: { id: action.plugin.uuid } } } : {}) };
   const attempt = currentToolAttempt(observation.started_at);
   const coalesce = outcome === "succeeded" && action.operation === "query"

@@ -3164,7 +3164,7 @@ test("assistantRoundActions discoverOne, check and validate_authority avoid full
     inspectActionsCalls++; return origInspectActions.apply(this, args);
   });
   try {
-    const actions = await assistantRoundActions(local, work, () => store.disabledActions("web-user")).actions!("prologue", () => {});
+    const actions = await assistantRoundActions(local, work, () => store.disabledActions("web-user")).actions!("prologue", { validate: () => {} });
     const writeRef = { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
     const countRef = { capability_id: count.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
 

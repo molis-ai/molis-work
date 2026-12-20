@@ -18,7 +18,7 @@ const image = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgo
 test("ISSUE-14 ISSUE-15 drafts preserve six images and original words; concurrent confirmation creates exactly once", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-capture-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store), draft_id = crypto.randomUUID();
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store, async () => null), draft_id = crypto.randomUUID();
   const original = { draft_id, description: "  切换页面以后，输入没了。\n", images: Array.from({ length: 6 }, (_, index) => ({ ...image, name: `${index}.png` })) };
   await drafts.prepare(original, caller); assert.equal(store.list({}).items.length, 0);
   const capture = { draft_id, title: "切换页面后输入内容丢失", type: "bug" as const };
@@ -38,7 +38,7 @@ test("ISSUE-14 ISSUE-15 drafts preserve six images and original words; concurren
 test("ISSUE-15 cancelling while confirmation waits or restarting an activation rejects the stale draft", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-cancel-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store), draft_id = crypto.randomUUID();
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store, async () => null), draft_id = crypto.randomUUID();
   await drafts.prepare({ draft_id, description: "原文", images: [image] }, caller);
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   const capture = { draft_id, title: "建议标题", type: "experience" as const };
@@ -47,21 +47,25 @@ test("ISSUE-15 cancelling while confirmation waits or restarting an activation r
   await entered.promise; await drafts.cancel(draft_id, caller); waiting.resolve(); await rejected;
   assert.equal(store.list({}).items.length, 0);
   await drafts.prepare({ draft_id: crypto.randomUUID(), description: "重新输入" }, caller);
-  await assert.rejects(new IssueCaptures(store).capture(capture, caller), { code: "actions.conflict" });
+  await assert.rejects(new IssueCaptures(store, async () => null).capture(capture, caller), { code: "actions.conflict" });
   assert.equal(db.client.get("SELECT count(*) AS n FROM issues")!.n, 0);
 });
 
 test("ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps the page the person reported", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-capture-page-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
+  const read = { url: null, title: "Issue", provenance: "client_reported" as const };
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store, async () => read);
   const { creation_token: _existingToken, ...existing } = await store.create({ title: "已有记录", type: "experience", description: "原文" }, { ...caller, audience: "user" });
   assert.equal(typeof _existingToken, "string");
   const draft_id = crypto.randomUUID(), page = { url: "/projects/p-1/?plugin=goals", title: "Goals · Molis" };
   await drafts.prepare({ draft_id, description: "点保存没反应", page }, caller);
-  const saved = await drafts.capture({ draft_id, title: "Goals 里点保存没有反应", type: "bug" }, { ...caller, page_context: { url: null, title: "Issue", provenance: "client_reported" } });
+  const saved = await drafts.capture({ draft_id, title: "Goals 里点保存没有反应", type: "bug" }, caller);
   assert.equal(saved.id, draft_id); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
   assert.deepEqual(store.read(existing.id), existing, "a capture never touches another record");
+  const unreported = crypto.randomUUID();
+  await drafts.prepare({ draft_id: unreported, description: "没有报告页面" }, caller);
+  assert.deepEqual((await drafts.capture({ draft_id: unreported, title: "没有报告页面", type: "bug" }, caller)).context.page, read, "without a reported page the platform's is kept");
   // The contract no longer carries an edit target: a draft can only become a new record, so its undo can only take that back.
   const prepare = issuesActions.prepare, schema = prepare.action.input_schema as { properties: Record<string, unknown> };
   assert.equal(prepare.capability_id, "issues.prepare"); assert.equal(schema.properties.target, undefined); assert.ok(schema.properties.page);
@@ -71,7 +75,7 @@ test("ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps th
 test("ISSUE-37 Ruling A7: more than 8 drafts and drafts older than 2 hours stay preserved without silent deletion", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-drafts-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store, async () => null);
   const ids = Array.from({ length: 12 }, () => crypto.randomUUID());
   for (const [index, draft_id] of ids.entries()) {
     await drafts.prepare({ draft_id, description: `第 ${index + 1} 条` }, caller);
@@ -113,7 +117,7 @@ test("RAC-1663 decision 91: a page draft's words are prepared and saved whole, h
   const home = await mkdtemp(join(tmpdir(), "issue-capture-wide-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const wide = (count: number) => "🟢".repeat(count);
-  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store), draft_id = crypto.randomUUID();
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store, async () => null), draft_id = crypto.randomUUID();
   const page = { url: "/" + wide(499), title: wide(200) }, description = "原话第一行\r\n" + wide(150_000);
   await drafts.prepare({ draft_id, description, page }, caller);
   const saved = await drafts.capture({ draft_id, title: "很长的原话 " + wide(500), type: "bug" }, caller);
@@ -131,7 +135,7 @@ test("RAC-1663 decision 91: a page draft's words are prepared and saved whole, h
 test("P0-10 IssueCaptures coalesces concurrent naming via createInFlightCoalescer with abort and revocation isolation", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-coalesce-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
+  const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store, async () => null);
 
   // Case 1: Caller 1 aborts while Caller 2 waits -> Caller 1 exits immediately with AbortError;
   // paid model call completes ONCE and commits cleanly under surviving Caller 2's live authority & identity (realistic beforeEffect checks signal).

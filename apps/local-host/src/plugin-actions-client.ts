@@ -196,7 +196,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     };
     return {
       actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
-      ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
+      ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory, context_reader: outer.caller.context_reader } : {}),
       // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
       // delegated or a scene call, never the person acting directly (`isDirectHuman`).
       ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
@@ -339,8 +339,10 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const providerId = own ? ownProvider : await pluginActionProvider(scope.client, { ...dependencyCaller(projectId, outer), ...(control?.signal ? { signal: control.signal } : {}) }, definition);
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
-      return passed(outer, definition, await bindActionClient(scope.client, () => dependencyCaller(projectId, outer,
-        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined)).invoke(pinned, request, trustedControl, transport));
+      // What the person is working on stays readable for what this call causes (`context.*`): from the action it is made in, or the page request.
+      const context_reader = outer ? outer.caller.context_reader : "caller" in scope ? scope.caller?.context_reader : undefined;
+      return passed(outer, definition, await bindActionClient(scope.client, () => ({ ...dependencyCaller(projectId, outer,
+        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined), context_reader })).invoke(pinned, request, trustedControl, transport));
     }),
   };
 }

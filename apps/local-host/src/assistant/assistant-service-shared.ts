@@ -31,6 +31,7 @@ import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
 import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
 import type { AssistantLandingPorts } from "./assistant-landing.js";
+import type { SentWithTurn } from "./assistant-turn-context.js";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
@@ -51,8 +52,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
   workTitle?: import("./assistant-work-title.js").AssistantWorkTitler;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
+  /** `sent`: what the person sent with the turn being started, and the files of it a tool may send on. Without it the work's latest turn is meant. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
-  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, files?: readonly MaterialRef[]): Promise<AgentStartAuthority>;
+  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. */

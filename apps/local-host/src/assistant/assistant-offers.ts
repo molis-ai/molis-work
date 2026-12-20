@@ -321,7 +321,7 @@ export class AssistantOffers {
         const authority = await this.ports.authority(work);
         await validate?.();
         if (!authority.actions) throw assistantErrors.unsupported("Assistant action client missing", { key: "common.error.invalid" });
-        const client = await authority.actions(RUNTIME, validate);
+        const client = await authority.actions(RUNTIME, { validate });
         await validate?.();
         return {
           discover: () => client.discover(),

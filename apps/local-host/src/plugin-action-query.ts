@@ -1,6 +1,7 @@
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, delegationPersonEntry, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
@@ -26,45 +27,6 @@ export function checkedReference(reference: ActionReference): ActionReference {
   return ref;
 }
 
-/**
- * Hop-scoped Host-issued trust fields that belong solely to the outer call and must never ride along into
- * a plugin's nested query or delegated action call (F-hc2-10).
- */
-const HOP_SCOPED_CALLER_FIELDS = [
-  "acting_for",
-  "memory_session",
-  "memory_operation_id",
-  "memory_read_mode",
-  "memory_context_selection",
-  "assert_memory_sources_current",
-  "runtime_memory",
-  "original_file",
-  "original_input",
-  "named_skills",
-  "skill_round",
-  "stage_scene_metadata",
-  "subject_state_capture",
-  "calling_plugin_uuid",
-  "calling_install_id",
-  "direct_person_entry",
-  "assistant_reply",
-  "delegated_action",
-  "retain_background_authority",
-  "on_progress",
-  "scene_binding",
-  "provideSubjectState",
-  "current_action",
-  "parent_action",
-  "beforeEffect",
-  "retainAuthority",
-  "retainBackgroundAuthority",
-] as const;
-
-export function stripPluginDelegatedFields<T extends object>(caller: T): T {
-  for (const key of HOP_SCOPED_CALLER_FIELDS) Reflect.deleteProperty(caller, key);
-  return caller;
-}
-
 /** Delegate a query under the active caller, with the source installation's additional restrictions. */
 export async function invokePluginQuery<Output>(context: PluginStartContext, manifest: PluginManifest,
   options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }, reference: ActionReference, input: unknown): Promise<Output> {
@@ -88,7 +50,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
     requireSynchronous(original.assert_authority_current?.());
   };
   const check = async () => { source(); await original.beforeEffect(); source(); };
-  const inherited: ActionCallContext = stripPluginDelegatedFields({ ...original });
+  const inherited: ActionCallContext = callFieldsFor<ActionCallContext>(original, "nested");
   if (own) Reflect.deleteProperty(inherited, "allowed_actions");
   if (original.audience !== "plugin") {
     Reflect.deleteProperty(inherited, "plugin_install_id");

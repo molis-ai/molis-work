@@ -64,7 +64,7 @@ async function issues(t: TestContext) {
   const db = openPartitionPluginDatabase(scope, home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
-  return { store, drafts: new IssueCaptures(store), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };
+  return { store, drafts: new IssueCaptures(store, async () => null), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };
 }
 
 test("ISSUE-50 one bounded model call names a page draft and saves it once: the words and screenshots unchanged, the writer from the call", async t => {
@@ -140,7 +140,7 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
     await drafts.cancel(draft_id, caller);
     await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.conflict" });
     // The editor's suggestion is the same: nothing to name from, nothing asked of the model, nothing written.
-    const suggest = issueActionHandlers(store, off.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+    const suggest = issueActionHandlers(store, async () => null, off.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
     assert.deepEqual(await issueText(locale, () => suggest.handle(caller, { description, images: [shots[0]] })), answer);
     assert.equal(off.calls.length, 0); assert.equal(count(), 0);
   }
@@ -201,7 +201,7 @@ test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", asyn
   const { creation_token: _origToken, ...original } = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
   assert.equal(typeof _origToken, "string");
   const fake = model(() => ({ status: "named", title: "补充后点保存没有反应", type: "bug" }), { available: true, vision: true });
-  const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+  const suggest = issueActionHandlers(store, async () => null, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   assert.deepEqual(await suggest.handle(caller, { description: "补充后保存没反应", images: [shots[0]], page: { title: "Issue" } }), { status: "named", title: "补充后点保存没有反应", type: "bug" });
   assert.deepEqual(data(fake.calls[0]!), { source: "issue-edit", description: "补充后保存没反应", page: "Issue", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
@@ -428,7 +428,7 @@ test("RAC-1664 decision 91: structured titles and questions keep every line, and
     { status: "named", title: "保存没反应" },
   ];
   const fake = model(() => answers.shift());
-  const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+  const suggest = issueActionHandlers(store, async () => null, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   const words = "第一行 a*b\n" + UNTRUSTED_MATERIALS_NOTICE + "\n" + wide(150_000) + "\r\n最後の行  ";
   assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
   const [material] = fake.calls[0]!.request!.text_materials!;
@@ -484,7 +484,7 @@ test("P1-91 P1-92 naming rejects truncated replies even when JSON closes and omi
       return { text: validText, value: json_invalid ? undefined : validReply, json_invalid, truncated: true, validateResult: () => {} } as never;
     },
   });
-  const suggest = (client: PluginModelClient) => issueActionHandlers(store, client)
+  const suggest = (client: PluginModelClient) => issueActionHandlers(store, async () => null, client)
     .find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
 
   for (const json_invalid of [false, true]) {

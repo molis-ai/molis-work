@@ -12,7 +12,7 @@ test("the directory follows creation order across issue pages and leaves out del
   const home = await mkdtemp(join(tmpdir(), "issues-directory-"));
   const owner = openIssuesSyncStore(home, "alice");
   t.after(async () => { owner.close(); await rm(home, { recursive: true, force: true }); });
-  const handlers = issueActionHandlers(owner.store);
+  const handlers = issueActionHandlers(owner.store, async () => null);
   const id = manifest.plugin_uuid;
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },

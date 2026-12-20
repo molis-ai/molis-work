@@ -12,7 +12,7 @@ import { localOwnerContext } from "./local-web-actions.js";
 import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
-import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
+import { pageContextReader, pluginRouteControl } from "./plugin-route-control.js";
 import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
 import { readText, htmlLang, runWithPluginText } from "./web-locale.js";
 import { randomUUID } from "node:crypto";
@@ -113,11 +113,12 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   request.once("aborted", disconnected); response.once("close", disconnected);
   const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, () => {
     if (host.lifecycle() !== "running" || !shelf.installation(shelf.record.install_id)) throw new ActionError("actions.plugin_unavailable", "Shelf installation unavailable", { text_key: "common.error.plugin-unavailable" });
-  }, pageAuthority?.assertCurrent), page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null), project_title: project?.display_name };
+  }, pageAuthority?.assertCurrent), project_title: project?.display_name };
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     abort.signal.throwIfAborted();
-    const caller = await localOwnerContext(host, project);
+    const caller = { ...await localOwnerContext(host, project),
+      context_reader: pageContextReader(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null) };
     abort.signal.throwIfAborted();
     routed = projectRouteControl(plain, project?.project_id ?? null, project ? host.actionClient(project) : host.homeActionClient(), async () => {
       if (!project || !prefixed) return;

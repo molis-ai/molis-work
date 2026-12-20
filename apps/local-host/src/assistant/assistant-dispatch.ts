@@ -354,7 +354,7 @@ export class AssistantDispatch {
       const file = chosenFile(item);
       return file ? [structuredClone(file)] : [];
     });
-    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, files); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
+    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
 
@@ -466,8 +466,8 @@ export class AssistantDispatch {
       }
       if (ready.skillHandles?.size && authority.actions) {
         const originalActions = authority.actions, handles = ready.skillHandles, parentSessionId = work.session_id;
-        authority = { ...authority, actions: async (runtimeId, validate, session, skillRound, memory) => {
-          const client = await originalActions(runtimeId, validate, session, skillRound, memory);
+        authority = { ...authority, actions: async (runtimeId, round) => {
+          const client = await originalActions(runtimeId, round), session = round?.session;
           // Child subagent sessions never inherit the parent round's ephemeral skill handles (S-skill-delegation).
           if (!session || session.session_id !== parentSessionId) return client;
           return withRoundSkillHandles(client, handles);

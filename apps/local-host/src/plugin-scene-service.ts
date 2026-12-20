@@ -1,3 +1,4 @@
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { ActionError, delegationPersonEntry, requireSynchronous, type ActionExecutionContext, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_SCENES_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginSceneClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
@@ -59,13 +60,9 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the scene is waiting on.
     // The plugins the action's call came through (the one that handed it on, the ones it runs inside) stay with it, so what the scene reaches
     // is asked of them too (C-11; 统筹 12-05 security review, fifth round).
-    const nested: ActionExecutionContext = { ...original, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
+    const nested: ActionExecutionContext = { ...callFieldsFor(original, "scene"), ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
       delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
       ...enclosingPluginsOf(original, manifest.plugin_uuid) };
-    // Where the action that runs the scene was handed in from is that action's own fact, one hop; the scene's targets are not told it (BL-803).
-    Reflect.deleteProperty(nested, "delegated_action"); Reflect.deleteProperty(nested, "direct_person_entry");
-    // Nor whose object a Host grant was for (S-acceptance-subject-owner).
-    Reflect.deleteProperty(nested, "acting_for");
     const result = await run(nested, scope);
     check();
     return result;

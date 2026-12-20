@@ -328,6 +328,8 @@ export interface ObservationQueryInput {
   readonly tool_call_id?: string;
   readonly subject?: { readonly kind: string; readonly id?: string; readonly version?: string | number };
   readonly fact?: string;
+  /** The provider that answered a call. */
+  readonly provider_id?: string;
   readonly owner_kind?: ObservationOwner["kind"];
   readonly owner_id?: string;
   readonly entry?: ObservationEntry;
@@ -342,6 +344,8 @@ export interface ObservationQueryInput {
   readonly after_seq?: number;
   readonly limit?: number;
   readonly resolve_subjects?: boolean;
+  /** The latest records first, going back; `after_seq` then goes on from the last one read. Records otherwise come in the order they were written. */
+  readonly newest_first?: boolean;
 }
 
 export interface ObservationQueryOutput {

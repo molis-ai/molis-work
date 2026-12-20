@@ -10,7 +10,8 @@ import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstanc
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { snapshotDraftInput } from "./plugin-model-output.js";
-import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
+import { checkedReference } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { activeLocale } from "./web-locale.js";
 
@@ -105,7 +106,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const { allowed_actions: _outerPin, ...unpinned } = rawInherited;
     // A generated home page's list is what it was approved for, not a pin: it stays.
     const own = pluginPrincipalCall(original);
-    const inherited = stripPluginDelegatedFields(own ? unpinned : rawInherited);
+    const inherited = callFieldsFor<ActionCallContext>(own ? unpinned : rawInherited, "nested");
     const base: ActionCallContext = {
       ...inherited,
       ...artifactReadCallers(original, options.pluginCaller),

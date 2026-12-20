@@ -77,6 +77,12 @@ export function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSi
   return { items: page.map(entry => entry.row), next_cursor: remaining.length > size ? cursor.encode(page[page.length - 1]!.key) : null };
 }
 
+/** Pages of rows in the order given. The rows must stay the same from one page to the next. */
+export function pageInOrder<T>(rows: readonly T[], request: PageRequest, defaultSize: number, reader: string, resource: readonly unknown[]): Page<T> {
+  const { items, next_cursor } = pageByKey(rows.map((row, at) => ({ key: String(at).padStart(9, "0"), row })), request, defaultSize, entry => entry.key, reader, resource);
+  return { items: items.map(entry => entry.row), next_cursor };
+}
+
 function subjectCompare(a: { readonly kind: string; readonly id: string }, b: { readonly kind: string; readonly id: string }): number {
   if (a.kind !== b.kind) return a.kind < b.kind ? -1 : 1;
   return compareCodeUnits(a.id, b.id);

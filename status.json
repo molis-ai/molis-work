@@ -1,6 +1,6 @@
 {
   "revision": "613374b8714b7e09b06405199725023e223901c8",
-  "generatedAt": "2026-12-20T10:01:30Z",
+  "generatedAt": "2026-12-20T10:10:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9978,6 +9978,10 @@
     {
       "number": 3549,
       "title": "fix(workbench): refresh modal aside inert set when visible plugin frame reparents"
+    },
+    {
+      "number": 3551,
+      "title": "fix(evaluation): support multi-trial inspection/override, render judge quotes/board & fix single-set/form edge cases"
     }
   ]
 }

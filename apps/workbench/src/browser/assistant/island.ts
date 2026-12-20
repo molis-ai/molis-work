@@ -493,7 +493,7 @@ export function createAssistant(host: Host) {
     } });
   display.presentation = createPresentation({
     island, panel, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText,
-    refresh: () => { void listing.loadWorks(); }, paintReferences: materials.sideContext.paint,
+    refresh: () => { void listing.loadWorks(); }, placeReferences: materials.sideContext.placeReferences,
   });
   /* ─── Head controls ────────────────────────────────────────────────────── */
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));

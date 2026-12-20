@@ -224,7 +224,7 @@ export function mountFiles(host: FilesHost) {
   const drop = () => stopReading();
   const startReading = (from?: Preview["origin"], restore?: () => void) => {
     drop();
-    if (!(from?.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
+    if (!from || !(from.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
     if (from.signal.aborted) return false;
     origin = { ...from, restore };
     origin.signal.addEventListener("abort", drop, { once: true });

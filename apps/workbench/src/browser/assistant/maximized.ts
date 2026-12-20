@@ -16,11 +16,11 @@ interface Options {
   say: ReadText;
   glyph(name: string): HTMLElement;
   refresh(): void;
-  paintReferences(): void;
+  placeReferences(before: HTMLElement | null): void;
 }
 
 /** Borrow the shell around the live transcript. Neither the editor nor the page underneath changes owner. */
-export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, paintReferences }: Options) {
+export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, placeReferences }: Options) {
   const expand = island.querySelector<HTMLElement>("[data-assistant-expand]")!, retract = island.querySelector<HTMLElement>("[data-assistant-retract]")!;
   const workspace = island.closest<HTMLElement>("[data-workspace]") ?? document.body;
   const header = workspace.querySelector<HTMLElement>(".immersive-titlebar, .arrival-titlebar");
@@ -93,7 +93,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     place();
     if (signal.aborted) return;
     layout.paintLayout();
-    paintReferences();
+    placeReferences(on ? panel.querySelector("[data-info-context]") : null);
     reading.show();
     if (on) { directory.paint(); refresh(); }
   };

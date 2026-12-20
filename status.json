@@ -1,6 +1,6 @@
 {
   "revision": "a8a61778ee2065e0baba8ecf70df166838a8a1c1",
-  "generatedAt": "2026-12-20T15:22:08Z",
+  "generatedAt": "2026-12-20T15:27:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -5224,15 +5224,17 @@
       "prs": [
         "3514",
         "3550",
-        "3570"
+        "3570",
+        "3573"
       ],
       "openPrs": [
         "3550",
-        "3570"
+        "3570",
+        "3573"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3550 lane/91b-3-cognia、#3570 lane/91b-3-git。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
+      "note": "开放 PR：#3550 lane/91b-3-cognia、#3570 lane/91b-3-git、#3573 feature/91b-3-pages-comments。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

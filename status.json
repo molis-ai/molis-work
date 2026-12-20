@@ -1,6 +1,6 @@
 {
   "revision": "262c9539d6c9fa80775059bc73e87022c735f10d",
-  "generatedAt": "2026-12-20T18:48:44Z",
+  "generatedAt": "2026-12-20T18:50:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10146,6 +10146,10 @@
     {
       "number": 3587,
       "title": "fix(diff): clear stale chosen source on refresh and bind diff folds to lifetime"
+    },
+    {
+      "number": 3588,
+      "title": "fix(local-host,permissions): honor home runtime scope on preinstalled restore and serialize/rollback install steps"
     }
   ]
 }

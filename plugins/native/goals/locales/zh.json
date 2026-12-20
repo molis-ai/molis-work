@@ -1306,6 +1306,27 @@
     "goals.collection-model.molis-work": "Molis Work",
     "goals.dialogs-client.restored-title": "已恢复「{title}」",
     "goals.document-ui.restore-returns-goal-everyday-list": "恢复后这个目标会回到日常列表；暂时没法自动恢复的关联关系会列为待处理项。",
-    "goals.event-document-ui.back-goal": "返回目标"
+    "goals.event-document-ui.back-goal": "返回目标",
+    "goals.decision.authorize-agreement": "批准约定变更",
+    "goals.decision.deny-agreement": "拒绝约定变更",
+    "goals.decision.confirm-whole-proposal": "确认整份目标树提案",
+    "goals.decision.submit-item-decisions": "提交这些条目的决定",
+    "goals.decision.return-undecided-items": "退回仍未决定的条目",
+    "goals.decision.confirm-whole-reason": "本人确认整份提案",
+    "goals.decision.return-item-reason": "本人退回条目",
+    "goals.hint.completed-reopen": "已完成，明确继续后开启新一轮",
+    "goals.hint.cancelled-no-reopen": "已取消，普通记录不会重开",
+    "goals.hint.pending-decision": "可记录，待用户决定",
+    "goals.hint.blocked-closure": "可记录，尚不可完成",
+    "goals.hint.recordable": "可记录",
+    "goals.resume.status.open": "进行中",
+    "goals.resume.status.completed": "已完成",
+    "goals.resume.status.cancelled": "已取消",
+    "goals.input.reason-fixed-material": "用户关联的固定资料",
+    "goals.input.reason-linked-material": "用户关联的资料",
+    "goals.input.source-reviewed": "人工已复核来源变更",
+    "goals.input.source-removed": "人工已移除来源引用",
+    "goals.proposal.revision-summary": "用户要求修订 v{version}：{reasons}",
+    "goals.event-config.local-definition": "当前 Goal 局部定义"
   }
 }

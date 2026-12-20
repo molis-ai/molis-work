@@ -59,6 +59,10 @@ function tasks(items: readonly string[]) {
   };
 }
 
+function code(language: string, value: string) {
+  return { type: "code_block" as const, attrs: { language }, content: [text(value)] };
+}
+
 function divider() {
   return { type: "horizontal_rule" as const };
 }
@@ -67,30 +71,22 @@ function toc() {
   return { type: "toc" as const };
 }
 
-function code(language: string, value: string) {
-  return {
-    type: "code_block" as const,
-    attrs: { language },
-    ...(value ? { content: [{ type: "text" as const, text: value }] } : {}),
-  };
-}
-
 function table(headers: readonly string[], rows: readonly (readonly string[])[]) {
   return {
     type: "table" as const,
     content: [
       {
         type: "table_row" as const,
-        content: headers.map((cell) => ({
+        content: headers.map((item) => ({
           type: "table_header" as const,
-          content: [paragraph(cell)],
+          content: [paragraph(item)],
         })),
       },
-      ...rows.map((row) => ({
+      ...rows.map((cells) => ({
         type: "table_row" as const,
-        content: row.map((cell) => ({
+        content: cells.map((item) => ({
           type: "table_cell" as const,
-          content: [paragraph(cell)],
+          content: [paragraph(item)],
         })),
       })),
     ],
@@ -105,159 +101,176 @@ function doc(content: PagesTemplate["body"]["content"]): PagesBody {
   return { type: "doc", content };
 }
 
+function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
+  switch (id) {
+    case "meeting-notes":
+      return doc([
+        toc(),
+        heading(2, localized("pages.template.meeting-notes.h-info", "Details")),
+        callout("cyan", paragraph(localized("pages.template.meeting-notes.info-note", "Add the time, location, and host below."))),
+        bullets([
+          localized("pages.template.meeting-notes.time", "Time:"),
+          localized("pages.template.meeting-notes.location", "Location / link:"),
+          localized("pages.template.meeting-notes.host", "Host:"),
+        ]),
+        heading(2, localized("pages.template.meeting-notes.h-attendees", "Attendees")),
+        bullets([
+          localized("pages.template.meeting-notes.present", "Present:"),
+          localized("pages.template.meeting-notes.absent", "Absent:"),
+        ]),
+        heading(2, localized("pages.template.meeting-notes.h-agenda", "Agenda")),
+        numbered([
+          localized("pages.template.meeting-notes.topic-1", "Topic 1"),
+          localized("pages.template.meeting-notes.topic-2", "Topic 2"),
+        ]),
+        heading(2, localized("pages.template.meeting-notes.h-decisions", "Decisions")),
+        paragraph(localized("pages.template.meeting-notes.decisions-note", "Record what was decided.")),
+        heading(2, localized("pages.template.meeting-notes.h-actions", "Action items")),
+        tasks([localized("pages.template.meeting-notes.action-item", "Owner, action, due date")]),
+      ]);
+    case "weekly-report":
+      return doc([
+        heading(2, localized("pages.template.weekly-report.h-done", "Completed")),
+        tasks([localized("pages.template.weekly-report.done-item", "What got done")]),
+        heading(2, localized("pages.template.weekly-report.h-doing", "In progress")),
+        bullets([localized("pages.template.weekly-report.doing-item", "What is still moving")]),
+        heading(2, localized("pages.template.weekly-report.h-next", "Next week")),
+        bullets([localized("pages.template.weekly-report.next-item", "What to land next week")]),
+        heading(2, localized("pages.template.weekly-report.h-risks", "Risks")),
+        bullets([localized("pages.template.weekly-report.risk-item", "What could block progress")]),
+      ]);
+    case "project-plan":
+      return doc([
+        heading(2, localized("pages.template.project-plan.h-goal", "Goal")),
+        callout("cyan", paragraph(localized("pages.template.project-plan.goal-note", "What will be visibly true once this is done."))),
+        heading(2, localized("pages.template.project-plan.h-team", "Team")),
+        bullets([localized("pages.template.project-plan.team-item", "Roles and owners")]),
+        heading(2, localized("pages.template.project-plan.h-milestones", "Milestones")),
+        numbered([
+          localized("pages.template.project-plan.phase-1", "Phase 1"),
+          localized("pages.template.project-plan.phase-2", "Phase 2"),
+        ]),
+        heading(2, localized("pages.template.project-plan.h-scope", "Scope")),
+        bullets([
+          localized("pages.template.project-plan.in-scope", "In scope"),
+          localized("pages.template.project-plan.out-scope", "Out of scope"),
+        ]),
+      ]);
+    case "prd":
+      return doc([
+        heading(2, localized("pages.template.prd.h-background", "Background")),
+        callout("gray", paragraph(localized("pages.template.prd.background-note", "Why do this now."))),
+        heading(2, localized("pages.template.prd.h-stories", "User stories")),
+        bullets([localized("pages.template.prd.story-item", "As a..., I want..., so that...")]),
+        heading(2, localized("pages.template.prd.h-acceptance", "Acceptance")),
+        tasks([localized("pages.template.prd.acceptance-item", "How to verify it is done")]),
+      ]);
+    case "sprint-retro":
+      return doc([
+        heading(2, localized("pages.template.sprint-retro.h-good", "Went well")),
+        bullets([localized("pages.template.sprint-retro.good-item", "What to keep")]),
+        heading(2, localized("pages.template.sprint-retro.h-improve", "To improve")),
+        fold(
+          localized("pages.template.sprint-retro.improve-item", "What to change next time"),
+          bullets([localized("pages.template.sprint-retro.improve-item", "What to change next time")]),
+        ),
+        heading(2, localized("pages.template.sprint-retro.h-actions", "Actions")),
+        bullets([localized("pages.template.sprint-retro.action-item", "Who will change what, and how far")]),
+      ]);
+    case "user-interview":
+      return doc([
+        heading(2, localized("pages.template.user-interview.h-person", "Participant")),
+        callout("cyan", paragraph(localized("pages.template.user-interview.person-note", "Note who you are speaking with before asking."))),
+        bullets([
+          localized("pages.template.user-interview.name-role", "Name / role:"),
+          localized("pages.template.user-interview.context", "Context:"),
+        ]),
+        heading(2, localized("pages.template.user-interview.h-questions", "Questions")),
+        numbered([
+          localized("pages.template.user-interview.q-1", "When did you last run into this?"),
+          localized("pages.template.user-interview.q-2", "How did you handle it?"),
+        ]),
+        heading(2, localized("pages.template.user-interview.h-quotes", "Direct quotes")),
+        paragraph(localized("pages.template.user-interview.quotes-note", "Capture exact wording.")),
+        heading(2, localized("pages.template.user-interview.h-insights", "Insights")),
+        bullets([localized("pages.template.user-interview.insight-item", "Patterns heard")]),
+      ]);
+    case "okr":
+      return doc([
+        heading(2, localized("pages.template.okr.h-objective", "Objective")),
+        paragraph(localized("pages.template.okr.objective-note", "The direction for this cycle.")),
+        heading(2, localized("pages.template.okr.h-kr", "Key results")),
+        tasks([
+          localized("pages.template.okr.kr-1", "Verifiable result 1"),
+          localized("pages.template.okr.kr-2", "Verifiable result 2"),
+          localized("pages.template.okr.kr-3", "Verifiable result 3"),
+        ]),
+      ]);
+    case "postmortem":
+      return doc([
+        heading(2, localized("pages.template.postmortem.h-timeline", "Timeline")),
+        callout("orange", paragraph(localized("pages.template.postmortem.timeline-note", "Write what happened in chronological order."))),
+        heading(2, localized("pages.template.postmortem.h-root-cause", "Root cause")),
+        bullets([localized("pages.template.postmortem.root-cause-item", "What actually caused the issue")]),
+        heading(2, localized("pages.template.postmortem.h-improvements", "Improvements")),
+        bullets([localized("pages.template.postmortem.improvement-item", "How to prevent the same trap next time")]),
+      ]);
+    case "tech-design":
+      return doc([
+        heading(2, localized("pages.template.tech-design.h-problem", "Problem")),
+        paragraph(localized("pages.template.tech-design.problem-note", "What needs to be solved.")),
+        heading(2, localized("pages.template.tech-design.h-design", "Proposal")),
+        paragraph(localized("pages.template.tech-design.design-note", "How you plan to build it.")),
+        code("ts", localized("pages.template.tech-design.code-comment", "// Key interfaces or data structures")),
+        heading(2, localized("pages.template.tech-design.h-tradeoffs", "Trade-offs")),
+        bullets([localized("pages.template.tech-design.tradeoff-item", "What was chosen, what was skipped, and why")]),
+        heading(2, localized("pages.template.tech-design.h-plan", "Plan")),
+        numbered([localized("pages.template.tech-design.plan-item", "Which part comes first")]),
+      ]);
+    case "competitor":
+      return doc([
+        heading(2, localized("pages.template.competitor.h-profile", "Profile")),
+        bullets([
+          localized("pages.template.competitor.product", "Product:"),
+          localized("pages.template.competitor.audience", "Audience:"),
+          localized("pages.template.competitor.pitch", "How they position themselves:"),
+        ]),
+        heading(2, localized("pages.template.competitor.h-compare", "Comparison")),
+        table(
+          [
+            localized("pages.template.competitor.us", "Us"),
+            localized("pages.template.competitor.them", "Them"),
+          ],
+          [[
+            localized("pages.template.competitor.strength-col", "Where strong"),
+            localized("pages.template.competitor.strength-col", "Where strong"),
+          ]],
+        ),
+        divider(),
+        heading(2, "SWOT"),
+        heading(3, localized("pages.template.competitor.h-strengths", "Strengths")),
+        bullets([localized("pages.template.competitor.strength-item", "Where we are strong")]),
+        heading(3, localized("pages.template.competitor.h-weaknesses", "Weaknesses")),
+        bullets([localized("pages.template.competitor.weakness-item", "Where we are weak")]),
+        heading(3, localized("pages.template.competitor.h-opportunities", "Opportunities")),
+        bullets([localized("pages.template.competitor.opportunity-item", "What we can capture")]),
+        heading(3, localized("pages.template.competitor.h-threats", "Threats")),
+        bullets([localized("pages.template.competitor.threat-item", "What could get in the way")]),
+      ]);
+  }
+}
+
 export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
-  {
-    id: "meeting-notes",
-    title: "会议纪要",
-    summary: "信息、出席、议程、结论、行动项",
-    body: doc([
-      toc(),
-      heading(2, "信息"),
-      callout("cyan", paragraph("时间、地点、主持写在下面。")),
-      bullets(["时间：", "地点 / 链接：", "主持："]),
-      heading(2, "出席"),
-      bullets(["出席：", "缺席："]),
-      heading(2, "议程"),
-      numbered(["议题一", "议题二"]),
-      heading(2, "结论"),
-      paragraph("写这次拍板的事。"),
-      heading(2, "行动项"),
-      tasks(["谁，做什么，何时"]),
-    ]),
-  },
-  {
-    id: "weekly-report",
-    title: "周报",
-    summary: "完成、进行中、下周、风险",
-    body: doc([
-      heading(2, "完成"),
-      tasks(["做成了什么"]),
-      heading(2, "进行中"),
-      bullets(["还在推进的"]),
-      heading(2, "下周"),
-      bullets(["下一周要拿住的"]),
-      heading(2, "风险"),
-      bullets(["会挡路的事"]),
-    ]),
-  },
-  {
-    id: "project-plan",
-    title: "项目计划",
-    summary: "目标、团队、里程碑、范围",
-    body: doc([
-      heading(2, "目标"),
-      callout("cyan", paragraph("做成之后，外面会看见什么。")),
-      heading(2, "团队"),
-      bullets(["角色与人"]),
-      heading(2, "里程碑"),
-      numbered(["第一段", "第二段"]),
-      heading(2, "范围"),
-      bullets(["做", "不做"]),
-    ]),
-  },
-  {
-    id: "prd",
-    title: "PRD",
-    summary: "背景、用户故事、验收",
-    body: doc([
-      heading(2, "背景"),
-      callout("gray", paragraph("为什么现在做。")),
-      heading(2, "用户故事"),
-      bullets(["作为……，我想……，以便……"]),
-      heading(2, "验收"),
-      tasks(["可以怎样证明做成了"]),
-    ]),
-  },
-  {
-    id: "sprint-retro",
-    title: "迭代回顾",
-    summary: "做得好、改进、行动",
-    body: doc([
-      heading(2, "做得好"),
-      bullets(["值得留下的"]),
-      heading(2, "改进"),
-      fold("下次要改的", bullets(["下次要改的"])),
-      heading(2, "行动"),
-      bullets(["谁来改，改到什么程度"]),
-    ]),
-  },
-  {
-    id: "user-interview",
-    title: "用户访谈",
-    summary: "问题、洞察、原话",
-    body: doc([
-      heading(2, "对象"),
-      callout("cyan", paragraph("先写清对方是谁，再问。")),
-      bullets(["姓名 / 角色：", "场景："]),
-      heading(2, "问题"),
-      numbered(["最近一次碰到这事是什么时候？", "当时怎么处理的？"]),
-      heading(2, "原话"),
-      paragraph("把原句记下来。"),
-      heading(2, "洞察"),
-      bullets(["我听到的模式"]),
-    ]),
-  },
-  {
-    id: "okr",
-    title: "OKR",
-    summary: "目标与关键结果",
-    body: doc([
-      heading(2, "目标"),
-      paragraph("这周期要抵达的方向。"),
-      heading(2, "关键结果"),
-      tasks(["可核对的结果 1", "可核对的结果 2", "可核对的结果 3"]),
-    ]),
-  },
-  {
-    id: "postmortem",
-    title: "复盘",
-    summary: "经过、根因、改进",
-    body: doc([
-      heading(2, "经过"),
-      callout("orange", paragraph("按时间写下发生了什么。")),
-      heading(2, "根因"),
-      bullets(["真正导致问题的原因"]),
-      heading(2, "改进"),
-      bullets(["下次怎样避免同样的坑"]),
-    ]),
-  },
-  {
-    id: "tech-design",
-    title: "技术方案",
-    summary: "架构、取舍、计划",
-    body: doc([
-      heading(2, "问题"),
-      paragraph("要解什么。"),
-      heading(2, "方案"),
-      paragraph("准备怎么做。"),
-      code("ts", "// 关键接口或数据结构"),
-      heading(2, "取舍"),
-      bullets(["选了什么，没选什么，为什么"]),
-      heading(2, "计划"),
-      numbered(["先做哪一段"]),
-    ]),
-  },
-  {
-    id: "competitor",
-    title: "竞品分析",
-    summary: "档案、对比、SWOT",
-    body: doc([
-      heading(2, "档案"),
-      bullets(["产品：", "谁在用：", "他们怎么讲自己："]),
-      heading(2, "对比"),
-      table(["我们", "对方"], [["强在哪", "强在哪"]]),
-      divider(),
-      heading(2, "SWOT"),
-      heading(3, "优势"),
-      bullets(["我们强在哪"]),
-      heading(3, "劣势"),
-      bullets(["我们弱在哪"]),
-      heading(3, "机会"),
-      bullets(["可以抓住的"]),
-      heading(3, "威胁"),
-      bullets(["会挡路的"]),
-    ]),
-  },
+  { id: "meeting-notes", title: "Meeting notes", summary: "Details, attendees, agenda, decisions, action items", body: buildBody("meeting-notes") },
+  { id: "weekly-report", title: "Weekly report", summary: "Completed, in progress, next week, risks", body: buildBody("weekly-report") },
+  { id: "project-plan", title: "Project plan", summary: "Goal, team, milestones, scope", body: buildBody("project-plan") },
+  { id: "prd", title: "PRD", summary: "Background, user stories, acceptance", body: buildBody("prd") },
+  { id: "sprint-retro", title: "Sprint retro", summary: "Went well, to improve, actions", body: buildBody("sprint-retro") },
+  { id: "user-interview", title: "User interview", summary: "Questions, insights, direct quotes", body: buildBody("user-interview") },
+  { id: "okr", title: "OKR", summary: "Objective and key results", body: buildBody("okr") },
+  { id: "postmortem", title: "Postmortem", summary: "Timeline, root cause, improvements", body: buildBody("postmortem") },
+  { id: "tech-design", title: "Tech design", summary: "Proposal, trade-offs, plan", body: buildBody("tech-design") },
+  { id: "competitor", title: "Competitor analysis", summary: "Profile, comparison, SWOT", body: buildBody("competitor") },
 ];
 
 function localizedTemplate(item: PagesTemplate): PagesTemplate {
@@ -265,6 +278,7 @@ function localizedTemplate(item: PagesTemplate): PagesTemplate {
     ...item,
     title: localized(TEMPLATE_CARDS[item.id].title.key, item.title),
     summary: localized(TEMPLATE_CARDS[item.id].summary.key, item.summary),
+    body: buildBody(item.id),
   };
 }
 

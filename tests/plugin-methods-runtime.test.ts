@@ -88,7 +88,7 @@ test("W4-02-01 a Runtime plugin's methods are registered when it starts, exactly
       assert.equal(registeredBody(home, PLUGIN_ID, first.installId(), "handoff"), undefined);
       const owner = registry.diagnostics().owners.find(row => row.owner_id === PLUGIN_ID);
       assert.equal(owner?.methods, 1);
-      assert.ok(owner?.issues.some(issue => issue.text === "方法 handoff 声明了但包里没有正文，未登记"));
+      assert.ok(owner?.issues.some(issue => issue.text === "Method handoff is declared without a body in the package and was not registered"));
       const [view] = registry.methods().filter(method => method.owner_id === PLUGIN_ID);
       assert.deepEqual(view?.source, { kind: "plugin", plugin_id: PLUGIN_ID, title: "方法探针", state: "enabled" });
       // The same installation in a second project: still one registration; one project stopping leaves it with the other.

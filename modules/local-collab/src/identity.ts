@@ -109,7 +109,7 @@ export class Identity {
     if (existing) return existing;
     this.admitAnonymousSession(request);
     this.purgeExpiredAnonymousSessions();
-    return this.issue(null, "浏览器", response, secure);
+    return this.issue(null, "Browser", response, secure);
   }
   code(kind: "bootstrap" | "pair" | "invite", memberId: string, input: { projectId?: string; role?: Role; session?: Session } = {}): { code: string; expires_at: number } {
     if (input.session) this.requireMember(input.session);

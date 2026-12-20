@@ -147,8 +147,7 @@ const facts = (skill: SkillCatalogEntry | SkillInstallPreview, list: readonly Sk
         (r) =>
           r.path +
           " · " +
-          r.bytes +
-          " B" +
+          readText("workbench.settings-skills.file-bytes", { size: globalThis.format.number(r.bytes) }) +
           (r.role === "script" ? " · " + readText("workbench.settings-skills.runs-code") : ""),
       )
       .join("\n") || readText("workbench.settings-skills.no-included-files"),

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -161,7 +162,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       if (existing) return { binding: shown(existing), replayed: true };
       const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title || read.title,
         source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision, state: "confirmed",
-        reason: "用户关联的固定资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+        reason: tryUiText("goals.input.reason-fixed-material") ?? "Fixed material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
       return { binding: shown(view(record)!), replayed: false };
     });
@@ -175,7 +176,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         if (existing) return { binding: existing, replayed: true };
         const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
           source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: "confirmed",
-          reason: "用户关联的资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+          reason: tryUiText("goals.input.reason-linked-material") ?? "Material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
         return { binding: view(record)!, replayed: false };
       });
@@ -285,8 +286,10 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
           || target.version !== sourceReviewVersion(binding, observed_new_digest)) throw stale();
         if (!inputs.acknowledgeSourceChange) throw new ActionError("actions.unavailable", "Source review writer is unavailable", { text_key: "common.error.unavailable" });
         const nextDigest = decision === "adopt_latest" ? observed_new_digest : null;
-        const outcome = nextDigest ? "人工已复核来源变更" : "人工已移除来源引用";
-        const reason = `${outcome}（${proof.decided_at}）${note ? "：" + note : ""}`;
+        const outcome = nextDigest
+          ? (tryUiText("goals.input.source-reviewed") ?? "Source change reviewed by person")
+          : (tryUiText("goals.input.source-removed") ?? "Source reference removed by person");
+        const reason = `${outcome} (${proof.decided_at})${note ? `: ${note}` : ""}`;
         if (!inputs.acknowledgeSourceChange(binding_id, expected_old_digest, nextDigest, reason)) throw stale();
         // The approval is paired with immutable Goal history in this transaction. Its event scope grants no further action.
         const actor_id = proof.actor_id, actor_kind = "user" as const;

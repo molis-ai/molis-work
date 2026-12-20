@@ -111,11 +111,11 @@ test("A4-2 F-1: the round's hook rewrites a write and an edit to the formatted t
   const stop = registerWriteChecks({ hooks } as never, store, { sessionId: "s1", rootPath: root, intelligence });
   assert.deepEqual(await handler!({ toolName: "read", input: { path: "src/a.go" } }), { kind: "allow" }, "other tools pass untouched");
   const write = await handler!({ toolName: "write", input: { path: "src/a.go", text: "package a  \nnew\n" } });
-  assert.deepEqual(write, { kind: "rewrite", input: { path: "src/a.go", text: "package a\nnew\n" }, why: "格式化后再审查" });
+  assert.deepEqual(write, { kind: "rewrite", input: { path: "src/a.go", text: "package a\nnew\n" }, why: "Format before review" });
   assert.equal(store.get(writeCheckKey("s1", "src/a.go", "package a\nnew\n"))?.formatting.state, "formatted", "the card finds the facts by the reviewed text");
   assert.equal(store.get(writeCheckKey("s1", "src/a.go", "package a  \nnew\n")), undefined, "and only by it");
   const edit = await handler!({ toolName: "edit", input: { path: "src/a.go", find: "old", replace: "new  " } });
-  assert.deepEqual(edit, { kind: "rewrite", input: { path: "src/a.go", find: "package a\nold\n", replace: "package a\nnew\n" }, why: "格式化后再审查" });
+  assert.deepEqual(edit, { kind: "rewrite", input: { path: "src/a.go", find: "package a\nold\n", replace: "package a\nnew\n" }, why: "Format before review" });
   assert.deepEqual(await handler!({ toolName: "edit", input: { path: "src/a.go", find: "zzz", replace: "q" } }), { kind: "allow" }, "an edit that cannot be worked out passes as it is");
   stop();
   assert.equal(handler, undefined, "the hook goes when the round ends");

@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { HostSurfaceAction, HostSurfaceActReceipt, HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget, HostSurfaceObservationKind, HostSurfacePointerTarget, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scopedDeskContext } from "./computer-round.js";
@@ -302,11 +304,11 @@ export class ComputerDriver {
     if (!state) throw refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
     try { this.forbidCheck(state); } catch (error) { rememberRefusal(this.ctx, this.appRef(), this.translate(error)); }
     if (!state.window || !state.target) throw computerErrors.invalid("Application has no open window", { key: "workbench.computer.error.no-window", args: { app: target.name } });
-    this.ctx.mark(`正在查看「${target.name}」`, null);
+    this.ctx.mark(readWorkbenchText("workbench.computer.step.viewing", undefined, textArgs({ app: target.name })), null);
     if (kind === "screenshot") {
       const png = await this.screenshot(state).catch(error => rememberRefusal(this.ctx, this.appRef(), this.translate(error)));
       this.ctx.rememberProduced(png);
-      this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: `查看「${target.name}」的窗口截图` }, png);
+      this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: readWorkbenchText("workbench.computer.step.screenshot", undefined, textArgs({ app: target.name })) }, png);
       return png;
     }
     if (kind === "window-metadata") {
@@ -333,7 +335,7 @@ export class ComputerDriver {
     // A step's receipt reaches the model only as a picture, so what the last step left is said on this look.
     const lastStep = this.progress.seen(base);
     this.ctx.noteRepeats?.(this.progress.unchangedRepeats);
-    this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: `查看「${target.name}」的窗口（${state.window.title || "无标题"}）` }, png);
+    this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: readWorkbenchText("workbench.computer.step.window", undefined, textArgs({ app: target.name, title: state.window.title || readWorkbenchText("workbench.computer.step.untitled-window") })) }, png);
     return new TextEncoder().encode(text + lastStep);
   }
 
@@ -433,7 +435,7 @@ export class ComputerDriver {
     const blocked = refuseSelfApproval(known, "", this.ctx.settings.forbiddenIds());
     if (blocked) rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, blocked);
     await this.settled();
-    this.ctx.mark(`打开或切到「${known.name}」`, null);
+    this.ctx.mark(readWorkbenchText("workbench.computer.step.switching-app", undefined, textArgs({ app: known.name })), null);
     let state: AppState;
     try { state = await this.ctx.helper.call<AppState>("app.open", { bundle_id: bundleId, self_pids: this.selfPids() }, 30_000); }
     catch (error) { throw this.translate(error); }
@@ -502,21 +504,21 @@ export class ComputerDriver {
           ? pointerFromNode(action.node, await this.ctx.helper.call<Tree>("observe.tree", { pid: state.pid, max_nodes: 600, self_pids: this.selfPids() }), state.window.frame)
           : action;
         const probed = await this.pointerTarget(point.x, point.y, state);
-        if (!probed.fingerprint) return { irreversible: true, why: "无法辨认将点击的控件" };
+        if (!probed.fingerprint) return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.unrecognized-control") };
         pointer = { x: point.x, y: point.y, fingerprint: probed.fingerprint };
-        if (!probed.label) return { irreversible: true, why: "无法辨认将点击的控件（纯图标或无名称），请用户确认", pointer };
-        if (probed.truncated) return { irreversible: true, why: "控件名称过长，无法核对完整操作含义", pointer };
+        if (!probed.label) return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.unlabeled-control"), pointer };
+        if (probed.truncated) return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.truncated-control"), pointer };
         controlLabel = probed.label;
         controlRole = probed.role;
       } catch (error) {
         if (isDesktopRiskWithdrawalError(error)) throw error;
-        return { irreversible: true, why: "判断不出这一步能不能撤回，按不能撤回处理" };
+        return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.unknown-reversibility") };
       }
     }
 
     const assessor = this.ctx.assessActionRisk;
     if (!assessor) {
-      return { irreversible: true, why: "未配置可用风险评估模型，按不可撤回处理并请用户确认", ...(pointer ? { pointer } : {}) };
+      return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.model-unavailable"), ...(pointer ? { pointer } : {}) };
     }
 
     let focusedFieldLabel: string | undefined;
@@ -545,7 +547,7 @@ export class ComputerDriver {
     }, { beforeDispatch });
     this.ctx.assertCurrent(context);
     if (risk.raw_reply) {
-      this.ctx.recordStep({ kind: "note", app: this.appRef(), summary: `${risk.why}\n模型原文：\n${risk.raw_reply}` });
+      this.ctx.recordStep({ kind: "note", app: this.appRef(), summary: readWorkbenchText("workbench.computer.risk.raw-reply-note", undefined, textArgs({ why: risk.why, reply: risk.raw_reply })) });
     }
     return { irreversible: risk.irreversible, why: risk.why, ...(pointer ? { pointer } : {}) };
   }

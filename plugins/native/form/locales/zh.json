@@ -261,6 +261,9 @@
     "form.fillpage.ok-title": "答卷文件已保存",
     "form.fillpage.ok-text": "请把刚下载的文件发回给发起人。需要改的话，可以重新填写再生成一份；发起人导入时同一份只算一次。",
     "form.fillpage.again": "重新填写",
-    "form.fillpage.foot": "Molis Work 问卷 · 在你的浏览器里填写，不需要账号"
+    "form.fillpage.foot": "Molis Work 问卷 · 在你的浏览器里填写，不需要账号",
+    "form.question.default-answer-prompt": "请填写你的回答",
+    "form.question.default-title": "问题 {n}",
+    "form.option.default-label": "选项 {n}"
   }
 }

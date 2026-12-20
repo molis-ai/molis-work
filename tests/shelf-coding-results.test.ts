@@ -52,7 +52,7 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
     title: "这一轮的固定变更",
     text: CHANGE_SET_MARKDOWN,
     source: source(CHANGESET_REFERENCE, "0bf474896363505e5ea5e5d6ace8ebfb13a760a409b1fb467d428fc716f9f284"),
-    fingerprint: "10480d33032bdb8ed9e1c786c8ede32a6dc6682db9667f4d863050e05c129d96",
+    fingerprint: "f8dfb96245866adff1d5040c874c5c125f780574a6eaaeb5828a11b45f4ae7c5",
   });
 });
 

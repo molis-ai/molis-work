@@ -51,7 +51,7 @@ export function assistantCodeHtml(code: string, hint: string, ports: AssistantTe
 
 const BT = String.fromCharCode(96);
 const INLINE = [BT + "[^" + BT + "]+" + BT, "\\*\\*[^*]+\\*\\*", "__[^_]+__", "~~[^~]+~~", "\\*[^*\\s][^*]*\\*", "(?<![\\w])_[^_\\s][^_]*_(?![\\w])",
-  "\\[[^\\]]+\\]\\([^)\\s]+\\)", "https?://[^\\s<>「」（）()，。；、]+", "「[^」]{1,80}」"].join("|");
+  "\\[[^\\]]+\\]\\([^)\\s]+\\)", "https?://[^\\s<>「」（）()，。；、]+", "「[^」]{1,80}」", "“[^”]{1,80}”", "\"[^\"\\n]{1,80}\""].join("|");
 const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.test(href)
   ? `<a class="assistant-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>` : escapeHtml(label);
 
@@ -75,7 +75,7 @@ export function assistantInlineHtml(text: string, ports: AssistantTextPorts): st
     else if (token.startsWith("~~")) html += inside("s", 2);
     else if (token.startsWith("[")) { const at = token.indexOf("]("); html += inlineLink(token.slice(1, at), token.slice(at + 2, -1), ports); }
     else if (/^https?:/i.test(token)) html += link(token, token);
-    else if (token.startsWith("「")) {
+    else if (token.startsWith("「") || token.startsWith("“") || token.startsWith("\"")) {
       const name = token.slice(1, -1);
       const matches = ports.objects.flatMap((one, i) => one.title === name && one.open ? [i] : []);
       const index = matches.length === 1 ? matches[0]! : -1;

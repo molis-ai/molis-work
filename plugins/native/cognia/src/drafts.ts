@@ -3,7 +3,7 @@ import { contentHash, metadata } from "./content.js";
 import type { Draft, Material, Source } from "./types.js";
 
 /** The source every saved draft belongs to. */
-export const KNOWLEDGE_SOURCE: Source = { id: "knowledge", name: "知识库", kind: "markdown", locator: "knowledge", domain_id: null };
+export const KNOWLEDGE_SOURCE: Source = { id: "knowledge", name: "knowledge", kind: "markdown", locator: "knowledge", domain_id: null };
 
 /** A draft row: the draft, plus the materials it was adopted as before that have since been deleted. */
 export interface StoredDraft extends Draft { earlier_ids?: string[] }

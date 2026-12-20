@@ -1587,17 +1587,17 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
       const row = connection(scope, result.connections, expected), source = { ref: `connector:${expected.connection_id}` };
       const pending = (note: string) => ({ status: "pending" as const, source, note });
       if (!row) return { status: "failed", source, note: readWorkbenchText("workbench.connectors.error.wait-removed") };
-      if (result.paused) return pending("工作已暂停，连接修复不会自动启动它");
+      if (result.paused) return pending(readWorkbenchText("workbench.connectors.ready.paused"));
       const status = row.status;
-      if (!row.enabled || status.configuration.state !== "complete" || status.connectivity.state !== "connected") return pending("所选连接仍需启用、修复或检查");
+      if (!row.enabled || status.configuration.state !== "complete" || status.connectivity.state !== "connected") return pending(readWorkbenchText("workbench.connectors.ready.needs-check"));
       const check = status.connectivity.last_check;
-      if (!status.connectivity.current || check?.outcome !== "connected") return pending("当前配置尚未通过连接检查");
+      if (!status.connectivity.current || check?.outcome !== "connected") return pending(readWorkbenchText("workbench.connectors.ready.check-pending"));
       if (expected.expected_account) {
         const account = check.account, wanted = expected.expected_account;
-        if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending("当前检查尚未确认所选账号，请核对账号后重试");
+        if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending(readWorkbenchText("workbench.connectors.ready.account-mismatch"));
       }
-      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending("原任务需要的能力或当前助理权限尚未全部满足");
-      return { status: "satisfied", source, note: "所选连接、账号要求和必要能力已通过当前检查；按最新任务继续，派出时仍复核授权" };
+      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
+      return { status: "satisfied", source, note: readWorkbenchText("workbench.connectors.ready.satisfied") };
     } };
 }
 

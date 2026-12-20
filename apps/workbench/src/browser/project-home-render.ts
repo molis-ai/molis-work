@@ -190,7 +190,7 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
     if (event.open) controls.set(key, { owner_plugin_id: event.source.provider_id!, target: { kind: "recent_event",
       event: { window: recent.window, source: event.source, event_id: event.event_id, target: event.open } } });
     const title = event.open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(key)}">${e(event.title)}</button>` : e(event.title);
-    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(new Date(event.occurred_at).toLocaleDateString(globalThis.document?.documentElement?.lang || undefined))}</time><div>${title}<small>${e(event.summary)}</small></div></div>`;
+    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(globalThis.format.date(event.occurred_at, "date"))}</time><div>${title}<small>${e(event.summary)}</small></div></div>`;
   }).join("");
   const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("workbench.home.show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")

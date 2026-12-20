@@ -630,10 +630,10 @@ fn replace_owned_web_child(
     state: &WebServiceState,
     mut child: std::process::Child,
 ) -> Result<(), String> {
-    let mut owned_child = state
-        .owned_child
-        .lock()
-        .map_err(|error| error.to_string())?;
+    let mut owned_child = state.owned_child.lock().map_err(|error| {
+        eprintln!("web_service::replace_owned_web_child lock error: {error}");
+        text(words::SERVICE_MOLIS_WORK_COULDNT_START_LOCAL).to_string()
+    })?;
     if state.shutting_down.load(Ordering::Acquire) {
         drop(owned_child);
         terminate_owned_web_child(&mut child);

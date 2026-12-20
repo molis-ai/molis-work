@@ -1,4 +1,4 @@
-import { HISTORY_DIGEST_RATIO } from "../history-digest.js";
+import { HISTORY_DIGEST_RATIO, type HistoryDigestReason } from "../history-digest.js";
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagePorts } from "./types.js";
@@ -8,7 +8,7 @@ export interface UsageData {
   readonly run_count: number;
   readonly usage_total?: UsageTotal | null;
   readonly budget?: { readonly tokens: number } | null;
-  readonly next_history?: { readonly history: string; readonly reason?: string };
+  readonly next_history?: { readonly history: string; readonly reason?: HistoryDigestReason };
   readonly compact_requested?: boolean;
 }
 
@@ -75,7 +75,12 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
     box.append(el("p", "coding-meter-figure", figure), bar, el("p", "coding-meter-note", context.windowTokens ? source : uiText.text("coding.meter.no-window", { source })));
   }
   const next = data.next_history || { history: "session", reason: undefined };
-  box.append(el("p", "", next.history === "digest" ? uiText.text("coding.meter.next-digest", { reason: next.reason ?? "" }) : uiText.text("coding.meter.next-full", { percent: HISTORY_DIGEST_RATIO * 100 })));
+  const reasonText = next.reason?.code === "requested" ? uiText.text("coding.meter.next-reason.requested")
+    : next.reason?.code === "compaction-failed" ? uiText.text("coding.meter.next-reason.compaction-failed")
+    : next.reason?.code === "context-budget-exceeded" ? uiText.text("coding.meter.next-reason.context-budget-exceeded")
+    : next.reason?.code === "context-ratio" ? uiText.text("coding.meter.next-reason.context-ratio", { percent: next.reason.percent })
+    : "";
+  box.append(el("p", "", next.history === "digest" ? uiText.text("coding.meter.next-digest", { reason: reasonText }) : uiText.text("coding.meter.next-full", { percent: HISTORY_DIGEST_RATIO * 100 })));
   if (!data.run_count) return;
   const compact = el("button", "mw-btn mw-btn--ghost", data.compact_requested ? uiText.text("coding.meter.compact-cancel") : uiText.text("coding.meter.compact"));
   compact.type = "button";

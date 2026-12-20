@@ -1,4 +1,6 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { lstat, realpath } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
@@ -333,7 +335,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
         binding.assertCurrent();
       };
       check();
-      const picked = await picker(`允许「${binding.name}」读取所选目录（只读；一直有效，可在设置「本机目录」里撤回）`, signal); check();
+      const picked = await picker(readWorkbenchText("workbench.plugin-directory.picker-prompt", undefined, textArgs({ plugin: binding.name })), signal); check();
       if (picked.status === "cancelled") return null;
       if (picked.status === "busy") throw new ActionError("actions.unavailable", "Directory picker is already open", { text_key: "workbench.plugin-directory.error.picker-busy" });
       if (picked.status !== "picked") throw new ActionError("actions.unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });

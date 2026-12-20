@@ -109,7 +109,7 @@ for (const reserved of [false, true]) test('Host binding receives Pages in '+(re
   await b.run();assert.equal(b.status().error,null);
   assert.equal(f.withStore(1,s=>s.get(page.id).title,project.project_id),'完整正文');
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},catalog=>{
-    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':name);
+    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'Personal space':name);
     assert.ok(catalog.listPartitions().some(row=>row.project_id===project.project_id),'synchronization retains the explicit destination project');
   });
   assert.deepEqual(b.status().unavailable,[],'the explicitly opened project retains its installed Pages owner');

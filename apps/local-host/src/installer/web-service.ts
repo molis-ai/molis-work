@@ -1,4 +1,5 @@
 import { readTextOrNull } from "../file-reads.js";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { serializeRuntimeConfirmation } from "./runtime-integration-apply.js";
 import { type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
@@ -84,7 +85,7 @@ export class MolisWorkWebServiceManager {
         authority.effect(); // Acceptance reserves the existing one-shot plan; the deferred OS act still checks this request.
         let dispatched = false;
         return {
-          result: { status: "restarting", action: "restart", previous_process_id: servingProcessId, message: "正在重启常驻服务，等待新进程就绪…" },
+          result: { status: "restarting", action: "restart", previous_process_id: servingProcessId, message: readWorkbenchText("workbench.installer.service.restarting") },
           afterResponse: () => serializeRuntimeConfirmation([this.plistPath], async () => {
             if (dispatched) return;
             authority.current();
@@ -127,7 +128,7 @@ export class MolisWorkWebServiceManager {
   private async applyPlan(prepared: PreparedServicePlan, decision: "confirmed" | "declined", authority: ConfirmationAuthority): Promise<MolisWorkWebServiceResult> {
     authority.current();
     if (decision === "declined") {
-      return { status: "declined", action: prepared.publicPlan.action, detection: await this.detect(), message: "已取消，没有修改常驻服务" };
+      return { status: "declined", action: prepared.publicPlan.action, detection: await this.detect(), message: readWorkbenchText("workbench.installer.service.declined") };
     }
     if (prepared.publicPlan.status === "no_change") {
       return { status: "unchanged", action: prepared.publicPlan.action, detection: await this.detect(), message: prepared.publicPlan.message };

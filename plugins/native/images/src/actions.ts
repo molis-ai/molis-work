@@ -1,5 +1,6 @@
 import { connectionInput, format, generateInput, id, text } from "./action-schema.js";
 import { bindDirectoryListHandler, callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -59,7 +60,7 @@ export interface ImagesActionPorts { service(): ImagesService; directory?: Plugi
 export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandlerBinding[]{
   return [
     bindActionHandler(imagesActions.connectionUsages,input=>({usages:ports.service().listConnections().filter(connection=>connection.auth_connection_id===input.connection_id).map(connection=>({
-      usage_id:connection.id,title:connection.name,detail:connection.unavailable_reason??`生图模型：${connection.model}`,enabled:connection.available??connection.has_key,
+      usage_id:connection.id,title:connection.name,detail:connection.unavailable_reason??(tryUiText("images.connection.model-detail",{model:connection.model})??`Image model: ${connection.model}`),enabled:connection.available??connection.has_key,
       actions:[{action:{capability_id:imagesActions.start.capability_id,provider_id:IMAGES_PLUGIN_ID},input:{connection_id:connection.id}}],
     }))})),
     bindActionHandler(imagesActions.connections,input=>{

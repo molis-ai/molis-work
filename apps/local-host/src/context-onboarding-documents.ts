@@ -1,3 +1,5 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
@@ -62,9 +64,11 @@ export function detectMaterialSecret(filePath: string, text: string): { reason: 
   PGPASS_LINE_RE.lastIndex = 0;
   if (!byName && names.size === 0) return null;
   const previewNames = [...names].slice(0, 6);
-  const reason = previewNames.length
-    ? `检测到 ${previewNames.slice(0, 3).join(", ")}${previewNames.length > 3 ? ` 等 ${previewNames.length} 项` : ""}疑似密钥，默认已拦截，不会把原值发给模型。`
-    : `文件名「${filename}」属于常见凭据或密钥配置，默认已拦截，不会把原值发给模型。`;
+  const reason = previewNames.length > 3
+    ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content-more", undefined, textArgs({ names: previewNames.slice(0, 3).join(", "), count: String(previewNames.length) }))
+    : previewNames.length
+      ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content", undefined, textArgs({ names: previewNames.join(", ") }))
+      : readWorkbenchText("workbench.context-onboarding.secret-hold.by-filename", undefined, textArgs({ filename }));
   return { reason, previewNames };
 }
 

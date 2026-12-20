@@ -962,18 +962,18 @@ test("RAC-507 feed.goals.context reads the Goal as the caller, then the item the
   f.feedDb.prepare("UPDATE feed_items SET updated_at = ? WHERE item_id = ?").run("2099-01-01T00:00:00.000Z", newer);
   const ask = (input: { goal_id: string; item_id?: string }, permissions: readonly string[] = [...BODIES, "goals:read"]) =>
     f.client.invoke(caller(permissions).context, feedQueryActions.linkedContext, input) as Promise<{ source_context: string } | null>;
-  assert.match((await ask({ goal_id: "goal-1", item_id: linked }))!.source_context, /标题：T linked/, "the named item that is linked");
-  assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /标题：T newer/, "without a name, the most recently changed linked item");
+  assert.match((await ask({ goal_id: "goal-1", item_id: linked }))!.source_context, /Title: T linked/, "the named item that is linked");
+  assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /Title: T newer/, "without a name, the most recently changed linked item");
   assert.equal(await ask({ goal_id: "goal-1", item_id: unlinked }), null, "an item no edge links is not injected by naming it");
   await assert.rejects(ask({ goal_id: "goal-2" }), { code: "goals.not_found" }, "a Goal that is not there gives nothing, whatever is linked to it");
   await assert.rejects(ask({ goal_id: "goal-1" }, BODIES), { code: "actions.forbidden" }, "a caller who may not read Goals is refused before any material");
   await assert.rejects(ask({ goal_id: "goal-1" }, [...READ, "goals:read"]), { code: "actions.forbidden" }, "FI-C-03: a caller who may not read the retained bodies is refused before any material");
   // The links are read live and the content is the owner's at the time of the call: a relinked item leaves, an edited one reads as edited, a removed edge ends the link.
   f.feedDb.prepare("UPDATE feed_items SET title = ? WHERE item_id = ?").run("T newer, edited", newer);
-  assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /标题：T newer, edited/);
+  assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /Title: T newer, edited/);
   ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${newer}`, type: "feed.goal", source: { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id: newer, version: null, scope },
     target: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-other", version: null, scope }, cause: "feed.relink" });
-  assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /标题：T linked/, "the relinked item no longer answers for this Goal");
+  assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /Title: T linked/, "the relinked item no longer answers for this Goal");
   ledger.commands.remove({ actor_id: FEED_PLUGIN_ID, scope }, `${FEED_PLUGIN_ID}:feed.goal:${linked}`, "feed.item_deleted");
   assert.equal(await ask({ goal_id: "goal-1" }), null, "with no live link there is nothing to give");
 });
@@ -1546,7 +1546,7 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   // The Goal's linked material is the same text the promotion took as its input: its digest is the one Goals was asked to confirm.
   const context = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedQueryActions.linkedContext, { goal_id: promoted.goal_id }) as Promise<{ source_context: string } | null>;
   const linked = await context([...BODIES, "goals:read"]);
-  assert.ok(linked && retained.every(material => linked.source_context.includes(`正文：${material.content!.slice(0, 40)}`)), `the linked material carries the retained text: ${linked?.source_context}`);
+  assert.ok(linked && retained.every(material => linked.source_context.includes(`Body: ${material.content!.slice(0, 40)}`)), `the linked material carries the retained text: ${linked?.source_context}`);
   assert.equal(f.goalsAsked.confirmed[0]!.snapshot_digest, `sha256:${createHash("sha256").update(linked.source_context).digest("hex")}`, "the promotion's input is the text with its retained bodies");
   await assert.rejects(context([...READ, "goals:read"]), { code: "actions.forbidden" });
 });

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
@@ -199,14 +200,14 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
 
         let memory: readonly { kind: string; text: string }[] = [];
         const screened: string[] = [];
-        if (personal || privateLanding) screened.push("仅本人可见：内容不进判断，只按形状和种类");
+        if (personal || privateLanding) screened.push(readWorkbenchText("workbench.contextual.screened.private"));
         if (ports.recall && !personal && !privateLanding) {
           const recallSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(ports.recallMs ?? 400)]);
           try {
             const recalled = await raceSignal(ports.recall(request.focus, caller, recallSignal), recallSignal);
-            if (recalled.state === "off") screened.push("记忆：使用方已关闭");
+            if (recalled.state === "off") screened.push(readWorkbenchText("workbench.contextual.screened.memory-off"));
             else memory = recalled.items;
-          } catch { screened.push("记忆：未取到，判断不带偏好"); }
+          } catch { screened.push(readWorkbenchText("workbench.contextual.screened.memory-unavailable")); }
         }
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 

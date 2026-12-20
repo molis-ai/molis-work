@@ -16,11 +16,11 @@ import type { ImagesService } from "./service.js";
 const read = [IMAGES_FILES_READ], write = ["images:write"];
 type Recipe = Pick<ImageJob, "prompt" | "size" | "aspect_ratio"> & { title: string };
 const recipe = definePublishedKind<Recipe>({
-  kind: "image_job", artifact_type_id: "images.recipe", title: "生图任务", title_text: { key: "images.publication.recipe" }, read, write,
+  kind: "image_job", artifact_type_id: "images.recipe", title: "Image job", title_text: { key: "images.publication.recipe" }, read, write,
 });
 
 // A picture is its original bytes. Only its owner's subject identifies it locally, never its filename or generating prompt.
-const kind = "generated_image", type = "images.picture", title = "图片";
+const kind = "generated_image", type = "images.picture", title = "Image";
 const schema = { artifact_type_id: type, schema_version: 1 };
 const pin = defineArtifactPinAction(type + ".pin", kind, title, [...read, "artifact:write"]);
 const preview = defineArtifactPreviewAction(type + ".preview", title, read);

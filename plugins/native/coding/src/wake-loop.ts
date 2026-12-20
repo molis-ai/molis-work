@@ -199,18 +199,18 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     const actions = codingActions(context, beforeWrite);
     for (const one of view.wait.conditions) if (one.kind === "envelope") await actions.invoke(agent.cancelMessage, [record.runtime_id, one.ref]).catch(() => undefined);
     const queued = queuedOf(view.wait.wait_id);
-    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, "用户取消了等待"]).catch(() => undefined);
+    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting"]).catch(() => undefined);
     // Releasing a queued round cancels its cell, and the wait hanging on it ends with it: what is left open is read again.
     const left = view.wait.by === "app" && queued ? await openWaitOf(record) : view;
     // An open wait is cancelled; one over whose step is held or eligible for the person gives the step back.
     if (left?.wait.wait_id === view.wait.wait_id && (left.wait.state === "waiting" || ["eligible", "blocked", "needs-reconciliation"].includes(left.continuation?.state ?? "")))
-      await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: "用户取消了等待" });
+      await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting" });
     storage()?.delete(`queued:${view.wait.wait_id}`);
     storage()?.delete(noteKey(view.wait.wait_id));
   };
   /** The person goes on before the wait is over: the continuation is ready at once, and the round started now takes it up. */
   const goOn = async (api: Capabilities, execution: Execution, record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) => {
-    if (view.wait.state === "waiting") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: "用户选择现在开始" },
+    if (view.wait.state === "waiting") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-continue-now") ?? "User chose to start now" },
       codingActionControl(beforeWrite));
     const started = await deps.startRound(record, wakeBody(record, view, true), api, execution, beforeWrite);
     storage()?.delete(`queued:${view.wait.wait_id}`);

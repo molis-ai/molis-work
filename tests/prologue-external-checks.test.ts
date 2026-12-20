@@ -76,17 +76,17 @@ test("PA-17 PA-18: a step waits on a result file — an old file, one without it
   // The meter counts: the round that registered the wait spent what the provider reported for its three replies.
   const first = await f.spent();
   assert.deepEqual(first, { runs: 1, input: 90, output: 24 }, "the meter sees a round that asks the model");
-  await until("the first look sees the old file", async () => /比登记它的那一轮还旧/.test(await note(f)));
+  await until("the first look sees the old file", async () => /older than the turn that registered it/.test(await note(f)));
   assert.deepEqual(await f.spent(), first, "a look asks no model and spends nothing");
   await writeFile(join(f.root, "out/result.json"), "{\"from\":\"the job\"}");
-  await until("the next look sees the file without its marker", async () => /还没有完成标记/.test(await note(f)));
+  await until("the next look sees the file without its marker", async () => /completion marker .* is missing/.test(await note(f)));
   assert.deepEqual(await f.spent(), first, "a look asks no model and spends nothing");
   await writeFile(join(f.root, "out/done"), "");
   await until("the wait is over", async () => (await f.wait())?.state !== "waiting");
   const wait = (await f.wait())!;
   assert.equal(wait.state, "satisfied");
   assert.equal(wait.conditions[0]!.last.status, "satisfied");
-  assert.match(wait.conditions[0]!.last.note ?? "", /只说明文件在，不证明内容对/, "being there is all it says");
+  assert.match(wait.conditions[0]!.last.note ?? "", /confirms only the file exists/, "being there is all it says");
   assert.equal((await f.continuation())?.state, "eligible", "the step may go on, once");
   assert.equal(f.requests.length, 3, "no model call while the step waited");
   assert.deepEqual(await f.spent(), first, "no Run and no tokens while the step waited");
@@ -96,7 +96,7 @@ test("PA-17 PA-18: a step waits on a result file — an old file, one without it
 test("PA-18: a failure marker ends the wait as failed, and the step is held for the person", { timeout: 60_000 }, async t => {
   const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.file-present", { path: "out/result.json", failed_marker: "out/failed" }) : { text: "在等结果文件。" });
   await f.start("等 out/result.json 写好");
-  await until("the first look", async () => /还没有 out\/result\.json/.test(await note(f)));
+  await until("the first look", async () => /out\/result\.json does not exist yet/.test(await note(f)));
   await mkdir(join(f.root, "out"));
   await writeFile(join(f.root, "out/failed"), "exit 1");
   await until("the wait is over", async () => (await f.wait())?.state !== "waiting");
@@ -128,7 +128,7 @@ test("PA-17 PA-18: a step waits on a read-only query — its states map as given
   await f.start("等作业 j-1 做完", { action_tools: [f.refs.status] });
   const first = await f.spent();
   assert.deepEqual(first, { runs: 1, input: 90, output: 24 }, "the meter sees a round that asks the model");
-  await until("the first look", async () => /回答 running/.test(await note(f)));
+  await until("the first look", async () => /Returned running/.test(await note(f)));
   assert.equal((await f.wait())!.conditions[0]!.last.status, "pending");
   assert.deepEqual(await f.spent(), first, "a look asks no model and spends nothing");
   f.switches.state = new Error("作业服务暂时不可用 fixture-private-outage");
@@ -137,7 +137,7 @@ test("PA-17 PA-18: a step waits on a read-only query — its states map as given
   assert.deepEqual(await f.spent(), first, "a failing look spends nothing either");
   assert.ok(!(await note(f)).includes("fixture-private-outage"));
   f.switches.state = "paused";
-  await until("a state it does not list", async () => /不在给定的状态里/.test(await note(f)));
+  await until("a state it does not list", async () => /not in the expected status list/.test(await note(f)));
   assert.equal((await f.wait())!.conditions[0]!.last.status, "unknown");
   assert.deepEqual(await f.spent(), first, "a look asks no model and spends nothing");
   assert.equal((await f.wait())!.state, "waiting", "unknown settles nothing");

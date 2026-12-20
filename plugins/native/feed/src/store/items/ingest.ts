@@ -52,7 +52,7 @@ export class FeedIngest {
             existing.item_id,
             "feed_item.updated",
             "feed_item.updated",
-            input.signal ? "Signal 新版本已更新 Feed Item" : "来源内容新版本已更新 Feed Item",
+            input.signal ? "Signal revision updated the feed item" : "Source content revision updated the feed item",
             input.signal ? { signal_id: input.signal.signal_id, signal_revision: input.signal.revision } : { refreshed: true },
             at,
           );
@@ -111,7 +111,7 @@ export class FeedIngest {
         itemId,
         "feed_item.created",
         "feed_source.item_ingested",
-        `从 ${input.source_label} 导入 Feed Item`,
+        `Imported feed item from ${input.source_label}`,
         { source_id: input.source_id, signal_id: input.signal?.signal_id ?? null },
         at,
       );

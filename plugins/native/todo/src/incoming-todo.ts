@@ -1,6 +1,6 @@
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { linkKind, outcome, relation } from "./action-schema.js";
-import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { EDITABLE } from "./store-normalize.js";
 import { fromRow, isTodoMarks, text, type ItemRow } from "./store-support.js";
@@ -14,8 +14,11 @@ const waiting = (value: unknown) => value === null || (record(value) && typeof v
   && (value.follow_up_on === null || isTodoDate(value.follow_up_on)));
 
 function source(value: unknown) {
-  return record(value) && named(value.source_id) && named(value.plugin_id) && !!storedTextRefOf(value.label_ref, value.plugin_id)
-    && typeof value.manually_entered === "boolean" && named(value.title) && typeof value.excerpt === "string" && typeof value.reason === "string"
+  if (!record(value) || !named(value.source_id) || !named(value.plugin_id)) return false;
+  const ref = storedTextRefOf(value.label_ref, value.plugin_id);
+  const builtinSource = value.plugin_id === TODO_PLUGIN_ID && ref !== null && "key" in ref
+    && (ref.key === "todo.source.manual" || ref.key === "todo.source.assistant");
+  return !!ref && typeof value.manually_entered === "boolean" && (named(value.title) || (builtinSource && typeof value.title === "string")) && typeof value.excerpt === "string" && typeof value.reason === "string"
     && (value.subject === null || subject(value.subject)) && destination(value.open) && isTodoInstant(value.added_at);
 }
 

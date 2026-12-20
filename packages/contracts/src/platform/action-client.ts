@@ -114,8 +114,8 @@ export function bindActionClient(client: ActionClient, context: () => ActionCall
       return await client.invoke(control ? { ...caller, query_only: caller.query_only || control.query_only || undefined, signal: caller.signal && control.signal ? AbortSignal.any([caller.signal, control.signal]) : control.signal ?? caller.signal, page_context: control.page_context ?? caller.page_context, locale: control.locale ?? caller.locale,
         retain_background_authority: control.retainBackgroundAuthority ? (references, additionalPermissions) => boundBackgroundAuthority(caller, definition, references, control.retainBackgroundAuthority!(), additionalPermissions) : undefined,
         assert_memory_sources_current: caller.assert_memory_sources_current || control.assert_memory_sources_current ? sources => {
-          requireSynchronous(caller.assert_memory_sources_current?.(sources), "来源检查必须同步完成");
-          requireSynchronous(control.assert_memory_sources_current?.(sources), "来源检查必须同步完成");
+          requireSynchronous(caller.assert_memory_sources_current?.(sources), "Source check must complete synchronously");
+          requireSynchronous(control.assert_memory_sources_current?.(sources), "Source check must complete synchronously");
         } : undefined,
         ...withControlChecks(caller, control) } : caller, definition, input) as Output;
     } };
@@ -135,8 +135,8 @@ export function withControlChecks(caller: ActionCallContext, control: Pick<Actio
     },
     assert_authority_current: (reference, requiredPermissions) => {
       // The control belongs to its original caller; the bound caller owns the child's reference and permissions.
-      requireSynchronous(control.assert_authority_current?.(), "最终授权检查必须同步完成");
-      requireSynchronous(caller.assert_authority_current?.(reference, requiredPermissions), "最终授权检查必须同步完成");
+      requireSynchronous(control.assert_authority_current?.(), "Final authority check must complete synchronously");
+      requireSynchronous(caller.assert_authority_current?.(reference, requiredPermissions), "Final authority check must complete synchronously");
     },
   };
 }
@@ -200,10 +200,10 @@ export function retainActionAuthority<Context extends ActionCallContext>(context
     if (reference.capability_id !== pinned.capability_id || reference.provider_id !== pinned.provider_id) await validate?.(reference);
     await beforeEffect?.();
   }, assert_authority_current: (reference?: ActionReference, requiredPermissions?: readonly string[]) => {
-    requireSynchronous(assertCurrent?.(), "最终授权检查必须同步完成");
-    requireSynchronous(assertCurrent?.(pinned, requiredPermissions), "最终授权检查必须同步完成");
+    requireSynchronous(assertCurrent?.(), "Final authority check must complete synchronously");
+    requireSynchronous(assertCurrent?.(pinned, requiredPermissions), "Final authority check must complete synchronously");
     if (reference && (reference.capability_id !== pinned.capability_id || reference.provider_id !== pinned.provider_id)) {
-      requireSynchronous(assertCurrent?.(reference, requiredPermissions), "最终授权检查必须同步完成");
+      requireSynchronous(assertCurrent?.(reference, requiredPermissions), "Final authority check must complete synchronously");
     }
   } };
 }

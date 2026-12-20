@@ -564,9 +564,9 @@ export async function runSubjectRead(
       title: session.title, directory: session.directory_path, last_activity_at: session.last_activity_at,
     });
     const contentLines = [
-      `工具：${tool.display_name}`,
-      session.directory_path ? `目录：${session.directory_path}` : null,
-      `最近活动：${session.last_activity_at}`,
+      `Tool: ${tool.display_name}`,
+      session.directory_path ? `Directory: ${session.directory_path}` : null,
+      `Last activity: ${session.last_activity_at}`,
     ].filter((line): line is string => line !== null);
 
     return subjectContextPage(

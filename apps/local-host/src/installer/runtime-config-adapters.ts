@@ -1,3 +1,5 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { installerErrors } from "./errors.js";
 import path from "node:path";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -21,7 +23,7 @@ const codexAdapter = (root: string): RuntimeAdapter => ({
   inspectConfig: inspectCodexConfig,
   connectConfig: connectCodexConfig,
   removeConfig: removeCodexConfig,
-  restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES.codex),
+  get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES.codex); },
 });
 
 const claudeCodeAdapter = (userHome: string): RuntimeAdapter => ({
@@ -38,7 +40,7 @@ const claudeCodeAdapter = (userHome: string): RuntimeAdapter => ({
   inspectConfig: inspectClaudeConfig,
   connectConfig: connectClaudeConfig,
   removeConfig: removeClaudeConfig,
-  restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES["claude-code"]),
+  get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES["claude-code"]); },
 });
 
 const openCodeAdapter = (userHome: string, root: string): RuntimeAdapter => ({
@@ -58,7 +60,7 @@ const openCodeAdapter = (userHome: string, root: string): RuntimeAdapter => ({
   inspectConfig: inspectOpenCodeConfig,
   connectConfig: connectOpenCodeConfig,
   removeConfig: removeOpenCodeConfig,
-  restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES.opencode),
+  get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES.opencode); },
 });
 
 const piAgentAdapter = (userHome: string): RuntimeAdapter => ({
@@ -75,10 +77,12 @@ const piAgentAdapter = (userHome: string): RuntimeAdapter => ({
   inspectConfig: inspectPiConfig,
   connectConfig: connectPiConfig,
   removeConfig: removePiConfig,
-  restartInstructions: [
-    ...restartInstructionsFor(RUNTIME_DISPLAY_NAMES["pi-agent"]),
-    "Pi 本体不内置 MCP。Molis Work 会写入 ~/.pi/agent/mcp.json，供 pi-mcp-adapter 读取。若新 Session 里看不到 Molis Work 工具，先运行 `pi install npm:pi-mcp-adapter` 再开新会话。",
-  ],
+  get restartInstructions() {
+    return [
+      ...restartInstructionsFor(RUNTIME_DISPLAY_NAMES["pi-agent"]),
+      readWorkbenchText("workbench.installer.restart.pi-adapter-note"),
+    ];
+  },
 });
 
 const grokBuildAdapter = (userHome: string): RuntimeAdapter => ({
@@ -95,7 +99,7 @@ const grokBuildAdapter = (userHome: string): RuntimeAdapter => ({
   inspectConfig: inspectCodexConfig,
   connectConfig: connectCodexConfig,
   removeConfig: removeCodexConfig,
-  restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES["grok-build"]),
+  get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES["grok-build"]); },
 });
 
 export function runtimeAdapters(userHome: string, env: NodeJS.ProcessEnv): readonly RuntimeAdapter[] {
@@ -111,8 +115,8 @@ export function runtimeAdapters(userHome: string, env: NodeJS.ProcessEnv): reado
 
 function restartInstructionsFor(displayName: string): readonly string[] {
   return [
-    `请新开一个 ${displayName} Session：${displayName} 只在 Session 启动时读取 MCP 清单，所以当前对话不会动态出现 Molis Work 工具。`,
-    "新 Session 可直接复制这句继续：「继续用 Molis Work」。Molis Work 会列出当前目录以前用过的项目；每个 Session 都要由你确认关联哪个项目，不会保存目录默认项目。",
+    readWorkbenchText("workbench.installer.restart.new-session", undefined, textArgs({ tool: displayName })),
+    readWorkbenchText("workbench.installer.restart.continue-prompt"),
   ];
 }
 
@@ -135,21 +139,28 @@ function desiredCodexFamily(desired: DesiredConnection): string {
   ].join("\n");
 }
 
+function inspectSummary(state: "absent" | "current" | "outdated" | "conflict"): string {
+  return readWorkbenchText(state === "absent" ? "workbench.installer.config.absent"
+    : state === "current" ? "workbench.installer.config.current"
+      : state === "outdated" ? "workbench.installer.config.outdated"
+        : "workbench.installer.config.conflict");
+}
+
 function inspectCodexConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
-  if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+  if (contents == null) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   const family = extractTomlFamily(contents, "mcp_servers.molis-work");
   if (!family) {
-    return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+    return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   }
   const expected = desiredCodexFamily(desired);
   if (normalizeBlock(family.text) === normalizeBlock(expected)) {
-    return { state: "current", summary: "当前 Molis Work MCP 配置", entryFingerprint: digest(normalizeBlock(expected)) };
+    return { state: "current", summary: inspectSummary("current"), entryFingerprint: digest(normalizeBlock(expected)) };
   }
   const familyBody = family.text.replace(/^\s*\[[^\]\r\n]+\]\s*(?:#.*)?$/gm, "");
   if (/MOLIS_WORK_|(?:command|args)\s*=.*molis-work/i.test(familyBody)) {
-    return { state: "outdated", summary: "需要更新的 Molis Work MCP 配置", entryFingerprint: digest(normalizeBlock(family.text)) };
+    return { state: "outdated", summary: inspectSummary("outdated"), entryFingerprint: digest(normalizeBlock(family.text)) };
   }
-  return { state: "conflict", summary: "同名 MCP entry 不属于 Molis Work", entryFingerprint: digest(normalizeBlock(family.text)) };
+  return { state: "conflict", summary: inspectSummary("conflict"), entryFingerprint: digest(normalizeBlock(family.text)) };
 }
 
 function connectCodexConfig(contents: string | null, desired: DesiredConnection): string {
@@ -176,21 +187,21 @@ function desiredClaudeEntry(desired: DesiredConnection): Record<string, unknown>
 }
 
 function inspectClaudeConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
-  if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+  if (contents == null) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   const root = parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["claude-code"]);
   const servers = objectOrEmpty(root.mcpServers);
   const entry = servers["molis-work"];
   if (entry == null) {
-    return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+    return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   }
   const expected = desiredClaudeEntry(desired);
   if (canonicalJson(entry) === canonicalJson(expected)) {
-    return { state: "current", summary: "当前 Molis Work MCP 配置", entryFingerprint: digest(canonicalJson(expected)) };
+    return { state: "current", summary: inspectSummary("current"), entryFingerprint: digest(canonicalJson(expected)) };
   }
   if (/molis-work|MOLIS_WORK_/i.test(canonicalJson(entry))) {
-    return { state: "outdated", summary: "需要更新的 Molis Work MCP 配置", entryFingerprint: digest(canonicalJson(entry)) };
+    return { state: "outdated", summary: inspectSummary("outdated"), entryFingerprint: digest(canonicalJson(entry)) };
   }
-  return { state: "conflict", summary: "同名 MCP entry 不属于 Molis Work", entryFingerprint: digest(canonicalJson(entry)) };
+  return { state: "conflict", summary: inspectSummary("conflict"), entryFingerprint: digest(canonicalJson(entry)) };
 }
 
 function connectClaudeConfig(contents: string | null, desired: DesiredConnection): string {
@@ -222,21 +233,21 @@ function desiredOpenCodeEntry(desired: DesiredConnection): Record<string, unknow
 }
 
 function inspectOpenCodeConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
-  if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+  if (contents == null) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   const root = parseJsoncObject(contents, RUNTIME_DISPLAY_NAMES.opencode);
   const mcpServers = objectOrEmpty(root.mcp);
   const entry = mcpServers["molis-work"];
   if (entry == null) {
-    return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+    return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   }
   const expected = desiredOpenCodeEntry(desired);
   if (canonicalJson(entry) === canonicalJson(expected)) {
-    return { state: "current", summary: "当前 Molis Work MCP 配置", entryFingerprint: digest(canonicalJson(expected)) };
+    return { state: "current", summary: inspectSummary("current"), entryFingerprint: digest(canonicalJson(expected)) };
   }
   if (/molis-work|MOLIS_WORK_/i.test(canonicalJson(entry))) {
-    return { state: "outdated", summary: "需要更新的 Molis Work MCP 配置", entryFingerprint: digest(canonicalJson(entry)) };
+    return { state: "outdated", summary: inspectSummary("outdated"), entryFingerprint: digest(canonicalJson(entry)) };
   }
-  return { state: "conflict", summary: "同名 MCP entry 不属于 Molis Work", entryFingerprint: digest(canonicalJson(entry)) };
+  return { state: "conflict", summary: inspectSummary("conflict"), entryFingerprint: digest(canonicalJson(entry)) };
 }
 
 function connectOpenCodeConfig(contents: string | null, desired: DesiredConnection): string {
@@ -267,21 +278,21 @@ function desiredPiEntry(desired: DesiredConnection): Record<string, unknown> {
 }
 
 function inspectPiConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
-  if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+  if (contents == null) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   const root = parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["pi-agent"]);
   const servers = objectOrEmpty(root.mcpServers);
   const entry = servers["molis-work"];
   if (entry == null) {
-    return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
+    return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   }
   const expected = desiredPiEntry(desired);
   if (canonicalJson(entry) === canonicalJson(expected)) {
-    return { state: "current", summary: "当前 Molis Work MCP 配置", entryFingerprint: digest(canonicalJson(expected)) };
+    return { state: "current", summary: inspectSummary("current"), entryFingerprint: digest(canonicalJson(expected)) };
   }
   if (/molis-work|MOLIS_WORK_/i.test(canonicalJson(entry))) {
-    return { state: "outdated", summary: "需要更新的 Molis Work MCP 配置", entryFingerprint: digest(canonicalJson(entry)) };
+    return { state: "outdated", summary: inspectSummary("outdated"), entryFingerprint: digest(canonicalJson(entry)) };
   }
-  return { state: "conflict", summary: "同名 MCP entry 不属于 Molis Work", entryFingerprint: digest(canonicalJson(entry)) };
+  return { state: "conflict", summary: inspectSummary("conflict"), entryFingerprint: digest(canonicalJson(entry)) };
 }
 
 function connectPiConfig(contents: string | null, desired: DesiredConnection): string {

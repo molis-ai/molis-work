@@ -151,6 +151,6 @@ export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabi
     : inputSchemaFor<TaskServesInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA }, required: ["task"] } as const);
   return { capability_id: capabilityId, operation: reads ? "query" : "command", action: { title, description: SERVES_WORDS[role], kind: reads ? "query" : "operation", scope: "project",
     effect: reads ? "read" : "local_write", audiences: ["user", "agent"], permissions, subject_kinds: kinds,
-    placement_relation: { relation: TASK_SERVES_RELATION, role, ...(role === "list" ? { target: { kind: "work_event", noun: "事件" } } : {}) },
+    placement_relation: { relation: TASK_SERVES_RELATION, role, ...(role === "list" ? { target: { kind: "work_event", noun: "Event", noun_text: { key: "workbench.placement.noun.work-event" } } } : {}) },
     input_schema: input, output_schema: servesResult } } as ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult>;
 }

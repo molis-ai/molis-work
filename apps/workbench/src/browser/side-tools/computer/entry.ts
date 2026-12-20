@@ -216,7 +216,9 @@ function mountComputer() {
     const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";
     strip.hidden = !acting;
     if (acting) {
-      appEl.textContent = state.target ? "『" + state.target.name + "』" : state.control?.activity?.app || "";
+      appEl.textContent = state.target
+        ? globalThis.t.text("workbench.side-panel-computer.app-quote", { name: state.target.name })
+        : state.control?.activity?.app || "";
       const paused =
         mode === "paused"
           ? globalThis.t.text("workbench.side-panel-computer.paused-why", {

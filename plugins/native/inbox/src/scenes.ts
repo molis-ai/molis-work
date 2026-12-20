@@ -1,4 +1,5 @@
 import { INBOX_PLUGIN_ID } from "./identity.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { modelReadsAction, ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -6,9 +7,9 @@ import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID, SYS
 
 export const inboxNextModelTitle = "Inbox next steps";
 export const inboxNextScene: ActionSceneDefinition = {
-  scene_id: INBOX_NEXT_SCENE_ID, version: 1, title_text: { key: "inbox.next.title" }, title: "Inbox 下一步",
-  description: "根据事项内容推荐下一步，保存建议供用户选择，不自动执行建议。",
-  trigger: "事项进入 Inbox 或用户要求重新判断", scope: "project", subject_kinds: ["inbox_entry"],
+  scene_id: INBOX_NEXT_SCENE_ID, version: 1, title_text: { key: "inbox.next.title" }, title: "Inbox next steps",
+  description: "Recommend next steps from the item content and save suggestions for the person to choose. Suggestions are never executed automatically.",
+  trigger: "When an item enters Inbox or the person asks to re-evaluate", scope: "project", subject_kinds: ["inbox_entry"],
   permissions: ["inbox:read", "model:invoke", "judgments:write"], configuration_permissions: ["inbox:write"],
   event_schema: { type: "object", properties: { entry_key: { type: "string", minLength: 1 } }, required: ["entry_key"] },
   input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
@@ -18,7 +19,13 @@ export const inboxNextScene: ActionSceneDefinition = {
     function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "Suggest an Inbox next step", instructions: "Recommend the next action for this Inbox item based on its original content. Choose only an available option. Leave the decision and execution to the person.", subject_kinds: ["inbox_entry"],
     joins: [HOME_DOCK_SCENE_ID],
     options: [{ key: INBOX_DONE_OPTION_ID, description: "Mark the item as handled." }, { key: INBOX_DISMISS_OPTION_ID, description: "Dismiss the item without marking it as handled." }] },
-  recommendation_labels: { "inbox.compose": "整理成稿", "inbox.verify": "先核查", "inbox.done": "标记已处理", "inbox.dismiss": "忽略" },
+  recommendation_labels: { "inbox.compose": "Compose a draft", "inbox.verify": "Verify first", "inbox.done": "Mark as handled", "inbox.dismiss": "Dismiss" },
+  recommendation_label_texts: {
+    "inbox.compose": { key: "inbox.scene.option.compose" },
+    "inbox.verify": { key: "inbox.ui.verify-first" },
+    "inbox.done": { key: "inbox.ui.mark-handled" },
+    "inbox.dismiss": { key: "inbox.ui.ignore" },
+  },
   result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
     suggested_behavior_ids: { type: "array", items: { enum: ["inbox.compose", "inbox.verify", "inbox.done", "inbox.dismiss"] } } },
   required: ["status", "suggested_behavior_ids"] },
@@ -53,7 +60,7 @@ export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHand
   return {
     scene_id: inboxNextScene.scene_id, version: inboxNextScene.version,
     bindings: () => { const binding = ports.binding(); return binding ? [binding] : []; },
-    targets: caller => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: modelReadsAction(caller) ? inboxNextModelTitle : inboxNextScene.title,
+    targets: caller => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: modelReadsAction(caller) ? inboxNextModelTitle : (tryUiText("inbox.next.title") ?? inboxNextScene.title),
       href: objectLink(ports.projectId, { surface: INBOX_PLUGIN_ID }), revision: binding?.revision ?? null }]; },
     bind: (caller, binding, options) => {
       if (!caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Inbox scene binding requires inbox:write", { text_key: "inbox.error.rule-permission" });

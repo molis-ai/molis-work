@@ -10,7 +10,7 @@ import { installIdentity, registerPluginOffHere, resolveActionProviderId } from 
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { sweepHomeExtensionHosts } from "./extension-host/home-extension-host.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
-import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
+import { manifestWordResolver, pluginDisplayName, pluginPackageText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
@@ -468,7 +468,7 @@ export class PartitionPluginHost {
     const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? await this.overviewReminder(entry, manifest) : null;
     if (!reminder) return false;
     await tellPartitionReminder(this.home, { partition_id: entry.partition_id, plugin_id: entry.plugin_id, install_id: entry.install_id, entry_key: entry.entry_key,
-      due_at: entry.due_at, late, source_title: manifest.name, title: reminder.title, open: reminder.open ?? null,
+      due_at: entry.due_at, late, source_title: pluginDisplayName(manifest, null), title: reminder.title, open: reminder.open ?? null,
       ...(reminder.interrupted ? { interrupted: true } : {}) });
     return true;
   }

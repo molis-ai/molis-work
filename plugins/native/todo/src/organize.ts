@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
-import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSourceInput } from "./contract.js";
+import type { TodoBatch, TodoBatchMaterial, TodoBatchNoteEntry, TodoCandidate, TodoItem, TodoRawReply, TodoSourceInput } from "./contract.js";
 import { TODO_SUBJECT_KIND, todoSourceRef } from "./contract.js";
 import { isTodoDate } from "./dates.js";
 import { todoErrors } from "./error.js";
@@ -21,7 +22,22 @@ export interface TodoApplyResult {
 
 interface StoredMaterial extends TodoBatchMaterial { readonly source_key: string }
 interface BatchRow { batch_id: string; origin: string; method: string; title: string; body_json: string; status: string; created_at: string; updated_at: string; revision: number; request_id?: string | null }
-interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; reference_only: TodoBatch["reference_only"]; notes: string[]; raw_replies?: TodoRawReply[] }
+interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; reference_only: TodoBatch["reference_only"]; notes: string[]; note_entries?: TodoBatchNoteEntry[]; raw_replies?: TodoRawReply[] }
+
+function formatBatchNote(entry: TodoBatchNoteEntry): string {
+  if (entry.kind === "ignored_again") return tryUiText("todo.batch.note.ignored-again", { count: entry.count }) ?? `${entry.count} previously ignored items were omitted`;
+  if (entry.kind === "handled_again") return tryUiText("todo.batch.note.handled-again", { count: entry.count }) ?? `${entry.count} items already in your to-dos were omitted`;
+  if (entry.kind === "unread_replies") return tryUiText("todo.batch.note.unread-replies", { count: entry.count }) ?? `${entry.count} replies could not be structured into items and are kept below`;
+  const title = entry.title || (tryUiText("todo.batch.material-fallback", { n: entry.index }) ?? `Material ${entry.index}`);
+  if (entry.read === "failed") {
+    return entry.note
+      ? (tryUiText("todo.batch.note.material-failed-note", { title, note: entry.note }) ?? `Could not read “${title}”: ${entry.note}`)
+      : (tryUiText("todo.batch.note.material-failed", { title }) ?? `Could not read “${title}”`);
+  }
+  return entry.note
+    ? (tryUiText("todo.batch.note.material-truncated-note", { title, note: entry.note }) ?? `Only read part of “${title}”: ${entry.note}`)
+    : (tryUiText("todo.batch.note.material-truncated", { title }) ?? `Only read part of “${title}”`);
+}
 
 /** Each stored reply owns its flags. The card needs one answer for the batch, both on creation and on replay. */
 function keptReplies(replies?: readonly TodoRawReply[]) {
@@ -127,7 +143,7 @@ export class TodoOrganizer {
     }
     const at = this.store.clock().toISOString();
     const materials: StoredMaterial[] = input.materials.map((material, index) => ({
-      index: index + 1, title: material.title.trim() || `材料 ${index + 1}`, subject: material.subject ?? null, open: material.open ?? null,
+      index: index + 1, title: material.title.trim(), subject: material.subject ?? null, open: material.open ?? null,
       received_at: material.received_at ?? null,
       read: material.read ?? "read",
       note: material.note ?? "", failure: material.failure ?? null,
@@ -145,7 +161,7 @@ export class TodoOrganizer {
       if (memory?.decision === "ignored") { ignoredAgain += 1; continue; }
       let candidate = draft;
       const handled = memory?.item_id ? visibleItems.get(memory.item_id) : undefined;
-      if (handled && !candidate.existing) candidate = { ...candidate, existing: { item_id: handled.id, title: handled.title, relation: "same", changes: {}, protected: [], reason: "这份材料之前整理过" } };
+      if (handled && !candidate.existing) candidate = { ...candidate, existing: { item_id: handled.id, title: handled.title, relation: "same", changes: {}, protected: [], reason: "" } };
       if (candidate.existing && ["same", "conflict"].includes(candidate.existing.relation) && !Object.keys(candidate.existing.changes).length) {
         const item = visibleItems.get(candidate.existing.item_id);
         const alreadyThere = item && keys.every(key => item.sources.some(source => sourceKeyOf(source) === key));
@@ -172,14 +188,16 @@ export class TodoOrganizer {
       return { ...rest, candidate_id: ownId, depends_on: [...new Set(dependencies)], selected: preselected(rest), decision: null };
     });
     const unread = input.raw_replies?.filter(reply => !reply.truncated).length;
-    const notes = [
-      ...(ignoredAgain ? [`你之前忽略过的 ${ignoredAgain} 条没有再列出`] : []),
-      ...(handledAgain ? [`已经在待办里的 ${handledAgain} 条没有再列出`] : []),
-      ...(unread ? [`有 ${unread} 段回答没能整理成条目，原文保留在这份整理结果里`] : []),
-      ...materials.filter(material => material.read !== "read").map(material => `「${material.title}」${material.read === "failed" ? "没读成" : "没读完"}${material.note ? "：" + material.note : ""}`),
+    const note_entries: TodoBatchNoteEntry[] = [
+      ...(ignoredAgain ? [{ kind: "ignored_again" as const, count: ignoredAgain }] : []),
+      ...(handledAgain ? [{ kind: "handled_again" as const, count: handledAgain }] : []),
+      ...(unread ? [{ kind: "unread_replies" as const, count: unread }] : []),
+      ...materials.filter((material): material is StoredMaterial & { read: "truncated" | "failed" } => material.read !== "read")
+        .map(material => ({ kind: "material_unreadable" as const, index: material.index, title: material.title, read: material.read, note: material.note })),
     ];
-    const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: input.title.trim() || `整理 ${materials.length} 份材料`, origin: input.origin,
-      method: input.method, materials: materials.map(strip), reference_only: input.reference_only, notes,
+    const notes = note_entries.map(formatBatchNote);
+    const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: input.title.trim(), origin: input.origin,
+      method: input.method, materials: materials.map(strip), reference_only: input.reference_only, notes, note_entries,
       // Show intervening edits on the first review too. Store the original proposals below, even if a field matches for now.
       candidates: candidates.map(candidate => this.asOfNow(candidate, access, visibleItems)),
       ...keptReplies(input.raw_replies),
@@ -188,7 +206,7 @@ export class TodoOrganizer {
       created_at: at, updated_at: at, revision: 1 };
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [batch.batch_id, batch.origin, batch.method, batch.title,
-      JSON.stringify({ materials, candidates, reference_only: batch.reference_only, notes, ...(batch.raw_replies ? { raw_replies: [...batch.raw_replies] } : {}) } satisfies BatchBody), batch.status, at, at, 1, requestKey]);
+      JSON.stringify({ materials, candidates, reference_only: batch.reference_only, notes: [], note_entries, ...(batch.raw_replies ? { raw_replies: [...batch.raw_replies] } : {}) } satisfies BatchBody), batch.status, at, at, 1, requestKey]);
     this.store.batchChanged(batch.batch_id);
     return { batch, replayed: false };
   }
@@ -341,7 +359,8 @@ export class TodoOrganizer {
   }
 
   private sourceFor(material: StoredMaterial, excerpt: string, candidate: TodoCandidate, origin: TodoBatch["origin"]): TodoSourceInput {
-    return { ...todoSourceRef(origin === "onboarding" ? "todo.source.onboarding" : "todo.source.material"), title: material.title, excerpt, reason: candidate.why,
+    const title = material.title || (tryUiText("todo.batch.material-fallback", { n: material.index }) ?? `Material ${material.index}`);
+    return { ...todoSourceRef(origin === "onboarding" ? "todo.source.onboarding" : "todo.source.material"), title, excerpt, reason: candidate.why,
       subject: material.subject, open: material.open };
   }
 }
@@ -421,8 +440,10 @@ function decodeBody(row: BatchRow): BatchBody {
 }
 
 function fromRow(row: BatchRow, body: BatchBody): TodoBatch {
+  const notes = body.note_entries ? body.note_entries.map(formatBatchNote) : body.notes;
   return { batch_id: row.batch_id, title: row.title, origin: row.origin as TodoBatch["origin"], method: row.method,
-    materials: body.materials.map(strip), candidates: body.candidates, reference_only: body.reference_only, notes: body.notes,
+    materials: body.materials.map(strip), candidates: body.candidates, reference_only: body.reference_only, notes,
+    ...(body.note_entries ? { note_entries: body.note_entries } : {}),
     ...keptReplies(body.raw_replies), status: row.status as TodoBatch["status"], created_at: row.created_at, updated_at: row.updated_at, revision: row.revision };
 }
 

@@ -39,7 +39,7 @@ export async function putComputerRecordOnShelf(env: ShelfHost) {
       env.readText("workbench.side-panel-computer.result-outcome", { outcome }),
       "",
       env.readText("workbench.side-panel-computer.steps-n", { n: record.steps.length }),
-      ...record.steps.slice(-40).map((step) => "- " + (step.app ? "『" + step.app.name + "』" : "") + step.summary),
+      ...record.steps.slice(-40).map((step) => "- " + (step.app ? env.readText("workbench.side-panel-computer.app-quote", { name: step.app.name }) : "") + step.summary),
     ].filter(Boolean);
     const startedAt = new Date(record.started_at);
     const startedText = Number.isNaN(startedAt.getTime())

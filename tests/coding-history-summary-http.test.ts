@@ -82,13 +82,13 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.equal(drafts[0]!.prompt, "coding.history-summary");
     assert.equal((drafts[0]! as { instructions?: unknown }).instructions, undefined, "fixed instructions are resolved by the Host's register");
     assert.deepEqual(drafts[0]!.model_selection, { provider_id: "p", model_id: "m" }, "the summary is written by the model the person chose for this round");
-    assert.match(drafts[0]!.material, /第 1 轮（已完成）\n- 要求：给习惯加归档/);
+    assert.match(drafts[0]!.material, /Round 1 \(completed\)\n- Request: 给习惯加归档/);
     assert.ok(!drafts[0]!.material.includes("工具原文不带入"), "tool output is never material for the summary");
     const task = starts[0]!.task;
     assert.equal(starts[0]!.history, "digest");
-    assert.ok(task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 2 轮的摘要由模型根据执行记录整理"), task.slice(0, 80));
+    assert.ok(task.startsWith(HISTORY_DIGEST_MARKER + "Model-written summary of the first 2 rounds"), task.slice(0, 80));
     assert.ok(task.includes("\n\n" + summary + "\n\n"), "the model summary is carried verbatim");
-    assert.match(task, /前 2 轮改动过的文件：src\/f1\.ts、src\/f2\.ts/);
+    assert.match(task, /Files changed in rounds 1–2: src\/f1\.ts, src\/f2\.ts/);
     assert.ok(task.endsWith("把 unarchiveHabit 也补上"), "the round's own request comes last");
 
     // The next digest round builds on the summary that round carried instead of rereading every round.
@@ -96,16 +96,16 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     const second = await send("再跑一遍测试");
     assert.equal(second.status, 200, JSON.stringify(second.body));
     assert.equal(second.body.digest.truncated, false);
-    assert.match(drafts[1]!.material, /^此前的摘要（概括第 1–2 轮）：\n本会话前 2 轮的摘要由模型根据执行记录整理/);
-    assert.match(drafts[1]!.material, /第 3 轮（已完成）\n- 要求：把 unarchiveHabit 也补上/);
-    assert.ok(!/第 1 轮（已完成）/.test(drafts[1]!.material), "rounds the earlier summary covers are not reread");
+    assert.match(drafts[1]!.material, /^Previous summary \(covering rounds 1–2\):\nModel-written summary of the first 2 rounds/);
+    assert.match(drafts[1]!.material, /Round 3 \(completed\)\n- Request: 把 unarchiveHabit 也补上/);
+    assert.ok(!/Round 1 \(completed\)/.test(drafts[1]!.material), "rounds the earlier summary covers are not reread");
 
     // When the model cannot write it, the Host's own record-based digest carries the round and the page is told why.
     draftFails = true;
     const third = await send("收尾");
     assert.equal(third.status, 200, JSON.stringify(third.body));
     assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: pageText("zh", "coding")("common.error.timeout") });
-    assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 3 轮的记录由宿主根据执行记录整理"));
+    assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "Host record-based account of the first 3 rounds"));
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
     const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json();

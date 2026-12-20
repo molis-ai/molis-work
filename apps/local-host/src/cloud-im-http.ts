@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CloudImClient, cloudImFailure, cloudImStatus } from "./cloud-im-client.js";
 import type { Binding, CloudImCache, CloudMessage, CloudThread } from "./cloud-im-cache.js";
-import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
@@ -191,7 +191,7 @@ export async function cloudImHttp(
       op = match[2] ?? "/state";
     const project = id !== PERSONAL_SPACE_PROJECT_ID ? await projectFor(id) : null;
     const get = req.method === "GET";
-    if (!get && req.method !== "POST") { writeLocalJson(res, 405, { error: "Method not allowed" }); return true; }
+    if (!get && req.method !== "POST") { sendMethodNotAllowed(res, ["GET", "POST"]); return true; }
     if (!project || !client) {
       if (get && op === "/state") {
         sendLocalWebJson(res, 200, { available: false });

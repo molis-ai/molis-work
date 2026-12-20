@@ -23,7 +23,18 @@ export function feedRules(page: FeedPage) {
   const status = (section: HTMLElement, message: unknown) => { const node = q("[data-feed-rule-status]", section); if (!node) return; node.hidden = !message; node.dataset.error = String(Boolean(message) && typeof message !== "string"); if (typeof message === "string") node.textContent = message; else molisWorkRequest.show(node, message); };
   const mode = (section: HTMLElement, next: string) => { section.dataset.ruleMode = next; all("[data-feed-rule-mode]", section).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.feedRuleMode === next))); all("[data-feed-rule-field]", section).forEach(field => field.hidden = field.dataset.feedRuleField !== next); };
   const authoring = (name: "list" | "get" | "create" | "update" | "preview") => ({ capability_id: "functions.authoring." + name, provider_id: "system.functions" });
-  const requireAuthoring = async (name: "preview" | "update") => { const check = page.guard(), available = await host.actionAvailability(authoring(name)); check(); if (!available.available) throw new Error(available.reason); };
+  const requireAuthoring = async (name: "preview" | "update") => {
+    const check = page.guard(), available = await host.actionAvailability(authoring(name));
+    check();
+    if (!available.available) {
+      const details = available as { code?: string; reason?: string; text_key?: string; text_args?: TextArgs };
+      throw Object.assign(new Error(details.reason || details.code || "Action unavailable"), {
+        code: details.code || "actions.unavailable",
+        text_key: details.text_key ?? "feed.rule-authoring.original-judgment-capability-unavailable-choose-again",
+        ...(details.text_args ? { text_args: details.text_args } : {}),
+      });
+    }
+  };
   const action = async <T>(name: Parameters<typeof authoring>[0], input: unknown): Promise<T> => { const check = page.guard(); const result = await host.invokeAction<T>(authoring(name), input); check(); return result; };
   const catalog = async (section: HTMLElement) => {
     const select = q<HTMLSelectElement>("[data-feed-out-rule-function-key]", section); if (!select) return;
@@ -34,12 +45,12 @@ export function feedRules(page: FeedPage) {
       section.dataset.catalogState = "loaded";
       const selected = select.value || state(section).fields?.["data-feed-out-rule-function-key"] || "";
       select.replaceChildren(new Option(uiText.text("feed.ui.choose-a-rule"), ""));
-      result.choices.forEach(choice => { const option = new Option(choice.title + (choice.available ? "" : " · " + (choice.text_key ? uiText.text(choice.text_key, choice.text_args) : choice.reason)), JSON.stringify(choice.reference)); option.disabled = !choice.available; select.append(option); });
+      result.choices.forEach(choice => { const option = new Option(choice.title + (choice.available ? "" : " · " + (choice.text_key ? uiText.text(choice.text_key, choice.text_args) : uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again"))), JSON.stringify(choice.reference)); option.disabled = !choice.available; select.append(option); });
       if (selected && ![...select.options].some(option => option.value === selected)) { const option = new Option(uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again"), selected); option.disabled = true; select.append(option); } select.value = selected;
       const usable = result.choices.filter(choice => choice.available);
       all("[data-feed-out-rule-row]", section).forEach(row => {
         const usage = result.usages.find(usage => usage.binding_id === "feed.capture:" + row.dataset.feedOutRuleRow), label = q("[data-feed-rule-binding-status]", row); if (!label || !usage) return;
-        label.textContent = !usage.enabled ? uiText.text("feed.rule-authoring.disabled") : usage.availability.available ? uiText.text("feed.rule-authoring.enabled") : usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason || uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-configure-again");
+        label.textContent = !usage.enabled ? uiText.text("feed.rule-authoring.disabled") : usage.availability.available ? uiText.text("feed.rule-authoring.enabled") : usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-configure-again");
         // A turned-on use whose judgment cannot serve it stands out and offers to point the rule at another judgment.
         const stuck = usage.enabled && !usage.availability.available; row.dataset.attention = String(stuck);
         const statusWrap = q("[data-feed-rule-status-wrap]", row), icon = q("[data-feed-rule-attention-icon]", row), judgmentPart = q("[data-feed-rule-judgment-part]", row);

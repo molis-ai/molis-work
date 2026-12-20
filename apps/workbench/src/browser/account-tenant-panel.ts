@@ -23,7 +23,7 @@ export function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
       const values: T[] = [], seen = new Set<string>(); let cursor: string | null = null;
       do { const page: { items: T[]; nextCursor: string | null } = await ui.request(path + (path.includes('?') ? '&' : '?') + 'limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
         values.push(...page.items); cursor = page.nextCursor;
-        if (cursor && seen.has(cursor)) throw Error('Repeated account cursor'); if (cursor) seen.add(cursor);
+        if (cursor && seen.has(cursor)) throw Object.assign(new Error('Repeated account cursor'), { text_key: 'workbench.account.record-unavailable-refresh-try-again' }); if (cursor) seen.add(cursor);
       } while (cursor); return values;
     },
     select(label, name, options) { const wrap = ui.node('label', '', 'mw-field'), select = ui.node('select', '', 'mw-select'); select.name = name; select.required = true;

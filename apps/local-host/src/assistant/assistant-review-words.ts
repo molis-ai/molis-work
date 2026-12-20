@@ -6,7 +6,6 @@ import { reviewText } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
 import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
 import { reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 type Document = AgentReviewRequest["document"];
 type RawReview = { summary: string; fields: AssistantPendingReview["fields"] };
@@ -25,17 +24,17 @@ export function describeReview(document: Document): RawReview {
       fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) };
     case "text-edit": {
       const change = reviewTextChange(document);
-      return { summary: (document.exists ? "修改文件" : "新建文件") + " " + document.target_path,
-        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent_text?.length ? [{ label: "注意", value: "另有会话正在改这个文件：" + document.concurrent_text.map(reviewWordsText).join("、") }] : [])] };
+      return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,
+        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent_text?.length ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text({ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(document.concurrent_text.map(reviewWordsText)) }) }) }] : [])] };
     }
-    case "command": return { summary: document.background ? "在后台运行命令" : "运行命令",
-      fields: [{ label: "命令", value: [document.command, ...document.args].join(" ") }, { label: "目录", value: document.cwd || "." }, ...(document.escalate ? [{ label: "注意", value: "需要更高权限" }] : []),
-        ...(document.grants ? [{ label: "另要访问", value: [...document.grants.paths.map(grant => (grant.access === "write" ? "读写" : "读取") + " " + grant.path), ...(document.grants.network ? ["联网"] : [])].join("；") }] : [])] };
-    case "mcp": return { summary: "MCP · " + document.server + " · " + document.tool, fields: [{ label: "参数", value: document.arguments_json }] };
-    case "rewind": return { summary: "回退到检查点", fields: document.files.map(file => ({ label: { restore: "恢复", delete: "删除", create: "新建" }[file.change], value: file.path })) };
+    case "command": return { summary: say.text(reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")),
+      fields: [{ label: say.text(reviewText("workbench.assistant-review.field.command")), value: [document.command, ...document.args].join(" ") }, { label: say.text(reviewText("workbench.assistant-review.field.directory")), value: document.cwd || "." }, ...(document.escalate ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text(reviewText("workbench.assistant-review.requires-elevation")) }] : []),
+        ...(document.grants ? [{ label: say.text(reviewText("workbench.assistant-review.field.extra-access")), value: readReviewWords(grantWords(document.grants), text => say.text(text)) }] : [])] };
+    case "mcp": return { summary: `MCP · ${document.server} · ${document.tool}`, fields: [{ label: say.text(reviewText("workbench.assistant-review.field.arguments")), value: document.arguments_json }] };
+    case "rewind": return { summary: say.text(reviewText("workbench.assistant-review.rewind-checkpoint")), fields: document.files.map(file => ({ label: say.text(reviewText(REWIND_KEYS[file.change])), value: file.path })) };
     // The board's own titles: the next step is what the person lets start, the finished one is where it stands.
-    case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: "刚完成", value: document.finished.title }] : [] };
-    default: return { summary: "需要你确认的操作", fields: [{ label: "内容", value: cutHead(JSON.stringify(document, null, 2), 4000) }] };
+    case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: say.text(reviewText("workbench.assistant-review.field.finished-step")), value: document.finished.title }] : [] };
+    default: return { summary: say.text(reviewText("workbench.assistant-review.operation-needs-approval")), fields: [{ label: say.text(reviewText("workbench.assistant-review.field.content")), value: JSON.stringify(document, null, 2) }] };
   }
 }
 

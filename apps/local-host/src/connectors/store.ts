@@ -901,10 +901,10 @@ export function projectConnectorStatus(input: {
         scopes: check?.scopes ?? null, scope_state: check?.scopes ? "reported" : "unknown" },
       work: { state: !actions.length ? "unknown" : granted === actions.length ? "allowed" : granted ? "partial" : "blocked",
         missing_permissions: [...new Set(actions.flatMap(view => view.action.permissions.filter(permission => !caller.permissions.includes(permission))))],
-        source: "current-caller-authority", note: "各能力的当前策略和配置限制见能力列表，派出时再次核对" },
+        source: "current-caller-authority", note: readWorkbenchText("workbench.connectors.status.work-note") },
     },
     capabilities: { state: !entries.length ? "none-discovered" : callable === entries.length ? "callable" : callable ? "partial" : "blocked",
-      entries, coverage: "direct-connection-actions", note: "插件对具体来源、模型或业务对象的操作，仍以该插件的当前配置和动作目录为准" },
+      entries, coverage: "direct-connection-actions", note: readWorkbenchText("workbench.connectors.status.capabilities-note") },
     ...(observations.call ? { last_call: { ...observations.call, current_revision: observations.call.revision === revision } } : {}),
   };
 }

@@ -577,6 +577,20 @@
     "feed.journal.item-ignore-undone": "用户撤销忽略，Feed Item 回到忽略前的去向",
     "feed.journal.item-read": "用户打开 Feed Item 详情",
     "feed.journal.item-promoted": "用户把 Feed 动态升格为目标",
-    "feed.journal.item-history-deleted": "来源本地历史已删除"
+    "feed.journal.item-history-deleted": "来源本地历史已删除",
+    "feed.source.web-query-name": "网页查询：{query}",
+    "feed.source.web-query-description": "固定公开网页查询；每次手动同步重新搜索。",
+    "feed.item.offer.restore": "恢复到 Feed",
+    "feed.item.offer.inbox": "加入 Inbox",
+    "feed.item.offer.save": "保存为资料",
+    "feed.item.offer.promote": "转为目标",
+    "feed.item.offer.archive": "忽略",
+    "feed.preview.source": "来源：{source}",
+    "feed.preview.open-original": "打开原文",
+    "feed.hand-in.workflow.name": "工作流程",
+    "feed.hand-in.workflow.description": "工作流程交给 Feed 或 Inbox 的内容",
+    "feed.hand-in.other.name": "放进来的内容",
+    "feed.hand-in.other.description": "经放置、浮条、助理或 MCP 放进 Feed 或 Inbox 的内容",
+    "feed.notification.source-description": "插件发送的通知"
   }
 }

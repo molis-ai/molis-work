@@ -251,7 +251,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     const received = { item_id: (await actions.invoke(caller, feedContentActions.receive, { title: "工作流交来的内容", body: "正文", request_id: "workflow:queue-test:1" }) as { subject: { id: string } }).subject.id };
     const ownEntry = feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === received.item_id)!;
     assert.ok(ownEntry, "the delivery was admitted to the Inbox by the rule");
-    assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "工作流程", "W4-6-05 a workflow audience files under 「工作流程」");
+    assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "Workflows", "W4-6-05 a workflow audience files under Workflows");
 
     assert.deepEqual(judged.slice().sort(), [`capture:${received.item_id}:workflow-user`, `home-feed_item:${received.item_id}:workflow-user`,
       `home-inbox_entry:${attentionEntryKey(ownEntry)}:workflow-user`, `inbox:${attentionEntryKey(ownEntry)}:workflow-user`].sort(),
@@ -282,7 +282,7 @@ test("decision 91: what another plugin hands Feed is stored whole, its Inbox ent
     const entry = feed.listInboxEntries(DEMO_PROJECT_ID).find(candidate => candidate.subject_id === item.item_id);
     assert.ok(entry && entry.detail.rule_name === ruleName, "the Inbox entry names the whole rule name");
     const context = feedItemContext(stored);
-    assert.ok(context.includes(`标题：${title}`) && context.includes(`摘要：${summary}`) && context.includes(`正文：\n${body}`), "a Goal's context carries the whole item");
+    assert.ok(context.includes(`Title: ${title}`) && context.includes(`Summary: ${summary}`) && context.includes(`Body:\n${body}`), "a Goal's context carries the whole item");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

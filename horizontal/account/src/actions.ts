@@ -20,12 +20,12 @@ function isOperationInput(value: unknown): value is AccountOperationInput {
 }
 export const accountActions = {
   methods: { capability_id: "account.login-methods.read", operation: "query", action: { ...metadata,
-    title: "读取登录方式", description: "读取当前 Molis 账号的登录方式及验证状态，只返回脱敏标签，不包含密码或验证凭据。", kind: "query", effect: "read", permissions: [ACCOUNT_PERMISSIONS[0]], input_schema: schema("Empty"), output_schema: schema("LoginMethodsView") } },
+    title: "Read login methods", description: "Read login methods and verification status for the current Molis account, returning masked labels only without passwords or credentials.", kind: "query", effect: "read", permissions: [ACCOUNT_PERMISSIONS[0]], input_schema: schema("Empty"), output_schema: schema("LoginMethodsView") } },
   profile: { capability_id: "account.profile.update", operation: "command", action: { ...metadata,
-    title: "修改个人资料", description: "按读取到的版本更新当前 Molis 账号的昵称或头像，同时影响两个产品显示的统一资料。", kind: "operation", effect: "external_send", permissions: [ACCOUNT_PERMISSIONS[1]], input_schema: profileInput, output_schema: schema("UserView") } },
+    title: "Update profile", description: "Update the current Molis account display name or avatar using the observed version; updates the shared profile across both products.", kind: "operation", effect: "external_send", permissions: [ACCOUNT_PERMISSIONS[1]], input_schema: profileInput, output_schema: schema("UserView") } },
 } as const satisfies Record<string, ActionDefinition>;
 export function accountActionProvider(session: () => AccountSessionManager): ActionProviderRegistration {
-  return { provider: { provider_id: ACCOUNT_PROVIDER_ID, kind: "system", title: "Molis 账号", title_text: { owner: "workbench", key: "workbench.provider.account" } }, definitions: [...Object.values(accountActions), ...accountManagementActions.map(item => item.definition)],
+  return { provider: { provider_id: ACCOUNT_PROVIDER_ID, kind: "system", title: "Molis Account", title_text: { owner: "workbench", key: "workbench.provider.account" } }, definitions: [...Object.values(accountActions), ...accountManagementActions.map(item => item.definition)],
     handlers: [...Object.entries(accountActions).map(([name, definition]) => ({ capability_id: definition.capability_id, 
       handle: async (caller: ActionExecutionContext, input: unknown) => {
         if (!isRecord(input)) throw accountErrors.invalid_request("Invalid account action input", { key: "common.error.invalid" });

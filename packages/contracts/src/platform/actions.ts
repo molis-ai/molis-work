@@ -714,6 +714,8 @@ export interface ActionSceneDefinition {
   readonly recommendation_source?: "subject-offers";
   /** Display labels for the consumer's finite symbolic recommendation enum. */
   readonly recommendation_labels?: Readonly<Record<string, string>>;
+  /** Optional localized text references for each key in `recommendation_labels`. */
+  readonly recommendation_label_texts?: Readonly<Record<string, TextRef>>;
   readonly permissions: readonly string[];
   /** Required when the owner offers configurable targets; discovery does not grant these permissions. */
   readonly configuration_permissions?: readonly string[];

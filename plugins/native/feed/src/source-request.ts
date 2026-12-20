@@ -3,6 +3,7 @@ import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRecord } from "./projection.js";
 import type { FeedSourceRegistration } from "./action-schema.js";
 import { checkedQuery, sameHttpsUrl } from "./source-input.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export function configurationOf(source: FeedSourceRecord): SourceConfiguration {
   const { values, preset_id } = source.config;
@@ -24,8 +25,8 @@ export async function normalizeRegistration(input: FeedSourceRegistration, conne
       definitionId: "web-search",
       config: { query },
       matches: c => c.query === query,
-      name: input.name?.trim() || `网页查询：${query}`,
-      description: "固定公开网页查询；每次手动同步重新搜索，失败时不回退 Mock。",
+      name: input.name?.trim() || (tryUiText("feed.source.web-query-name", { query }) ?? `Web query: ${query}`),
+      description: tryUiText("feed.source.web-query-description") ?? "Fixed public web query; searches again on each manual sync.",
     };
   }
   const { integration_id, preset_id } = input;

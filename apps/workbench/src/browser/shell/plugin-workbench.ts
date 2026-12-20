@@ -186,7 +186,12 @@ export const createPluginWorkbench = (host: MarketHost) => {
       openButton.disabled = pending;
       button.classList.toggle("mw-btn--ghost", added);
       button.classList.toggle("mw-btn--secondary", !added);
-      button.setAttribute("aria-label", action + " " + card.querySelector("h3")!.textContent);
+      button.setAttribute(
+        "aria-label",
+        globalThis.t.text(added ? "workbench.plugin-workbench.remove-named" : "workbench.plugin-workbench.add-named", {
+          name: card.querySelector("h3")!.textContent || "",
+        }),
+      );
       // What the operation brings or takes: said on the button before it is pressed, and only when there is something to say.
       const needs = listOf(card.dataset.marketNeeds!),
         neededBy = listOf(card.dataset.marketNeededBy!);
@@ -412,12 +417,10 @@ export const createPluginWorkbench = (host: MarketHost) => {
           retry.hidden = false;
         }
         if ((error as { code?: string }).code === "actions.conflict")
-          conflictIntent =
-            (removing ? readText("workbench.plugin-workbench.remove") : readText("workbench.plugin-workbench.add")) +
-            " " +
-            marketName(pluginId!) +
-            " · " +
-            project.display_name;
+          conflictIntent = readText(
+            removing ? "workbench.plugin-workbench.conflict-remove-intent" : "workbench.plugin-workbench.conflict-add-intent",
+            { name: marketName(pluginId!), project: project.display_name },
+          );
         molisWorkRequest.show(status, error);
         if (conflictIntent) status.prepend(conflictIntent + " · ");
         if (readbackRequired || result) status.parentElement!.scrollIntoView({ block: "nearest" });
@@ -443,10 +446,10 @@ export const createPluginWorkbench = (host: MarketHost) => {
         .map((part) => readText("workbench.plugin-workbench.relation-note", { note: part }))
         .join("");
       status.textContent =
-        (removing ? globalThis.t.text("workbench.plugin-workbench.removed") : globalThis.t.text("workbench.plugin-workbench.added")) +
-        " " +
-        project.display_name +
-        note;
+        globalThis.t.text(
+          removing ? "workbench.plugin-workbench.removed-from-project" : "workbench.plugin-workbench.added-to-project",
+          { project: project.display_name },
+        ) + note;
       if (!removing) window.molisCraft?.land(clickedCard);
     } catch (error) {
       molisWorkRequest.show(status, error);

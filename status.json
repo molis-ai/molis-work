@@ -1,6 +1,6 @@
 {
   "revision": "a73ee39a784250d9a40fcf00a284f126821b34fb",
-  "generatedAt": "2026-12-20T07:30:56Z",
+  "generatedAt": "2026-12-20T07:34:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9980,6 +9980,14 @@
     {
       "number": 3528,
       "title": "fix(local-host): stop transferHint from incrementing ShellEvents.seq"
+    },
+    {
+      "number": 3529,
+      "title": "fix(agent-host,coding,local-host): store structured compaction activity & render by request locale"
+    },
+    {
+      "number": 3530,
+      "title": "fix(artifacts,local-host): skip unavailable:// placeholders in personal sync & record unavailable_reason"
     }
   ]
 }

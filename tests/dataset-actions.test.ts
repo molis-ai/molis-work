@@ -908,6 +908,12 @@ async function mountDatasetClient(
     document: fakeDocument,
     ...winTarget,
     molisWorkRequest,
+    // The platform's save line, without its timers: it says what the page's own write came to.
+    molisAutosave: (_line: unknown, save: () => Promise<unknown>, { onStateChange }: { onStateChange(state: string): void }) => ({
+      markDirty: () => onStateChange("dirty"),
+      dispose() {},
+      flush: () => save().then(() => onStateChange("saved"), () => onStateChange("error")),
+    }),
     CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; },
     Event: class { constructor(public type: string) {} },
     CSS: { escape: (v: string) => v },
@@ -1085,7 +1091,7 @@ test("P1-68: save failure does not trap the user on back, switch, new or delete"
   deletePosts.length = 0;
   f.bench.querySelector("[data-dataset-delete]")!.click();
   await f.wait(() => confirmBox.open, "delete confirm opens");
-  assert.equal(confirmText(), zhWords("dataset.dialog.delete-confirm"));
+  assert.equal(confirmText(), zhWords("dataset.dialog.delete-confirm", { title: "立即返回触发 413" }));
   confirmBox.close("ok");
   await f.wait(() => deletePosts.length === 1 && workspace.hidden && f.bench.getAttribute("aria-busy") === "false", "delete completes");
   assert.equal(savePosts.length, 0, "delete must not call save before /delete");

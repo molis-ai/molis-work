@@ -940,6 +940,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     focusCalls = 0;
     selectionCalls = 0;
     valueWrites = 0;
+    open = false;
     private _value = "";
     private _explicitValue = false;
     ownerDocument: typeof doc;
@@ -1011,6 +1012,8 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     querySelector(selector: string): MiniEl | null { return findFirst(this, selector); }
     querySelectorAll(selector: string): MiniEl[] { return findAll(this, selector); }
     focus(): void { this.focusCalls += 1; doc.activeElement = this; }
+    showModal(): void { this.open = true; }
+    close(): void { this.open = false; }
     setSelectionRange(start: number, end: number): void { this.selectionCalls += 1; this.selectionStart = start; this.selectionEnd = end; }
     addEventListener(type: string, fn: (event: unknown) => void): void {
       (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
@@ -1157,7 +1160,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
             const needle = (q ?? "").trim().toLowerCase();
             const items = notes
               .filter(n => (day === undefined || n.day === day) && (!needle || n.title.toLowerCase().includes(needle) || n.body.toLowerCase().includes(needle)))
-              .map(n => ({ id: n.id, title: n.title, day: n.day, revision: n.revision, updated_at: n.updated_at, excerpt: n.body }));
+              .map(n => ({ id: n.id, name: n.title, title: n.title, day: n.day, revision: n.revision, updated_at: n.updated_at, excerpt: n.body }));
             return { items, next_cursor: null };
           }
           case "jelly.note.get": {
@@ -1209,7 +1212,15 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     showToast: () => {},
     readRefusal: () => null,
   };
-  const win = Object.assign(new EventTarget(), { setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout });
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    molisAutosave: (_line: unknown, save: () => Promise<unknown>, { onStateChange }: { onStateChange(state: string): void }) => ({
+      markDirty: () => onStateChange("dirty"),
+      dispose() {},
+      flush: () => save().then(() => onStateChange("saved"), () => onStateChange("error")),
+    }),
+  });
   const ctx = vm.createContext({
     document: doc,
     window: win,
@@ -1382,7 +1393,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => failWait.push(p) } }));
   await Promise.all(failWait);
   assert.equal(noteArea.hasAttribute("data-draft-kept"), false, "failed draft save strips data-draft-kept");
-  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "unsaved");
+  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "failed");
 
   failSave = false;
   noteArea.setUserValue("恢复保存");

@@ -5,6 +5,7 @@ import { localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui"
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
 import { call, isConflict, readPages } from "./api.js";
+import { createImeGuard } from "./ime.js";
 import { excerpt, noteName } from "../note-name.js";
 import { blankNote, clockLabel, homeZone, isoWeekday, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
@@ -157,6 +158,8 @@ export function mountJelly(host: JellyHost): void {
   });
   const view = root.querySelector<HTMLElement>("[data-jelly-page]")!;
   view.innerHTML = renderShell();
+  const ime = createImeGuard();
+  const deferredMerge = new WeakSet<NoteEditor>();
   const work = createPageWork(root);
   const today = localDate();
   const state: JellyState = {
@@ -457,6 +460,10 @@ export function mountJelly(host: JellyHost): void {
   }
   function queueSave(editor: NoteEditor): void {
     editor.dirty = true;
+    if (editor.failed) {
+      editor.failed = false;
+      paintStatus();
+    }
     lineOf(editor)?.markDirty();
     clearTimeout(editor.timer);
     editor.timer = window.setTimeout(() => {
@@ -474,7 +481,7 @@ export function mountJelly(host: JellyHost): void {
         area.readOnly = !ready;
         area.toggleAttribute("data-draft-kept", !editor.failed);
         const text = ready ? editor.body : "";
-        if (area.value !== text) { area.value = text; window.molisFit?.(area); }
+        if (!ime.isComposing(area) && area.value !== text) { area.value = text; window.molisFit?.(area); }
       }
       followLine(where, ready ? editor : null, box?.querySelector<HTMLElement>("[data-jelly-note-status]") ?? null);
       const marks = box?.querySelector<HTMLElement>("[data-jelly-note-marks]");
@@ -485,10 +492,21 @@ export function mountJelly(host: JellyHost): void {
   function paintNoteText(editor: NoteEditor): void {
     for (const area of view.querySelectorAll<HTMLTextAreaElement>("[data-jelly-note-body]")) {
       if ((area.closest("[data-jelly-day-note]") ? state.dayNote : state.note) !== editor) continue;
+      if (ime.isComposing(area)) {
+        deferredMerge.add(editor);
+        continue;
+      }
       const { selectionStart, selectionEnd } = area;
       area.value = editor.body;
       area.setSelectionRange(Math.min(selectionStart, editor.body.length), Math.min(selectionEnd, editor.body.length));
       window.molisFit?.(area);
+    }
+  }
+  function onNoteCompositionEnd(editor: NoteEditor, area: HTMLTextAreaElement, startValue: string): void {
+    if (deferredMerge.delete(editor) && area.value === startValue) paintNoteText(editor);
+    else if (area.value !== editor.body) {
+      editor.body = area.value;
+      queueSave(editor);
     }
   }
   async function saveNote(editor: NoteEditor): Promise<void> {
@@ -575,6 +593,7 @@ export function mountJelly(host: JellyHost): void {
         paint();
       } else {
         editor.failed = true;
+        paintStatus();
         throw error;
       }
     } finally {
@@ -828,6 +847,8 @@ export function mountJelly(host: JellyHost): void {
     view,
     state,
     today,
+    ime,
+    onNoteCompositionEnd,
     paint,
     paintStatus,
     run,

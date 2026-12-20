@@ -103,7 +103,7 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench .tab-add-button:is(:hover, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
   body.immersive-workbench .tab-add-button svg { width: 16px; height: 16px; }
   body.immersive-workbench .tab-sash:focus-visible { outline: none; }
-  body.immersive-workbench .tab-workspace:is(.is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
+  body.immersive-workbench .tab-workspace:is(.is-tab-pointer-down, .is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
   body.immersive-workbench .tab-workspace.is-resizing .tab-pane-body { pointer-events: none; }
   /* The sheet is a sibling of the workspace. It never intercepts the next hit, even over a frame. */
   body.immersive-workbench.is-tab-dragging, body.immersive-workbench.is-tab-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing !important; }

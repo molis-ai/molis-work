@@ -180,6 +180,7 @@ export function createDrag(workspace: Pick<Workspace,
     const cancel = () => {
       controller.abort();
       watch?.disconnect();
+      root.classList.remove("is-tab-pointer-down");
       if (pressed.hasPointerCapture(down.pointerId)) pressed.releasePointerCapture(down.pointerId);
       drag?.clear();
       if (drag && stage && floating?.closest('[data-directory="over"]')) stage.inert = true;
@@ -209,6 +210,9 @@ export function createDrag(workspace: Pick<Workspace,
       last = event;
       drag.update(event);
     };
+    // Disable iframe hit-testing before the 4px threshold so a fast first move straight into a plugin frame
+    // still lands on this document and triggers pending pointer capture instead of being swallowed by the frame.
+    root.classList.add("is-tab-pointer-down");
     pressed.setPointerCapture(down.pointerId);
     window.addEventListener("pointermove", move, options);
     window.addEventListener("pointerup", (event) => {

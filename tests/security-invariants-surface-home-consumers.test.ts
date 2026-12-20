@@ -41,9 +41,14 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const f = await serveHomeRuntime(t, { completeText: async () => { modelCalls++; throw new Error("Home must not call a model"); } });
   // A5 enables the owners by UUID through the same revision-checked settings call as the workbench.
   const project = await f.project("Home consumers", ["goals", "inbox", "coding", "feed"].map(owner)), prefix = "/projects/" + project.project_id;
-  assert.equal((await f.request(prefix + "/")).status, 200);
-  const read = (body: unknown = {}) => f.request(prefix + endpoint, { method: "POST", body }).then(response => json<SurfaceHomeDisplay>(response));
-  const click = (id: string, target: unknown) => f.request(prefix + endpoint + "/click", { method: "POST", body: { owner_plugin_id: owner(id), target } });
+  // Host setup between requests can outlast the loopback server's idle timeout. Don't reuse a closing
+  // socket or replay a click after losing its response. Each action still gets exactly one request.
+  const headers = { connection: "close" };
+  const page = await f.request(prefix + "/", { headers });
+  assert.equal(page.status, 200);
+  await page.arrayBuffer();
+  const read = (body: unknown = {}) => f.request(prefix + endpoint, { method: "POST", headers, body }).then(response => json<SurfaceHomeDisplay>(response));
+  const click = (id: string, target: unknown) => f.request(prefix + endpoint + "/click", { method: "POST", headers, body: { owner_plugin_id: owner(id), target } });
   const invocations = new Map<string, number>(), log = f.host.callLog!, record = log.record;
   log.record = function (caller, action, outcome) {
     if (caller.project_id === project.project_id && outcome.ok) invocations.set(action.capability_id, (invocations.get(action.capability_id) ?? 0) + 1);
@@ -78,7 +83,7 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   assert.equal(count("coding.sessions.create") - codingBefore, 1);
 
   const newGoal = await json<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
-    method: "POST", body: { title: "Home Goals owner", outcome: "A visible result", idempotency_key: "goals-home-consumer" },
+    method: "POST", headers, body: { title: "Home Goals owner", outcome: "A visible result", idempotency_key: "goals-home-consumer" },
   }), 201);
   const items = await f.host.withProject(project.reference, async runtime => {
     const feed = createLocalFeedApplication(runtime.store.db), sources = createLocalFeedSourceService(runtime.store.db, project.project_id);

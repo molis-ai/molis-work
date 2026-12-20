@@ -142,8 +142,9 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
     if (slot.dataset.src === key) return;
     slot.dataset.src = key; slot.className = "wf-stage__frame is-empty";
     const result = step.result_presentation;
+    const resultSummary = result?.summary_text ? globalThis.say.text(result.summary_text) : result?.summary;
     slot.innerHTML = step.item
-      ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${result?.summary ? ' translate="no"' : ''}>${esc(result?.summary || uiText.text("workflows.result.returned"))}</h3>`
+      ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${resultSummary && !result?.summary_text ? ' translate="no"' : ''}>${esc(resultSummary || uiText.text("workflows.result.returned"))}</h3>`
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
         + (result?.truncated ? `<p class="wf-result-note" data-wf-result-truncated>${esc(uiText.text("common.model.answer-truncated"))}</p>` : "")

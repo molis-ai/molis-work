@@ -104,3 +104,26 @@ test("actionErrorFromAvailability preserves text_key and text_args", () => {
   assert.equal(err.text_key, "demo.error.not-ready");
   assert.deepEqual(err.text_args, { count: 3 });
 });
+
+test("Decision 97: result_view.summary_text accepts only shared common.presentation keys and carries them into ActionResultPresentation", () => {
+  const localized: ActionResultView = { summary: "Completed", summary_text: { owner: "workbench", key: "common.presentation.done" }, text_pointer: "/text" };
+  assert.deepEqual(inspectActionDeclarations([definition(localized)], undefined), []);
+  assert.deepEqual(presentActionResult(localized, { text: "pong" }), {
+    summary: "Completed",
+    summary_text: { owner: "workbench", key: "common.presentation.done" },
+    text: "pong",
+  });
+  const forged = [
+    { owner: "workbench", key: "workbench.settings.title" },
+    { owner: "workbench", key: "common.error.internal" },
+    { owner: "other-plugin", key: "common.presentation.done" },
+    { owner: "workbench", key: "common.presentation.done", extra: true },
+    { key: "common.presentation.done" },
+    { literal: "Completed" },
+    "common.presentation.done",
+  ];
+  for (const summary_text of forged) {
+    assert.ok(inspectActionDeclarations([definition({ summary: "Completed", summary_text })], undefined).length, JSON.stringify(summary_text));
+    assert.deepEqual(presentActionResult({ summary: "Completed", summary_text } as unknown as ActionResultView, { text: "pong" }), { summary: "Completed" });
+  }
+});

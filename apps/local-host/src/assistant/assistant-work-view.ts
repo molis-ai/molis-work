@@ -124,9 +124,10 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     if (sweepFailed) throw sweepFailed.error;
     const objects = stream?.objects ? { items: stream.objects.objects, next_cursor: stream.objects.objects_next_cursor } : await link.reads.workObjectPage(work, {});
     // Use the same lifetime receipt as archive, including after a reload or a grant in another window.
+    // An unreadable receipt cannot prove the ending, so keep the work view readable (needs-check).
     const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
       ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
-    const grant = owner && await assistantWorkEnding(owner, work)?.read();
+    const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
     return { ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
       ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,

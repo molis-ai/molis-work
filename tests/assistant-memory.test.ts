@@ -92,7 +92,7 @@ async function heldAsNotTheirs(memory: MemoryService, person: Parameters<MemoryS
   const candidate = (await memory.candidates(person, { scope: "all", anywhere: true })).find(item => item.text === text);
   assert.ok(candidate, message ?? text);
   assert.equal(result.candidate_id, candidate.candidate_id, "BL-323 returns this write's card, even when another suggestion already exists");
-  assert.match(candidate.hold_reason ?? "", /原话/, message ?? text);
+  assert.match(candidate.hold_reason ?? "", /verbatim/i, message ?? text);
 }
 
 /** BL-323: a held suggestion returns its card rather than a failed tool call. */
@@ -210,9 +210,9 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     await round("回答用要点列表", projectA, "req-memory-001b", first.work.work_id);
     const kept = await service.memory.memories("project-a");
     assert.deepEqual(kept.map(item => [item.scope, item.text, item.disabled]), [["personal", "回答用要点列表", false], ["project", "项目甲里 NSM 指北极星指标", false]]);
-    assert.match(kept[0]!.origin, /^.* · 你说：“回答用要点列表”$/);
-    assert.doesNotMatch(kept[0]!.origin, /工作「/, "a personal memory's origin carries nothing of the project it was said in");
-    assert.match(kept[1]!.origin, /工作「项目甲里 NSM 指北极星指标」/);
+    assert.match(kept[0]!.origin, /^.* · You said: "回答用要点列表"$/);
+    assert.doesNotMatch(kept[0]!.origin, /Work "/, "a personal memory's origin carries nothing of the project it was said in");
+    assert.match(kept[1]!.origin, /Work "项目甲里 NSM 指北极星指标"/);
 
     // Resident starts empty: an unrelated task gets neither preference nor project convention.
     const unrelated = await round("把 banana 转成大写，只返回结果", projectB, "req-memory-unrelated");
@@ -340,7 +340,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
       expected_version: candidate.version, text: "项目甲的周报：先写风险，再写进展" });
     assert.equal(kept.state, "accepted");
     assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.scope]), [["项目甲的周报：先写风险，再写进展", "project"]]);
-    assert.match((await service.memory.memories("project-a"))[0]!.origin, /你认可的建议/);
+    assert.match((await service.memory.memories("project-a"))[0]!.origin, /Approved suggestion/);
     await assert.rejects(actions.invoke(person, memoryActions.accept, { candidate_id: kept.candidate_id, expected_version: kept.version }), { code: "memory.invalid", text_key: "workbench.memory.error.already-kept" });
     assert.equal((await service.read(first.work.work_id)).memory_candidates, undefined);
 
@@ -958,7 +958,7 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
     const retainedId = (await service.read(workId)).rounds.flatMap(round => round.turns).find(turn => turn.text === retained)!.steer!.id;
     assert.deepEqual(handed.sources, [{ run_id: runId, input_id: null, version: "1", original: { session_id: sent.work.session_id, input_id: "req-withdrawn-1", version: 1 } }, { run_id: runId, input_id: retainedId, version: "1" }], "completion keeps exact input identities and excludes the withdrawn source");
     assert.equal(candidates.find(item => item.text === withdrawn)?.basis, "inferred", "the model's unsupported claim remains a suggestion, not the person's words");
-    assert.match(candidates.find(item => item.text === withdrawn)?.hold_reason ?? "", /原话/);
+    assert.match(candidates.find(item => item.text === withdrawn)?.hold_reason ?? "", /verbatim/i);
   } finally { held.resolve(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1048,7 +1048,7 @@ test("a full round: the model asks to remember a text with a superscript where t
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "round");
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing was kept as the person's words");
     assert.deepEqual(done.memory_candidates?.map(item => [item.text, item.state]), [["单笔超过10⁵元的报销都要问我", "pending"]], "the model's text waits for the person");
-    assert.deepEqual(done.memory_candidates?.map(item => /原话/.test(item.held ?? "")), [true], "RC-19: the card knows the person asked, and why the gate held it");
+    assert.deepEqual(done.memory_candidates?.map(item => /verbatim/i.test(item.held ?? "")), [true], "RC-19: the card knows the person asked, and why the gate held it");
     assert.equal(requests.length, 2);
     const uses = (id: string) => homePrompts(home).uses(`system:agent-host/tool.feedback.${id}`).map(item => item.call_id);
     const original = uses("memory-candidate");

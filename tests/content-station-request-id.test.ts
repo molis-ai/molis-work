@@ -98,25 +98,25 @@ test("W4-6-05 Feed files a delivery by the call's audience, and the input cannot
   const filed = async (audience: ActionAudience, request_id: string) => {
     const bound = f.as(audience);
     // The input's own `source` is only a label of where the text came from; it does not decide where Feed files it.
-    const ref = await bound.invoke(feedContentActions.receive, { title: "一条交来的消息", body: "正文", source: audience === "workflow" ? "放进来的内容" : "工作流程", request_id });
+    const ref = await bound.invoke(feedContentActions.receive, { title: "一条交来的消息", body: "正文", source: audience === "workflow" ? "Added items" : "Workflows", request_id });
     return (await bound.invoke(feedContentActions.read, { item_id: ref.subject.id })).source;
   };
-  assert.equal(await filed("workflow", "workflow:run-1:1"), "工作流程");
-  assert.equal(await filed("user", "placement:req-1"), "放进来的内容");
-  assert.equal(await filed("mcp", "mcp-call-1"), "放进来的内容");
-  assert.equal(await filed("agent", "agent-call-1"), "放进来的内容");
+  assert.equal(await filed("workflow", "workflow:run-1:1"), "Workflows");
+  assert.equal(await filed("user", "placement:req-1"), "Added items");
+  assert.equal(await filed("mcp", "mcp-call-1"), "Added items");
+  assert.equal(await filed("agent", "agent-call-1"), "Added items");
   // A workflow audience with an id that does not start `workflow:` is still a workflow's delivery; a person with one that does is still a person's.
-  assert.equal(await filed("workflow", "not-prefixed"), "工作流程");
-  assert.equal(await filed("user", "workflow:run-1:9"), "放进来的内容");
+  assert.equal(await filed("workflow", "not-prefixed"), "Workflows");
+  assert.equal(await filed("user", "workflow:run-1:9"), "Added items");
 });
 
 test("W4-6-05 Inbox records who handed a delivery in from the call's audience, and its nested Feed call keeps the audience", async t => {
   const f = await fixture(t);
   const expected: ReadonlyArray<readonly [ActionAudience, string, string]> = [
-    ["workflow", "workflow", "工作流程"], ["user", "web_user", "放进来的内容"], ["mcp", "mcp", "放进来的内容"], ["agent", "agent", "放进来的内容"],
+    ["workflow", "workflow", "Workflows"], ["user", "web_user", "Added items"], ["mcp", "mcp", "Added items"], ["agent", "agent", "Added items"],
   ];
   for (const [audience, addedBy, source] of expected) {
-    const entry = await f.as(audience).invoke(inboxContentActions.receive, { title: `${audience} 交来的事项`, body: "正文", source: "工作流程", request_id: `${audience}:call-1` });
+    const entry = await f.as(audience).invoke(inboxContentActions.receive, { title: `${audience} 交来的事项`, body: "正文", source: "Workflows", request_id: `${audience}:call-1` });
     const recorded = await f.feed(feed => {
       // The Inbox names an entry by its owner and id (`attentionEntryKey`); the owner's own library knows it by the id.
       const stored = feed.getInboxEntry(f.project, attentionEntryOfKey(entry.subject.id)!.entry_id);
@@ -130,11 +130,14 @@ test("W4-6-05 the two hand-in sources are not offered to system search", async t
   const f = await fixture(t);
   await f.as("workflow").invoke(feedContentActions.receive, { title: "工作流交来的", body: "正文", request_id: "workflow:run-1:1" });
   await f.as("user").invoke(feedContentActions.receive, { title: "人放进来的", body: "正文", request_id: "placement:req-1" });
-  const sources = await f.feed(feed => feed.snapshot(f.project).sources.map(source => source.name));
-  assert.ok(sources.includes("工作流程") && sources.includes("放进来的内容"), "both sources exist once something was delivered");
+  const sources = await f.feed(feed => feed.snapshot(f.project).sources.map(source => ({ id: source.source_id, name: source.name })));
+  assert.ok(sources.some(source => source.id === "workflow-handoffs" && source.name === "Workflows")
+    && sources.some(source => source.id === "hand-ins" && source.name === "Added items"), "both sources exist once something was delivered");
   const view = (await f.client.discover(f.caller)).find(row => row.capability_id === "feed.search.entries")!;
   const page = await f.client.invoke(f.caller, { ...view, provider_id: view.provider.provider_id }, { cursor: null, limit: 200 }) as SearchEntriesPage;
-  const titles = page.entries.filter(entry => entry.subject.kind === "source").map(entry => entry.title);
-  assert.ok(!titles.includes("工作流程") && !titles.includes("放进来的内容"), JSON.stringify(titles));
+  const sourceEntries = page.entries.filter(entry => entry.subject.kind === "source");
+  assert.ok(sourceEntries.every(entry => entry.subject.id !== "workflow-handoffs" && entry.subject.id !== "hand-ins"), JSON.stringify(sourceEntries));
+  const titles = sourceEntries.map(entry => entry.title);
+  assert.ok(!titles.includes("Workflows") && !titles.includes("Added items"), JSON.stringify(titles));
   assert.ok(page.entries.some(entry => entry.title === "人放进来的"), "the delivered material itself is searchable");
 });

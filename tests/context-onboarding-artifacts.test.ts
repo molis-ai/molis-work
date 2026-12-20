@@ -33,7 +33,7 @@ test("original file snapshots retain bytes in exact project versions, retry is i
     assert.notEqual(other.artifact_id, first.artifact_id); assert.equal(artifacts.query.getArtifactVersion("project-a", other), null);
     for (const [file, text_key] of [
       [{ ...original, filename: "../outside.pdf" }, "workbench.native-folder-files.file-name-isnt-valid"],
-      [{ ...original, data_base64: "%%%" }, "workbench.artifacts.error.original-invalid"],
+      [{ ...original, data_base64: "%%%" }, "common.error.invalid"],
       [{ ...original, data_base64: Buffer.alloc(6_000_001).toString("base64") }, "workbench.artifacts.error.original-invalid"],
     ] as const) {
       await assert.rejects(importArtifactDocument({ ...input, original_file: file }, ports), { code: "artifacts.document.original_invalid", text_key });

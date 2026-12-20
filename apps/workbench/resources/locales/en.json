@@ -2279,7 +2279,7 @@
     "workbench.settings-evaluation.mine": "My questions",
     "workbench.settings-evaluation.write-question": "Add one",
     "workbench.settings-evaluation.write-first": "Write the first one",
-    "workbench.settings-evaluation.mine-empty": "The built-in sets show how it does in general. Your own show how it does on your work. When a reply falls short, save it as a question from its … menu.",
+    "workbench.settings-evaluation.mine-empty": "The built-in sets show how it does in general. Your own show how it does on your work. Import a past conversation turn or write your own question.",
     "workbench.settings-evaluation.mine-apart": "Scored apart from the sets above",
     "workbench.settings-evaluation.not-done-yet": "Not run yet",
     "workbench.settings-evaluation.costs": "What it took",
@@ -2387,7 +2387,6 @@
     "workbench.settings-evaluation.delete-keep": "Keep it",
     "workbench.settings-evaluation.delete-this": "Delete this question",
     "workbench.settings-evaluation.form-foot": "Kept on this computer. Running it sends the materials to the model you chose. Deleting a project deletes the questions saved from it.",
-    "workbench.settings-evaluation.save-as-question": "Save as a question",
     "workbench.settings-evaluation.set-board": "Splitting work",
     "workbench.settings-evaluation.set-board-about": "Leaves small talk alone, splits real work",
     "workbench.settings-evaluation.set-report": "Weekly report",
@@ -14478,11 +14477,23 @@
     "workbench.memory.applies.this-character": "this role",
     "workbench.memory.applies.until": "until {date}",
     "workbench.memory.change.assistant-disabled": "Paused by the Assistant at your request; you can undo it",
-    "workbench.memory.change.cleared": "Cleared {count} memories",
+    "workbench.memory.change.cleared": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Cleared {count} memory",
+        "other": "Cleared {count} memories"
+      }
+    },
     "workbench.memory.change.erased": "Removed a sensitive part; the original memory and its history were cleared",
     "workbench.memory.change.moved-to-personal": "Moved to personal memory",
     "workbench.memory.change.moved-to-project": "Moved to project memory",
-    "workbench.memory.change.partially-cleared": "Partially cleared {count} memories",
+    "workbench.memory.change.partially-cleared": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Partially cleared {count} memory",
+        "other": "Partially cleared {count} memories"
+      }
+    },
     "workbench.memory.change.promoted": "Two independent statements from you, verified under the current rule",
     "workbench.memory.change.reason-basis": "Basis: {why}",
     "workbench.memory.change.reason-said": "You said: \"{said}\"",
@@ -14553,7 +14564,13 @@
     "workbench.memory.signal.often-rewritten-in": "Usually uses \"{label}\" in {place} (typically edited first)",
     "workbench.memory.signal.skip": "Usually does not need \"{label}\"",
     "workbench.memory.signal.skip-in": "Usually does not need \"{label}\" in {place}",
-    "workbench.memory.signal.why": "Interface action: {count} times across {distinct} distinct situations",
+    "workbench.memory.signal.why": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Interface action: {count} time across {distinct} distinct situations",
+        "other": "Interface action: {count} times across {distinct} distinct situations"
+      }
+    },
     "workbench.memory.unchecked": "Your original message to this task is not saved here, so it cannot be verified as your exact words and was saved as a suggestion for your review",
     "workbench.memory.unsaid": "The content to remember was not found verbatim in this message (or appeared in two different messages), so it was saved as a suggestion for your review",
     "workbench.memory.upkeep.basis-gone": "Source item no longer exists or cannot be read ({kind} {id})",
@@ -14661,7 +14678,13 @@
     "workbench.directory-picker.timed-out": "Folder selection timed out. Please try again.",
     "workbench.material.warning.nested-archive": "Skipped nested archive {name}; extract it and import its files separately.",
     "workbench.material.warning.unsupported-file": "Skipped unsupported file or attachment {name}.",
-    "workbench.material.warning.docx-images": "Document contains {count} images; image contents were not extracted, text descriptions were kept.",
+    "workbench.material.warning.docx-images": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Document contains {count} image; image contents were not extracted, text descriptions were kept.",
+        "other": "Document contains {count} images; image contents were not extracted, text descriptions were kept."
+      }
+    },
     "workbench.material.warning.word-note": "Word conversion note: {message}",
     "workbench.material.warning.empty-body": "No readable text could be extracted.",
     "workbench.material.warning.ignored-metadata": "{name}: Ignored {count} system metadata files.",

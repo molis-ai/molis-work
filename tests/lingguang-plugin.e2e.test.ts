@@ -23,7 +23,7 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const create = ".mw-stage-tree .tree-create[data-lingguang-capture]";
   await stage.click(create);
   await stage.waitFor("document.querySelector('[data-lingguang-body]').checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), "待办");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), pageText("zh", "lingguang")("lingguang.convert.todo"));
   const text = "Light on the sill <b>today</b>";
   await stage.click("[data-lingguang-body]");
   await stage.frameCommand("Input.insertText", { text });

@@ -1,6 +1,9 @@
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
+import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -291,4 +294,112 @@ test("Home 插件页打开模型设置，经过账号连接和关闭再打开都
   assert.equal(await open(models), false);
   await waitFor(restored);
   assert.equal(await evaluate(field + ".checkVisibility()"), true);
+});
+
+test("3C #3 UI submits expected_connection_updated_at on save, refuses key rotated in another tab, and clears/refreshes across new key and reload", { timeout: 120_000 }, async t => {
+  const rotatedKey = "stand-in-rotated-key-9876543210";
+  const oldSite = await startModelStandIn(good, "MOLIS_OK");
+  const newSite = await startModelStandIn(rotatedKey, "MOLIS_OK");
+  t.after(() => Promise.all([oldSite.close(), newSite.close()]));
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, controlToken, homeDirectory, evaluate, waitFor, click } = browser;
+  const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
+    field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await web.post("/api/settings/models/cas-ui", {
+    display_name: "CAS UI", base_url: oldSite.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
+    models: [{ model_id: "m1", enabled: true }], api_key: good, check_connection: true,
+  });
+  const connection = withConnectorConnections(homeDirectory, store => store.list("model-api")[0]!);
+  const altConnection = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "Fresh Key", token: rotatedKey }));
+  const pin = () => withConnectorConnections(homeDirectory, store => store.targetOrigin(connection.connection_id));
+  assert.equal(pin(), oldSite.origin);
+
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/settings/models?provider=cas-ui")}` }, sessionId));
+  await waitFor("document.querySelector('[data-model-detail]')?.dataset.modelConnectionUpdated");
+  assert.equal(await evaluate("document.querySelector('[data-model-detail]').dataset.modelConnectionUpdated"), connection.updated_at);
+
+  // Rotate the connection's key in another tab via Connectors HTTP endpoint.
+  const rotated = await fetch(`${origin}/api/settings/connectors/connections/${encodeURIComponent(connection.connection_id)}`, {
+    method: "PATCH",
+    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() },
+    body: JSON.stringify({ token: rotatedKey }),
+  });
+  assert.equal(rotated.status, 200, await rotated.text());
+
+  // Tab A edits base_url and tries Save and Save & Check without reloading -> both fail with workbench.connectors.error.key-changed.
+  await click(".model-advanced > summary");
+  await setValue("[data-model-base-url]", newSite.baseUrl);
+  const expectedWords = resolveActionErrorText({ text_key: "workbench.connectors.error.key-changed" }, "zh");
+  assert.ok(expectedWords);
+  for (const button of ["[data-model-save]", "[data-model-save-check]"]) {
+    await click(button);
+    await waitFor("document.querySelector('[data-model-status][data-failed]')?.textContent?.trim() && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')", 20_000);
+    assert.ok((await evaluate<string>("document.querySelector('[data-model-status]').textContent")).includes(expectedWords), `${button}: expected key-changed error`);
+  }
+  assert.equal(newSite.requests.length, 0, "rotated key must never be sent to newSite");
+  assert.equal(pin(), oldSite.origin);
+
+  // Switching to another saved connection uses that connection's revision rather than the stale previous connection's revision.
+  await evaluate(`(() => { const select = document.querySelector('[data-model-connection]'); select.value = ${JSON.stringify(altConnection.connection_id)};
+    for (const type of ['input', 'change']) select.dispatchEvent(new Event(type, { bubbles: true })); })()`);
+  await click("[data-model-save]");
+  await waitFor(`document.querySelector('[data-model-detail]')?.dataset.modelConnectionUpdated === ${JSON.stringify(altConnection.updated_at)} && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')`, 20_000);
+  assert.equal(await evaluate("document.querySelector('[data-model-status]').hasAttribute('data-failed')"), false);
+
+  // Switching to a new API key clears expected_connection_updated_at so saving succeeds and refreshes the detail revision.
+  await evaluate(`(() => { const select = document.querySelector('[data-model-connection]'); select.value = '';
+    for (const type of ['input', 'change']) select.dispatchEvent(new Event(type, { bubbles: true })); })()`);
+  await setValue("[data-model-api-key]", rotatedKey);
+  await click("[data-model-save-check]");
+  await waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '') && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')", 20_000);
+  const nextRevision = await evaluate<string>("document.querySelector('[data-model-detail]').dataset.modelConnectionUpdated");
+  assert.ok(nextRevision && nextRevision !== altConnection.updated_at, "post-save reload refreshes data-model-connection-updated");
+  assert.equal(pin(), oldSite.origin, "original connection stays pinned to oldSite");
+
+  // Saving again immediately after reload uses the refreshed connection revision and succeeds.
+  await click(".model-advanced > summary");
+  await setValue("[data-model-name]", "CAS UI Renamed");
+  await click("[data-model-save]");
+  await waitFor("document.querySelector('[data-model-name]')?.value === 'CAS UI Renamed' && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')", 20_000);
+  assert.equal(await evaluate("document.querySelector('[data-model-status]').hasAttribute('data-failed')"), false);
+});
+
+test("P2-5 renaming a model ID drops its stale display_name while keeping display_name when unchanged", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
+  const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
+    field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await web.post("/api/settings/models/rename-model", {
+    display_name: "Rename Model Provider", base_url: "https://api.rename.test/v1", api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
+    models: [{ model_id: "old-model", display_name: "Old Pretty Name", enabled: true }], api_key: good, check_connection: false,
+  });
+
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/settings/models?provider=rename-model")}` }, sessionId));
+  await waitFor("document.querySelector('[data-model-id]')?.value === 'old-model'");
+
+  // Saving without changing model_id keeps display_name intact.
+  await click(".model-advanced > summary");
+  await setValue("[data-model-name]", "Rename Model Provider 2");
+  await click("[data-model-save]");
+  await waitFor("document.querySelector('[data-model-name]')?.value === 'Rename Model Provider 2' && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')", 20_000);
+  const kept = (await web.get<{ providers: Array<{ provider_id: string; models: Array<{ model_id: string; display_name?: string }> }> }>("/api/settings/models"))
+    .providers.find(row => row.provider_id === "rename-model")!;
+  assert.equal(kept.models[0]?.model_id, "old-model");
+  assert.equal(kept.models[0]?.display_name, "Old Pretty Name");
+
+  // Renaming model_id drops the stale display_name so the new model_id is shown in the provider list.
+  await setValue("[data-model-id]", "new-model");
+  await click("[data-model-save]");
+  await waitFor("document.querySelector('[data-model-id]')?.value === 'new-model' && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')", 20_000);
+  const updated = (await web.get<{ providers: Array<{ provider_id: string; models: Array<{ model_id: string; display_name?: string }> }> }>("/api/settings/models"))
+    .providers.find(row => row.provider_id === "rename-model")!;
+  assert.equal(updated.models[0]?.model_id, "new-model");
+  assert.equal("display_name" in (updated.models[0] ?? {}), false, "stale display_name must be dropped when model_id changes");
+
+  await click("[data-model-back]");
+  await waitFor("document.querySelector('[data-model-provider=\"rename-model\"]')");
+  const listText = await evaluate<string>("document.querySelector('[data-model-provider=\"rename-model\"]').textContent");
+  assert.ok(listText.includes("new-model") && !listText.includes("Old Pretty Name"), `provider list should show new-model, got: ${listText}`);
 });

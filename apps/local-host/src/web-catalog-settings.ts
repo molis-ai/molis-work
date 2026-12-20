@@ -141,14 +141,22 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
     const selected = url.searchParams.get("provider");
     const shown = templates.draft_provider ?? providers.find((provider) => provider.provider_id === selected);
-    // Which key each provider holds, read in one pass over the connections rather than one open per provider and connection.
-    const refs = connections.length ? withConnectorConnections(homeDirectory!, (store) =>
-      new Map(connections.map((connection) => [store.require(connection.connection_id).credential_ref, connection.connection_id])), "required") : new Map<string | null, string>();
+    // Which key each provider holds and its revision, read in one pass over the connections rather than one open per provider and connection.
+    const { refs, revisions } = connections.length ? withConnectorConnections(homeDirectory!, (store) => {
+      const refs = new Map<string | null, string>(), revisions = new Map<string, string>();
+      for (const connection of connections) {
+        const row = store.require(connection.connection_id);
+        refs.set(row.credential_ref, connection.connection_id);
+        revisions.set(connection.connection_id, row.updated_at);
+      }
+      return { refs, revisions };
+    }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>() };
     return {
       // Each provider's last real check, so the page says "checked at …" or "never checked" rather than guessing (PF-A04).
       providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
       provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
       selected_connection_ids: Object.fromEntries(providers.map((provider) => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
+      connection_updated_at: Object.fromEntries(revisions),
       selected_provider_id: selected,
       ...(shown ? {
         key_hint: modelKeyHint(shown.base_url, templates.draft_template_id),

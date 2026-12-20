@@ -10,7 +10,7 @@ import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName } from "./model-provider-templates.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import { modelCheckReason } from "./model-provider-checks.js";
+import { modelCheckReason, withModelChecks } from "./model-provider-checks.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
 /**
@@ -119,11 +119,11 @@ export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store:
 }
 
 /**
- * The selection to check before this save, or null when nothing about reaching the provider changed (a rename, a model
- * switched off) or the provider would not run anyway (turned off, or its models all off). A model switched on, added or
- * turned back on, is a change: that model is the one tried. Read-only: it pins no address and creates nothing. A saved
- * connection pinned to another address is used for the form's address only when the commit would move it there
- * (`assertModelKeyMayFollow`).
+ * The selection to check before this save, or null when nothing about reaching the provider changed AND its current
+ * configuration already passed a check (a rename or a model switched off on a verified provider), or the provider would
+ * not run anyway (turned off, or its models all off). A model switched on, added or turned back on, is a change: that
+ * model is the one tried. Read-only: it pins no address and creates nothing. A saved connection pinned to another address
+ * is used for the form's address only when the commit would move it there (`assertModelKeyMayFollow`).
  */
 export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave): ResolvedModelSelection | null {
   const record = assertSaveable(catalog, save);
@@ -145,7 +145,9 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   const unchanged = existing?.enabled === true && !credentialChanged && added === undefined
     && existing.base_url === record.base_url && existing.api_format === record.api_format && existing.auth_mode === record.auth_mode
     && sameThinkingMode(existing.thinking, record.thinking) && existing.prompt_cache === record.prompt_cache;
-  if (unchanged) return null;
+  const existingHealth = existing ? catalog.models.health().find((entry) => entry.provider_id === existing.provider_id) : undefined;
+  const lastCheck = existing && existingHealth ? withModelChecks(home, [existing], [existingHealth])[0]?.last_check : undefined;
+  if (unchanged && lastCheck?.current === true && lastCheck.outcome === "connected") return null;
   const target = added ?? enabled[0];
   const model = record.models.find((entry) => entry.model_id === target);
   if (!model) throw modelProviderSetupErrors.setup_invalid("No model to check", { key: "workbench.model-provider-setup.no-model-yet-add-model-id-model-name" });
@@ -155,9 +157,13 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   let apiKey = save.api_key;
   if (!apiKey && connection && home) {
     apiKey = withConnectorConnections(home, (store) => {
-      if (store.state(connection) !== "connected") throw modelProviderSetupErrors.connection_unavailable("Selected connection unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
-      assertModelKeyMayFollow(catalog, store, connection, save.provider_id, record.base_url);
-      return store.resolveToken(connection.connection_id, "model-api");
+      const live = store.require(connection.connection_id, "model-api");
+      if (save.expected_connection_updated_at !== undefined && live.updated_at !== save.expected_connection_updated_at) {
+        throw connectorErrors["connector.connection.invalid"]("Connection changed before checking model provider", { key: "workbench.connectors.error.key-changed" });
+      }
+      if (store.state(live) !== "connected") throw modelProviderSetupErrors.connection_unavailable("Selected connection unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
+      assertModelKeyMayFollow(catalog, store, live, save.provider_id, record.base_url);
+      return store.resolveToken(live.connection_id, "model-api");
     });
   }
   // A key is usable only through a connection pinned to the provider's address (the 2026-10-05 decision, 6fabc13e6): a

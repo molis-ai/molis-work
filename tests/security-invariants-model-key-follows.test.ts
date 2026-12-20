@@ -204,3 +204,75 @@ test("3C #3 store.retarget and commitModelProvider enforce expected_updated_at C
   assert.equal(p.pin(), newSite.origin);
   assert.notEqual(h.store(s => s.require(p.connection_id, "model-api").updated_at), current.updated_at);
 });
+
+test("3C #3 GET /api/settings/models and SSR expose connection_updated_at; rotating the key in another tab rejects retargeting on both Save and Save & Check", { timeout: 60_000 }, async t => {
+  const h = await followHome(t);
+  const rotatedKey = "fixture-rotated-key-9876543210";
+  const oldSite = await h.site();
+  const newSite = await startModelStandIn(rotatedKey);
+  t.after(() => newSite.close());
+  const p = await savedProvider(h, "p", oldSite);
+  await h.save("local", form(oldSite.baseUrl, { display_name: "local", auth_mode: "none", check_connection: false }));
+
+  const listed = await h.home.web.get<{ providers: Array<{ provider_id: string; updated_at: string; connection_updated_at?: string }> }>("/api/settings/models");
+  const entry = listed.providers.find(row => row.provider_id === "p")!;
+  const initialRevision = h.store(s => s.require(p.connection_id, "model-api").updated_at);
+  assert.equal(entry.connection_updated_at, initialRevision, "GET /api/settings/models exposes the bound connection's updated_at");
+  assert.equal(listed.providers.find(row => row.provider_id === "local")?.connection_updated_at, undefined, "keyless providers have no connection_updated_at");
+
+  const ssrHtml = await (await fetch(`${h.home.origin}/settings/models?provider=p`)).text();
+  assert.ok(ssrHtml.includes(`data-model-connection-updated="${initialRevision}"`), "SSR detail carries the bound connection's updated_at");
+  assert.ok(ssrHtml.includes(`data-connection-updated="${initialRevision}"`), "SSR connection selector option carries updated_at");
+
+  // Rotate the connection's key through the Connectors HTTP route (simulating another tab in /settings/connectors).
+  const rotated = await fetch(`${h.home.origin}/api/settings/connectors/connections/${encodeURIComponent(p.connection_id)}`, {
+    method: "PATCH",
+    headers: {
+      origin: h.home.origin,
+      "content-type": "application/json",
+      "x-molis-work-control-token": h.home.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(),
+    },
+    body: JSON.stringify({ token: rotatedKey }),
+  });
+  assert.equal(rotated.status, 200, await rotated.text());
+  const rotatedRevision = h.store(s => s.require(p.connection_id, "model-api").updated_at);
+  assert.notEqual(rotatedRevision, initialRevision);
+
+  const keyChanged = (error: unknown) =>
+    isLocalHostHttpError(error) && error.status === 400 && error.code === "connector.connection.invalid"
+    && error.message === resolveActionErrorText({ text_key: "workbench.connectors.error.key-changed" }, "zh");
+
+  // Both Save and Save & Check with the stale connection revision fail with workbench.connectors.error.key-changed and never send the rotated key to newSite.
+  for (const check_connection of [false, true]) {
+    await assert.rejects(
+      h.save("p", form(newSite.baseUrl, {
+        display_name: "p",
+        connection_id: p.connection_id,
+        expected_updated_at: entry.updated_at,
+        expected_connection_updated_at: entry.connection_updated_at,
+        check_connection,
+      })),
+      keyChanged,
+      `check_connection=${check_connection}`,
+    );
+  }
+  assert.equal(newSite.requests.length, 0, "rotated key must never be sent to the new base_url before CAS check");
+  assert.equal(p.pin(), oldSite.origin, "pin remains at old origin after stale-connection refusal");
+
+  // After reloading the fresh connection_updated_at, retargeting succeeds and returns the post-retarget connection_updated_at.
+  const reloaded = await h.home.web.get<{ providers: Array<{ provider_id: string; updated_at: string; connection_updated_at?: string }> }>("/api/settings/models");
+  const fresh = reloaded.providers.find(row => row.provider_id === "p")!;
+  assert.equal(fresh.connection_updated_at, rotatedRevision);
+  const moved = await h.home.web.post<{ checked: boolean; provider: { connection_updated_at?: string } }>("/api/settings/models/p", form(newSite.baseUrl, {
+    display_name: "p",
+    connection_id: p.connection_id,
+    expected_updated_at: fresh.updated_at,
+    expected_connection_updated_at: fresh.connection_updated_at,
+    check_connection: true,
+  }));
+  assert.equal(moved.checked, true);
+  assert.equal(p.pin(), newSite.origin);
+  const postMoveRevision = h.store(s => s.require(p.connection_id, "model-api").updated_at);
+  assert.equal(moved.provider.connection_updated_at, postMoveRevision);
+});

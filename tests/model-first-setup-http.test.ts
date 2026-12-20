@@ -348,8 +348,12 @@ test("没有连接的供应商不能借检查把旧密钥发到新地址：改�
       assert.equal(extra.status, 400);
       assert.equal(pinned.requests.length, 0);
 
-      // Nothing about reaching the provider changed: a rename saves without a request, as before.
-      const renamed = await save("legacy", form(pinned.baseUrl, models, { display_name: "改了名字", check_connection: true }));
+      // An unverified provider without a connection cannot pass "Save and check"; plain Save renames without a network request.
+      const checkedRename = await save("legacy", form(pinned.baseUrl, models, { display_name: "改了名字", check_connection: true }));
+      assert.equal(checkedRename.status, 400);
+      refusal(checkedRename.json, "model_provider.setup_invalid", "workbench.model-provider-setup.saved-key-could-not-be-read-enter-api");
+      assert.equal(pinned.requests.length, 0);
+      const renamed = await save("legacy", form(pinned.baseUrl, models, { display_name: "改了名字", check_connection: false }));
       assert.equal(renamed.status, 200, renamed.text);
       assert.equal(renamed.json.checked, false);
       assert.equal(pinned.requests.length, 0);
@@ -482,4 +486,59 @@ test("BLIND-16 BLIND-18 D-30 没有密钥也能保存；本机免密钥的模型
       assert.equal(local.requests[1]!.offeredKey, "");
     });
   } finally { await local.close(); }
+});
+
+test("保存并检查只跳过当前已验证通过的供应商：仅保存过或上次检查失败时仍执行检查", async () => {
+  const standIn = await startModelStandIn(goodKey);
+  try {
+    await withHost(async ({ origin, save, providers }) => {
+      const models = [{ model_id: "model-a", enabled: true }];
+      // Saved without checking -> unchanged Save & Check MUST run the connection check.
+      const savedOnly = await save("unchecked", form(standIn.baseUrl, models, { api_key: goodKey, check_connection: false }));
+      assert.equal(savedOnly.status, 200, savedOnly.text);
+      assert.equal(savedOnly.json.checked, false);
+      assert.equal(standIn.requests.length, 0);
+      assert.equal((await providers()).health.find((entry) => entry.provider_id === "unchecked")?.last_check, undefined);
+
+      const checkedNow = await save("unchecked", form(standIn.baseUrl, models, { check_connection: true }));
+      assert.equal(checkedNow.status, 200, checkedNow.text);
+      assert.equal(checkedNow.json.checked, true);
+      assert.equal(standIn.requests.length, 1, "unchecked provider runs connection check on unchanged Save & Check");
+      const verifiedCheck = (await providers()).health.find((entry) => entry.provider_id === "unchecked")?.last_check;
+      assert.equal(verifiedCheck?.outcome, "connected");
+      assert.equal(verifiedCheck?.current, true);
+
+      // Once verified (current + connected), renaming skips re-checking.
+      const renamed = await save("unchecked", form(standIn.baseUrl, models, { display_name: "已验证改名", check_connection: true }));
+      assert.equal(renamed.status, 200, renamed.text);
+      assert.equal(renamed.json.checked, false);
+      assert.equal(standIn.requests.length, 1);
+
+      // A second verified provider (not index 0 in catalog health) also skips re-checking on rename.
+      assert.equal((await save("second-ok", form(standIn.baseUrl, models, { api_key: goodKey, check_connection: true }))).status, 200);
+      assert.equal(standIn.requests.length, 2);
+      const secondRename = await save("second-ok", form(standIn.baseUrl, models, { display_name: "第二个已验证", check_connection: true }));
+      assert.equal(secondRename.status, 200, secondRename.text);
+      assert.equal(secondRename.json.checked, false);
+      assert.equal(standIn.requests.length, 2);
+
+      // Failed /test -> unchanged Save & Check MUST run the connection check instead of silently skipping.
+      assert.equal((await save("failed", form(standIn.baseUrl, models, { api_key: wrongKey, check_connection: false }))).status, 200);
+      const tested = await fetch(`${origin}/api/settings/models/failed/test`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": controlToken },
+        body: JSON.stringify({ model_id: "model-a" }),
+      });
+      assert.equal(tested.status, 400);
+      assert.equal(standIn.requests.length, 3);
+      const failedCheck = (await providers()).health.find((entry) => entry.provider_id === "failed")?.last_check;
+      assert.equal(failedCheck?.outcome, "failed");
+      assert.equal(failedCheck?.current, true);
+
+      const rechecked = await save("failed", form(standIn.baseUrl, models, { check_connection: true }));
+      assert.equal(rechecked.status, 400);
+      refusal(rechecked.json, "model_provider.key_rejected", "workbench.model-provider-setup.error.save-key", { status: 401 });
+      assert.equal(standIn.requests.length, 4, "failed provider runs connection check on unchanged Save & Check");
+    });
+  } finally { await standIn.close(); }
 });

@@ -65,6 +65,8 @@ export interface ModelSettingsModel {
   readonly selected_provider_id: string | null;
   readonly connections?: readonly ConnectorConnectionView[];
   readonly selected_connection_ids?: Readonly<Record<string, string>>;
+  /** Each model-api connection's `updated_at` revision (by `connection_id`), guarding `store.retarget` against concurrent edits. */
+  readonly connection_updated_at?: Readonly<Record<string, string>>;
   /** Where to get a key for the provider shown (a Chinese key the page translates), from the Host's template catalog. */
   readonly key_hint?: string;
   /** Whether that provider's address is the one its template fills in; a custom or proxy address is not said to be the template's. */
@@ -306,7 +308,9 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     thinking: provider.thinking, auth_mode: provider.auth_mode, models: provider.models,
     connection_id: model.selected_connection_ids?.[provider.provider_id],
   }));
-  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-updated="${draft ? "" : p.escape(provider.updated_at)}" data-model-restore="${restore}"${draft ? " data-model-draft" : hasCredential ? " data-model-saved" : ""}>
+  const selectedConnectionId = draft ? "" : model.selected_connection_ids?.[provider.provider_id] ?? "";
+  const connectionUpdatedAt = selectedConnectionId ? model.connection_updated_at?.[selectedConnectionId] ?? "" : "";
+  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-updated="${draft ? "" : p.escape(provider.updated_at)}" data-model-connection-updated="${p.escape(connectionUpdatedAt)}" data-model-restore="${restore}"${draft ? " data-model-draft" : hasCredential ? " data-model-saved" : ""}>
     <header class="model-provider-detail-head">
       ${providerMark(draft ? template?.template_id : model.provider_template_ids?.[provider.provider_id], p.icon(askFormat ? "tune" : askAddress ? "code" : "package"))}
       <h2>${askFormat ? uiText("workbench.settings-models.manual") : p.escape(provider.display_name)}</h2>
@@ -507,7 +511,7 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   return `<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
     <select class="mw-select" id="model-connection" data-model-connection>
       <option value="">${uiText(replacing ? "workbench.settings-models.use-new-key" : "workbench.settings-models.enter-new-key")}</option>
-      ${usable.map((row) => `<option value="${p.escape(row.connection_id)}"${row.connection_id === selectedId ? " selected" : ""}${row.state !== "connected" ? " disabled" : ""}>${p.escape(row.display_name)}${row.state !== "connected" ? ` · ${uiText.text("workbench.settings-models.connection-unavailable")}` : ""}</option>`).join("")}
+      ${usable.map((row) => `<option value="${p.escape(row.connection_id)}"${row.connection_id === selectedId ? " selected" : ""}${row.state !== "connected" ? " disabled" : ""}${model.connection_updated_at?.[row.connection_id] ? ` data-connection-updated="${p.escape(model.connection_updated_at[row.connection_id])}"` : ""}>${p.escape(row.display_name)}${row.state !== "connected" ? ` · ${uiText.text("workbench.settings-models.connection-unavailable")}` : ""}</option>`).join("")}
       ${missing ? `<option value="${p.escape(selectedId)}" selected disabled>${uiText("workbench.settings-models.previous-connection-unavailable-choose-another")}</option>` : ""}
     </select><a class="mw-btn mw-btn--link" href="/settings/connectors?connector=model-api">${uiText("workbench.settings-models.manage-keys-service-connections")}</a>
   </div>

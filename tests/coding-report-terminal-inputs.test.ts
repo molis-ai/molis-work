@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -55,10 +55,12 @@ for (const scenario of ["withdraw", "correct", "stop"] as const) test(`Coding sa
   });
   const reportPath = path + "/runs/" + ref.run_id + "/report";
   const control = <R>(body: object) => host.web.post<R>(route + "/control", { run_id: ref.run_id, ...body });
-  const waitFor = (id: string, state: "received" | "applied") => untilSetup(async () => {
+  async function readRun() {
     const { runs } = await host.web.get<{ runs: AgentRunView[] }>(route);
-    return runs.find(run => run.ref.run_id === ref.run_id)?.turns.find(turn => turn.steer?.id === id && turn.steer.state === state);
-  }, "live supplement " + state);
+    return runs.find(run => run.ref.run_id === ref.run_id);
+  }
+  const waitFor = (id: string, state: "received" | "applied") => untilSetup(async () =>
+    (await readRun())?.turns.find(turn => turn.steer?.id === id && turn.steer.state === state), "live supplement " + state);
   async function send(text: string, about?: string) {
     const id = randomUUID();
     const { receipt } = await control<{ receipt: AgentSteerReceipt }>({
@@ -90,11 +92,15 @@ for (const scenario of ["withdraw", "correct", "stop"] as const) test(`Coding sa
     const early = await host.call<{ text_key: string }>(project, reportPath, {}, "zh");
     assert.equal(early.status, 400, JSON.stringify(early.body));
     assert.equal(early.body.text_key, "coding.server.report-not-ready");
-    await control({ kind: "stop" });
+    const { accepted } = await control<{ accepted: boolean }>({ kind: "stop" });
+    assert.equal(accepted, true);
   } else second.resolve();
-  const ended = await host.ended(ref);
+  const ended = await untilSetup(async () => {
+    const run = await readRun();
+    return run && isTerminalAgentPhase(run.phase) ? run : undefined;
+  }, "the public Coding session shows the terminal round");
   second.resolve();
-  assert.equal(ended.phase, scenario === "stop" ? "cancelled" : "completed", ended.stop_reason);
+  assert.equal(ended.phase, scenario === "stop" ? "stopped" : "completed", ended.stop_reason);
   assert.deepEqual(ended.turns.flatMap(({ steer, text }) => steer ? [{
     id: steer.id, text: steer.original?.text ?? text, state: steer.state, ...(steer.about ? { about: steer.about } : {}),
   }] : []), expected);

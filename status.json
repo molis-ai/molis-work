@@ -1,6 +1,6 @@
 {
   "revision": "805618347fe572a5a59bfde86a5bbd857c83c46b",
-  "generatedAt": "2026-12-20T08:47:13Z",
+  "generatedAt": "2026-12-20T08:49:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9980,6 +9980,10 @@
     {
       "number": 3538,
       "title": "fix(local-host): grant HELD_SERVICES when restoring uninstalled preinstalled plugin"
+    },
+    {
+      "number": 3539,
+      "title": "fix(kernel): compare capability identity tuple fields without separator skew"
     }
   ]
 }

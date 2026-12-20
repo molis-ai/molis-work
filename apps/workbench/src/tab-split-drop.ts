@@ -1,6 +1,4 @@
-/** Drop hit-testing and post-drop preview geometry.
- *  State changes stay in tab-workspace-ops; DOM paint stays in the tab-workspace client.
- *  These functions are stringified into the browser factory — keep parameter lists type-annotation-free. */
+/** Drop hit-testing and post-drop preview geometry. State changes stay in tab-workspace-ops. */
 
 export const TAB_SPLIT_EDGE_X = 0.22;
 export const TAB_SPLIT_EDGE_Y = 0.24;
@@ -12,8 +10,6 @@ export const TAB_SASH_GUTTER = 10;
 export const TAB_SASH_HIT = 12;
 export const TAB_SASH_INSET = TAB_SASH_GUTTER / 2;
 export const TAB_SASH_HALF = TAB_SASH_HIT / 2;
-export const TAB_SPLIT_EDGE_X_CSS = `${TAB_SPLIT_EDGE_X * 100}%`;
-export const TAB_SPLIT_EDGE_Y_CSS = `${TAB_SPLIT_EDGE_Y * 100}%`;
 
 /** A layout tree node as the tab workspace stores it: a pane, or a split of two children along a direction. */
 export interface SplitNode { paneId?: string; direction?: string; ratio?: number; children?: SplitNode[] }
@@ -37,7 +33,7 @@ export interface SplitDropTarget {
 
 export interface SplitDropOps {
   normalizeLayout(state: SplitDropState): unknown;
-  splitPane(state: SplitDropState, targetPaneId: string, edge: string, mode: "copy" | "move", sourcePaneId: string, sourceTabId: string | null | undefined): unknown;
+  splitPane(state: SplitDropState, targetPaneId: string, edge: string, mode: "copy" | "move" | "empty", sourcePaneId?: string, sourceTabId?: string | null): unknown;
   moveTab(state: SplitDropState, sourcePaneId: string, sourceTabId: string, targetPaneId: string, beforeId: string | undefined, copy: boolean): unknown;
 }
 
@@ -51,34 +47,46 @@ export const splitDropEdge = (x: number, y: number) => {
   return null;
 };
 
-/** Percentage boxes for the current tree. Ignores the sash gutter that syncSplitSizes paints. */
-export const layoutPaneBoxes = (node: SplitNode | null | undefined, box?: { x: number; y: number; w: number; h: number }): { paneId: string; x: number; y: number; w: number; h: number }[] => {
+type Size = { width: number; height: number };
+type Box = { x: number; y: number; w: number; h: number };
+
+/** Use the same bounds for the preview and the grid, including a neighbour's minimum size. */
+export const splitDimensions = (node: SplitNode, box: Box, stage: Size) => {
+  const length = (node.direction === "row" ? stage.width * box.w : stage.height * box.h) / 100;
+  const bounds = splitRatioRange(node, length) || [0.15, 0.85];
+  return { bounds, ratio: Math.min(bounds[1], Math.max(bounds[0], clampSplitRatio(node.ratio))) };
+};
+
+/** Percentage boxes for the current tree. The renderer accounts for the gutter inside each one. */
+export const layoutPaneBoxes = (node: SplitNode | null | undefined, box?: Box, stage?: Size): (Box & { paneId: string })[] => {
   if (!box) box = { x: 0, y: 0, w: 100, h: 100 };
   if (!node) return [];
   if (node.paneId) return [{ paneId: node.paneId, x: box.x, y: box.y, w: box.w, h: box.h }];
-  const ratio = clampSplitRatio(node.ratio);
+  const ratio = stage ? splitDimensions(node, box, stage).ratio : clampSplitRatio(node.ratio);
   const children = node.children ?? [];
   if (node.direction === "row") {
-    return layoutPaneBoxes(children[0], { x: box.x, y: box.y, w: box.w * ratio, h: box.h })
-      .concat(layoutPaneBoxes(children[1], { x: box.x + box.w * ratio, y: box.y, w: box.w * (1 - ratio), h: box.h }));
+    return layoutPaneBoxes(children[0], { ...box, w: box.w * ratio }, stage)
+      .concat(layoutPaneBoxes(children[1], { ...box, x: box.x + box.w * ratio, w: box.w * (1 - ratio) }, stage));
   }
-  return layoutPaneBoxes(children[0], { x: box.x, y: box.y, w: box.w, h: box.h * ratio })
-    .concat(layoutPaneBoxes(children[1], { x: box.x, y: box.y + box.h * ratio, w: box.w, h: box.h * (1 - ratio) }));
+  return layoutPaneBoxes(children[0], { ...box, h: box.h * ratio }, stage)
+    .concat(layoutPaneBoxes(children[1], { ...box, y: box.y + box.h * ratio, h: box.h * (1 - ratio) }, stage));
 };
 
 /** Clone state, apply the same drop ops the client uses, then return the pane the drop actually lands in. */
-export const focusedPaneBoxAfterDrop = (state: SplitDropState, ops: SplitDropOps, target: SplitDropTarget | null | undefined, copy: boolean, sourcePaneId: string, sourceTabId: string) => {
-  if (!target?.paneId || !sourcePaneId || !sourceTabId) return null;
+export const focusedPaneBoxAfterDrop = (state: SplitDropState, ops: SplitDropOps, target: SplitDropTarget, copy: boolean, sourcePaneId?: string, sourceTabId?: string, stage?: Size) => {
+  if (!target.paneId) return null;
   const next: SplitDropState = JSON.parse(JSON.stringify(state));
   ops.normalizeLayout(next);
-  if (target.edge) ops.splitPane(next, target.paneId, target.edge, copy ? "copy" : "move", sourcePaneId, sourceTabId);
-  else ops.moveTab(next, sourcePaneId, sourceTabId, target.paneId, target.beforeId, copy);
-  const holder = copy ? undefined : next.panes.find((pane: { tabs?: { id: string }[] }) => pane.tabs?.some((tab: { id: string }) => tab.id === sourceTabId));
-  const paneId = holder?.id || next.focusedPaneId;
-  const boxes = layoutPaneBoxes(next.layout?.tree);
-  return boxes.find((item: { paneId: string }) => item.paneId === paneId)
-    || boxes.find((item: { paneId: string }) => item.paneId === target.paneId)
-    || null;
+  if (sourcePaneId && sourceTabId) {
+    if (target.edge) ops.splitPane(next, target.paneId, target.edge, copy ? "copy" : "move", sourcePaneId, sourceTabId);
+    else ops.moveTab(next, sourcePaneId, sourceTabId, target.paneId, target.beforeId, copy);
+  } else if (target.edge) {
+    // A directory entry opens in a fresh pane and leaves the original document in place.
+    ops.splitPane(next, target.paneId, target.edge, "empty");
+  } else next.focusedPaneId = target.paneId;
+  const tree = next.layout?.tree;
+  if (stage && tree && !splitTreeFits(tree, stage.width, stage.height)) return null;
+  return layoutPaneBoxes(tree, undefined, stage).find(item => item.paneId === next.focusedPaneId) ?? null;
 };
 
 // Where a split's divider may go, and how it settles near the default (specs/visual-ui-experience §drag-split, VUX-24).

@@ -59,12 +59,12 @@ export interface DragTab {
   width: number;
   members?: string[] | null;
   hoverBeforeId?: string;
-  homeBeforeId?: string;
+  hoverPaneId?: string;
 }
 export interface DropTarget extends SplitDropTarget {
   paneId: string;
   groupId?: string;
-  pane?: HTMLElement;
+  strip?: boolean;
 }
 export interface SideView {
   key: string;

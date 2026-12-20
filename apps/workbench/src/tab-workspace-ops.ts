@@ -295,7 +295,9 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     // A pane on the project home splits off another on it; only something shown can be moved.
     if (!pane || !source || !active && !source.viewPlugin && mode === "move") return state;
     if (active?.kind === "system") mode = "move";
-    if (mode === "move" && pane === source && !source.viewPlugin && (active ? pane.tabs.length === 1 : !source.tabs.length)) return state;
+    // Splitting the last tab off its own pane leaves the project home there. Moving a bare
+    // plugin page without a tab would just move the whole pane.
+    if (mode === "move" && pane === source && !active && !source.tabs.length) return state;
     normalizeLayout(state);
     const before = edge === "left" || edge === "top";
     const place = (nextPane) => {
@@ -319,7 +321,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
       source.tabs = source.tabs.filter((tab) => tab.id !== active.id);
       if (source.activeTabId === active.id) source.activeTabId = source.tabs[0]?.id || null;
       pruneEmptyGroups(source);
-      if (!source.tabs.length && !source.viewPlugin) closePane(state, source.id);
+      if (source !== pane && !source.tabs.length && !source.viewPlugin) closePane(state, source.id);
     }
     return normalizeLayout(state);
   };
@@ -524,12 +526,14 @@ export function withPluginGroups(base, settlePane, loose) {
    * A plugin tab moved to another pane takes its loose tabs with it, and the pane it left stops showing that plugin. Where
    * that pane already has the plugin's tab, the group joins it: one plugin tab, and a record already open there is not doubled.
    */
-  const relocate = (state, from, to, moving, followers) => {
+  const relocate = (state, from, to, moving, followers, splitTargetId) => {
     if (!to || to === from) return;
+    // Splitting carries the reading position. Dropping onto an existing strip still selects the dragged head.
+    const selected = splitTargetId && followers.find(tab => tab.id === from.activeTabId);
     if (state.panes.includes(from)) {
       from.tabs = from.tabs.filter((tab) => !followers.includes(tab));
       if (from.viewPlugin === moving.plugin) { from.viewPlugin = null; if (!from.tabs.some((tab) => tab.id === from.activeTabId)) from.activeTabId = from.tabs[0]?.id || null; }
-      if (!from.tabs.length) base.closePane(state, from.id);
+      if (!from.tabs.length && from.id !== splitTargetId) base.closePane(state, from.id);
     }
     const existing = to.tabs.find((tab) => tab.kind === "plugin" && tab.plugin === moving.plugin && tab !== moving);
     let head = moving;
@@ -541,11 +545,14 @@ export function withPluginGroups(base, settlePane, loose) {
       head = existing;
     }
     to.tabs.splice(to.tabs.findIndex((tab) => tab.id === head.id) + 1, 0, ...followers);
+    if (selected && followers.includes(selected)) to.activeTabId = selected.id;
     base.normalizeLayout(state);
   };
   const movingGroup = (pane, tabId, carry) => {
     const moving = pane?.tabs.find((tab) => tab.id === tabId);
-    return moving?.kind === "plugin" && carry ? { moving, followers: ops.pluginGroup(pane, moving.plugin).filter((tab) => tab !== moving) } : null;
+    if (moving?.kind !== "plugin" || !carry) return null;
+    // A pinned or manually grouped plugin tab has left the automatic group.
+    return { moving, followers: loose(moving) ? ops.pluginGroup(pane, moving.plugin).filter((tab) => tab !== moving) : [] };
   };
   ops.moveTab = (state, fromId, tabId, toId, beforeId, copy = false) => {
     const from = paneOf(state, fromId), group = movingGroup(from, tabId, !copy && fromId !== toId);
@@ -562,7 +569,7 @@ export function withPluginGroups(base, settlePane, loose) {
     const focused = base.focused(state);
     const view = !sourceTabId && !from?.activeTabId ? base.readView(state, sourcePaneId) : undefined;
     base.splitPane(state, paneId, edge, mode, sourcePaneId, sourceTabId);
-    if (group) relocate(state, from, base.focused(state), group.moving, group.followers);
+    if (group) relocate(state, from, base.focused(state), group.moving, group.followers, paneId);
     settle(state);
     const next = base.focused(state);
     if (view !== undefined && next !== focused) base.writeView(state, next.id, view);

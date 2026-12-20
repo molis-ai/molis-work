@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+
+const chrome = sharedGoalChrome();
+const pages = builtinPluginUuid("pages"), todo = builtinPluginUuid("todo");
+const tab = (plugin: string) => `[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`;
+const row = (title: string) => `[data-directory-list] button[title="${title}"]`;
+const body = "[data-tab-pane-body]";
+const overlay = "[data-split-drop-preview]:not([hidden])";
+const focused = "[data-tab-pane].is-focused";
+const pane = (id: string) => `[data-tab-pane="${id}"]`;
+type Box = { left: number; top: number; width: number; height: number; bottom: number; right: number };
+
+async function open(t: TestContext) {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo"] });
+  if (!b) return;
+  for (const title of ["Invitation", "Programme"]) {
+    await b.web.post(`/projects/${b.projectId}/api/plugins/${pages}/pages`, { title, markdown: title + " for our next meeting." });
+  }
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
+  await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
+  const wait = (selector: string) => b.waitFor(`document.querySelector(${JSON.stringify(selector)})?.getClientRects().length > 0`);
+  const settle = () => b.evaluate(`new Promise(resolve => requestAnimationFrame(() =>
+    Promise.allSettled(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity)
+      .map(a => a.finished)).then(() => requestAnimationFrame(() => resolve(true)))))`);
+  const plugin = async (id: string) => {
+    await b.click('[data-bar-menu="plugins"]');
+    await b.click(`[data-bar-panel="plugins"] [data-plugin-id="${id}"]`);
+    await wait(tab(id));
+    await settle();
+  };
+  const box = (selector: string) => b.evaluate<Box>(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
+  const count = (selector: string) => b.evaluate<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+  const current = () => b.evaluate<string>(`document.querySelector('${focused}').dataset.tabPane`);
+  const layout = () => b.evaluate(`[...document.querySelectorAll("[data-tab-pane]")].map(p => ({
+    id:p.dataset.tabPane, focus:p.classList.contains("is-focused"), tabs:[...p.querySelectorAll("[data-tab-id]")].map(t=>[t.dataset.tabId,t.dataset.itemId]),
+    showing:[...p.querySelectorAll("[data-tab-pane-body] > [data-work-surface]")].filter(s=>s.getClientRects().length).map(s=>s.dataset.workSurface)
+  })).sort((a,b)=>a.id.localeCompare(b.id))`);
+  const start = async (selector: string, modifiers = 0) => {
+    const from = await box(selector);
+    let x = Math.round(from.left + from.width / 2), y = Math.round(from.top + from.height / 2);
+    const mouse = (type: string, buttons: number) => b.command("Input.dispatchMouseEvent",
+      { type, x, y, button: buttons || type === "mouseReleased" ? "left" : "none", buttons, modifiers, clickCount: type === "mouseMoved" ? 0 : 1 },
+      b.sessionId);
+    await mouse("mouseMoved", 0);
+    await mouse("mousePressed", 1);
+    const move = async (to: string, fx: number, fy: number) => {
+      const r = await box(to);
+      x = Math.round(r.left + fx * r.width);
+      y = Math.round(r.top + fy * r.height);
+      await mouse("mouseMoved", 1);
+    };
+    const drop = async (escape = false) => {
+      if (escape) for (const type of ["rawKeyDown", "keyUp"]) {
+        await b.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, b.sessionId);
+      }
+      await mouse("mouseReleased", 0);
+      await settle();
+      assert.equal(await count(".is-tab-dragging, .tab-drag-ghost, .tab-drop-preview, [data-tab-reorder-slot], .is-tab-drag-source"), 0);
+    };
+    return { move, drop };
+  };
+  const edge = () => b.evaluate<string | null>(`document.querySelector('${overlay}')?.dataset.splitDropPreview ?? null`);
+  await plugin(pages);
+  return { ...b, plugin, wait, settle, count, box, current, layout, start, edge };
+}
+
+test("PTG-11/13 drag the only plugin, split again from its new strip, restore and merge by dropping in the middle", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  const first = await b.current();
+  const drag = await b.start(tab(pages));
+  for (const [fx, fy, side] of [[.05, .08, "left"], [.50, .09, "top"], [.5, .81, "bottom"], [.93, .45, "right"]] as const) {
+    await drag.move(body, fx, fy);
+    assert.equal(await b.edge(), side);
+    assert.equal(await b.count("[data-tab-pane]"), 1);
+  }
+  await b.settle();
+  const preview = await b.box(overlay);
+  const stage = await b.box("[data-tab-panes]");
+  assert.ok(preview.left > stage.left + stage.width / 2 && preview.width > stage.width * .46);
+  for (const x of [.91, .92, .93, .94]) {
+    await drag.move(body, x, .48);
+    assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('${overlay}')).opacity`), "1", "moving within one zone does not restart the fade");
+  }
+  await drag.drop();
+  assert.equal(await b.count("[data-tab-pane]"), 2);
+  const right = await b.current();
+  assert.notEqual(right, first);
+  await b.wait(pane(first) + ' [data-work-surface="home"]');
+  await b.wait(pane(right) + " " + tab(pages));
+  assert.ok(Math.abs((await b.box(pane(right))).left - preview.left) <= 7);
+  const untouched = await b.layout();
+  const again = await b.start(tab(pages));
+  await again.move(pane(right) + " " + body, .5, .82);
+  assert.equal(await b.edge(), "bottom");
+  await again.drop(true);
+  assert.deepEqual(await b.layout(), untouched);
+  const copy = await b.start(tab(pages), 1);
+  await copy.move(pane(right) + " " + body, .52, .82);
+  assert.equal(await b.edge(), "bottom");
+  const lower = await b.box(overlay);
+  await copy.drop();
+  assert.equal(await b.count("[data-tab-pane]"), 3);
+  assert.equal(await b.count(tab(pages)), 2);
+  const bottom = await b.current();
+  assert.ok(Math.abs((await b.box(pane(bottom))).top - lower.top) <= 7);
+  const saved = await b.layout();
+  await b.reloadPage();
+  await b.wait(pane(bottom) + " " + tab(pages));
+  await b.settle();
+  assert.deepEqual(await b.layout(), saved);
+  const merge = await b.start(pane(bottom) + " " + tab(pages));
+  await merge.move(pane(right) + " " + body, .5, .45);
+  assert.equal(await b.edge(), "center");
+  await merge.drop();
+  assert.equal(await b.count("[data-tab-pane]"), 2);
+  assert.equal(await b.current(), right);
+  assert.equal(await b.count(tab(pages)), 1);
+});
+
+test("PTG-12 the directory opens a record in the target pane, keeps the source, and never navigates on cancellation", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.click("[data-directory-toggle]");
+  await b.wait(row("Invitation"));
+  await b.settle();
+  const original = await b.current();
+  const item = await b.evaluate<string>(`document.querySelector('${row("Invitation")}').dataset.directoryRow`);
+  const from = await b.start(row("Invitation"));
+  await from.move(body, .5, .8);
+  assert.equal(await b.edge(), "bottom");
+  await from.drop();
+  const second = await b.current();
+  assert.notEqual(second, original);
+  const opened = pane(second) + ` [data-item-id="${item}"][aria-current]`;
+  await b.wait(opened);
+  await b.wait(row("Invitation"));
+  await b.wait(pane(original) + " " + tab(pages));
+  assert.equal(await b.count("[data-tab-pane]"), 2);
+  const saved = await b.layout();
+  for (const cancel of [true, false]) {
+    const stop = await b.start(row("Programme"));
+    await stop.move(pane(original) + " " + body, .08, .5);
+    assert.equal(await b.edge(), "left");
+    if (!cancel) await stop.move(row("Programme"), .5, .5);
+    await stop.drop(cancel);
+    assert.deepEqual(await b.layout(), saved);
+    await b.wait(opened);
+  }
+  await b.command("Emulation.setEmulatedMedia", { features: [
+    { name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" },
+  ] }, b.sessionId);
+  for (let i = 0; i < 2; i++) {
+    const here = await b.start(row("Invitation"));
+    await here.move(pane(original) + " " + body, .5, .5);
+    assert.equal(await b.edge(), "center");
+    assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('${overlay}')).animationName`), "none");
+    await here.drop();
+    assert.equal(await b.current(), original);
+    assert.equal(await b.count(`[data-tab-id][data-item-id="${item}"]`), 2, "same record can be compared across panes but is reused within a pane");
+  }
+  // The input bar at the foot of the screen never covers the bottom edge's entire hit area.
+  const inBottom = await b.start(row("Programme"));
+  await inBottom.move(pane(second) + " " + body, .52, .7);
+  assert.equal(await b.edge(), "bottom");
+  await inBottom.drop(true);
+  const entry = await b.start('[data-directory-list] [data-directory-place="home"]');
+  await entry.move(pane(second) + " " + body, .95, .4);
+  assert.equal(await b.edge(), "right");
+  await entry.drop();
+  assert.equal(await b.count("[data-tab-pane]"), 3);
+  await b.wait(focused + ' [data-work-surface="home"]');
+});
+
+test("PTG-11 a document leaves its group on its own, then goes back through the other strip", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.click("[data-directory-toggle]");
+  await b.wait(row("Programme"));
+  await b.settle();
+  await b.click(row("Programme"));
+  const trigger = '[data-tab-kind="item"] .tab-item-trigger';
+  await b.wait(trigger);
+  const origin = await b.current();
+  const id = await b.evaluate<string>(`document.querySelector('[data-tab-kind="item"]').dataset.tabId`);
+  const drag = await b.start(trigger);
+  await drag.move(body, .08, .45);
+  assert.equal(await b.edge(), "left");
+  await drag.drop();
+  const left = await b.current();
+  assert.notEqual(left, origin);
+  assert.ok((await b.box(pane(left))).right < (await b.box(pane(origin))).left);
+  assert.equal(await b.count(pane(origin) + " " + trigger), 0);
+  await b.wait(pane(origin) + " " + tab(pages));
+  const chosen = `[data-tab-id="${id}"][aria-current]`;
+  await b.wait(pane(left) + " " + chosen);
+  const back = await b.start(trigger);
+  await back.move(pane(origin) + " " + tab(pages), .8, .5);
+  assert.equal(await b.count("[data-tab-reorder-slot]"), 1);
+  await back.drop();
+  assert.equal(await b.current(), origin);
+  await b.wait(pane(origin) + " " + chosen);
+  assert.equal(await b.count(trigger), 1);
+});
+
+test("PTG-11 strip sorting keeps a slot and a phone-width window cannot acquire a hidden split", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(todo);
+  const order = () => b.evaluate<string[]>(`[...document.querySelectorAll('[data-tab-kind="plugin"]')].map(t => t.dataset.plugin)`);
+  const [left, right] = await order();
+  const reorder = await b.start(tab(right!));
+  await reorder.move(tab(left!), .1, .5);
+  assert.equal(await b.count("[data-tab-reorder-slot]"), 1);
+  assert.equal(await b.edge(), null);
+  await reorder.drop();
+  assert.deepEqual(await order(), [right, left]);
+  await b.setViewport(740, 780);
+  await b.settle();
+  const narrow = await b.start(tab(left!));
+  await narrow.move(body, .9, .3);
+  assert.equal(await b.edge(), null);
+  await narrow.drop();
+  assert.equal(await b.count("[data-tab-pane]"), 1);
+  assert.deepEqual(await order(), [right, left]);
+  await b.setViewport(780, 780);
+  await b.click("[data-directory-toggle]");
+  const home = '[data-directory-list] [data-directory-place="home"]';
+  await b.wait(home);
+  await b.settle();
+  for (const cancel of [true, false]) {
+    assert.equal(await b.count('[data-directory="over"] [data-plugin-stage][inert]'), 1);
+    const from = await b.start(home);
+    await from.move(body, .91, .5);
+    assert.equal(await b.edge(), "right");
+    await from.drop(cancel);
+    assert.equal(await b.count("[data-tab-pane]"), cancel ? 1 : 2);
+  }
+  assert.equal(await b.count('[data-directory="closed"] [data-plugin-stage]:not([inert])'), 1);
+});

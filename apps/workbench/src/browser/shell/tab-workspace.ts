@@ -1,7 +1,7 @@
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { toastFailure } from "../failure-toast.js";
 import type { FileHandlerMode, FileHandlerTarget, MatchedFileHandler } from "../../file-handlers.js";
-import type { DragTab, DropTarget, Tab, TabOps, WorkspaceState } from "./tabs.js";
+import type { Tab, TabOps, WorkspaceState } from "./tabs.js";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
 import type { TabHost } from "./ports.js";
 import { platformSearchRows } from "../../search-rows.js";
@@ -15,14 +15,12 @@ import {
   withPluginGroups,
   withSidePane,
 } from "../../tab-workspace-ops.js";
-import { TAB_REORDER_MS } from "../../tab-reorder.js";
-import { focusedPaneBoxAfterDrop, layoutPaneBoxes, snapSplitRatio, splitRatioRange, TAB_SPLIT_RATIO } from "../../tab-split-drop.js";
+import { snapSplitRatio, splitRatioRange, TAB_SPLIT_RATIO } from "../../tab-split-drop.js";
 import { UNAVAILABLE_STAGE } from "../../unavailable-plugin-stage.js";
 import { RELOAD_IN_PLACE_KEY } from "../../reload-in-place.js";
 import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
 import { createSidePane } from "./side-panel.js";
 import { createSystemTabs, createScrollMemory } from "./system-tabs.js";
-import { createDragSlot } from "./tab-drag-slot.js";
 import { createPluginGroups } from "./plugin-tab-groups.js";
 import { openedPluginRecord } from "./plugin-open-record.js";
 import { bindSash } from "./tab-sash.js";
@@ -45,7 +43,6 @@ export interface Workspace {
   readonly places: ReturnType<typeof createPlaces>;
   readonly plugins: ReturnType<typeof createOpenings>;
   readonly menus: ReturnType<typeof createMenus>;
-  readonly drag: ReturnType<typeof createDrag>;
   readonly root: HTMLElement;
   readonly state: WorkspaceState;
   readonly windowStorageKey: string;
@@ -121,11 +118,6 @@ export interface Workspace {
   tabMenuAnchor: HTMLElement | null;
   readonly readText: typeof globalThis.t.text;
   readonly directory: ClientDirectoryEntry[];
-  reorderKey: string;
-  readonly dragSlot: ReturnType<typeof createDragSlot>;
-  dragTab: DragTab | null;
-  readonly paintResultPreview: (target: DropTarget | null, copy: boolean) => void;
-  readonly dragDepths: Map<HTMLElement, number>;
 }
 
 export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace["sidePane"]) {
@@ -302,9 +294,6 @@ export function createTabWorkspace(host: TabHost) {
     get menus() {
       return menus;
     },
-    get drag() {
-      return drag;
-    },
     get state() {
       return state;
     },
@@ -473,27 +462,6 @@ export function createTabWorkspace(host: TabHost) {
     get directory() {
       return directory;
     },
-    get reorderKey() {
-      return reorderKey;
-    },
-    set reorderKey(value) {
-      reorderKey = value;
-    },
-    get dragSlot() {
-      return dragSlot;
-    },
-    get dragTab() {
-      return dragTab;
-    },
-    set dragTab(value) {
-      dragTab = value;
-    },
-    get paintResultPreview() {
-      return paintResultPreview;
-    },
-    get dragDepths() {
-      return dragDepths;
-    },
   };
   const panes = createPanes(workspace);
   const clones = createClones(workspace);
@@ -501,9 +469,6 @@ export function createTabWorkspace(host: TabHost) {
   const places = createPlaces(workspace);
   const plugins = createOpenings(workspace);
   const menus = createMenus(workspace);
-  const drag = createDrag(workspace);
-  // The product's one curve for things that move, as the page's tokens have it (DESIGN.md Motion; POLISH-33).
-  const TAB_REORDER_EASE = getComputedStyle(document.documentElement).getPropertyValue("--ease-quint").trim() || "ease-out";
   const storageKey = "molis-work-tab-workspace:" + (getProjectId() || "board");
   const itemsStorageKey = storageKey + ":by-item";
   const activeItemStorageKey = storageKey + ":active-item";
@@ -1017,7 +982,7 @@ export function createTabWorkspace(host: TabHost) {
     if (
       next === "main" &&
       node &&
-      !node.closest?.<HTMLElement>("[data-tab-strip], [data-tab-edge], [data-tab-close], [data-tab-add]")
+      !node.closest?.<HTMLElement>("[data-tab-strip], [data-tab-close], [data-tab-add]")
     ) {
       const paneId = node.closest?.<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
       if (paneId && paneId !== state.focusedPaneId && panes.paneById(paneId)) {
@@ -1058,14 +1023,6 @@ export function createTabWorkspace(host: TabHost) {
   panesEl.addEventListener("click", (event) => {
     const pane = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-pane]");
     if (!pane) return;
-    const edge = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-edge]");
-    if (edge) {
-      if (panes.narrow()) return;
-      ops.splitPane(state, pane.dataset.tabPane!, edge.dataset.tabEdge!, "copy");
-      panes.apply();
-      panes.persist();
-      return;
-    }
     if (strip.handleStripClick(pane.dataset.tabPane!, event)) return;
     // Content clicks in the focused pane must not remount its document and lose focus.
     if (state.focusedPaneId !== pane.dataset.tabPane)
@@ -1181,49 +1138,11 @@ export function createTabWorkspace(host: TabHost) {
     snap: snapSplitRatio,
     defaultRatio: TAB_SPLIT_RATIO,
   });
-  let dragTab: DragTab | null = null;
-  const dragDepths: Workspace["dragDepths"] = new Map();
-  window.addEventListener(
-    "pointermove",
-    () => {
-      if (dragTab && !dragTab.node.isConnected) drag.finishDrag();
-    },
-    true,
-  );
-  let reorderKey = "";
-  const dragSlot = createDragSlot({ ms: TAB_REORDER_MS, ease: TAB_REORDER_EASE });
-  const paintResultPreview = (target: DropTarget | null, copy: boolean) => {
-    if (!target?.paneId || !dragTab) {
-      delete panesEl.dataset.splitDropPreview;
-      return;
-    }
-    let box = null;
-    try {
-      box = focusedPaneBoxAfterDrop(state, ops, target, copy, dragTab.paneId, dragTab.tabId);
-    } catch {
-      /* Fall back to current pane box when split preview fails. */
-    }
-    if (!box) box = layoutPaneBoxes(state.layout.tree).find((item) => item.paneId === target.paneId);
-    if (!box) {
-      delete panesEl.dataset.splitDropPreview;
-      return;
-    }
-    const stage = panesEl.getBoundingClientRect();
-    panesEl.style.setProperty("--split-preview-left", stage.left + (stage.width * box.x) / 100 + 4 + "px");
-    panesEl.style.setProperty("--split-preview-top", stage.top + (stage.height * box.y) / 100 + 4 + "px");
-    panesEl.style.setProperty("--split-preview-width", Math.max(0, (stage.width * box.w) / 100 - 8) + "px");
-    panesEl.style.setProperty("--split-preview-height", Math.max(0, (stage.height * box.h) / 100 - 8) + "px");
-    // Recreate ::after so inherited custom properties recompute; changing only the vars leaves the old used size.
-    delete panesEl.dataset.splitDropPreview;
-    void panesEl.offsetWidth;
-    panesEl.dataset.splitDropPreview = "1";
-  };
+  const drag = createDrag(workspace);
   [panesEl, titlebarStrip]
     .filter((node) => node != null)
     .forEach((surface) => {
-      surface.addEventListener("dragenter", () => {
-        if (dragTab) dragDepths.set(surface, (dragDepths.get(surface) || 0) + 1);
-      });
+      surface.addEventListener("pointerdown", drag.beginTab);
       surface.addEventListener("contextmenu", (event) => {
         const paneId = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane || surface.dataset.chromePane;
         const groupLabel = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-group-toggle]");
@@ -1237,102 +1156,18 @@ export function createTabWorkspace(host: TabHost) {
         event.preventDefault();
         menus.openTabMenu(paneId!, tab, tab.dataset.tabId);
       });
-      surface.addEventListener("dragstart", (event) => {
-        const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-id]");
-        if (!tab) return;
-        // A plugin's tab carries its whole group.
-        const group = tab.dataset.tabKind === "plugin" ? tab.closest<HTMLElement>("[data-plugin-group]") : null,
-          source = group || tab;
-        const paneId = tab.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane || surface.dataset.chromePane || state.focusedPaneId;
-        const members = group
-          ? [...group.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].map((node) => node.dataset.tabId!)
-          : null;
-        const pane = panes.paneById(paneId),
-          last = pane ? pane.tabs.findIndex((item) => item.id === (members?.at(-1) || tab.dataset.tabId)) : -1;
-        const box = source.getBoundingClientRect();
-        // The first preview is the place the drag started from, so nothing moves until the pointer does.
-        dragTab = {
-          node: source,
-          paneId,
-          tabId: tab.dataset.tabId!,
-          width: Math.round(box.width) || 172,
-          members,
-          hoverBeforeId: pane?.tabs[last + 1]?.id,
-          homeBeforeId: pane?.tabs[last + 1]?.id,
-        };
-        if (event.dataTransfer!.effectAllowed !== "copy") event.dataTransfer!.effectAllowed = "copyMove";
-        event.dataTransfer!.setData("text/plain", strip.tabLabel(tab));
-        const ghost = document.createElement("nav");
-        ghost.className = "tab-strip";
-        ghost.setAttribute("aria-hidden", "true");
-        ghost.style.cssText =
-          "position:absolute;top:-1000px;left:0;width:auto;height:auto;margin:0;padding:0;border:0;background:transparent;";
-        const copyNode = source.cloneNode(true);
-        (copyNode as HTMLElement).style.width = dragTab.width + "px";
-        (copyNode as HTMLElement).style.margin = "0";
-        ghost.append(copyNode);
-        document.body.append(ghost);
-        try {
-          event.dataTransfer!.setDragImage(
-            ghost,
-            Math.max(0, Math.min(event.clientX - box.left, dragTab.width)),
-            Math.max(0, Math.min(event.clientY - box.top, box.height)),
-          );
-        } catch {
-          /* Custom drag image is optional on browsers that disallow detached nodes. */
-        }
-        requestAnimationFrame(() => ghost.remove());
-        root.classList.add("is-tab-dragging");
-        dragDepths.clear();
-        document.body.classList.add("is-tab-dragging");
-        document.body.style.setProperty("--tab-reorder-width", dragTab.width + "px");
-      });
-      surface.addEventListener("dragend", drag.finishDrag);
-      surface.addEventListener("dragleave", () => {
-        const depth = Math.max(0, (dragDepths.get(surface) || 0) - 1);
-        dragDepths.set(surface, depth);
-        if (dragTab && depth === 0) {
-          root.querySelectorAll<HTMLElement>("[data-drop-preview]").forEach((node) => node.removeAttribute("data-drop-preview"));
-          drag.paintDropPreview({ paneId: dragTab.paneId, beforeId: dragTab.homeBeforeId }, false);
-        }
-      }); // off every tab surface a drop does nothing, so the preview is the tab back where it was
+      // Native drops here are files from outside the workbench. Tab moves never read a transfer payload.
       surface.addEventListener("dragover", (event) => {
-        if (!dragTab) {
-          if (!event.defaultPrevented && event.dataTransfer?.types && [...event.dataTransfer.types].includes("Files")) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-          }
-          return;
+        if (!event.defaultPrevented && event.dataTransfer?.types?.includes("Files")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
         }
-        event.preventDefault();
-        const copy = drag.isCopyDrop(event);
-        if (event.dataTransfer) event.dataTransfer.dropEffect = copy ? "copy" : "move";
-        const target = drag.dropTarget(event, surface);
-        root.querySelectorAll<HTMLElement>("[data-drop-preview]").forEach((node) => node.removeAttribute("data-drop-preview"));
-        if (target.section) target.section.dataset.dropPreview = target.edge || "center";
-        drag.paintDropPreview(target as DropTarget, copy);
       });
       surface.addEventListener("drop", (event) => {
-        if (!dragTab) {
-          if (!event.defaultPrevented && event.dataTransfer?.files?.length) {
-            event.preventDefault();
-            void handleDroppedFiles([...event.dataTransfer.files], { clientX: event.clientX, clientY: event.clientY });
-          }
-          return;
+        if (!event.defaultPrevented && event.dataTransfer?.files?.length) {
+          event.preventDefault();
+          void handleDroppedFiles([...event.dataTransfer.files], { clientX: event.clientX, clientY: event.clientY });
         }
-        event.preventDefault();
-        const target = drag.dropTarget(event, surface);
-        const copy = drag.isCopyDrop(event);
-        if (target.paneId) {
-          if (target.edge) ops.splitPane(state, target.paneId, target.edge, copy ? "copy" : "move", dragTab.paneId, dragTab.tabId);
-          else {
-            ops.moveTab(state, dragTab.paneId, dragTab.tabId, target.paneId, target.beforeId, copy);
-            if (target.groupId && !dragTab.members) ops.addTabToGroup(state, target.paneId, ops.activeTab(state)?.id!, target.groupId);
-          }
-        }
-        drag.finishDrag();
-        panes.apply();
-        panes.persist();
       });
     });
   document.addEventListener("click", (event) => {
@@ -1699,6 +1534,7 @@ export function createTabWorkspace(host: TabHost) {
     openPluginRecord: plugins.openPluginRecord,
     openItem: plugins.openItem,
     openBeside: plugins.openBeside,
+    dragFromDirectory: drag.beginDirectory,
     openBehind: pluginGroups.openBehind,
     setItemView: plugins.setItemView,
     closeItem: plugins.closeItem,

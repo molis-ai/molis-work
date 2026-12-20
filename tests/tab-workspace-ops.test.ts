@@ -648,6 +648,47 @@ test("a plugin tab dragged to another pane takes its group, and the pane it left
   assert.equal(state.panes.some((pane) => pane.viewPlugin === FEED_PLUGIN_ID && pane.id !== right), false);
 });
 
+test("PTG-11 moving the last plugin to its own edge keeps a usable project home and carries the active record", () => {
+  for (const edge of ["left", "top", "right", "bottom"]) for (const withItems of [true, false]) {
+    const ops = grouped();
+    const state = ops.create();
+    const source = ops.focused(state);
+    const head = ops.openPlugin(state, PAGES_PLUGIN_ID);
+    if (withItems) ops.openItem(state, PAGES_PLUGIN_ID, "a", "First");
+    const current = withItems ? ops.openItem(state, PAGES_PLUGIN_ID, "b", "Second") : head;
+    const ids = source.tabs.map(tab => tab.id);
+    ops.splitPane(state, source.id, edge, "move", source.id, head.id);
+    assert.equal(state.panes.length, 2);
+    assert.equal(state.panes[["left", "top"].includes(edge) ? 1 : 0].id, source.id);
+    assert.equal(ops.shownPlugin(source), "home");
+    assert.equal(source.tabs.length, 0);
+    assert.deepEqual(ops.focused(state).tabs.map(tab => tab.id), ids);
+    assert.equal(ops.viewTab(state, state.focusedPaneId)?.id, current.id);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+    ops.moveTab(state, state.focusedPaneId, head.id, source.id);
+    assert.equal(state.panes.length, 1, "merging into another pane still removes the empty source");
+    assert.deepEqual(source.tabs.map(tab => tab.id), ids);
+    assert.equal(ops.viewTab(state, source.id)?.id, head.id, "merging selects the dragged head");
+  }
+});
+
+test("PTG-11 splitting a pinned or manually grouped plugin leaves its independent records behind", () => {
+  for (const mode of ["pinned", "manual"]) {
+    const ops = grouped();
+    const state = ops.create();
+    const original = ops.focused(state);
+    const plugin = ops.openPlugin(state, PAGES_PLUGIN_ID);
+    if (mode === "pinned") ops.togglePinned(state, original.id, plugin.id);
+    else ops.addTabToNewGroup(state, original.id, plugin.id);
+    const active = ops.openItem(state, PAGES_PLUGIN_ID, "page", "Contents");
+    ops.splitPane(state, original.id, "left", "move", original.id, plugin.id);
+    assert.deepEqual(ops.focused(state).tabs.map(tab => tab.id), [plugin.id]);
+    assert.equal(ops.viewTab(state, original.id)?.id, active.id);
+    assert.equal(original.tabs.filter(tab => tab.kind === "plugin").length, 1);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+  }
+});
+
 test("a plugin tab split off to an edge takes its group into the new pane", () => {
   const ops = grouped();
   const state = ops.create();

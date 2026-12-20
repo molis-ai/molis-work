@@ -1,7 +1,6 @@
 import type { LayoutNode, Pane } from "./tabs.js";
 import { isCurrentTabWorkspace } from "../../tab-workspace-ops.js";
-import { splitRatioRange, clampSplitRatio, splitTreeFits } from "../../tab-split-drop.js";
-import { TAB_SASH_HALF, TAB_SASH_INSET } from "../../tab-split-drop.js";
+import { splitDimensions, splitTreeFits, TAB_SASH_HALF, TAB_SASH_INSET } from "../../tab-split-drop.js";
 import type { Workspace } from "./tab-workspace.js";
 
 interface SplitLeaf {
@@ -167,9 +166,7 @@ export function createPanes(
       leaves.push({ paneId: node.paneId, x0: box.x, x1: box.x + box.w, y0: box.y, y1: box.y + box.h });
       return;
     }
-    const length = (node.direction === "row" ? stage.width * box.w : stage.height * box.h) / 100;
-    const bounds = splitRatioRange(node, length) || [0.15, 0.85];
-    const ratio = Math.min(bounds[1], Math.max(bounds[0], clampSplitRatio(node.ratio)));
+    const { bounds, ratio } = splitDimensions(node, box, stage);
     const split = workspace.panesEl.querySelector<HTMLElement>('[data-split-id="' + node.id + '"]');
     if (split) {
       Object.assign(split.style, { left: box.x + "%", top: box.y + "%", width: box.w + "%", height: box.h + "%" });

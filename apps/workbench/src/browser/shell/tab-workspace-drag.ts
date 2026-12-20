@@ -1,184 +1,261 @@
-import type { DropTarget } from "./tabs.js";
-import { tabIdsAfterMove } from "../../tab-reorder.js";
-import { splitDropEdge } from "../../tab-split-drop.js";
+import { focusedPaneBoxAfterDrop, splitDropEdge, TAB_SASH_INSET } from "../../tab-split-drop.js";
+import type { DirectoryDrop } from "./ports.js";
+import { createReorderPreview } from "./tab-reorder-preview.js";
 import type { Workspace } from "./tab-workspace.js";
+import type { DragTab, DropTarget } from "./tabs.js";
 
-/** Dragging a tab: the reorder slot, the drop preview, the drop target, and finishing a drag. */
+const hint = (edge?: string | null) => {
+  switch (edge) {
+    case "left": return globalThis.t.text("workbench.tab-workspace-strip.split-left");
+    case "right": return globalThis.t.text("workbench.tab-workspace-strip.split-right");
+    case "top": return globalThis.t.text("workbench.tab-workspace-strip.split-up");
+    case "bottom": return globalThis.t.text("workbench.tab-workspace-strip.split-down");
+    default: return globalThis.t.text("workbench.tab-workspace-strip.open-here");
+  }
+};
 
-export function createDrag(
-  workspace: Pick<
-    Workspace,
-    | "titlebarStrip"
-    | "panesEl"
-    | "reorderKey"
-    | "dragSlot"
-    | "dragTab"
-    | "state"
-    | "ops"
-    | "strip"
-    | "paintResultPreview"
-    | "dragDepths"
-    | "root"
-    | "panes"
-  >,
-) {
-  const stripFor = (paneId: string) => {
-    if (workspace.titlebarStrip && !workspace.titlebarStrip.hidden && workspace.titlebarStrip.dataset.chromePane === paneId)
-      return workspace.titlebarStrip;
-    return workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + paneId + '"] [data-tab-strip]');
+type Source = { node: HTMLElement; title: string } & ({ tab: DragTab; entry?: never } | { entry: DirectoryDrop; tab?: never });
+
+/** A drag is private to this window. Look through the captured pointer to the pane actually underneath.
+ * Neither the preview nor a plugin frame can receive the pointer or replace the tab being dragged. */
+export function createDrag(workspace: Pick<Workspace,
+  "titlebarStrip" | "panesEl" | "root" | "panes" | "ops" | "state" | "strip" | "column" | "plugins" | "setMobileView" | "placeOf" | "removedPlugin"
+>) {
+  const { panesEl, titlebarStrip, root, panes, ops } = workspace;
+  const allowed = (plugin: string) => {
+    const place = workspace.placeOf(plugin);
+    return plugin === "home" || Boolean(place && !place.side && !workspace.removedPlugin(plugin));
   };
-  const removeReorderSlot = () => {
-    workspace.reorderKey = "";
-    workspace.dragSlot.clear();
+  const commit = ({ tab, entry }: Source, target: DropTarget, copy: boolean) => {
+    const { state } = workspace;
+    const { paneId, edge, beforeId, groupId } = target;
+    if (entry) {
+      if (!allowed(entry.plugin)) return;
+      state.focusedPaneId = paneId;
+      if (edge) ops.splitPane(state, paneId, edge, "empty");
+      const { plugin, itemId, title, view } = entry;
+      if (itemId) ops.openItem(state, plugin, itemId, workspace.plugins.titleForItem(plugin, itemId, title));
+      else ops.openPlugin(state, plugin);
+      if (view) ops.writeView(state, state.focusedPaneId, view);
+    } else if (edge) ops.splitPane(state, paneId, edge, copy ? "copy" : "move", tab.paneId, tab.tabId);
+    else {
+      ops.moveTab(state, tab.paneId, tab.tabId, paneId, beforeId, copy);
+      const active = ops.activeTab(state);
+      if (groupId && !tab.members && active) ops.addTabToGroup(state, paneId, active.id, groupId);
+    }
+    workspace.column = "main";
+    if (entry) workspace.setMobileView("document");
+    panes.apply(entry ? ops.focused(state) : undefined);
+    panes.persist();
   };
-  const hideDropPreview = () => {
-    delete workspace.panesEl.dataset.splitDropPreview;
-    workspace.panesEl.style.removeProperty("--split-preview-left");
-    workspace.panesEl.style.removeProperty("--split-preview-top");
-    workspace.panesEl.style.removeProperty("--split-preview-width");
-    workspace.panesEl.style.removeProperty("--split-preview-height");
-    document.querySelectorAll<HTMLElement>("[data-drop-preview]").forEach((node) => node.removeAttribute("data-drop-preview"));
-    removeReorderSlot();
-    document.querySelectorAll<HTMLElement>(".is-tab-drag-source").forEach((node) => node.classList.remove("is-tab-drag-source"));
-    document.body.style.removeProperty("--tab-reorder-width");
+
+  const prepare = (source: Source) => {
+    const { tab, node, title } = source;
+    const reorder = tab && createReorderPreview(workspace, tab);
+    const preview = document.createElement("div");
+    preview.className = "tab-drop-preview";
+    preview.hidden = true;
+    preview.setAttribute("aria-hidden", "true");
+    const badge = document.createElement("span");
+    badge.className = "tab-drop-hint";
+    preview.append(badge);
+    const ghost = document.createElement("div");
+    ghost.className = "tab-drag-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.textContent = title;
+    ghost.append(label);
+    if (tab?.members && tab.members.length > 1) {
+      const count = document.createElement("small");
+      count.textContent = String(tab.members.length);
+      ghost.append(count);
+    }
+    document.body.append(preview, ghost);
+    root.classList.add("is-tab-dragging");
+    document.body.classList.add("is-tab-dragging");
+    const bar = document.querySelector<HTMLElement>("[data-work-bar]");
+    const ghostWidth = ghost.offsetWidth;
+    const ghostHeight = ghost.offsetHeight;
+    let badgeX = 0, badgeY = 0;
+    let lastZone = "";
+    let valid = false;
+
+    const targetAt = (event: PointerEvent, copy: boolean, foot: number): DropTarget | null => {
+      const hit = document.elementFromPoint(event.clientX, event.clientY);
+      if (!hit || !node.isConnected || workspace.state.exclusive || event.clientY >= foot) return null;
+      const strip = hit.closest<HTMLElement>("[data-tab-strip], [data-titlebar-tabs]");
+      const section = hit.closest<HTMLElement>("[data-tab-pane]");
+      const paneId = section && panesEl.contains(section) ? section.dataset.tabPane : strip === titlebarStrip ? strip?.dataset.chromePane : null;
+      if (!paneId || !panes.paneById(paneId)) return null;
+      if (strip && reorder) return reorder.targetAt(event, hit, paneId);
+      const body = hit.closest<HTMLElement>("[data-tab-pane-body]");
+      if (!body && !strip) return null;
+      const rect = body?.getBoundingClientRect();
+      // The translucent bottom bar covers part of the sheet. Its pixels do not count toward a hit,
+      // especially in a short bottom pane, where the entire lower edge could otherwise be unreachable.
+      const edge = rect && !panes.narrow()
+        ? splitDropEdge((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / (Math.min(rect.bottom, foot) - rect.top))
+        : null;
+      if (!edge && tab?.paneId === paneId && !copy) return null;
+      return { paneId, edge };
+    };
+
+    const show = (target: DropTarget, copy: boolean, release: boolean, foot: number) => {
+      const stage = panesEl.getBoundingClientRect();
+      // At the first split the strips move into their respective panes, reclaiming the title bar.
+      const top = target.edge && !root.hasAttribute("data-split") ? titlebarStrip?.closest("header")?.getBoundingClientRect().top ?? 0 : stage.top;
+      const height = stage.bottom - top;
+      const focusedOnly = !target.edge && panesEl.hasAttribute("data-focused-only");
+      const key = [target.paneId, target.edge, copy, stage.left, top, stage.width, height, foot, focusedOnly].join("|");
+      if (!release && key === lastZone) return valid;
+      lastZone = key;
+      const box = focusedOnly ? { x: 0, y: 0, w: 100, h: 100 } : focusedPaneBoxAfterDrop(workspace.state, ops, target, copy, tab?.paneId, tab?.tabId,
+        target.edge ? { width: stage.width, height } : undefined);
+      if (!box) return false;
+      const left = stage.left + stage.width * box.x / 100;
+      const right = left + stage.width * box.w / 100;
+      const y = top + height * box.y / 100;
+      const bottom = y + height * box.h / 100;
+      const inset = 6;
+      const x0 = left + inset + (box.x > 0 ? TAB_SASH_INSET : 0);
+      const x1 = right - inset - (box.x + box.w < 100 ? TAB_SASH_INSET : 0);
+      const y0 = Math.max(y + (box.y > 0 ? TAB_SASH_INSET : 0), root.getBoundingClientRect().top) + inset;
+      const y1 = Math.min(bottom - (box.y + box.h < 100 ? TAB_SASH_INSET : 0), foot) - inset;
+      if (x1 <= x0 || y1 <= y0) return false;
+      if (!release) {
+        Object.assign(preview.style, { left: x0 + "px", top: y0 + "px", width: (x1 - x0) + "px", height: (y1 - y0) + "px" });
+        preview.dataset.splitDropPreview = target.edge || "center";
+        badge.textContent = hint(target.edge);
+        badgeX = (x0 + x1) / 2;
+        badgeY = (y0 + y1) / 2;
+      }
+      return true;
+    };
+
+    const follow = (event: PointerEvent, copy: boolean) => {
+      const x = Math.max(6, Math.min(event.clientX + 12, innerWidth - ghostWidth - 6));
+      let y = event.clientY + 14;
+      if (y + ghostHeight > innerHeight - 6) y = event.clientY - ghostHeight - 14;
+      // Keep the title from sitting on top of the action when hovering near the middle.
+      if (!preview.hidden && x < badgeX + 80 && x + ghostWidth > badgeX - 80 && y < badgeY + 24 && y + ghostHeight > badgeY - 24) {
+        y = event.clientY < badgeY ? badgeY - 24 - ghostHeight : badgeY + 24;
+      }
+      ghost.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+      ghost.toggleAttribute("data-copy", copy);
+    };
+    const update = (event: PointerEvent, release = false, altKey = event.altKey) => {
+      const copy = Boolean(tab && altKey && node.dataset.tabKind !== "system");
+      const barRect = bar?.getBoundingClientRect();
+      const foot = barRect?.height ? barRect.top : innerHeight;
+      const target = targetAt(event, copy, foot);
+      if (!target?.strip) reorder?.clear();
+      else if (!release) reorder?.paint(target, copy);
+      if (!target || target.strip) {
+        preview.hidden = true;
+        lastZone = "";
+      } else {
+        valid = show(target, copy, release, foot);
+        preview.hidden = !valid;
+      }
+      if (!release) follow(event, copy);
+      return target && (target.strip || valid) ? { target, copy } : null;
+    };
+    const clear = () => {
+      reorder?.clear();
+      preview.remove();
+      ghost.remove();
+      root.classList.remove("is-tab-dragging");
+      document.body.classList.remove("is-tab-dragging");
+    };
+    return { update, clear };
   };
-  const paintTabReorder = (target: DropTarget | null, copy: boolean) => {
-    if (!target?.paneId || !workspace.dragTab) {
-      removeReorderSlot();
-      return;
+
+  const begin = (down: PointerEvent, source: Source) => {
+    if (!down.isPrimary || down.button !== 0 || down.pointerType === "touch" || down.defaultPrevented || workspace.state.exclusive) return;
+    const pressed = down.target as Element;
+    const floating = source.entry && source.node.closest<HTMLElement>('[data-directory="over"] > .workbench-directory');
+    const stage = floating && root.closest<HTMLElement>("[data-plugin-stage]");
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    let drag: ReturnType<typeof prepare> | undefined;
+    let last = down;
+    let watch: MutationObserver | undefined;
+    const cancel = () => {
+      controller.abort();
+      watch?.disconnect();
+      if (pressed.hasPointerCapture(down.pointerId)) pressed.releasePointerCapture(down.pointerId);
+      drag?.clear();
+      if (drag && stage && floating?.closest('[data-directory="over"]')) stage.inert = true;
+    };
+    const move = (event: PointerEvent) => {
+      if (event.pointerId !== down.pointerId) return;
+      if (!source.node.isConnected || !(event.buttons & 1)) return cancel();
+      if (!drag) {
+        if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) <= 4) return;
+        // Let a floating directory step aside only after the pointer has left its rows.
+        if (floating && event.clientX <= floating.getBoundingClientRect().right) return;
+        if (stage) stage.inert = false;
+        drag = prepare(source);
+        // A click follows a captured pointerup, including after Esc. Never let that click open the source.
+        const guard = new AbortController();
+        window.addEventListener("pointerdown", () => guard.abort(), { capture: true, signal: guard.signal });
+        window.addEventListener("click", (click) => {
+          if (!click.detail) return;
+          click.preventDefault();
+          click.stopImmediatePropagation();
+          guard.abort();
+        }, { capture: true, signal: guard.signal });
+        watch = new MutationObserver(() => { if (!source.node.isConnected) cancel(); });
+        watch.observe(source.node.closest("[data-directory-list], [data-tab-strip], [data-titlebar-tabs]") || root, { childList: true, subtree: true });
+      }
+      event.preventDefault();
+      last = event;
+      drag.update(event);
+    };
+    pressed.setPointerCapture(down.pointerId);
+    window.addEventListener("pointermove", move, options);
+    window.addEventListener("pointerup", (event) => {
+      if (event.pointerId !== down.pointerId) return;
+      const drop = drag?.update(event, true);
+      cancel();
+      if (drop) commit(source, drop.target, drop.copy);
+    }, options);
+    const switchCopy = (event: KeyboardEvent) => {
+      if (event.key === "Alt" && !event.repeat && source.tab) drag?.update(last, false, event.altKey);
+    };
+    window.addEventListener("keyup", switchCopy, options);
+    window.addEventListener("keydown", (event) => {
+      switchCopy(event);
+      if (event.key !== "Escape" || !drag) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      cancel();
+    }, options);
+    for (const type of ["pointercancel", "lostpointercapture"] as const) {
+      window.addEventListener(type, (event) => { if (event.pointerId === down.pointerId) cancel(); }, options);
     }
-    const preview = tabIdsAfterMove(
-      workspace.state,
-      workspace.ops,
-      workspace.dragTab.paneId,
-      workspace.dragTab.tabId,
-      target.paneId,
-      target.beforeId,
-      copy,
-    );
-    const destStrip = stripFor(preview.paneId);
-    const tabEl = document.querySelector<HTMLElement>('.tab-item[data-tab-id="' + workspace.dragTab.tabId + '"]');
-    const sourceEl = workspace.dragTab.members ? tabEl?.closest<HTMLElement>("[data-plugin-group]") : tabEl;
-    if (!destStrip || !sourceEl) {
-      removeReorderSlot();
-      return;
-    }
-    const key = [preview.paneId, preview.ids.join(","), preview.movingId, copy ? "copy" : "move"].join("|");
-    if (key === workspace.reorderKey) return;
-    document.body.style.setProperty("--tab-reorder-width", workspace.dragTab.width + "px");
-    const previous = document.querySelector<HTMLElement>("[data-tab-reorder-slot]");
-    const slot = document.createElement("span");
-    slot.dataset.tabReorderSlot = "";
-    slot.setAttribute("aria-hidden", "true");
-    slot.style.setProperty(
-      "--plugin-color",
-      sourceEl.closest<HTMLElement>(".tab-group")?.style.getPropertyValue("--group-color") ||
-        sourceEl.style.getPropertyValue("--plugin-color") ||
-        "var(--muted)",
-    );
-    if (workspace.dragTab.members) {
-      slot.classList.add("is-group");
-      slot.style.width = workspace.dragTab.width + "px";
-    }
-    const ids = preview.ids,
-      at = ids.indexOf(preview.movingId);
-    // A plugin tab copied where its plugin already has one only shows that plugin there: nothing lands on the strip.
-    if (at < 0) {
-      removeReorderSlot();
-      return;
-    }
-    let next = at + 1;
-    while (workspace.dragTab.members && workspace.dragTab.members.includes(ids[next])) next += 1;
-    // A plugin's tab lands in its plugin's group, so the slot sits after its neighbour there; a whole group or a tab
-    // from outside lands between groups, never inside one.
-    const moving = workspace.state.panes.flatMap((pane) => pane.tabs).find((tab) => tab.id === workspace.dragTab!.tabId)!;
-    const loose = !workspace.dragTab.members && workspace.ops.isLoose(moving);
-    const before =
-      loose &&
-      ids[at - 1] &&
-      destStrip.querySelector<HTMLElement>(
-        '[data-plugin-group="' + moving.plugin + '"] .tab-item[data-tab-id="' + ids[at - 1] + '"]:not(.is-tab-drag-source)',
-      );
-    let after =
-      !before && ids[next] && destStrip.querySelector<HTMLElement>('.tab-item[data-tab-id="' + ids[next] + '"]:not(.is-tab-drag-source)');
-    if (after && !loose && after.closest<HTMLElement>("[data-plugin-group]")) after = after.closest<HTMLElement>("[data-plugin-group]");
-    const pad = destStrip.querySelector<HTMLElement>("[data-tab-scroll-pad]");
-    workspace.reorderKey = key;
-    // The dragged tab leaves its place, the old slot goes and the new one stands where the drop would land, in one move.
-    const sourceStrip = sourceEl.closest<HTMLElement>("[data-tab-strip], [data-titlebar-tabs]");
-    workspace.dragSlot.move([...new Set([destStrip, ...(sourceStrip ? [sourceStrip] : [])])], () => {
-      sourceEl.classList.toggle("is-tab-drag-source", !copy);
-      previous?.remove();
-      if (before) before.after(slot);
-      else if (after) after.before(slot);
-      else if (pad) pad.before(slot);
-      else (destStrip.querySelector<HTMLElement>("[data-tab-scroll]") || destStrip).append(slot);
-      workspace.strip.shareTabStrip(destStrip.querySelector<HTMLElement>("[data-tab-scroll]")!);
-    });
+    window.addEventListener("blur", cancel, { signal: controller.signal });
+    window.addEventListener("pagehide", cancel, options);
   };
-  const paintDropPreview = (target: DropTarget | null, copy: boolean) => {
-    if (target?.edge) {
-      removeReorderSlot();
-      workspace.paintResultPreview(target, copy);
-      return;
-    }
-    delete workspace.panesEl.dataset.splitDropPreview;
-    paintTabReorder(target, copy);
+  const beginTab = (event: PointerEvent) => {
+    const hit = event.target as Element;
+    const tab = hit.closest<HTMLElement>(".tab-item[data-tab-id]");
+    if (!tab || hit.closest("[data-tab-close]")) return;
+    const group = tab.dataset.tabKind === "plugin" ? tab.closest<HTMLElement>("[data-plugin-group]") : null;
+    const node = group || tab;
+    const paneId = tab.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane || titlebarStrip?.dataset.chromePane;
+    if (!paneId) return;
+    const members = group && [...group.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].map((item) => item.dataset.tabId!);
+    const pane = panes.paneById(paneId);
+    if (!pane) return;
+    const last = pane.tabs.findIndex((item) => item.id === (members?.at(-1) || tab.dataset.tabId));
+    begin(event, { node, title: tab.title, tab: {
+      node, paneId, tabId: tab.dataset.tabId!, width: Math.round(node.getBoundingClientRect().width), members,
+      hoverPaneId: paneId, hoverBeforeId: pane.tabs[last + 1]?.id,
+    } });
   };
-  const isCopyDrop = (event: DragEvent) => Boolean(event.altKey || document.body.dataset.tabDragCopy === "1");
-  const finishDrag = () => {
-    workspace.dragTab = null;
-    workspace.dragDepths.clear();
-    workspace.root.classList.remove("is-tab-dragging");
-    document.body.classList.remove("is-tab-dragging");
-    hideDropPreview();
-    delete document.body.dataset.tabDragCopy;
+  const beginDirectory = (event: PointerEvent, node: HTMLElement, entry: DirectoryDrop) => {
+    if (!panes.narrow() && allowed(entry.plugin)) begin(event, { node, title: entry.title, entry });
   };
-  const dropTarget = (event: DragEvent, surface: HTMLElement) => {
-    const section = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-pane]");
-    const paneId = section?.dataset.tabPane || surface.dataset.chromePane;
-    let tab = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-id]");
-    let edge = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-edge]")?.dataset.tabEdge || null;
-    if (section && !(event.target as HTMLElement).closest<HTMLElement>(".tab-strip") && !workspace.panes.narrow()) {
-      const body = section.querySelector<HTMLElement>("[data-tab-pane-body]");
-      const rect = (body || section).getBoundingClientRect();
-      const x = (event.clientX - rect.left) / Math.max(1, rect.width);
-      const y = (event.clientY - rect.top) / Math.max(1, rect.height);
-      edge ||= splitDropEdge(x, y);
-    }
-    if (tab && workspace.dragTab && tab.dataset.tabId === workspace.dragTab.tabId) tab = null;
-    let beforeId = tab?.dataset.tabId;
-    if (tab && event.clientX > tab.getBoundingClientRect().left + tab.getBoundingClientRect().width / 2) {
-      const pane = workspace.panes.paneById(paneId!);
-      beforeId = pane?.tabs[pane.tabs.findIndex((item) => item.id === beforeId) + 1]?.id;
-    }
-    const overStrip = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-strip], [data-titlebar-tabs]");
-    if (overStrip && workspace.dragTab) {
-      if (tab) workspace.dragTab.hoverBeforeId = beforeId;
-      else beforeId = workspace.dragTab.hoverBeforeId;
-    }
-    if (workspace.dragTab?.members && tab) {
-      // A whole group lands before or after another group, by which half of that group the pointer is over.
-      const wrap = tab.closest<HTMLElement>(".tab-group"),
-        box = (wrap || tab).getBoundingClientRect(),
-        pane = workspace.panes.paneById(paneId!);
-      const ids = wrap
-        ? [...wrap.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].map((node) => node.dataset.tabId)
-        : [tab.dataset.tabId];
-      beforeId =
-        event.clientX < box.left + box.width / 2 ? ids[0] : pane?.tabs[pane.tabs.findIndex((item) => item.id === ids.at(-1)) + 1]?.id;
-      workspace.dragTab.hoverBeforeId = beforeId;
-    }
-    const groupWrap = !workspace.dragTab?.members && (event.target as HTMLElement).closest<HTMLElement>("[data-tab-group]");
-    const groupId = groupWrap && !groupWrap.hasAttribute("data-pinned-group") ? groupWrap.dataset.tabGroup : null;
-    if (groupId && !tab) {
-      const pane = workspace.panes.paneById(paneId!);
-      const members = pane?.tabs.filter((item) => item.groupId === groupId) || [];
-      const last = members.at(-1);
-      const lastIndex = pane?.tabs.findIndex((item) => item.id === last?.id);
-      beforeId = lastIndex! >= 0 ? pane!.tabs[lastIndex! + 1]?.id : beforeId;
-    }
-    return { paneId, edge, beforeId, section, groupId };
-  };
-  return { finishDrag, paintDropPreview, isCopyDrop, dropTarget };
+  return { beginTab, beginDirectory };
 }

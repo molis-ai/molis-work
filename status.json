@@ -1,6 +1,6 @@
 {
   "revision": "a8a61778ee2065e0baba8ecf70df166838a8a1c1",
-  "generatedAt": "2026-12-20T15:27:33Z",
+  "generatedAt": "2026-12-20T15:33:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -9991,6 +9991,10 @@
     {
       "number": 3572,
       "title": "BL-312 验证 Coding 撤回、更正和停止后保存的补充状态"
+    },
+    {
+      "number": 3574,
+      "title": "docs,chore(skills): align remaining SSOT matrix, plugin handbooks & roadmap docs after B9"
     }
   ]
 }

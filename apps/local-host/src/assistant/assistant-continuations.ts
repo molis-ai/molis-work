@@ -1,5 +1,5 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { sessionRef, workPartition } from "./assistant-service-shared.js";
+import { pendingAssistantControl, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -92,6 +92,7 @@ export class AssistantContinuations {
     // Handover ignores a hold, but still needs the receipt of an accepted stop.
     if (work.delegated_by && work.executor.kind === "assistant" && this.ports.store.requests.pendingStops(this.ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
     const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
+    if (hold && pendingAssistantControl(work, fallback)) return fallback;
     if (fallback === "needs-check" || fallback === "failed") {
       // A stop can be final while a separate operation (including a memory
       // write) still needs checking. Only the owner's receipt proves the stop.

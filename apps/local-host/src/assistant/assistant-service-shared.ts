@@ -16,7 +16,7 @@ import type { ActionCallContext, ActionSubjectContext, ActionView, BoundActionCl
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantRoundOpen, type AssistantWork, type AssistantWorkObject, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import type { AssistantRoundFactPorts } from "./assistant-directory.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -34,6 +34,13 @@ import type { AssistantLandingPorts } from "./assistant-landing.js";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
+
+/** A hold stops automatic continuation immediately. It does not settle the active round (PWA-134). */
+export function pendingAssistantControl(work: StoredWork, state: AssistantWorkState): AssistantWork["pending_control"] {
+  if (work.executor.kind !== "assistant") return;
+  if (work.continuation_hold === "stopped" && assistantRoundOpen(state)) return "stopping";
+  if (work.continuation_hold === "paused" && state === "running") return "pausing";
+}
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {
   reminderSourceName?(pluginId: string, installId: string): string | undefined;

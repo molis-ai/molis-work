@@ -18,7 +18,7 @@ interface Options {
   getWork: () => AssistantWork | null;
   titleEl: HTMLElement;
   permissions: ReturnType<typeof createPermissions>;
-  stateLabel: (state: string) => string;
+  workLabel: (work: AssistantWork) => string;
   ringState: (state: string) => string;
   stateEl: HTMLElement;
   nowEl: HTMLElement;
@@ -43,7 +43,7 @@ interface Options {
 }
 
 export function createInfo({
-  eventOf, host, stripPending, layout, setPanel, getWork, titleEl, permissions, stateLabel, ringState,
+  eventOf, host, stripPending, layout, setPanel, getWork, titleEl, permissions, workLabel, ringState,
   stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView, input, showWorkError, executorSession,
   kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot,
 }: Options) {
@@ -88,7 +88,7 @@ export function createInfo({
     const work = session.view && session.view!.work.work_id === session.curId ? session.view!.work : getWork();
     titleEl.textContent = work ? work.title : readText("workbench.assistant-island.new-work");
     permissions.paintPermissionSummary(work);
-    stateEl.textContent = work ? stateLabel(work.state) : "";
+    stateEl.textContent = work ? workLabel(work) : "";
     stateEl.dataset.state = work ? work.state : ""; if (work) stateEl.dataset.mwState = ringState(work.state); else stateEl.removeAttribute("data-mw-state");
     const summary = island.querySelector<HTMLElement>(".assistant-summary");
     if (summary) summary.dataset.tone = !work ? "" : WAITING.has(work.state) ? "waiting" : work.state === "running" ? "running" : work.state === "failed" || work.state === "stopped" ? "failed" : "";
@@ -97,8 +97,8 @@ export function createInfo({
     const state = work ? work.state : "idle";
     // The same controls sit in the summary and in the conversation's top line: both follow the state.
     const controls = (kind: string) => island.querySelectorAll<HTMLElement>('[data-assistant-control="' + kind + '"]');
-    controls("pause").forEach((btnEl) => { btnEl.hidden = state !== "running"; });
-    controls("resume").forEach((btnEl) => { btnEl.hidden = state !== "paused"; });
+    controls("pause").forEach((btnEl) => { btnEl.hidden = state !== "running" || !!work?.pending_control; });
+    controls("resume").forEach((btnEl) => { btnEl.hidden = state !== "paused" || !!work?.pending_control; });
     /* Stop also reaches the sub-tasks it handed out, so it stays offered while any of them still runs. */
     const liveChildren = work && session.view && session.view!.delegated ? session.view!.delegated.filter((child) => isLive(child.state)).length : 0;
     controls("stop").forEach((btnEl) => { btnEl.hidden = btnEl.hasAttribute("data-keep-connections") ? state !== "waiting-input" || work!.executor.kind !== "assistant" : !isLive(state) && !liveChildren; });

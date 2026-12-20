@@ -1,6 +1,6 @@
 {
   "revision": "a756043278dafbfdc9ea01c1f6e958a9839bc62a",
-  "generatedAt": "2026-12-20T02:24:02Z",
+  "generatedAt": "2026-12-20T02:51:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9948,6 +9948,10 @@
     {
       "number": 3517,
       "title": "audit(B1): rulings, contracts base, PR-01 isDirectLocalPerson, and core P0 security fixes"
+    },
+    {
+      "number": 3518,
+      "title": "fix(security,plugins): audit batch B2 — surface, shelf, artifacts, sync, plugin P0s"
     }
   ]
 }

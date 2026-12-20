@@ -14,7 +14,8 @@ function portableLibraryVersionSql(alias: string): string {
 }
 
 function hasPortableLibraryVersionSql(tables: VersionStoreTables, row: string): string {
-  return `EXISTS (SELECT 1 FROM ${tables.versions} v WHERE v.artifact_id=${row}.artifact_id AND v.visibility='${tables.visibility}' AND ${portableLibraryVersionSql('v')})`;
+  // A line has a non-empty self-contained portable closure iff it has at least one portable root (`supersedes_version IS NULL`).
+  return `EXISTS (SELECT 1 FROM ${tables.versions} v WHERE v.artifact_id=${row}.artifact_id AND v.visibility='${tables.visibility}' AND v.supersedes_version IS NULL AND ${portableLibraryVersionSql('v')})`;
 }
 
 function installVersionJournal(db: ArtifactsSqliteDatabase, tables: VersionStoreTables, namespace: string, kind: string,
@@ -47,10 +48,11 @@ function versionJournalSql(tables: VersionStoreTables, namespace: string, kind: 
         : `(SELECT project_id FROM ${tables.identities} WHERE artifact_id=${row}.artifact_id AND visibility='${tables.visibility}')`;
       // Cascading parent deletion is represented by the identity tombstone, not a child with a missing project.
       // A line that only indexes versions their owner keeps is rebuilt from the owner on each device (batch 111): it is not a fact to replicate.
-      // Restored `unavailable://` placeholders likewise do not travel, so identity INSERT/UPDATE and version changes require a portable library-kept row.
+      // Restored `unavailable://` placeholders (and versions whose `supersedes_version` chain depends on them) likewise do not travel,
+      // so identity INSERT/UPDATE and version INSERT/UPDATE require at least one portable root on the line.
       const shared = table === tables.identities
         ? `${row}.kept_by_owner=0${tables.library && operation !== 'DELETE' ? ` AND ${hasPortableLibraryVersionSql(tables, row)}` : ''}`
-        : `NOT EXISTS (SELECT 1 FROM ${tables.identities} WHERE artifact_id=${row}.artifact_id AND visibility='${tables.visibility}' AND kept_by_owner=1)${tables.library ? ` AND ${portableLibraryVersionSql(row)}` : ''}`;
+        : `NOT EXISTS (SELECT 1 FROM ${tables.identities} WHERE artifact_id=${row}.artifact_id AND visibility='${tables.visibility}' AND kept_by_owner=1)${tables.library ? ` AND ${portableLibraryVersionSql(row)}${operation !== 'DELETE' ? ` AND ${hasPortableLibraryVersionSql(tables, row)}` : ''}` : ''}`;
       const when = table === tables.identities ? ` WHEN ${matchVisibility} AND ${shared}` : ` WHEN ${matchVisibility} AND ${project} IS NOT NULL AND ${shared}`;
       statements.push('CREATE TRIGGER ' + namespace + '_sync_' + label + '_' + operation.toLowerCase()
         + ' AFTER ' + operation + ' ON ' + table + when + ' BEGIN ' + mark("json_array(" + project + ",'" + kind + "'," + row + '.artifact_id)') + ' END;');

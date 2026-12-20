@@ -13,6 +13,7 @@ import {
   type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
 import { PersonalSync } from "@molis-ai/molis-work-module-sync-replication";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import {
   createPersonalArtifactRegistration, LocalProjectDatabase, openProjectVersionStores, readRestoredAssets, restoreWorkAssets,
 } from "@molis-ai/molis-work-app-local-host";
@@ -213,6 +214,90 @@ test("restoring unavailable:// placeholders records unavailable_reason and never
   const afterSync = await readRestoredAssets(sourceHome, "source-project");
   assert.equal(afterSync.artifacts.find(row => row.version_uuid === mixedV1.version_uuid)?.lifecycle_state, "archived");
   assert.equal(afterSync.artifacts.find(row => row.version_uuid === mixedV2.version_uuid)?.unavailable_reason, "too_large");
+
+  // Case A: a later library-kept v2 superseding a restored unavailable:// v1 has no portable root -> never enters
+  // artifacts_replica_changes and never wedges sync.
+  // Case B: on a line with portable v1 -> unavailable:// v2 -> portable v3 (supersedes_version: 2), sync projects
+  // the self-contained portable closure [v1] without throwing "Superseded version missing" and stays unblocked.
+  const caseA = unavailableEntry({ artifact_id: "superseded-root-unavailable", version: 1, title: "不可用根版", reason: "too_large" });
+  const caseBV1 = jsonEntry({ artifact_id: "superseded-chain", version: 1, title: "链一", payload: { title: "链一", content: "第一版" } });
+  const caseBV2 = {
+    ...unavailableEntry({ artifact_id: "superseded-chain", version: 2, title: "链二不可用", reason: "too_large" }),
+    artifact_type_id: IMPORTED_DOCUMENT_TYPE,
+    producer: ARTIFACT_PRODUCER,
+  };
+  const caseABundle: WorkAssetBundle = {
+    format: WORK_ASSET_BUNDLE_FORMAT,
+    version: WORK_ASSET_BUNDLE_VERSION,
+    source_project_id: "source-supersedes",
+    title: "替代链项目",
+    sections: [],
+    artifacts: [{ ...caseA, artifact_type_id: IMPORTED_DOCUMENT_TYPE, producer: ARTIFACT_PRODUCER }, caseBV1, caseBV2],
+    dependencies: [{ plugin_id: ARTIFACT_PRODUCER.plugin_id, credential_required: false }],
+  };
+  const chainRestored = await restoreWorkAssets(caseABundle, sourceHome);
+  const chainProject = await withMolisWorkProjectCatalog({ homeDirectory: sourceHome }, catalog => catalog.getProject(chainRestored.project_id));
+  const chainTarget = await withMolisWorkProjectCatalog({ homeDirectory: targetHome }, catalog =>
+    catalog.ensureSyncedProject({ project_id: chainRestored.project_id, display_name: caseABundle.title, actor_id: "alice" }, () => {}));
+
+  const assets = openAssetBlobStore(sourceHome);
+  const caseAV2Uuid = randomUUID();
+  const caseAV2Body = libraryBodyOf({ project_id: chainRestored.project_id, version_uuid: caseAV2Uuid, artifact_id: "superseded-root-unavailable" }, { title: "后续版", content: "依赖不可用根" });
+  await assets.put(caseAV2Body.asset);
+  const caseBV3Uuid = randomUUID();
+  const caseBV3Body = libraryBodyOf({ project_id: chainRestored.project_id, version_uuid: caseBV3Uuid, artifact_id: "superseded-chain" }, { title: "链三", content: "依赖不可用中段" });
+  await assets.put(caseBV3Body.asset);
+
+  const chainDb = new LocalProjectDatabase(chainProject.database_path, { existingOnly: true });
+  try {
+    const stores = openProjectVersionStores(chainDb);
+    stores.artifacts.commands.registerVersion({
+      project_id: chainRestored.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "superseded-root-unavailable",
+      version: 2, version_uuid: caseAV2Uuid, artifact_type_id: IMPORTED_DOCUMENT_TYPE, schema_version: 1,
+      producer: ARTIFACT_PRODUCER, content: caseAV2Body.content,
+      origin: { kind: "imported", file_name: "case-a-v2.md" }, title: "后续版", media_type: "text/markdown",
+      supersedes_version: 1,
+    });
+    // Rewrite caseBV2's supersedes_version to 1 to exercise the v1 -> unavailable v2 -> portable v3 chain.
+    chainDb.db.prepare("UPDATE artifact_versions SET supersedes_version = 1 WHERE artifact_id = 'superseded-chain' AND version = 2").run();
+    stores.artifacts.commands.registerVersion({
+      project_id: chainRestored.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "superseded-chain",
+      version: 3, version_uuid: caseBV3Uuid, artifact_type_id: IMPORTED_DOCUMENT_TYPE, schema_version: 1,
+      producer: ARTIFACT_PRODUCER, content: caseBV3Body.content,
+      origin: { kind: "imported", file_name: "case-b-v3.md" }, title: "链三", media_type: "text/markdown",
+      supersedes_version: 2,
+    });
+    const chainQueued = (chainDb.db.prepare("SELECT DISTINCT key FROM artifacts_replica_changes ORDER BY key").all() as Array<{ key: string }>)
+      .map(row => JSON.parse(row.key) as [string, string, string]);
+    assert.deepEqual(chainQueued, [[chainRestored.project_id, "artifact", "superseded-chain"]],
+      "Case A (no portable root) must not enter artifacts_replica_changes");
+  } finally {
+    chainDb.close();
+  }
+
+  await sender.run();
+  assert.equal(sender.status().error, null, "Case A & Case B outbound sync must not wedge with Superseded version missing");
+  assert.deepEqual(sourceReg.withReplica(replica => replica.counts()), { pending: 0, conflicts: 0 });
+
+  await receiver.run();
+  assert.equal(receiver.status().error, null);
+  const chainTargetDb = new LocalProjectDatabase(chainTarget.database_path, { existingOnly: true });
+  try {
+    const targetRows = openProjectVersionStores(chainTargetDb).artifacts.query.listArtifacts(chainRestored.project_id);
+    assert.deepEqual(targetRows.map(row => `${row.artifact_id}@${row.version}`), ["superseded-chain@1"],
+      "Case B syncs the self-contained portable closure [v1] and skips v2/v3");
+    // Archiving v1 on targetHome and syncing back to sourceHome must apply cleanly alongside local v2/v3.
+    openProjectVersionStores(chainTargetDb).artifacts.commands.archiveVersion({
+      project_id: chainRestored.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, version_uuid: caseBV1.version_uuid,
+    });
+  } finally {
+    chainTargetDb.close();
+  }
+  await receiver.run();
+  assert.equal(receiver.status().error, null);
+  await sender.run();
+  assert.equal(sender.status().error, null, "Case B return sync applies cleanly without history-incomplete conflict");
+  assert.deepEqual(sourceReg.withReplica(replica => replica.conflicts()), []);
 });
 
 test("installArtifactReplicationJournal seeds only portable library-kept lines, skipping unavailable:// placeholders", () => {

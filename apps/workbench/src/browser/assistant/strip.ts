@@ -33,6 +33,7 @@ export function createStrip({
   const nowLine = (work: AssistantWork | null) => {
     if (!work) return readText("workbench.assistant-strip.starts-first-message-choose-who-does-where-lives");
     if (handback.browserHeld.has(work.work_id)) return readText("workbench.assistant-strip.have-browser-hand-back-side-panel-assistant-will");
+    if (work.pending_control) return "";
     const rounds = session.view && session.view.work.work_id === work.work_id ? session.view.rounds : [];
     const last = rounds[rounds.length - 1];
     const reviews = session.view && session.view.work.work_id === work.work_id ? session.view.reviews : [];
@@ -40,7 +41,6 @@ export function createStrip({
     if (reviews.length) return reviews[0].summary + (reviews.length > 1 ? " · +" + (reviews.length - 1) : "");
     const question = last?.awaiting_input.find(item => item.answerable !== false);
     if (question) return clip(question.prompt, 80);
-    if (work.pending_control) return "";
     if (work.state === "running") { const live = last && [...last.activity].reverse().find((item) => item.state === "started"); return live ? kit.activityLine(live) : readText("workbench.assistant-strip.working"); }
     const ready = (session.view && session.view.cards ? session.view.cards : []).filter((card) => card.status === "ready" || card.status === "needs-input").length;
     if (ready) return ready + " " + readText("workbench.assistant-strip.actions-waiting");

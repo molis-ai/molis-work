@@ -6,6 +6,7 @@ import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED } from "./fixtures/connection-login-urls.js";
 
 const noop = () => {};
@@ -235,7 +236,7 @@ test("a work in front takes the new conversation's starting points out of its de
   const session = { works: [], curId: null, urgentWorks: new Set(), unreadWorks: new Set() };
   const { paintEmpty } = assistantModule("head", { location: { pathname: "/projects/demo/" }, document: { ...listener, createElement: () => new Node() } }).createHead({
     session, thread: listener, WAITING: new Set(), island: { querySelector: (selector: string) => selector === "[data-assistant-empty-list]" ? list : null },
-    readText: String, stateLabel: (state: string) => "state:" + state, startersFor: () => [],
+    readText: String, workLabel: (work: AssistantWork) => "state:" + (work.pending_control ?? work.state), startersFor: () => [],
   });
   const island = { paintEmpty, set: (next: object) => Object.assign(session, next) };
   const states = () => list.children.flatMap(node => node.children).filter(node => node.className === "assistant-start-state").map(node => node.textContent);
@@ -244,6 +245,9 @@ test("a work in front takes the new conversation's starting points out of its de
   island.paintEmpty();
   assert.deepEqual(states(), ["state:running"]);
   assert.equal((list.children.find(node => node.className.includes("assistant-start--work")) as Node & { href: string }).href, "/projects/demo/#assistant-work=w1");
+  island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", pending_control: "stopping", updated_at: "2026-12-03T01:01:00Z" }] });
+  island.paintEmpty();
+  assert.deepEqual(states(), ["state:stopping"]);
   // That work is opened and finishes: its details no longer carry the list, nor a 「进行中」 for it.
   island.set({ curId: "w1", works: [{ work_id: "w1", title: "Draft the plan", state: "completed", updated_at: "2026-12-03T01:05:00Z" }] });
   island.paintEmpty();
@@ -378,9 +382,9 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   const factory = assistantModule("surroundings", { t: { text: pageText("zh") } }).createSurroundings;
   const env = { dataset: {} }, tools = {}, reads: Array<{ url: string; answer: (title: string) => void }> = [];
   const shown: string[] = [];
-  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {} }),
+  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {}, setAttribute() {} }),
     keepFocus: (_node: unknown, fn: () => void) => fn(), card: (value: unknown) => value, stack: (values: unknown[]) => values, group: () => null,
-    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | null) { if (node === env && rows) shown.push(rows[0]!.title); },
+    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | null) { if (node === env && Array.isArray(rows) && rows[0]) shown.push(rows[0].title); },
     api: (url: string) => new Promise(resolve => reads.push({ url, answer: title => resolve({ environment: { scope: { project_id: "sample", title } },
       connections: [], tools: { callable: [], unavailable: { items: [], next_cursor: null } } }) })),
   });

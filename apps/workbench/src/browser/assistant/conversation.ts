@@ -65,7 +65,8 @@ export function createConversation({
   const openOnItsPage = (open: NonNullable<AssistantWorkObject["open"]>, title: string, where: string) => { const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin);
     url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id); url.searchParams.set("openTitle", title); location.assign(url.pathname + url.search); };
   const showObject = (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => {
-    if (sidePreview({ subject: object.subject, title: object.title, open: object.open })) return;
+    const origin = thread.closest("[data-max]") && sidePanelHere() ? sources.objectOrigin() : undefined;
+    if (sidePreview({ subject: object.subject, title: object.title, open: object.open, origin })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title); else if (object.open) openOnItsPage(object.open, object.title, (session.view && session.view.work.scope.project_id) || "personal");
   };
 

@@ -1,4 +1,8 @@
 import { readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assistantFailure } from "./assistant-error.js";
 import type { ReadMaterial } from "./assistant-external-sessions.js";
 import { localizeActionErrorResponse } from "../ui-error-words.js";
@@ -8,24 +12,69 @@ import { readWorkSubject, workPartition, type AssistantServicePorts } from "./as
 import { readPickedPiece } from "./assistant-send-materials.js";
 import type { StoredWork } from "./assistant-store.js";
 
+/** C-03 refusal matching `workspacePathAuthorizer` in `project-capabilities.ts`. */
+export const c03WorkspaceMaterialForbidden = () => new ActionError("actions.forbidden", "Workspace path failed C-03", {
+  text_key: "common.error.forbidden",
+  details: { floor: "C-03" },
+});
+
+/** Enforces `C-03` on the relative workspace path encoded inside a `workspace_file` / `workspace_folder` subject id. */
+function assertWorkspaceSubjectNotCredential(subject: Pick<ActionSubject, "id">): void {
+  const parsed = parseWorkspaceFileSubjectId(subject.id);
+  if (parsed && isCredentialPath(parsed.path.join("/"))) throw c03WorkspaceMaterialForbidden();
+}
+
+/**
+ * Enforces the `C-03` credential path floor on pinned (`snapshot` / `fixed`) workspace material refs.
+ * Live (`current`) reads pass through `bindLocalWebProjectAiActions` and UPS `workspacePathAuthorizer`;
+ * pinned reads come from SQLite, so checking `ref.subject.id` here closes the human-captured snapshot bypass.
+ */
+export function assertPinnedMaterialNotCredential(ref: MaterialRef): void {
+  if (ref.pin.mode !== "snapshot" && ref.pin.mode !== "fixed") return;
+  assertWorkspaceSubjectNotCredential(ref.subject);
+}
+
 /**
  * B10-R5: picked references are read before work, draft, continuation or relation writes, by the platform's reader of picks with the
  * person's own readers. A live pick takes the latest revision (Decision 70, S-composer-source-call ④). Only their resolved text and the
  * platform's record of each read are stored; a pick that cannot be read refuses the send with its material id.
  */
 export async function readComposerMaterials(materials: AssistantMaterial[], scope: Required<Pick<StoredWork, "project_ref">>, ports: AssistantServicePorts): Promise<AssistantMaterial[]> {
+  const unreadable: Array<{ material_id: string; code: string; reason: string }> = [];
+  // Project-knowledge workspace picks (`reference: { subject }`) are read later via `knowledge.read` on `scopeActions`;
+  // enforce `C-03` here as well so a `workspace_file`/`workspace_folder` reference cannot bypass `personMaterialReader`.
+  for (const item of materials) {
+    if (!item.reference || !("subject" in item.reference)) continue;
+    const { subject } = item.reference;
+    if (subject.kind !== WORKSPACE_FILE_SUBJECT_KIND && subject.kind !== WORKSPACE_FOLDER_SUBJECT_KIND) continue;
+    try {
+      assertWorkspaceSubjectNotCredential(subject);
+      if (ports.readMaterial && scope.project_ref && subject.kind === WORKSPACE_FILE_SUBJECT_KIND) {
+        await ports.readMaterial(scope.project_ref, { subject, pin: { mode: "current", read_revision: "size:0" } });
+      }
+    } catch (error) {
+      if (error instanceof ActionError && error.code === "actions.forbidden") {
+        const { code, error: reason } = localizeActionErrorResponse(assistantFailure(error)).body;
+        unreadable.push({ material_id: item.material_id, code, reason });
+      } else if (!(error instanceof ActionError)) {
+        throw error;
+      }
+    }
+  }
   const picked = materials.flatMap(item => item.reference && "material" in item.reference ? [{ item, ref: item.reference.material }] : []);
-  if (!picked.length) return materials;
   // Every pick is read with its text: the Assistant's own budget decides later how much of it travels inline.
-  const { reads, failed } = await readPickedMaterials(picked.map(({ item, ref }) => ({ ref, title: item.title })), personReaders(picked.map(({ item }) => item), scope, ports),
-    { changed: "read-latest", with_text: picked.length });
-  if (failed.length) {
-    const unreadable = failed.map(failure => {
-      const { code, error: reason } = localizeActionErrorResponse(composerPickFailure(failure)).body;
-      return { material_id: picked[failure.index]!.item.material_id, code, reason };
-    });
+  const { reads, failed } = picked.length
+    ? await readPickedMaterials(picked.map(({ item, ref }) => ({ ref, title: item.title })), personReaders(picked.map(({ item }) => item), scope, ports),
+      { changed: "read-latest", with_text: picked.length })
+    : { reads: [], failed: [] };
+  for (const failure of failed) {
+    const { code, error: reason } = localizeActionErrorResponse(composerPickFailure(failure)).body;
+    unreadable.push({ material_id: picked[failure.index]!.item.material_id, code, reason });
+  }
+  if (unreadable.length) {
     throw assistantErrors.invalid("Cannot read selected materials", { key: "workbench.assistant.error.materials-unreadable" }, { unreadable });
   }
+  if (!picked.length) return materials;
   const resolved = new Map(picked.map(({ item }, index) => [item, reads[index]!]));
   return materials.map(item => { const read = resolved.get(item); return read ? resolvedPick(item, read) : item; });
 }
@@ -59,6 +108,7 @@ function personReaders(picked: readonly AssistantMaterial[], scope: Required<Pic
   return {
     async materials(input) {
       if (!ports.readMaterial || !scope.project_ref) throw assistantErrors.scope("Material outside the work scope", { key: "workbench.assistant.error.material-scope" });
+      assertPinnedMaterialNotCredential(input.ref);
       return ports.readMaterial(scope.project_ref, input.ref);
     },
     async owner({ ref }, index) {
@@ -92,6 +142,7 @@ export async function checkMaterialEdition(work: StoredWork, material: ReadMater
   // A pick is read again the way it was read: through the materials service by the reference the person picked, or by its owner's own reader.
   if (reading.source === "picked" && reading.read.via === "materials.read") {
     if (!ports.readMaterial || !work.project_ref) throw denied();
+    assertPinnedMaterialNotCredential(reading.read.pick.ref);
     const current = await ports.readMaterial(work.project_ref, reading.read.pick.ref, signal);
     if (current.read_revision !== object.version || current.text !== material.text) throw changed();
     return;
@@ -104,6 +155,18 @@ export async function checkMaterialEdition(work: StoredWork, material: ReadMater
     const views = await actions.discover();
     signal?.throwIfAborted();
     if (!reference || !("subject" in reference)) throw denied();
+    if (reference.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || reference.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND) {
+      assertWorkspaceSubjectNotCredential(reference.subject);
+      if (ports.readMaterial && work.project_ref && reference.subject.kind === WORKSPACE_FILE_SUBJECT_KIND) {
+        try {
+          await ports.readMaterial(work.project_ref, { subject: reference.subject, pin: { mode: "current", read_revision: "size:0" } }, signal);
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (error instanceof ActionError && error.code === "actions.forbidden") throw error;
+          if (!(error instanceof ActionError)) throw error;
+        }
+      }
+    }
     const current = await readPickedPiece(actions, views, { ...material, reference });
     if (current.object?.kind !== object.kind || current.object.id !== object.id || current.object.version !== object.version || current.text !== material.text) throw changed();
     return;

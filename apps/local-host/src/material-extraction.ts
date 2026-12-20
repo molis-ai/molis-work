@@ -1,7 +1,9 @@
 import { runMaterialWorker } from "./material-worker.js";
 import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor, type MaterialLimits, type MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { extractNativeMaterial, type NativeMaterialOptions } from "./material-native.js";
-import { boundedMaterialText, extractMaterialText, materialErrors } from "./material-text.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
+import { boundedMaterialText, extractMaterialText, formatMaterialTextIssue, materialErrors, type RawMaterialTextExtraction } from "./material-text.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { activeLocale } from "./web-locale.js";
 
@@ -21,8 +23,25 @@ function checkedStartPage(options: MaterialExtractionOptions): number {
   if (!Number.isSafeInteger(options.startPage) || options.startPage <= 0) throw materialErrors.invalid_limits("Invalid extraction start page", { key: "common.error.invalid" });
   return options.startPage;
 }
+function formatPdfIssue(issue: PdfWorkerIssue, locale?: string): string {
+  switch (issue.kind) {
+    case "page-no-text": return readWorkbenchText("workbench.material.issue.pdf-page-no-text", locale, textArgs({ page: String(issue.page) }));
+    case "text-limit": return readWorkbenchText("workbench.material.issue.pdf-text-limit", locale);
+    case "page-limit": return readWorkbenchText("workbench.material.issue.pdf-page-limit", locale, textArgs({ max: String(issue.max) }));
+  }
+}
+async function runPdfWorker(bytes: Uint8Array, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string): Promise<MaterialExtraction> {
+  const raw = await runMaterialWorker<RawPdfExtraction>("material-pdf-worker.js",
+    { bytes, limits, ...(startPage === undefined ? {} : { startPage }) }, options, "PDF");
+  return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatPdfIssue(issue, locale)) } };
+}
+async function runHtmlWorker(bytes: Uint8Array, format: string | undefined, markdown: boolean, limits: MaterialLimits, options: MaterialExtractionOptions): Promise<MaterialExtraction> {
+  const raw = await runMaterialWorker<RawMaterialTextExtraction>("material-html-worker.js",
+    { kind: "extraction", bytes, format, markdown, limits }, options, "HTML");
+  return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatMaterialTextIssue(issue)) } };
+}
 function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
-  return runMaterialWorker("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits, startPage, locale: activeLocale() ?? undefined }, options, "PDF");
+  return runPdfWorker(new Uint8Array(source.bytes), limits, startPage, options, activeLocale() ?? undefined);
 }
 
 async function extractOffice(source: MaterialSource, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
@@ -55,8 +74,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
       } catch { throw materialErrors.invalid_limits("Invalid OCR language", { key: "workbench.material-native.error.unsupported-language" }); }
     }
     const result = format?.office ? await extractOffice(source, format.office, options, limits)
-      : type === "html" ? await runMaterialWorker<MaterialExtraction>("material-html-worker.js",
-      { kind: "extraction", bytes: new Uint8Array(source.bytes), format: format?.document, markdown: options.textFormat === "markdown", limits }, options, "HTML")
+      : type === "html" ? await runHtmlWorker(new Uint8Array(source.bytes), format?.document, options.textFormat === "markdown", limits, options)
       : type === "text" || type === "data" ? extractMaterialText(source.bytes, format?.document, options.textFormat === "markdown", limits)
       : type === "pdf" && options.pdfMode !== "ocr" ? await extractPdf(source, options, limits, startPage)
       : await extractNativeMaterial(source, normalizedOptions, limits, native);
@@ -85,9 +103,8 @@ export function readsWholeByKind(fileName: string): boolean {
 export async function readWholeMaterial(source: MaterialSource, signal?: AbortSignal): Promise<MaterialExtraction> {
   const format = materialFormatOf(source.file_name), type = format?.extractor, options = signal ? { signal } : {};
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
-  if (type === "html") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
-    { kind: "extraction", bytes: new Uint8Array(source.bytes), format: format?.document, markdown: true, limits: WHOLE }, options, "HTML");
-  if (type === "pdf") return runMaterialWorker<MaterialExtraction>("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits: WHOLE }, options, "PDF");
+  if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, WHOLE, options);
+  if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options);
   if (format?.document === "word" && format.office) return extractOffice(source, format.office, options, WHOLE);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
 }

@@ -1,4 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
@@ -50,7 +51,7 @@ export function inboxClient(host: InboxHost): void {
     const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: signal ? AbortSignal.any([reads.signal, signal]) : reads.signal, method, body });
     signal?.throwIfAborted(); check(); return result;
   };
-  const error = (error: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || error instanceof DOMException && error.name === "AbortError") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, error); } else host.showToast(molisWorkRequest.text(error), { tone: "error" }); };
+  const error = (error: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || isAbort(error) || codeOf(error) === "actions.cancelled") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, error); } else host.showToast(molisWorkRequest.text(error), { tone: "error" }); };
   const storageKey = "molis-inbox-compose:" + host.route("/");
   let draft: ComposeDraft = { entry_keys: [], title: "", instructions: "", request_id: "" };
   try { draft = { ...draft, ...JSON.parse(sessionStorage.getItem(storageKey) || "{}") }; } catch { /* No saved compose draft. */ }
@@ -173,11 +174,12 @@ export function inboxClient(host: InboxHost): void {
     showOrigin(id);
   };
   const open = (id: string, focus = false) => {
-    if (!detailOf(id)) return;
+    if (!id || !detailOf(id)) return false;
     if (id !== state.selected) change();
     state.selected = id; showSelection(id);
     if (focus) q("h1", detailOf(id)!)?.focus({ preventScroll: true });
     const check = guard(); void results().catch(failure => { try { check(); error(failure, q('[data-inbox-entry-results="' + CSS.escape(id) + '"]')); } catch { /* A newer entry owns the reader. */ } });
+    return true;
   };
   let stageReads = Promise.resolve();
   const refresh = (event?: Pick<RefreshEvent, "signal" | "target">) => {
@@ -331,7 +333,15 @@ export function inboxClient(host: InboxHost): void {
   };
   const off = host.onRefresh?.(({ signal, target }) => refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
   if (off) scope.own(off);
-  listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null }>).detail; if (typeof detail?.itemId === "string") { event.preventDefault(); open(detail.itemId); } else if (detail?.itemId === null) collapse(); });
+  listen("molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ itemId?: string | null }>).detail;
+    if (typeof detail?.itemId === "string") {
+      event.preventDefault();
+      if (!open(detail.itemId)) {
+        root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: detail.itemId } }));
+      }
+    } else if (detail?.itemId === null) collapse();
+  });
   listen("input", event => {
     if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) {
       remember(event.target.matches('textarea[name="instructions"]'));

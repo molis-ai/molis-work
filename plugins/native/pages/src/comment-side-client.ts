@@ -355,9 +355,10 @@ export function mountComments(host: CommentSideHost): void {
     // A save owns the read-back. A background refresh that skips a focused field must not
     // invalidate that read or leave the next Save button bound to the previous version.
     const background = preserveDrafts || !!signal;
-    if (background && [...savingNotes].some(key => key.startsWith('note:' + id + ':'))) return;
+    const yieldingToSave = () => background && [...savingNotes].some(key => key.startsWith('note:' + id + ':'));
+    if (yieldingToSave()) return;
     const seq = ++notesSeq;
-    const current = () => !signal?.aborted && seq === notesSeq && context?.object_ref.id === id && mode === 'notes';
+    const current = () => !signal?.aborted && seq === notesSeq && context?.object_ref.id === id && mode === 'notes' && !yieldingToSave();
     try {
       await restoreSelection(id);
       if (!current()) return;
@@ -409,7 +410,6 @@ export function mountComments(host: CommentSideHost): void {
           if (savingNotes.has(noteKey)) return;
           const submitted = area.value;
           error('');
-          notesSeq++;
           savingNotes.add(noteKey);
           try {
             const result = await command({ kind: 'save-note', ...target, note: submitted });

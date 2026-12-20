@@ -33,6 +33,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   listRead: { controller: AbortController; state: "loading" | "ready" | "failed"; error?: unknown; retry?: () => void } | null;
   pageCursors: Array<string | null>;
   total: number;
+  listed?: { view: SessionsSurfaceMutable["view"]; tool: string; query: string };
   nextCursor: string | null;
   detailSeq: number;
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
@@ -103,6 +104,16 @@ function applySurfaceScopeMeta(ctx: SurfaceCtx, sc: SessionScopeWithMeta): void 
       .map((m) => `<option value="${escapeHtml(m.id)}"${m.id === ctx.toolFilter ? " selected" : ""}>${escapeHtml(m.display_name)}</option>`).join("");
 }
 
+// Tool names follow the window language. Only the actual grants, connections and linked folders
+// determine whether an already open personal transcript is still covered by the same read scope.
+function personalReadScope(scope: SessionScopeWithMeta): string {
+  return JSON.stringify([
+    scope.sources.map(s => [s.entry_id, s.location_key, s.revision, s.allowed, s.directories, s.adapter,
+      s.connection_id, s.connections.map(c => c.connection_id)]),
+    scope.project_ai_reads.map(row => [row.project.project_id, row.directories]),
+  ]);
+}
+
 async function loadSurfaceScopeMeta(ctx: SurfaceCtx) {
   const seq = ++ctx.scopeSeq;
   try {
@@ -120,13 +131,22 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
   if (page === "next" && !ctx.nextCursor || page === "previous" && ctx.pageCursors.length === 1) return;
   const pageCursors = page === "reset" ? [null] : page === "next" ? [...ctx.pageCursors, ctx.nextCursor]
     : page === "previous" ? ctx.pageCursors.slice(0, -1) : ctx.pageCursors;
-  if (page === "reset") { ctx.pageCursors = [null]; ctx.nextCursor = null; }
+  const query = ctx.searchQuery.trim();
+  if (page === "reset") {
+    ctx.pageCursors = [null];
+    ctx.nextCursor = null;
+    // A pending or failed request must never expose the previous view's rows as the new selection.
+    if (ctx.listed?.view !== ctx.view || ctx.listed.tool !== ctx.toolFilter || ctx.listed.query !== query) {
+      ctx.rows = [];
+      ctx.droidRows = null;
+      ctx.total = 0;
+    }
+  }
   ctx.listRead?.controller.abort();
   const read: NonNullable<SurfaceCtx["listRead"]> = { controller: new AbortController(), state: "loading" };
   ctx.listRead = read;
   paintSurfaceList(ctx);
   try {
-    const query = ctx.searchQuery.trim();
     const out = await sessionsApi.list({ view: ctx.view, cursor: pageCursors.at(-1),
       ...(query ? { query } : {}),
       ...(ctx.toolFilter ? { entry_ids: [ctx.toolFilter as never] } : {}) }, read.controller.signal);
@@ -137,6 +157,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
     }
     ctx.pageCursors = pageCursors;
     ctx.nextCursor = out.next_cursor;
+    ctx.listed = { view: ctx.view, tool: ctx.toolFilter, query };
     ctx.rows = out.sessions;
     ctx.total = out.total;
     const discovered = ctx.sources.some(s => s.state === "reading") && !out.sources.some(s => s.state === "reading");
@@ -275,12 +296,17 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
   paintReader(ctx);
 }
 
+export interface SessionNavigation {
+  readonly openPlugin?: (plugin: string) => void;
+  readonly openItem?: (plugin: string, id: string, title?: string, view?: string, options?: { focus: boolean }) => void;
+}
+
 export function mountSessionsSurface(
   root: HTMLElement,
   scopeSheet: ScopeSheetController,
   showToast?: (msg: string, isError?: boolean) => void,
   signal?: AbortSignal,
-  host?: { openPlugin?: (plugin: string) => void; openItem?: (plugin: string, id: string, title?: string) => void },
+  host?: SessionNavigation,
 ): void {
   const q = <T extends HTMLElement = HTMLElement>(sel: string): T => root.querySelector<T>(sel)!;
   let ctx: SurfaceCtx;
@@ -337,8 +363,10 @@ export function mountSessionsSurface(
     organizer.dispose();
   });
   const selectRow = (row: ExternalSessionRow) => {
-    if (!ctx.detail && host?.openItem) host.openItem(SESSIONS_SURFACE, row.session_key, row.title ?? row.tool.display_name);
-    else {
+    if (!ctx.detail && host?.openItem) {
+      // An explicit row click must reopen a cleared tab, even when its last restore was for the same item.
+      host.openItem(SESSIONS_SURFACE, row.session_key, row.title ?? row.tool.display_name, undefined, { focus: true });
+    } else {
       document.dispatchEvent(new CustomEvent("molis-work:record-selected", { detail: {
         plugin: SESSIONS_SURFACE, itemId: row.session_key, title: row.title ?? row.tool.display_name,
         paneId: root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane, paneTab: root.dataset.paneTab,
@@ -427,7 +455,11 @@ export function mountSessionsSurface(
       if (seq !== ctx.scopeSeq || before !== ctx.scope) return;
       const current = (scope: SessionScopeWithMeta) => scope.project_ai_reads.find(row => row.current);
       const permit = current(next), prior = current(before);
-      if (next.scope_revision !== before.scope_revision || JSON.stringify(permit?.directories) !== JSON.stringify(prior?.directories)) {
+      // Revoking the project's AI grant also advances the shared scope version. Preserve the
+      // person's reader only for that single change, with the same sources and project folders.
+      const aiOnly = prior?.allowed && permit && !permit.allowed && permit.revision === prior.revision + 1 &&
+        next.scope_revision === before.scope_revision + 1;
+      if ((!aiOnly && next.scope_revision !== before.scope_revision) || personalReadScope(before) !== personalReadScope(next)) {
         scopeSaved(next);
         return;
       }
@@ -472,11 +504,12 @@ export function mountSessionsSurface(
       if (selected && ctx.scope && seq === ctx.detailSeq) return openSurfaceSession(ctx, selected, query, true);
     });
   }
-  scopeSheet.onSaved(scopeSaved, signal, resetOrganizer);
-  watchSessionChanges(signal, () => void recheck(), scope => {
-    if (scope) scopeSaved();
-    else { resetOrganizer(); void recheck(); }
-  });
+  function permitChanged() {
+    resetOrganizer();
+    void recheck();
+  }
+  scopeSheet.onSaved(scopeSaved, signal, permitChanged);
+  watchSessionChanges(signal, () => void recheck(), scope => scope ? scopeSaved() : permitChanged());
   void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));

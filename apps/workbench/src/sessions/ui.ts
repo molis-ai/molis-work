@@ -24,7 +24,7 @@ export function renderSessionsStage(projectId?: string): string {
     projectId ? `<button id="sessions-tab-project" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="project">${uiText("workbench.sessions.view-project")}</button>` : "",
     `<button id="sessions-tab-all" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="all">${uiText("workbench.sessions.view-all")}</button>`,
     `<button id="sessions-tab-unfiled" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="unfiled">${uiText("workbench.sessions.view-unfiled")} <span data-sessions-unfiled-count hidden></span></button>`,
-    `</div><div class="sessions-filter-row">${icon("search")}<input type="search" data-sessions-search placeholder="${uiText("workbench.sessions.search-list-placeholder")}" aria-label="${uiText("workbench.sessions.search-list-placeholder")}" autocomplete="off">`,
+    `</div><div class="sessions-filter-row">${icon("search")}<input type="search" data-mw-plain-input data-sessions-search placeholder="${uiText("workbench.sessions.search-list-placeholder")}" aria-label="${uiText("workbench.sessions.search-list-placeholder")}" autocomplete="off">`,
     `<select data-sessions-tool-filter aria-label="${uiText("workbench.sessions.filter-tool")}"><option value="">${uiText("workbench.sessions.all-tools")}</option></select></div>`,
     `<div class="sessions-droid-bar" data-sessions-droid-bar hidden>`,
     `<span data-sessions-droid-hint>${uiText("workbench.sessions.droid-search-hint")}</span>`,

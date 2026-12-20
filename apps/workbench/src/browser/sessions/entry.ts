@@ -1,11 +1,9 @@
-import { mountSessionsSurface } from "./client.js";
+import { mountSessionsSurface, type SessionNavigation } from "./client.js";
 import { createSessionsScopeSheet, type ScopeTabId } from "./scope-sheet.js";
 
-interface SessionsHost {
+interface SessionsHost extends SessionNavigation {
   readonly root: HTMLElement;
   readonly mountPluginClient?: (root: HTMLElement) => {signal: AbortSignal} | null;
-  readonly openPlugin?: (plugin: string) => void;
-  readonly openItem?: (plugin: string, id: string, title?: string) => void;
   readonly showToast?: (message: string, isError?: boolean) => void;
 }
 

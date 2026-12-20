@@ -369,12 +369,23 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
   await other.waitFor(showing("[data-session-key]"));
   await other.evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
   await other.waitFor("document.querySelector('[data-permit-project].is-current [data-permit-switch]')?.checked");
+  // Watch the already visible reader throughout revocation, including the gap before a possible re-read.
+  await evaluate(`(() => {
+    const pane = document.querySelector('[data-sessions-detail][data-assistant-context]');
+    window.__lostReader = false;
+    window.__readerObserver = new MutationObserver(() => {
+      if (!pane.hasAttribute('data-assistant-context') || !pane.querySelector('.mw-transcript')) window.__lostReader = true;
+    });
+    window.__readerObserver.observe(pane, { attributes: true, childList: true });
+  })()`);
   await other.evaluate("document.querySelector('[data-permit-project].is-current [data-permit-switch]').click()");
   await waitFor("!document.querySelector('[data-sessions-organizer]')");
   assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context] .mw-transcript')"), true);
   await other.evaluate("document.querySelector('[data-sessions-scope-close]').click()");
   await other.evaluate("document.querySelector('.sessions-head [data-sessions-open-scope]').click()");
   await other.waitFor("document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=claude-code]')?.checked");
+  assert.equal(await evaluate("window.__readerObserver.disconnect(); window.__lostReader"), false,
+    "revoking AI access must not clear the person's authorized transcript");
   await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
   await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
   await waitFor("!!document.querySelector('[data-first-read]')");
@@ -793,6 +804,8 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
         });
       })()`);
       assert.ok(inside, `${theme} ${w}px must display the entire row including the icon, title and time`);
+      assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-sessions-search]')).borderLeftWidth"), "0px",
+        `${theme} ${w}px shows one shared border around the search and tool filter`);
     }
   }
   await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");
@@ -866,8 +879,13 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-sessions-scope-close]').click()");
 
   // 3. Assistant context strip on `sessions` surface: optional dashed chip -> `+` -> solid `不可信材料 · 仅本轮`.
-  await evaluate("document.querySelector('[data-sessions-view=\"project\"]').click()");
+  const staleMatch = await evaluate(`(() => {
+    document.querySelector('[data-sessions-view="project"]').click();
+    return document.querySelector('[data-sessions-body]').textContent.includes('Investigate standalone spike');
+  })()`);
+  assert.equal(staleMatch, false, "an unfiled result cannot be opened as a project session during the switch");
   await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-row-title').textContent"), "Fix contrast token in dark mode 预算复核");
   await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-detail]:not([hidden])[data-assistant-context]'))");
   await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");

@@ -9,15 +9,15 @@ import { readProjectReference } from "./project-file-reference.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { hostErrors } from "./host-errors.js";
 import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { assertOwnPartitionFile } from "./partition-platform-services.js";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { assertOwnPartitionFile } from "./partition-plugin-scope.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 import { refreshKeptVersionIndex } from "./kept-version-index.js";
 import { openLibraryOriginal, versionBodyContent } from "./version-bodies.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { runningProjectPluginPlatforms } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
 
 /**

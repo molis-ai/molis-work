@@ -17,7 +17,7 @@ import { projectCatalogJournal } from "./project-catalog-replication-schema.js";
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { notifySessionsDirectoriesChanged } from "./sessions-live.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { exists } from "./file-reads.js";

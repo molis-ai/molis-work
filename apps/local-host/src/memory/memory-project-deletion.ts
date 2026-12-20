@@ -5,7 +5,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors, purgeProjectMemories, type MemoryBackendPort } from "@molis-ai/molis-work-service-memory";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import { ProjectDeletedDeferred, projectDeletedHooksFor } from "../project-deleted-hooks.js";
+import { ProjectDeletedDeferred, projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { MEMORY_OWNER, memoryOwnerWithoutService } from "../project-deleted-owners.js";
 
 /** The existing project-deletion receipt owns this exception to a project's normal live-owner check. */
@@ -27,7 +27,7 @@ export function registerMemoryProjectDeletion(ports: {
       throw error;
     }
   };
-  const dispose = projectDeletedHooksFor(ports.homeDirectory).register({ ...MEMORY_OWNER, alive: ports.alive,
+  const dispose = projectDeletedRegistrar(ports.homeDirectory).register({ ...MEMORY_OWNER, alive: ports.alive,
     check: () => executes() ? (runtimeExists() ? whileRuntimeIsOurs(() => ports.ready()) : undefined) : elsewhere.check?.(),
     clear: async (projectId, receipt) => {
       if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("Project deletion receipt is outside the cleanup scope", { key: "common.error.forbidden" });

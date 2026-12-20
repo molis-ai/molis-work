@@ -22,7 +22,7 @@ import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-project-journal.js";
 import { readPluginApprovalOutcomeRecord } from "./project-approval-sync-links.js";
 import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commit.js";
-import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
+import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "./attention-changes.js";
 

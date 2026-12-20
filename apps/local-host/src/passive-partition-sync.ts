@@ -9,7 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncBinding, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { type RuntimeSyncCollection } from "@molis-ai/molis-work-module-sync-replication";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginDueFor } from "./plugin-partition-services.js";

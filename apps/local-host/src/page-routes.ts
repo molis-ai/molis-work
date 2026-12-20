@@ -2,7 +2,7 @@ import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/m
 import { directoryEntryEnabled, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { runningPluginDirectory } from "./plugin-directory.js";
 import { captureRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
-import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "./project-plugins.js";
+import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "./project-plugin-state.js";
 
 export interface ProjectPageRoute extends DeclaredPageRouteMatch {
   readonly owner: RuntimeStageOwner;

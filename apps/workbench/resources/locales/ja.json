@@ -9942,6 +9942,7 @@
     "workbench.tab-workspace-strip.one-no-longer-here": "この項目はもう存在しません",
     "workbench.tab-workspace-strip.one-pane-show-all": "単独表示中 · すべて表示",
     "workbench.tab-workspace-strip.removed": "削除済み",
+    "workbench.tab-workspace-strip.open-here": "このペインで開く",
     "workbench.tab-workspace-strip.split-down": "下に分割",
     "workbench.tab-workspace-strip.split-left": "左に分割",
     "workbench.tab-workspace-strip.split-right": "右に分割",

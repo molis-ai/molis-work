@@ -31,15 +31,7 @@ export function createStrip(
   >,
 ) {
   const paneMarkup = () =>
-    '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div><div class="tab-drop-edges" data-tab-edges><button type="button" data-tab-edge="left" aria-label="' +
-    globalThis.t.text("workbench.tab-workspace-strip.split-left") +
-    '"></button><button type="button" data-tab-edge="right" aria-label="' +
-    globalThis.t.text("workbench.tab-workspace-strip.split-right") +
-    '"></button><button type="button" data-tab-edge="top" aria-label="' +
-    globalThis.t.text("workbench.tab-workspace-strip.split-up") +
-    '"></button><button type="button" data-tab-edge="bottom" aria-label="' +
-    globalThis.t.text("workbench.tab-workspace-strip.split-down") +
-    '"></button></div>';
+    '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div>';
   /** One of the strip's text buttons (workbench-navigation.ts .tab-strip-button): a glyph and its words. */
   const stripButton = (kind: string, glyph: string, words: string, data: Record<string, string>) => {
     const button = document.createElement("button");
@@ -67,7 +59,7 @@ export function createStrip(
     button.dataset.tabKind = tab.kind;
     if (tab.pinned) button.dataset.pinned = "true";
     button.style.setProperty("--plugin-color", "var(--ink-soft)");
-    button.draggable = true;
+    button.dataset.tauriDragRegion = "false";
     button.title = label;
     if (selected) button.setAttribute("aria-current", "page");
     const trigger = document.createElement("button");

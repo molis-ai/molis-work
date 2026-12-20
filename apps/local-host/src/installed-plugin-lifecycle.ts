@@ -16,7 +16,8 @@ import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plug
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { hostLog } from './host-log.js';
-import { existingPartitionPluginHost, installationChanged, installationMarked } from './partition-plugin-host.js';
+import { installationChanged, installationMarked } from './partition-plugin-host.js';
+import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'installRecords' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;

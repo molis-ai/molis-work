@@ -27,6 +27,9 @@ import { assertPassiveProjectAvailable } from './passive-sync-execution.js';
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindProjectNotifications } from "./plugin-notification-delivery.js";
 import { hostErrors } from "./host-errors.js";
+import { closeAssistantService } from "./assistant/assistant-http.js";
+import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { bindHomeSide, bindPluginCatalog, releaseHomeSide, type PluginFixture } from "./home-side.js";
 import { homeActionProvider } from "./home-actions.js";
 import { surfaceActionProvider } from "./surface-actions.js";
@@ -99,7 +102,8 @@ import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory, type WorkspacePathCheck } from "./project-capabilities.js";
 import { actionPermission, catalogWorkspaceRoots, createHostPermissions, hostEnabledPlugins, recordEnabledPluginConsent, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
-import { currentProjectPluginPlatforms, declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
+import { declarePartitionPlugins, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
+import { currentProjectPluginPlatforms, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -108,11 +112,12 @@ import { capability, isDirectHuman, permissionSubjectOf, type PermissionCaller }
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
-import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
+import { partitionPluginHostFor } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace, personalSpaceTitle } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -206,17 +211,6 @@ export interface MolisWorkLocalHostOptions {
   prepareDirectory?: PrepareProjectDirectory;
   /** The native terminal a Character launch starts in; the web entry owns it and supplies it once it is up. */
   characterSpawn?: (request: PtySpawnRequest) => PtySpawnResult;
-}
-
-export function molisWorkHostProjectReference(input: {
-  databasePath: string;
-  projectId: string;
-}): LocalHostProjectReference {
-  const storageKey = path.resolve(input.databasePath);
-  return {
-    project_id: input.projectId.trim() || `database:${storageKey}`,
-    storage_key: storageKey,
-  };
 }
 
 /**
@@ -441,7 +435,10 @@ export class MolisWorkLocalHost {
       try { this.connectorMcp.sync(); } catch (error) { hostLog.warn("connections", "mcp_sync_failed", error); } // The connections page lists them again.
     }
     if (home) {
-      const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS); bindHomeSide(this, home, options);
+      const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS);
+      ensureSystemAgentService(this, home, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor,
+        directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory });
+      bindHomeSide(this, home, options, () => ensureSystemAgentService(this, home));
       this.search = createSearchHost({ homeDirectory: home, registry: this.host.actionRegistry(),
         refusedActions: (caller, project, select) => this.host.refusedActionViews(caller, project, select),
         sessionLifecycle: runtimeId => this.agents?.service.agentHost.adapter(runtimeId).sessionLifecycle,
@@ -976,7 +973,12 @@ export class MolisWorkLocalHost {
         }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()],
         ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.personalPlanningHome)], ["assistant", () => this.assistantStore?.close()],
     ], async () => { await Promise.all([this.catalogCalls.close(), this.webCatalog?.access.close()]); }, [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
-      ["home-side", () => releaseHomeSide(this)]]);
+      ["home-side", () => {
+        // Inference is withdrawn at once; the Home's storage owner stays held until teardown finishes.
+        closeAssistantService(this);
+        releaseSystemAgentService(this);
+        releaseHomeSide(this);
+      }]]);
   }
 
   get instanceId(): string {

@@ -13550,8 +13550,8 @@
     "workbench.assistant-reference.moved-personal": "“{title}” moved to your personal space. Remove the reference or continue there.",
     "workbench.assistant-reference.moved-project": "“{title}” moved to project “{project}”. Remove the reference or continue there.",
     "workbench.brought-text.empty-role": "The selected role has no instructions. Add its instructions or remove the role and send again.",
-    "workbench.package-install-card.sees-work": "Sees your AI conversation and files. Turn off in Settings",
-    "workbench.package-install-card.sees-work-online": "Sees your AI conversation and files, and can go online. Turn off in Settings",
+    "workbench.package-install-card.sees-work": "Sees your AI chats and files. Turn off in Settings",
+    "workbench.package-install-card.sees-work-online": "Sees your AI chats and files, and can go online. Turn off in Settings",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

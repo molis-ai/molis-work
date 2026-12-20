@@ -38,7 +38,7 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
   let state: PluginContextSettings | null = null, reads: ReadonlyMap<string, LastRead> = new Map();
   let saving = false, readsAsked = false;
 
-  const toggle = (name: string, checked: boolean, disabled: boolean, plugin_uuid: string, item?: PluginContextItem) => renderSettingRow({ name, label: true,
+  const toggle = (name: string, checked: boolean, disabled: boolean, plugin_uuid: string, item?: PluginContextItem) => renderSettingRow({ name, label: true, className: "mw-setting-row--sub",
     control: renderSwitch({ checked, disabled, attrs: { "data-context-plugin": plugin_uuid, ...(item ? { "data-context-item": item } : {}) } }) });
 
   const summaryOf = ({ plugin_uuid, enabled, off }: PluginRow) => {
@@ -57,9 +57,9 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
     if (!fold.open) return;
     const open = new Set([...list.querySelectorAll<HTMLDetailsElement>("details[open]")].map(node => node.dataset.pluginContext));
     const focused = document.activeElement instanceof HTMLInputElement ? [...list.querySelectorAll("input")].indexOf(document.activeElement) : -1;
-    // The plugins that read lately come first, the rest by name as the Host lists them.
-    const at = (plugin: PluginRow) => reads.get(plugin.plugin_uuid)?.at ?? "";
-    list.innerHTML = [...plugins].sort((a, b) => at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
+    // First what the person turned off, then the plugins that read lately, the rest by name as the Host lists them.
+    const at = ({ plugin_uuid }: PluginRow) => reads.get(plugin_uuid)?.at ?? "", touched = ({ enabled, off }: PluginRow) => Number(!enabled || off.length > 0);
+    list.innerHTML = [...plugins].sort((a, b) => touched(b) - touched(a) || at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
       name: plugin.title, hint: summaryOf(plugin), attrs: { "data-plugin-context": plugin.plugin_uuid },
       fold: { label: ui("workbench.plugin-context-settings.adjust"), open: open.has(plugin.plugin_uuid), body: toggle(ui("workbench.plugin-context-settings.one"), plugin.enabled, saving || !enabled, plugin.plugin_uuid)
         + PLUGIN_CONTEXT_ITEM_IDS.map(item => toggle(ui(ITEM_WORD[item]), !plugin.off.includes(item), saving || !enabled || !plugin.enabled, plugin.plugin_uuid, item)).join("") },

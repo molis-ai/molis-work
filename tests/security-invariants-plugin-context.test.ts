@@ -26,6 +26,7 @@ import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js"
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const READER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
@@ -242,4 +243,7 @@ test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its b
   assert.deepEqual(await run("second"), { id: "second", state: "running" }, "the call under way goes on without the item");
   await probe.handles[1]!.result;
   assert.deepEqual(seen.slice(2), [undefined, undefined]);
+  // A permission whose name only begins alike still ends every call the plugin has open (C-09).
+  probe.behavior.beforeStart = async () => { await setServiceSwitch(host.permissions!.service, probe.id, project.project_id, "context-ledger:write", false); };
+  await assert.rejects(run("third"));
 });

@@ -27,14 +27,14 @@ export function turnContext({ adapter, request, session, character, picks, skill
   // A pick's own words, as far as the round took them: never the envelope the model gets them in. One only listed for the model has none.
   const broughtIn = (read: AgentPickText) => {
     const { slice, clipped } = deliveredPick(read, AGENT_PICK_LIMITS.pick_chars);
-    return { id: pickId(read.pick, read.revision), title: read.title, text: read.text === undefined ? null : slice, truncated: clipped };
+    return { id: pickId(read.pick, read.revision), title: read.title, text: read.text === undefined ? null : slice, truncated: clipped || read.text === undefined };
   };
   // What was said before the round no longer changes while it runs: read once, however many pages a plugin asks for.
   let said: Promise<ConversationLine[]> | undefined;
   return {
     message: () => original?.written_by === "person" ? { text: original.text, occurred_at: original.occurred_at } : null,
     conversation: async (page, reader) => pageInOrder((await (said ??= conversationLines(adapter, session).catch(error => { said = undefined; throw error; })))
-      .flatMap(line => line.from === "person" || line.from === "agent" ? [{ from: line.from === "agent" ? "assistant" as const : "person" as const, text: line.text }] : [])
+      .flatMap(line => line.from === "tool" ? [] : [{ from: line.from === "agent" ? "assistant" as const : line.from === "person" ? "person" as const : "other" as const, text: line.text }])
       .reverse(), page, CONVERSATION_PAGE, reader, ["context.conversation", id]),
     files: (page, reader) => pageInOrder([
       ...picks.filter(attached).map(read => ({ ...broughtIn(read), media_type: null })),

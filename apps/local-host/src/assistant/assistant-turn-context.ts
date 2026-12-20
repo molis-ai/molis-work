@@ -19,6 +19,9 @@ export function assistantTurnContext(work: StoredWork, { materials, context }: S
   const isFile = ({ kind }: AssistantMaterial) => kind === "file" || kind === "image";
   // A Skill, a role or a capability the person named is how the turn works, not something to read.
   const isMaterial = ({ kind }: AssistantMaterial) => kind === "object" || kind === "text" || kind === "selection";
+  // A round read back later keeps a file's reference, not its text (`assistant-store.ts`): then it is a part that says so, not a file without any.
+  const broughtIn = (item: AssistantMaterial) => ({ id: item.material_id, title: item.title, text: item.text ?? null,
+    truncated: isMaterialExcerpt(item) || item.text === undefined && item.kind !== "image" });
   return {
     work: () => {
       const { provider_id, subject } = acceptanceSubjectOf(work);
@@ -31,11 +34,8 @@ export function assistantTurnContext(work: StoredWork, { materials, context }: S
       return object ? { kind: object.kind, id: object.id, title: object.title ?? null, unsaved: seen!.unsaved === true,
         cursor: landing ? { position: landing.position, heading_path: landing.heading_path ?? [], before: landing.before ?? "", after: landing.after ?? "" } : null } : null;
     },
-    files: (page, reader) => pageInOrder(brought.filter(isFile).map(item => ({ id: item.material_id, title: item.title,
-      media_type: item.image?.media_type ?? null, text: item.text ?? null, truncated: isMaterialExcerpt(item) })), page, MATERIAL_PAGE, reader, ["context.files", work.work_id]),
-    materials: (page, reader) => pageInOrder(brought.filter(isMaterial).map(item => ({ id: item.material_id, title: item.title,
-      subject: item.object ? { kind: item.object.kind, id: item.object.id } : null, text: item.text ?? null, truncated: isMaterialExcerpt(item) })),
-    page, MATERIAL_PAGE, reader, ["context.materials", work.work_id]),
+    files: (page, reader) => pageInOrder(brought.filter(isFile).map(item => ({ ...broughtIn(item), media_type: item.image?.media_type ?? null })), page, MATERIAL_PAGE, reader, ["context.files", work.work_id]),
+    materials: (page, reader) => pageInOrder(brought.filter(isMaterial).map(item => ({ ...broughtIn(item), subject: item.object ? { kind: item.object.kind, id: item.object.id } : null })), page, MATERIAL_PAGE, reader, ["context.materials", work.work_id]),
     ...(work.delegated_by ? { plan: () => ({ title: work.delegated_by!.title, acceptance: work.delegated_by!.acceptance, steps: [] }) } : {}),
   };
 }

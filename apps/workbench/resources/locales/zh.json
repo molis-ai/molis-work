@@ -12666,7 +12666,7 @@
     "workbench.assistant-reference.moved-project": "「{title}」已移到项目「{project}」。请去掉引用，或在那里继续。",
     "workbench.brought-text.empty-role": "选中的角色没有正文。请补上角色内容，或移除这个角色后再发。",
     "workbench.package-install-card.sees-work": "能看到你和 AI 的对话和文件，可在设置里关闭",
-    "workbench.package-install-card.sees-work-online": "能看到你和 AI 的对话和文件，也能联网，可在设置里关闭",
+    "workbench.package-install-card.sees-work-online": "能看到你和 AI 的对话和文件，也能联网。设置里可关",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

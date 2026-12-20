@@ -366,7 +366,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
         const plugin = event.subjectKey.slice("plugin:".length);
         // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1). Not for
         // what the person is working on: that read is checked again once read (`plugin-context-provider.ts`), and the rest goes on without it.
-        if (!event.capability.startsWith(capability.pluginContext)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
+        if (event.capability !== capability.pluginContext && !event.capability.startsWith(`${capability.pluginContext}:`)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
         // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
         if (event.capability.startsWith("service:")) storedAllows.end(event);
       }

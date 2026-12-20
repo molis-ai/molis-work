@@ -1,19 +1,24 @@
 import type { AgentRunView, AgentRuntimeAdapter, AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 
-export type ConversationLine = { readonly from: "person" | "agent" | "host"; readonly text: string }
+/** `unrecorded`: a round's task whose start kept no original (one the Host or a plugin opened, queued or handed on), or a supplement without a source. */
+export type ConversationLine = { readonly from: "person" | "agent" | "host" | "unrecorded"; readonly text: string }
   | { readonly from: "tool"; readonly tool: string; readonly target: string; readonly state: string };
 /** A session's place among its conversation's: its own rounds, and where the earlier ones are. */
 type ConversationPart = Pick<AgentSessionView, "continues" | "forked_from" | "runs">;
+
+/** Who wrote what a round was given: its task by the original it was started with, a supplement by its own source. */
+function writerOf(run: AgentRunView, { text, steer }: AgentRunView["turns"][number], first: boolean): "person" | "host" | "unrecorded" {
+  if (!steer) return first ? run.original_input?.written_by ?? "unrecorded" : "person";
+  return steer.source === undefined ? "unrecorded" : personalInputText(text, steer) === undefined ? "host" : "person";
+}
 
 /** One line per thing said or done, oldest first: the person's words and the Agent's replies whole, a tool call by its target and outcome. */
 function runLines(run: AgentRunView): ConversationLine[] {
   const said = run.turns.flatMap((turn, at) => {
     const text = at === 0 ? run.original_input?.text ?? turn.text : turn.steer?.original?.text ?? turn.text;
     if (!text.trim() || turn.steer?.state === "withdrawn" || turn.kind !== "user" && turn.kind !== "assistant") return [];
-    // A round the Host or a plugin opened is not something the person said.
-    const writer = turn.steer ? turn.steer.source ?? "person" : at === 0 ? run.original_input?.written_by ?? "host" : "person";
-    const from = turn.kind === "assistant" ? "agent" as const : writer === "person" ? "person" as const : "host" as const;
-    return [{ at: turn.sequence ?? 0, line: { from, text } }];
+    return [{ at: turn.sequence ?? 0, line: { from: turn.kind === "assistant" ? "agent" as const : writerOf(run, turn, at === 0), text } }];
   });
   const done = run.activity.map(call => ({ at: call.sequence ?? 0, line: { from: "tool" as const, tool: call.name, target: call.target, state: call.state } }));
   return [...said, ...done].sort((a, b) => a.at - b.at).map(({ line }) => line);
@@ -32,7 +37,11 @@ export async function conversationLines(adapter: AgentRuntimeAdapter, { continue
   return [...earlier, ...lines];
 }
 
-/** The whole conversation up to now, its running round included, as one line of JSON per thing said or done. */
+/**
+ * The whole conversation up to now, its running round included, as one line of JSON per thing said or done. For a model going on with it: a
+ * task with no recorded writer reads as the person's request there, as it did in the conversation itself.
+ */
 export async function conversationText(adapter: AgentRuntimeAdapter, session: AgentSessionRef): Promise<string> {
-  return (await conversationLines(adapter, await adapter.readSession(session))).map(line => JSON.stringify(line)).join("\n");
+  return (await conversationLines(adapter, await adapter.readSession(session)))
+    .map(line => JSON.stringify(line.from === "unrecorded" ? { ...line, from: "person" } : line)).join("\n");
 }

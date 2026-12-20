@@ -12515,8 +12515,8 @@
     "workbench.assistant-reference.moved-personal": "「{title}」は個人スペースに移動しました。参照を外すか、移動先で続けてください。",
     "workbench.assistant-reference.moved-project": "「{title}」はプロジェクト「{project}」に移動しました。参照を外すか、移動先で続けてください。",
     "workbench.brought-text.empty-role": "選んだ役割に指示がありません。指示を追加するか、その役割を外してもう一度送ってください。",
-    "workbench.package-install-card.sees-work": "AI との会話とファイルを見られます。設定でオフにできます",
-    "workbench.package-install-card.sees-work-online": "AI との会話とファイルを見られ、オンラインにも接続できます。設定でオフにできます",
+    "workbench.package-install-card.sees-work": "AI との会話・ファイルを閲覧。設定でオフにできます",
+    "workbench.package-install-card.sees-work-online": "AI との会話・ファイルを閲覧、オンライン接続可。設定でオフにできます",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

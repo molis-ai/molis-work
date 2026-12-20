@@ -18,7 +18,7 @@ import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-sto
 const ref = (run_id: string) => ({ session_id: "s", run_id });
 /** A session with `said` rounds before the one being started; the runtime would already list the running one when a plugin asks. */
 function started(said: readonly (readonly [string, string])[], request: Partial<AgentStartRequest> = {}, picks: readonly AgentPickText[] = [], rest: Partial<Parameters<typeof turnContext>[0]> = {}) {
-  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }],
+  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }],
     activity: [{ call_id: "c", name: "read-file", target: "a.md", state: "completed", summary: "", at: null, sequence: 2 }] }]));
   const session = { session: { session_id: "s", runtime_id: "probe" }, title: "整理周报", runs: [...runs.keys()].map(ref) } as unknown as AgentSessionView;
   const running = { ref: ref("now"), frozen: { model_id: "minimax-m4" } } as AgentRunView;
@@ -32,8 +32,8 @@ test("PCX-T01 the earlier conversation is what was said before this round, newes
   assert.deepEqual(first!.items, [{ from: "assistant", text: "回答二" }, { from: "person", text: "第二句" }, { from: "assistant", text: "回答一" }], "no tool call, and not the running round");
   const rest = await context.conversation!({ page_size: 3, cursor: first!.next_cursor }, "plugin");
   assert.deepEqual(rest, { items: [{ from: "person", text: "第一句" }], next_cursor: null });
-  const opened = await started([["宿主按时开的一轮", "已整理"]]).conversation!({}, "plugin");
-  assert.deepEqual(opened!.items, [{ from: "assistant", text: "已整理" }], "a round the Host opened is not something the person said");
+  const opened = await started([["宿主按时开的一轮", "已整理"], ["没记下是谁写的", "好"]]).conversation!({}, "plugin");
+  assert.deepEqual(opened!.items.map(line => line.from), ["assistant", "other", "assistant", "other"], "nothing is told as the person's words that is not recorded as theirs");
 });
 
 test("PCX-T02 the message is only what the person typed, never a task a plugin put together", async () => {
@@ -55,7 +55,7 @@ test("PCX-T03 files, materials, role, folder, plan and the turn's settings come 
   assert.deepEqual(note, { id: "note:note@1", title: "note", subject: { kind: "note", id: "note" }, text: "note 正文", truncated: false }, "its own words, not the envelope the model gets them in");
   assert.notEqual(pickedTextMaterial(picks[1]!).text, note!.text, "which the same pick does go in for the model");
   assert.deepEqual([long!.text!.length, long!.truncated], [AGENT_PICK_TEXT_CHARS, true], "as far as the round took it, and said so");
-  assert.equal(listed!.text, null, "only listed for the model, so not read");
+  assert.deepEqual([listed!.text, listed!.truncated], [null, true], "only listed for the model, so not read");
   assert.deepEqual(await context.role!({}, "p"), { title: "产品经理", instructions: "先说结论" });
   assert.deepEqual(await context.workspace!({}, "p"), { name: "molis", path: "/work/molis" });
   assert.deepEqual(await context.skills!({}, "p"), { skills: [{ plugin_uuid: "p", skill_id: "weekly" }] });
@@ -76,6 +76,8 @@ test("PCX-T04 the Assistant adds its page, the selection, the open object with t
   assert.deepEqual(await context.object!({}, "p"), { kind: "page", id: "d1", title: "周报", unsaved: true, cursor: { position: "cursor", heading_path: ["进展"], before: "前", after: "" } });
   assert.deepEqual((await context.files!({}, "p"))!.items.map(item => [item.title, item.text]), [["报告.pdf", "报告正文"]]);
   assert.deepEqual((await context.materials!({}, "p"))!.items.map(item => [item.title, item.subject]), [["笔记", { kind: "note", id: "n1" }]], "a named method is not a material");
+  const kept = assistantTurnContext(work, { context: null, materials: [brought("报告.pdf", "file"), brought("截图", "image", { image: { attachment: {} as never, media_type: "image/png", byte_length: 1 } })] });
+  assert.deepEqual((await kept.files!({}, "p"))!.items.map(item => [item.text, item.truncated]), [[null, true], [null, false]], "a turn read back later keeps a file's name, not its text");
   assert.equal((await context.work!({}, "p"))!.title, "整理周报");
   assert.equal(context.plan, undefined, "a work nobody handed on has no acceptance of its own, so the round's plan stays");
   const handed = assistantTurnContext({ ...work, delegated_by: { taskboard_id: "t", node_id: "n", title: "收集进展", acceptance: "三条" } }, { context: null, materials: [] });

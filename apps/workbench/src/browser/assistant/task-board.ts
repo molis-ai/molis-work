@@ -92,7 +92,11 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   };
   const show = () => {
     information = false; land = true;
-    if (!layout.spacious()) records.openBoard(glance.querySelector("button") ?? ring);
+    if (panel.hasAttribute("data-max")) {
+      if (!layout.sideOpen()) layout.setSide(true);
+      pane.querySelector<HTMLElement>(".assistant-block-head[aria-expanded=false]")?.click();
+      draw();
+    } else if (!layout.spacious()) records.openBoard(glance.querySelector("button") ?? ring);
     else draw();
     focusTop();
   };
@@ -166,7 +170,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       }
       return;
     }
-    const inline = !layout.spacious();
+    const maximized = panel.hasAttribute("data-max");
+    const inline = !maximized && !layout.spacious();
     if (!inline) {
       const selected = records.onBoard();
       records.closeBoard();
@@ -175,9 +180,10 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     const inPlace = inline && records.onBoard();
     if (inPlace && pane.parentElement !== thread.parentElement) thread.before(pane);
     if (!inPlace && pane.parentElement !== side) column.after(pane);
-    column.hidden = inline;
-    pane.hidden = inline ? !inPlace : information;
-    side.toggleAttribute("data-task-list", !inline && !information);
+    column.hidden = inline || maximized;
+    pane.hidden = inline ? !inPlace : !maximized && information;
+    pane.setAttribute("role", maximized ? "region" : "tabpanel");
+    side.toggleAttribute("data-task-list", !maximized && !inline && !information);
     const words = say("workbench.assistant-board.tasks");
     const html = renderRecordTabs({ label: say("workbench.work-line.info-column"), tabs: [
       { id: "tasks", label: words, current: !information, attrs: { "aria-controls": pane.id, tabindex: information ? -1 : 0 } },

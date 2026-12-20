@@ -49,7 +49,7 @@
    - **枢纽文件写锁（零合并队列互踢铁律）**：以下枢纽文件**只允许在专门的合同 PR 或底座 PR 改动，并行插件/业务泳道严禁顺手修改**：
      - `packages/contracts/*`、`packages/plugin-sdk/*`
      - `apps/local-host/src/{local-host,project-host,web-server,web-request,project-plugins}.ts`
-     - `apps/workbench/src/{document-shell,renderer,immersive-shell,ui-composition,builtin-plugins}.ts`
+     - `apps/workbench/src/{document-shell,renderer,immersive-shell,ui-composition}.ts`（原 `builtin-plugins.ts` 已随插件注册表生成机制移除，见下条 `scripts/generate-plugin-registry.mjs`）
      - `scripts/generate-plugin-registry.mjs` 产物、`.github/workflows/*`
    - 物理目录零交集 → 多条泳道同时开发、同时入合并队列，**0 冲突、0 rebase 战争、0 互相踢出**。
 3. **栈式分支（Stacked Branches）取代「干等上一个 PR 合入」**

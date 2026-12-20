@@ -389,7 +389,7 @@
 
 ## 11. 收尾
 
-**交付进度只写[交付状态表](delivery-status.json)。** 按[收尾规则](batch-runbook.md#delivery-status)在本次 PR 合入前核对交付主锚点、状态和 PR 编号。
+**交付进度只在交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块。** 按[收尾规则](batch-runbook.md#delivery-status)在本次 PR 转 Ready 合入前填写交付号、`status`（`done`/`partial`/`followup`）与 `note`（不手改[交付状态表](delivery-status.json)，合入 `main` 后自动结算）。
 
 - 收尾检查（第 11.1 节）在合入前由泳道/批次负责人结合单轮聚焦评审结论一并完成，随本 PR 合入。不另开「合后审计」或 `follow-up` 碎尾巴 PR：除 `main` 红与 `C-01..C-12` 安全缺陷外，小问题并入下一次完整交付（[决定 85](decisions.md#decision-85)）。
 - 仅在原需求完成后从[需求映射](requirements.md#section-3-9)移除。前置或顺序改变时，同步修订[依赖图](dependencies.md)、[执行目录](../spec.md#execution-batches)与受影响的批次要求。

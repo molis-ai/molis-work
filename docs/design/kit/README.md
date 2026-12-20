@@ -4,11 +4,10 @@
 
 | 文件 | 是什么 |
 | --- | --- |
-| `kit.css` | design-system 的 `VISUAL_FOUNDATION_STYLES`、`CRAFT_FINISH_STYLES`、按需帮助 `ON_DEMAND_HELP_STYLES`、差异视图、过程折叠、展开、交互卡、输入回执、看图放大、复制反馈、溢出渐隐、等宽数字、条目行与列表+详情部件及浅/深色板 `renderPaletteTokens`。生成文件，不手改 |
-| `settings.css` | 工作台设置页样式表 `renderMolisWorkSettingsStylesheet()`（apps/workbench），画在设置页上的原型引用它。生成文件，不手改 |
+| `kit.css` | design-system 的 `VISUAL_FOUNDATION_STYLES`（已含按需帮助、浅/深色板 `renderPaletteTokens` 与令牌）、`CRAFT_FINISH_STYLES`、差异视图、过程折叠、展开、交互卡、输入回执、看图放大、复制反馈、溢出渐隐、等宽数字、条目行与列表+详情部件。生成文件，不手改 |
 | `kit.js` | 主题启动脚本；全量真实渲染函数挂在 `window.mwKit`；图标表 `window.mwKitSprite`；客户端脚本 `window.mwKitClient` 与 `window.mwKitClients`。生成文件，不手改 |
 | `kit-bridge.js` | 原型轻桥接脚本（`kitRing`、`?lang=&theme=` 参数同步、分段滑块同步与 `mwKitClient` 自动挂载；已从历史 `workbench-shared-paths` 收口至此） |
-| `prototype.css` / `parts.js` / `dist/` | 到达/设置整页原型框架所需辅助样式与按需产物（`dist/{arrival.css,workbench.css,settings.css,theme.js,sprite.js,foundation.js}` 不入库，随 `build.mjs` 一并生成；原 `_catalog/`、`component-board/`、`coding-frame/`、`assistant-cards/` 均已归档） |
+| `prototype.css` / `parts.js` / `dist/` | 到达/设置整页原型框架所需辅助样式与按需产物（`dist/{arrival.css,workbench.css,settings.css,theme.js,sprite.js,foundation.js}` 不入库，随 `build.mjs` 一并生成；原顶层 683 KiB `settings.css` 已按 `3C #28` 移至 `dist/settings.css`） |
 | `build.mjs` | 唯一生成脚本，一次构建上述全部实件 |
 
 `window.mwKit` 现有：`renderButton`、`renderStatusMark`、`renderBadge`、`renderAlert`、`renderStateRing`、`icon`、`escapeHtml`（plugin-sdk `ui`）；`renderDiff`、`compareChange`（plugin-sdk `diff-view`；文字由调用方传 `primitives.text`，SDK 不带翻译）；`renderMenu`、`renderMenuItem`、`renderMenuGroup`、`renderPopover`、`renderTooltip`（design-system `primitives/overlay`）；`renderToggleGroup`、`renderTabs`、`renderCollapsible`（`primitives/navigation`）；`renderFileKind`、`renderFileRow`、`renderFileGroup`、`renderBarStatus`、`renderSteps`（`primitives/arrival`）；`renderEmpty`、`renderInput`、`renderSkeleton`、`renderToast`、`renderRadioGroup`（plugin-sdk `ui`）；第 09 批能力包的组件板部件 `renderNowBlock`（状态与去处块，带锚在按钮下沿的菜单）、`renderPickRow`、`renderItemGroup`（条目组）、`renderCells`（紧凑条目格）、`renderDetailTrail`（第三层返回与路径）、`renderIconCounts`（图标计数）、`renderStateRows`（分项状态行）、`renderUsage`（用量）（design-system `primitives/capability-pack`）。
@@ -25,9 +24,10 @@ pnpm build
 
 ```bash
 node docs/design/kit/build.mjs
+node docs/design/kit/build.mjs --check   # 校验已入库的 kit.css / kit.js 是否与当前构建产物一致
 ```
 
-提交时 `kit.css`、`kit.js`、`settings.css` 和改动的源码一起提交。
+提交时 `kit.css`、`kit.js` 和改动的源码一起提交（`dist/settings.css` 不入库）。
 
 ## 原型里怎么引用
 
@@ -38,7 +38,7 @@ node docs/design/kit/build.mjs
 <script src="../kit/kit.js"></script>
 ```
 
-画在设置页上的原型再加 `<link rel="stylesheet" href="../kit/settings.css">`。
+画在设置页上的原型先跑 `pnpm build && node docs/design/kit/build.mjs`，再加 `<link rel="stylesheet" href="../kit/dist/settings.css">`。
 
 页面里先放一个装图标的元素，再把图标表和视觉基础的客户端脚本挂上：
 
@@ -95,6 +95,6 @@ PY
 
 <!-- 从设计索引保留的说明与决策；后续只在本目录维护。 -->
 
-组件板实件，各原型共用一份：从构建结果生成的 `kit.css`／`kit.js`（色板、`mw-*` 控件、状态环、差异视图、过程折叠、图标表与真实渲染函数）、设置页样式 `settings.css` 和生成脚本
+组件板实件，各原型共用一份：从构建结果生成的 `kit.css`／`kit.js`（色板、`mw-*` 控件、状态环、差异视图、过程折叠、图标表与真实渲染函数）、按需生成的 `dist/settings.css` 和生成脚本
 
 现行；`pnpm build` 后 `node docs/design/kit/build.mjs` 重新生成，不手改；组件板变了由 D 轨重生成

@@ -652,7 +652,11 @@ export class PluginSupervisor implements PluginHostLifecycle {
   /** Adds an operation to the Plugin's gate (`enable`, `settle`) without counting it as a start in `state`. */
   #track(pluginId: string, operation: Promise<unknown>): void {
     const previous = this.#gates.get(pluginId) ?? Promise.resolve();
-    this.#gates.set(pluginId, previous.then(() => operation.then(() => undefined, () => undefined)));
+    const next = previous.then(() => operation.then(() => undefined, () => undefined));
+    this.#gates.set(pluginId, next);
+    void next.then(() => {
+      if (this.#gates.get(pluginId) === next) this.#gates.delete(pluginId);
+    });
   }
 
   async #rollback(pluginId: string, installId: string): Promise<void> {

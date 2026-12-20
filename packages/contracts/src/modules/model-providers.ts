@@ -324,21 +324,8 @@ export function providerHealth(
   return { provider_id: provider.provider_id, status: "ready", detail: "" };
 }
 
-export interface ModelRequestShape {
-  url: string;
-  headers: Record<string, string>;
-  /** Where the reply text sits in the response, as a dotted description for logs. */
-  reply_path: string;
-}
-
 const TRAILING_SLASHES = /\/+$/u;
 
-/**
- * Where a request goes and what identifies it, per format.
- *
- * Both shapes are exercised against a live provider by `scripts/verify-model.mjs`;
- * the paths below are the ones that actually answered.
- */
 function hasCompletionEndpoint(base: string): boolean {
   try {
     return /\/(?:chat\/)?completions$/iu.test(new URL(base).pathname);
@@ -357,44 +344,26 @@ export function anthropicHeaders(apiKey: string): Record<string, string> {
   return { "anthropic-version": "2023-06-01", ...(apiKey ? { "x-api-key": apiKey } : {}) };
 }
 
-export function modelRequestShape(
+/**
+ * Where a model request goes, per API format. Both text shapes are exercised against a live provider by `scripts/verify-model.mjs`.
+ */
+export function modelEndpointUrl(
   provider: Pick<ModelProviderRecord, "base_url" | "api_format">,
-  apiKey: string,
   model?: string,
-): ModelRequestShape {
+): string {
   const base = provider.base_url.trim().replace(TRAILING_SLASHES, "");
   if (provider.api_format === "anthropic-messages") {
-    return {
-      url: anthropicApiUrl(base, "messages"),
-      headers: { "content-type": "application/json", ...anthropicHeaders(apiKey) },
-      reply_path: "content[].text",
-    };
+    return anthropicApiUrl(base, "messages");
   }
-  // R8: third-party wire formats for image generation endpoints, credentials and reply fields.
+  // R8: third-party wire formats for image generation endpoints.
   if (provider.api_format === "openai-images") {
-    return {
-      url: /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`,
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      reply_path: "data[].b64_json",
-    };
+    return /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`;
   }
   if (provider.api_format === "gemini-images") {
-    return {
-      url: model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base,
-      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-      reply_path: "candidates[].content.parts[]",
-    };
+    return model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base;
   }
   if (provider.api_format === "typesafe") {
-    return {
-      url: base,
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      reply_path: "results[]",
-    };
+    return base;
   }
-  return {
-    url: hasCompletionEndpoint(base) ? base : `${base}/chat/completions`,
-    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    reply_path: "choices[0].message.content",
-  };
+  return hasCompletionEndpoint(base) ? base : `${base}/chat/completions`;
 }

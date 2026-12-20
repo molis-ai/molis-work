@@ -125,7 +125,7 @@ docs/system/                 Layers, dependencies, migration and the list of ove
 docs/modules/                Fact owners and API boundaries; includes future targets and concept documents for what has moved into plugins. It does not map one to one to the existing Module packages; SSOT-MATRIX rules
 docs/horizontal/             Technical boundaries of each service under `horizontal/` (for Memory and Placement see each package's README)
 docs/platform/               Plugin, Storage, Exchange and UI platform mechanisms
-specs/molis-work-architecture-reorganization/spec.md
+specs/archive/molis-work-architecture-reorganization/spec.md
                              The full confirmed Contract of this reorganization
 ```
 

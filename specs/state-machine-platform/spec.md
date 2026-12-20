@@ -260,7 +260,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | [DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md) | 各层通用要求补一句（平台包从 contracts 取公开词表；插件声明自己的状态；内部机器留在自己包） |
 | 各包 README `## 开发要求` | `packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime` 更新负责/不负责/不变量/必跑测试；被改造的插件包加不变量与测试 |
 | [cli-and-development.md](../../docs/cli-and-development.md) | `molis-work-plugin validate` 输出机器清单 |
-| `docs/platform/STATE-VOCABULARY.md`（新，生成） | 由门禁 `--table` 生成：owner、状态、家族、公开/内部、消费者；作者、评审、模型读同一份 |
+| 公开词表源文件（已取消生成文档 `docs/platform/STATE-VOCABULARY.md`） | `packages/contracts/src/platform/state-vocabulary.ts`（唯一事实源；作者、评审、模型直接读合同源码与 `skills/molis-plugin-dev/elements.md`） |
 | tooling/versions.json（已随第 113 批 `113-2` 退役） + `pnpm versions:generate` | 新合同 subpath 的 `contract.*` 入表；流水账模板的 `format.*` 入表；Manifest schema 是否升版按合同流程定 |
 
 ### 6.3 门禁、快照与测试
@@ -303,7 +303,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 14. **SMP-14** 可选流水账：模板落在插件自己的库，带 CAS/幂等/收据/`beforeEffect`/取消语义；没有新增平台业务状态表；至少一个两段提交场景迁移验证（审计 T3-04/T5-21/T4-01 之一）。
 15. **SMP-15** 可选触发引用不阻塞：声明里的 `trigger` 只做登记展示；缺失或当前不可用的触发动作不让插件启动失败（v1 不强制核对动作目录）；后续要强校验另立条目。
 16. **SMP-16** 迁移工作流：审计 144 条与 32 条高风险的顺序建议在附录 A；实际进度台账进统一待办清单（[BACKLOG.md](../BACKLOG.md)），计数只减；本 spec 不承担 TODO 台账。
-17. **SMP-17** 文档与 Skill 同批：Skill、平台手册、生成的 `docs/platform/STATE-VOCABULARY.md`、`validate` 文档与代码同一个改动；文档门禁通过。
+17. **SMP-17** 文档与 Skill 同批：Skill、平台手册、公开词表合同（`packages/contracts/src/platform/state-vocabulary.ts`；未再单独生成 `docs/platform/STATE-VOCABULARY.md`）与代码同一个改动；文档门禁通过。
 18. **SMP-18** 门禁完整：新门禁有拒绝测试、支持 `--report` 与 `--base` 对比；`pnpm health:check`、`pnpm boundary:check`、`pnpm test:security` 与 api/actions/versions 快照全部通过，并在 PR 里写清对插件作者与调用方的影响。
 19. **SMP-19** 分层不乱：contracts 只加数据与类型（不加函数、不放转换表），SDK 只依赖 contracts，平台内部状态不搬进 contracts；`contracts-purity`、`boundary:check` 通过。
 20. **SMP-20** 样板：至少一个平台能力（插件生命周期或 Run 相位）用同一 helper 完成迁移与一致性测试；简单插件样板为 Form 收集状态（T3-14）完成声明与家族渲染；两段提交样板为成果固定（T3-04）在批 3 与流水账一起验证。
@@ -393,7 +393,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | 去处 | 加什么 | 为什么在这里 |
 | --- | --- | --- |
 | **第 26 批第 7 项（26-7）** | Manifest `state_machines` 字段、SDK 状态机子路径、contracts 公开词表首片、错误码、API 与版本快照；直接用 #1979 合入的 21 类状态环 | 26-5 的 U4 与这项共用 Manifest 快照；第 47 批用它登记与兑现；发行合同过渡由 REL-4 接续 |
-| **第 26 批第 8 项（26-8，原 27-6）** | 只报告的门禁、生成的 `STATE-VOCABULARY.md`、审计基线、插件开发 Skill 新章、`AGENTS.md`、手册、术语表与包 README | 用户于 2026-11-11 定跟在 26-7 之后；第 47 批消费同一份词表与声明检查 |
+| **第 26 批第 8 项（26-8，原 27-6）** | 只报告的门禁、公开词表合同（不再生成 `STATE-VOCABULARY.md`）、审计基线、插件开发 Skill 新章、`AGENTS.md`、手册、术语表与包 README | 用户于 2026-11-11 定跟在 26-7 之后；第 47 批消费同一份词表与声明检查 |
 | **第 47 批第 2 项（47-2）**（正式插件交付的平台前置） | Runtime 兑现与登记投影、`system.state-machines` 只读动作的**定义、注册与动作快照**、平台样板选**插件生命周期**（plugin-runtime；Run 相位属 agent-host，不在这批，留独立片）、生成插件设计合同与校验、3 条安全不变量与拒绝测试 | 47 是把创作台与生成插件搬上普通插件通路；48 紧接着安装预演；状态声明是“安装前看得见”的前置，正好在这一批消费 |
 | **第 48 批第 5 项（48-5，现 [114-3](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-3)）**（新插件创作试用路径） | 安装预演与插件目录里的状态展示、交互定样（**D 轨独占文件，由 D 轨落**；市场展示不在本路径） | 48-1／48-3 消费 47 的登记；界面排在 16 的一次切换之后，避开窗口冻结 |
 | **统一待办清单（独立工作流）** | 144 条迁移**只挂在第 26 批合入之后**的批次或独立迁移片：33／66／84 Coding（T2-12）、55-1 Schedule（T3-01）、55-3 待办（T3-02、T3-06）、61／48 连接与授权（T4-21、T5-09、T7-02、T7-03）、66 Goals（T1-01、T1-02）、70 固定版（T3-04）、47 插件生命周期（T6-01）；Run 相位（T5-01）与没有合适批次的升级／删除／跨分区（T4-01、T4-03、T5-21）开独立片 | 迁移不是能力前置；按 N22（决定 29）的先例拆独立需求、进度只减、32 条高风险优先；不让它挡其他批次 |

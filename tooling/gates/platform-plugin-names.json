@@ -5,10 +5,6 @@
       "count": 1,
       "remove_by": "协议常量保留（git_host：Git 远端主机线索类型，非 Git 插件耦合）"
     },
-    "packages/contracts/src/modules/workspace-artifacts.ts": {
-      "count": 2,
-      "remove_by": "协议常量保留（diff.changeset.v1 / coding.changeset.v1：跨 Coding / Diff / Shelf 共用的已发布成果类型名，变更须同步所有消费插件）"
-    },
     "packages/contracts/src/services/automation-recommender.ts": {
       "count": 1,
       "remove_by": "协议常量保留（git_host：Git 远端主机线索类型，非 Git 插件耦合）"

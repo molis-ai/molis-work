@@ -1,4 +1,4 @@
-import { materialWorkerRefusal } from "./material-text.js";
+import { materialWorkerRefusal } from "./material-text-core.js";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseMaterialDocuments } from "./material-documents-parser.js";
 

@@ -30,6 +30,7 @@ export interface Preview {
 }
 export interface FilesTarget {
   preview?: Preview;
+  origin?: Preview["origin"];
   source?: string;
   subject?: ActionSubject;
   entry?: Entry;

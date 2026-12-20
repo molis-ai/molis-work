@@ -227,8 +227,6 @@ export interface ContextualJudgment {
   readonly surface: AssistantForm;
   /** Probability of the chosen `surface`; the Assistant takes part only when it is high enough. */
   readonly surface_probability: number | null;
-  /** Kept for recorded answers from the first question set; the current set does not ask it (spec §5.4). */
-  readonly speak_up: number | null;
   readonly confidence: number | null;
   readonly model?: string;
   readonly latency_ms: number;

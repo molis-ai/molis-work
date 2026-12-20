@@ -1,4 +1,3 @@
-import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { unconstrainedTextQuestions } from "./prologue-questions.js";
@@ -6,9 +5,9 @@ import { answerPending, questionReader } from "./prologue-question-port.js";
 import {createPrologueSavedHistory,type PrologueSavedHistoryPort} from './prologue-saved-history.js';
 import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
-import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
-import { withModelIdleWatchdog } from "./prologue-model-idle.js";
+import { createPrologueError, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
 import { commandCaches } from "./command-caches.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -25,7 +24,7 @@ import { createPrologueMcpLibrary } from "./prologue-mcp.js";
 import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
-import { readResource, readResourceText, createRoundState, type DispatchGuards, type PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
+import { readResource, readResourceText, createRoundState, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import { createNodeConversationBoards, createNodeCoordination, createNodeInference } from "./prologue-node-parts.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { goalVerifier } from "./prologue-goals.js";
@@ -183,7 +182,101 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   });
   const state = createRoundState();
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
-  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, dispatchGuards), state, () => runtime);
+  type ModelHandle = Awaited<ReturnType<NodeHost["prepareModelNetwork"]>>;
+  const modelIdleByHandle = new WeakMap<ModelHandle, number | undefined>();
+  const dispatchedHost: NodeHost = {
+    ...node,
+    async prepareModelNetwork(request) {
+      const isModelCall = request.channel === "model" && !request.imageDownloadOf;
+      const idleMs = isModelCall
+        ? (request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs))
+        : undefined;
+      const prepared = idleMs !== undefined && request.idleTimeoutMs === undefined
+        ? { ...request, idleTimeoutMs: idleMs }
+        : request;
+      const handle = await node.prepareModelNetwork(prepared);
+      if (isModelCall) modelIdleByHandle.set(handle, idleMs);
+      return handle;
+    },
+    async executeModelNetwork(request) {
+      const isModelCall = modelIdleByHandle.has(request.handle);
+      const idleMs = modelIdleByHandle.get(request.handle);
+      let expired = false;
+      const notify = isModelCall ? dispatchGuards.getStore()?.bindModelDispatch?.(request.handle.id, () => expired) : undefined;
+      if (!notify && idleMs === undefined) return node.executeModelNetwork(request);
+      let recorded = false;
+      const recordSent = () => {
+        if (!recorded) { recorded = true; notify?.(); }
+      };
+      let firstByteTimer: ReturnType<typeof setTimeout> | undefined;
+      let sawFirstByte = false;
+      const clearFirstByteTimer = () => {
+        if (firstByteTimer !== undefined) {
+          clearTimeout(firstByteTimer);
+          firstByteTimer = undefined;
+        }
+      };
+      const armFirstByte = (remaining: number) => {
+        if (sawFirstByte || expired) return;
+        const slice = Math.min(remaining, MAX_TIMER_MS);
+        firstByteTimer = setTimeout(() => {
+          firstByteTimer = undefined;
+          if (sawFirstByte) return;
+          if (remaining > slice) armFirstByte(remaining - slice);
+          else {
+            expired = true;
+            void node.cancelModelNetwork(request.handle);
+          }
+        }, slice);
+        firstByteTimer.unref?.();
+      };
+      const onFirstByte = () => {
+        sawFirstByte = true;
+        clearFirstByteTimer();
+      };
+      const startFirstByteTimer = () => {
+        if (idleMs !== undefined && !sawFirstByte && !expired) {
+          clearFirstByteTimer();
+          armFirstByte(idleMs);
+        }
+      };
+      const onDispatched = () => {
+        recordSent();
+        startFirstByteTimer();
+        request.onDispatched?.();
+      };
+      try {
+        const outcome = await node.executeModelNetwork({
+          ...request,
+          beforeDispatch: async () => {
+            if (!request.beforeDispatch) return startFirstByteTimer;
+            const fence = await request.beforeDispatch();
+            if (typeof fence !== "function") return fence; // Preserve the SDK's invalid-fence refusal.
+            return () => {
+              const checked = fence();
+              startFirstByteTimer();
+              return checked;
+            };
+          },
+          onDispatched,
+          // Supplying an onResponse callback opts the SDK into raw HTTP errors. Preserve the caller's mode.
+          ...(request.onResponse ? { onResponse: info => { recordSent(); onFirstByte(); request.onResponse!(info); } } : {}),
+          onFrame: chunk => { recordSent(); onFirstByte(); request.onFrame(chunk); },
+          ...(request.onBytes ? { onBytes: bytes => { recordSent(); onFirstByte(); request.onBytes!(bytes); } } : {}),
+        });
+        if (!expired) return outcome;
+        throw createPrologueError("MODEL_NETWORK_FAILED", `The model stream went quiet for more than ${idleMs}ms.`, { reason: "idle-timeout" });
+      } catch (error) {
+        if (expired) {
+          throw createPrologueError("MODEL_NETWORK_FAILED", `The model stream went quiet for more than ${idleMs}ms.`, { reason: "idle-timeout" });
+        }
+        throw error;
+      } finally {
+        clearFirstByteTimer();
+      }
+    },
+  };
+  const receiptBridge = actionDispatchReceipts(dispatchedHost, state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);
@@ -209,10 +302,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let checkGoal: ReturnType<typeof goalVerifier> | undefined;
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
-  // The runtime's own repeat notices follow the person's switch as it stands now; a change takes effect when the Home next starts it (62-4B-1f).
-  const switches = options.executionReminders?.() ?? DEFAULT_AGENT_EXECUTION_REMINDERS;
-  if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
-  const repeatNotice = switches.repeat_notice;
+  // Repeat notices are passed per round on `startAgentRun` (`AgentStartInput.repeatNotice`) so toggles take effect on the next round.
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     selectPrompt,
     forRun: runId => state.dispatchChecks.get(runId),
@@ -224,7 +314,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         if (attempt) (attempt.subagent_nodes ??= {})[childSessionId] = node;
       });
     },
-  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input), repeatNotice);
+  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input));
   starts.bind(runtime);
   runtime.hooks.register({ id: "molis-question-input", event: "tool-before", blocking: true, handler: unconstrainedTextQuestions });
   // Unified local-tool authority hook (`C-09`, `ai-05`): every local SDK tool (`session-send`, `board-report`, workspace tools, etc.)
@@ -319,7 +409,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
-    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun, repeatNotice,
+    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();
       await closeReceipts();

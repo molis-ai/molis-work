@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { CHARACTER_IMPORT_RUNTIMES, characterErrors, parseCharacterImportSnapshot,
   type CharacterImportCandidate, type CharacterImportRuntimeId, type CharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { confirmedDirectory, directory, discoveryRoots, type CharacterDiscoveryInput } from "./character-import-paths.js";
 import { scanRuntime } from "./character-import-runtimes.js";
 import { CharacterScan } from "./character-import-scan.js";
@@ -60,7 +61,9 @@ export function createCharacterDiscovery(options: CharacterDiscoveryOptions) {
       const { manualRoot, projectRoot, runtimes, roots } = discoveryRoots(home, env, input);
       const candidates: CharacterImportCandidate[] = [];
       for (const runtime of runtimes) {
-        const initialRoot = manualRoot ?? roots[runtime], root = directory(initialRoot) ? realpathSync(initialRoot) : initialRoot;
+        const initialRoot = manualRoot ?? roots[runtime], realRoot = directory(initialRoot) ? realpathSync(initialRoot) : initialRoot;
+        // A runtime's own folder that only links to a credential folder keeps its link path, which the scan does not admit (`CharacterScan.allow`).
+        const root = isCredentialPath(realRoot) && !isCredentialPath(initialRoot) ? initialRoot : realRoot;
         const binary = executable(runtime), scan = new CharacterScan(runtime), label = externalTool(runtime).display_name;
         scanRuntime(runtime, scan, { home, root, manualRoot, projectRoot }, label, binary);
         if (!manualRoot && !directory(root) && !binary && !scan.rules.length && !scan.skills.length) continue;

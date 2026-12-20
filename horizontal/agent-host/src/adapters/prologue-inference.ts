@@ -72,23 +72,19 @@ export function createPrologueInference(runtime: Runtime,
   };
   const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback" | "endpoint" | "model"> & { protocol?: string }, wait: InferenceWait,
     operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>,
-      fallback: readonly ModelTarget[], targetOf: (callId: string) => PrologueAttemptReceipt["target"]) => Promise<T>): Promise<T> => (async () => {
+      fallback: readonly ModelTarget[], targetOf: (callId: string) => PrologueAttemptReceipt["target"], modelIdleMs: number | undefined) => Promise<T>): Promise<T> => (async () => {
     const { check, sent } = dispatchParts(input.beforeDispatch);
     const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
     // Each backup brings its own key (104-1). Before each send to it, its key and the caller's own check of it are run again, as the
     // primary's are before every send: a backup switched off, removed or given a new key during the default's retries is never sent to.
     const fallback: ModelTarget[] = [];
     const destinations = new Map<string, PrologueAttemptReceipt["target"]>();
-    const primary = input.fallback?.length && input.protocol ? dispatchTargetKey({ protocol: input.protocol, endpoint: input.endpoint, model: input.model }) : undefined;
     const targetOf = (id: string) => destinations.get(id) ?? (fallback.length ? "indeterminate" : "primary");
-    const backupChecks = new Map<string, Array<() => Promise<void>>>();
+    const backupChecks: Array<() => Promise<void>> = [];
     for (const target of input.fallback ?? []) {
       const { ref, assertCurrent } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
       fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
-      const key = dispatchTargetKey(target);
-      const queue = backupChecks.get(key) ?? [];
-      queue.push(async () => { await assertCurrent(); target.assertCurrent?.(); });
-      backupChecks.set(key, queue);
+      backupChecks.push(async () => { await assertCurrent(); target.assertCurrent?.(); });
     }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
@@ -110,61 +106,32 @@ export function createPrologueInference(runtime: Runtime,
       const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-      const backupCursors = new Map<string, number>();
-      let lastSequence = 0;
-      let activeAttempt: { role: "primary" | "fallback"; key: string; check?: () => Promise<void> } | undefined;
       const runBackupCheck = async (check: () => Promise<void>) => {
         try { await waitForInference(check(), wait.signal); }
         catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
       };
       const approveModelAttempt = async (attempt: ModelDispatchAttempt) => {
         if (!fallback.length) return;
-        const key = dispatchTargetKey(attempt.target);
-        if (attempt.kind === "first" || attempt.sequence <= lastSequence) {
-          backupCursors.clear();
-          activeAttempt = undefined;
+        const route = attempt.route;
+        if (!route) {
+          destinations.set(attempt.callId, "indeterminate");
+          const unexpected = inferenceRefusal("agent.inference.fallback_mismatch", "Missing route on model dispatch attempt", { key: "common.error.unavailable" });
+          refused = markDispatchRefusal(unexpected);
+          throw unexpected;
         }
-        lastSequence = attempt.sequence;
-        // The SDK starts a new logical call after reading material. Link the actual route to its
-        // usage event by handle, keeping backup checks off primary attempts and queued per target key.
-        if (attempt.kind === "first") {
-          activeAttempt = { role: "primary", key };
-          destinations.set(attempt.callId, "primary");
-          return;
-        }
-        const queue = backupChecks.get(key);
-        if (attempt.kind === "retry") {
-          if (activeAttempt?.role === "primary" && activeAttempt.key === key) {
-            destinations.set(attempt.callId, "primary");
-            return;
-          }
-          if (activeAttempt?.role === "fallback" && activeAttempt.key === key && activeAttempt.check) {
-            destinations.set(attempt.callId, "fallback");
-            await runBackupCheck(activeAttempt.check);
-            return;
-          }
-          if (key === primary) destinations.set(attempt.callId, queue?.length ? "indeterminate" : "primary");
-          else if (queue?.length) destinations.set(attempt.callId, "fallback");
-          if (!queue?.length) return;
-          for (const check of queue) await runBackupCheck(check);
-          return;
-        }
-        destinations.set(attempt.callId, "fallback");
-        if (!queue?.length) return;
-        const cursor = backupCursors.get(key) ?? 0;
-        const check = queue[cursor];
+        destinations.set(attempt.callId, route);
+        if (route === "primary") return;
+        const check = attempt.fallbackIndex === undefined ? undefined : backupChecks[attempt.fallbackIndex];
         if (!check) {
           const unexpected = inferenceRefusal("agent.inference.fallback_mismatch", "Unexpected fallback attempt for target", { key: "common.error.unavailable" });
           refused = markDispatchRefusal(unexpected);
           throw unexpected;
         }
-        backupCursors.set(key, cursor + 1);
-        activeAttempt = { role: "fallback", key, check };
         await runBackupCheck(check);
       };
       return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw inferenceRefusal("agent.inference.closed", "Inference service is closed", { key: "common.error.unavailable" }); } },
         async () => {
-          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback, targetOf);
+          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback, targetOf, modelIdleMs);
           wait.answered();
           if (input.keep_partial_on_cancel && typeof value === "object" && value !== null && (value as { kept?: string }).kept === "cancelled") {
             await checkAuthorityOnly();
@@ -175,7 +142,7 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw inferenceRefusal("agent.inference.invalid_output_tokens", "Output token limit must be a positive integer", { key: "common.error.invalid" });
     }
@@ -223,7 +190,7 @@ export function createPrologueInference(runtime: Runtime,
             // Keep the caller's dynamic reply language at the end of the system block.
             ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
             ...(input.system ? [{ role: "system" as const, text: input.system }] : []),
-            { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS,
+            { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS, ...(modelIdleMs === undefined ? {} : { idleTimeoutMs: modelIdleMs }),
           ...(Object.keys(params).length ? { params } : {}),
           ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
@@ -419,8 +386,10 @@ export function createPrologueInference(runtime: Runtime,
         // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
         // Decision 90: this SDK probe returns third-party diagnostic text only. Classify its transport errors here so the Host uses codes.
         if (!outcome.reachable) {
-          const why = outcome.why ?? "", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
-          const code = status ? "MODEL_HTTP_ERROR" : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
+          const why = outcome.why ?? "", status = outcome.httpStatus ?? (Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined);
+          const code = status ? "MODEL_HTTP_ERROR"
+            : outcome.code && outcome.code !== "MODEL_NETWORK_FAILED" ? outcome.code
+            : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
             : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT"
             : /\bECONNREFUSED\b/u.test(why) ? "MODEL_CONNECTION_REFUSED"
             : /\b(?:ENOTFOUND|EAI_AGAIN)\b|could not be resolved/iu.test(why) ? "MODEL_HOST_NOT_FOUND" : "MODEL_NETWORK_FAILED";
@@ -435,12 +404,6 @@ export function createPrologueInference(runtime: Runtime,
     async close() { closed = true; for (const controller of active.keys()) controller.abort(); await Promise.allSettled([...active.values()]); },
   };
 }
-/** Prologue reports a send's endpoint as scheme, host and path only (`ModelDispatchAttempt`); a backup is found by the same reading. */
-function dispatchTargetKey({ protocol, endpoint, model }: ModelDispatchAttempt["target"]): string {
-  const url = new URL(endpoint);
-  return JSON.stringify([protocol, url.origin + url.pathname, model]);
-}
-
 /** Provider refusals already have words. For local failures, keep the original words when adding the run receipt. */
 function withRequestWords(failure: PrologueInferenceError, original?: Pick<ActionError, "text_key" | "text_args">) {
   if (failure.text_key) return failure;
@@ -461,7 +424,7 @@ function safeError(error: unknown): Error {
   if (code === "MODEL_HTTP_ERROR" && (status === undefined || status === 400 || status === 413 || status === 422) && said === "context-overflow") {
     return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "Model request exceeds the usable context; the material is kept", status);
   }
-  const stopCategory = typeof error === "object" && error !== null && "stop_category" in error && error.stop_category === "model-idle" ? "model-idle" as const : undefined;
+  const stopCategory = typeof error === "object" && error !== null && (("reason" in error && error.reason === "idle-timeout") || ("stop_category" in error && error.stop_category === "model-idle")) ? "model-idle" as const : undefined;
   const bodyRejected = typeof error === "object" && error !== null && "bodyRejected" in error && error.bodyRejected === true;
   const failure = new PrologueInferenceError(code, stopCategory === "model-idle" ? "Model stream went idle" : "Model request failed", status, undefined, stopCategory,
     modelFailureReason(code, { status, provider_reason: said, body_rejected: bodyRejected, stop_category: stopCategory }));

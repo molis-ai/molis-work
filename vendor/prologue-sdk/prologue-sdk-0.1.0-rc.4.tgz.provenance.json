@@ -9,29 +9,29 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "5e258a0b0dc3bd9f03cfb0989bf3982b10e29457",
+    "commit": "531ca84b7f181a6f12edd0eb692d845e1dfa92dd",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 5e258a0b0d (Prologue PR #260, tree 2cfdac060798cf753e79e66c8e805d6e504f40ad), directly after #259. A later usage frame never lowers a token count already reported for the same call, so a closing frame with input_tokens: 0 (MiniMax) no longer erases the input reported at the start. User approved the SDK change on 2026-12-18 (Molis Work 63-2a)."
+    "note": "Official main commit 531ca84b7f (Prologue PR #262, tree 3d69c9ffb2095921dcfa7f373e753705261c3acd), directly after #260. Exposes structured seam fields (budgetKind, deniedBy, uiProposal, ModelEvent.meta, probeModel code/httpStatus, ModelDispatchAttempt route/fallbackIndex, onDispatched), native idleTimeoutMs / idle-timeout reason, per-run AgentStartInput.repeatNotice, .git hard-deny, and SurfaceRefusalReason capture-password."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1990213,
-    "sha256": "62c691b1cbcea4ebe7481e3a6c0ae7ff3b960b8dea1565ccf4d3e67102b183e7",
-    "integrity": "sha512-sgIvtg+3LWdkaSmgooIZCmF2vTLF3yRYAIDpuBwCLOnpSx0jTiZQBRzg4feVxHZDnvze9pYf/RnQEKuO0mvIIg=="
+    "bytes": 1995028,
+    "sha256": "ba02d8045e731f46cbc877b59b6653fd8de8b7ca089173c04b259883d6dfc0dd",
+    "integrity": "sha512-8rj5KhzAdVkKH37NMaB29/iRLYEjjGYUicvMGN/X7FzDeqzOPbe9IQ84Q+Cx8jERREt0ed7rkfXz6sMmYzo8fw=="
   },
   "build": {
-    "node": "24.14.0",
+    "node": "24.15.0",
     "pnpm": "11.9.0",
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 5e258a0b0dc3bd9f03cfb0989bf3982b10e29457 into three clean source directories.",
-      "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk; two with upstream Node 24.14.0 and pnpm 11.9.0.",
+      "Extract git archive 531ca84b7f181a6f12edd0eb692d845e1dfa92dd into two clean source directories (/tmp/prologue-pack-a and /tmp/prologue-pack-b).",
+      "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-18",
-    "note": "The third clean archive was built with Work's Node 24.15.0 and pnpm 11.9.0 and matched both pinned builds byte for byte."
+    "packedOn": "2026-12-20",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (1995028 bytes)."
   }
 }

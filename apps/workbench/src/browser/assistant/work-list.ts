@@ -28,6 +28,7 @@ export function workLink(id: string, styles: string, pick: () => void) {
 interface Options {
   nav: HTMLElement;
   spacious(): boolean;
+  directory(): { showDirectory(): void } | undefined;
   toggle: HTMLElement;
   island: HTMLElement;
   field: HTMLTextAreaElement;
@@ -45,7 +46,7 @@ interface Options {
 }
 
 export function createWorkList({
-  nav, toggle, island, spacious, field, heading, readText, session, store, scoped, stateLabel, scopeLabel, ringState, problem, refresh, select,
+  nav, toggle, island, spacious, directory, field, heading, readText, session, store, scoped, stateLabel, scopeLabel, ringState, problem, refresh, select,
 }: Options) {
   const more = island.querySelector<HTMLElement>("[data-assistant-more]");
   let fromAdd = false;
@@ -120,6 +121,8 @@ export function createWorkList({
     if (focused && document.activeElement !== focused) (focused.isConnected ? focused : fresh).focus({ preventScroll: true });
   }
   function setWorks(open: boolean, explicit: boolean | "add" = true) {
+    const workspace = open && directory();
+    if (workspace) return workspace.showDirectory();
     if (open) fromAdd = explicit === "add";
     nav.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));

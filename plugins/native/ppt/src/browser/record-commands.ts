@@ -1,5 +1,5 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
@@ -30,7 +30,11 @@ async function leaveDeck(page: PptPage): Promise<boolean> {
   let saveFailed = Boolean(page.s.saveError);
   if (!saveFailed) {
     try { await page.save(); }
-    catch { saveFailed = true; }
+    catch (error) {
+      if (isAbort(error)) return false;
+      page.showSaveFailure(error);
+      saveFailed = true;
+    }
   }
   if (!saveFailed) return true;
   return page.ask(uiText.text("ppt.dialog.leave-confirm"), uiText.text("ppt.dialog.discard"));

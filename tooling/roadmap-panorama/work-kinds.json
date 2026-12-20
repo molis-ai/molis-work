@@ -162,6 +162,8 @@
   "srv-1-item-3": {"title": "`SRV-1-3` · 同步合同、Outbox 与 `1.0.0` 跨版本过渡兼容", "kind": "定样设计", "owner": "C1", "also": ["G"], "group": "G、C1、C"},
   "srv-1-item-4": {"title": "`SRV-1-4` · 团队记忆来源、发布者随时收回（`D-45`）与访问隔离边界", "kind": "只读核查", "owner": "C", "also": ["G"], "group": "G、C1、C"},
   "srv-3-item-2": {"title": "`SRV-3-B` · 双真实独立身份端到端协作验证与未覆盖对象清账（PR 2）", "kind": "验收运维"},
+  "batch-131-item-1": {"title": "`131-1` · 现状核对与交互定样", "kind": "定样设计"},
+  "batch-131-item-6": {"title": "`131-6` · 本地联验与团队交接", "kind": "验收运维"},
   "srv-4-item-1": {"title": "`SRV-4-1` · 其余 19 个平等分区插件团队协作覆盖与三语交互定稿", "kind": "定样设计", "owner": "G", "also": ["C"], "group": "G、C"},
   "srv-4-item-2": {"title": "`SRV-4-2` · 团队记忆本机有界提炼、分歧保留、优先级规则与三语交互定稿", "kind": "定样设计", "owner": "C", "also": ["G"], "group": "G、C"},
   "srv-5-item-3": {"title": "`SRV-5-B` · 正式云环境限额告警／配对备份只读止损演练与双真实 Apple Silicon Mac 跨版本工作接续验收（PR 2，合原第 3、4、5 项实测）", "kind": "验收运维"}

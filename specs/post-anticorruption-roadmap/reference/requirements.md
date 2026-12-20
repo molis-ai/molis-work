@@ -53,7 +53,7 @@ P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.m
 | 个人云同步（main 的 `specs/personal-cloud-sync/` 总纲 + Goals、关联资产、Pages、插件复制、同步基础五份子文档；`personal` 分支的原同路径是历史来源）；范围与旧分支状态在原需求，隔离分项通过不等于正式交付 | 横向能力（同步）、底层与架构、产品线（同步） | [SRV-1](batches/srv-1.md)、[SRV-2](batches/srv-2.md)、[SRV-5](batches/srv-5.md) | 要决策：服务端批何时开工（[决定 24](decisions.md#decision-24)）；合入方式（[决定 13](decisions.md#decision-13)）；部署与账号（你办） |
 | CGS 自媒体创作（`codex/cgs-formal-integration-20261013` 分支的 `specs/cgs-formal-integration/`） | 产品线（自媒体场景）、横向能力（技能包、场景组装） | [114-7](batches/114.md#batch-114-item-7)（82 已并入 114） | 已定（2026-11-18，[决定 14](decisions.md#decision-14)）：插件本体放下，七项 Skill 改成内容技能包、可提前做，场景在 114-7 |
 
-**个人云同步怎样接进来。** 它要服务端（账号、Worker、云上存储），和团队协作、团队记忆、M2 一起放进[服务端批](server-batch.md#server-batch)，排在 01～129 之后，开工时间由你定（用户 2026-11-03）。它和防腐收尾撞在同一处：同步适配写在各插件的存储上，而防腐线把插件的表改成 Manifest 声明（PG-020、PG-021）、Home 插件按项目分库、同一插件分出 Home 与项目两个实例。所以不把分支整个变基进来，而是按收尾后的形状重接，原来的适配和用例当参照：
+**个人云同步怎样接进来。** 它要服务端（账号、Worker、云上存储），和团队协作、团队记忆、M2 一起放进[服务端批](server-batch.md#server-batch)，排在本地批次（01～129 和 131）及 1.0 发行之后，开工时间由你定（用户 2026-11-03）。它和防腐收尾撞在同一处：同步适配写在各插件的存储上，而防腐线把插件的表改成 Manifest 声明（PG-020、PG-021）、Home 插件按项目分库、同一插件分出 Home 与项目两个实例。所以不把分支整个变基进来，而是按收尾后的形状重接，原来的适配和用例当参照：
 
 1. SRV-1：拿当时的 main 对一遍分支，列出哪些适配还成立、哪些要重写；你定合入方式（[决定 13](decisions.md#decision-13)）。再与团队实时协作共同设计身份、对象版本、访问、并发与断线恢复，然后定个人同步合同，避免把整对象覆盖当作所有内容的协作语义。同步合同单独一个 PR——插件在 Manifest 里声明哪些表、哪些对象要同步，平台提供同步服务，不按插件名单接（插件同等待遇）；Outbox（BL-070）随它一起定。这时 M1 已经发出，同步声明按合同变更流程的过渡期加，带读取兼容。
 2. SRV-2：平台同步服务、账号、Worker，加核心插件（Goals、待办、文稿、成果库）的声明。字体皮肤语言的切换已在 16 完成，声明直接按新格式写，不再有切换窗口。
@@ -116,7 +116,7 @@ P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.m
    - C1 在 05 先交呈现声明和组合服务的公开合同，在 Manifest 里自成一段声明（[轨道规则](tracks.md#section-5) 1）；作者和平台共用的声明校验工具放 SDK。14 的文字合同就绪后，C3 在 15 建独立 `horizontal/` 组合服务包，确定组合在该服务内完成，宿主只装配；服务先于本批各位置与插件消费者，均排在 M1 之前；
    - D 做名字片、行、卡片、速览四种形态与组件板「呈现形态」一节，和 Work Brief、基础首页要的公共呈现组件是同一套，与 1·C/D 那份公共来源／呈现一起设计，不做两套；
    - Goals、Inbox 的声明在 E，Coding 的声明在 B；
-   - 对话里的对象引用由 A 落（规则 7）；项目讨论（`packages/im-ui`，不归任何轨道独占）和等你随 D 落。
+   - 对话里的对象引用由 A 落（规则 7）；项目讨论和等你随 D 落。讨论已并入统一聊天底座，后续接[第 131 批](batches/131.md)。
 2. **2·D/E，A 接决定请求与验收卡**：
    - D 做活卡、嵌入、证据链、交接卡、决定请求、验收卡，以及首页、Shelf 与插件之间的挂载位；
    - E 补 Pages、Dataset、待办、Feed、工作流程的声明；
@@ -147,6 +147,7 @@ P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.m
 | [Sessions 重做](../../sessions-rebuild/spec.md)（BL-177） | 产品线（Sessions）、横向能力（会话历史与控制） | [22](batches/22.md)、[34](batches/34.md)、[35](batches/35.md)、[60](batches/60.md)（现 [115](batches/115.md)） | 22（合同与标本）与 34（历史发现、读取、搜索、自动归属与建议及工作台界面；本人验收见 [BL-b34-sessions-acceptance](../../backlog/BL-b34-sessions-acceptance.md)）已交付；35 交引导接入已有会话（SRB-09，以项目 AI 身份经公开动作读、许可由本人在引导里开，[#2123](https://github.com/molis-ai/molis-work/pull/2123)）；60 待推进（控制与交接交互仍按[决定 11](decisions.md#decision-11)） |
 | 首日旅程（产品建议 A6、I1、I10） | 产品线（引导） | [04](batches/04.md)、[45](batches/45.md)（现 [118](batches/118.md)） | 要决策：界面定样（并入 Onboarding，不另建需求） |
 | [插件创作工作台升级](../../plugin-builder-upgrade/spec.md)（BL-377）；BL-010、035、306；BL-040、055、113、114、125、132、245、373、551、712 与 BL-341 的创作台部分 | 产品线（创作台）、横向能力（场景组装） | [03](batches/03.md)、[47](batches/47.md)（产物只走签名包、创作台归平台 `horizontal/plugin-studio`，[#2239](https://github.com/molis-ai/molis-work/pull/2239)）、[114](batches/114.md)（2026-11-29 合并 48、68、72、73-A、77、78、82、83-A，[决定 71](decisions.md#decision-71)） | [114-2](batches/114.md#batch-114-item-2) 与 [114-8](batches/114.md#batch-114-item-8) 分别生成和验证[可选页面能力](../../plugin-builder-upgrade/spec.md#generated-view-navigation)。合同与交互仍按第 7 节决策，原负责人保留 |
+| [IM 项目讨论](../../project-discussion/spec.md)（[BL-013](../../backlog/BL-013.md)） | 产品线（工作台）、体验与效果 | [131](batches/131.md) 的本地验收交 [90](batches/90.md)，多人差异交 [SRV-4-1](batches/srv-4.md#srv-4-item-1)、[SRV-6-A/C](batches/srv-6.md) | [决定 108](decisions.md#decision-108) 定顺序，[界面与范围](../../project-discussion/spec.md#choices)待定样。手机真机和公网另见 BL-063 |
 | [团队协作首版](../../team-collaboration/spec.md)（产品建议 I8；BL-071、BL-013） | 产品线（团队）、横向能力（同步与实时编辑）、底层与架构 | [SRV-1](batches/srv-1.md)、[SRV-3](batches/srv-3.md)、[SRV-4](batches/srv-4.md)、[SRV-6](batches/srv-6.md) | 要决策：服务端批何时开工（[决定 24](decisions.md#decision-24)）；协作协议与细粒度规则（[决定 11](decisions.md#decision-11)） |
 | [团队记忆](../../team-memory/spec.md)（BL-022） | 产品线（团队）、横向能力（记忆） | [SRV-1](batches/srv-1.md)、[SRV-4](batches/srv-4.md)、[SRV-7](batches/srv-7.md) | 要决策：随服务端批开工（[决定 24](decisions.md#decision-24)）；形成、融合与使用策略（[决定 11](decisions.md#decision-11)）；所需 Memory 已具备且原暂停解除 |
 | 分享做法与成品（产品建议 G3、I2） | 横向能力（导入导出） | [70](batches/70.md)（现 [123](batches/123.md)）、[114-5](batches/114.md#batch-114-item-5)（原 73-A）、[73](batches/73.md)（整份 Home） | 直接做；公开页与市场仍暂缓 |

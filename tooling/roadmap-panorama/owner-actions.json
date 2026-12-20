@@ -19,6 +19,11 @@
     "summary": "跨服务发送材料的确认方式、授权有效范围和多轮会话是否适用仍待本人确认。如需改 Prologue 或换包，分别另行授权。",
     "source": "batches/104.md#scope-104-1"
   },
+  "131": {
+    "status": "pending",
+    "summary": "排期已确认。启动后先看双入口与讨论回查的可操作样稿，定下候选范围。产品交付后另验实物。",
+    "source": "batches/131.md#scope-131"
+  },
   "90": {
     "status": "pending",
     "summary": "最终对账总表备齐后，请负责人审阅并签字收口。",

@@ -126,7 +126,7 @@ async function runModelSummaryRound(
         
         execution: "read-only",
         host_tools: [],
-        prompts: [{ prompt_id: "eval.summary", version: REV, body: "你只根据材料做简短准确的中文事实总结。" }],
+        prompts: [{ prompt_id: "eval.summary", version: REV, body: "Summarize the supplied material briefly and accurately in Chinese." }],
         skills: [],
       },
     },

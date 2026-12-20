@@ -3,6 +3,7 @@ import { assistantChildActivity, type AssistantWorkView } from "@molis-ai/molis-
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore } from "./assistant-store.js";
+import { assistantWorkEnding } from "./assistant-work-permissions.js";
 import { assistantSessionLifecycleProblem } from "./assistant-session-lifecycle.js";
 import { handoffChecks } from "./assistant-handoff.js";
 import { assistantFailureWords } from "./assistant-error.js";
@@ -121,7 +122,12 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const sweepFailed = await swept;
     if (sweepFailed) throw sweepFailed.error;
     const objects = stream?.objects ? { items: stream.objects.objects, next_cursor: stream.objects.objects_next_cursor } : await link.reads.workObjectPage(work, {});
-    return { ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
+    // Use the same lifetime receipt as archive, including after a reload or a grant in another window.
+    const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
+      ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
+    const grant = owner && await assistantWorkEnding(owner, work)?.read();
+    return { ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
+      ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,
         ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
         ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],

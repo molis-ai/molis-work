@@ -2,13 +2,13 @@
 
 > 2026-11-13 从 `specs/prologue-mcp-strategy/spec.md` 并入本目录；正文保留，只改相对链接。
 
-状态：需求已整理（2026-10-21；2026-10-27 用户确定三种权限选项、本次工作/持续授权，以及同账号、地址和有效授权下短暂断线自动恢复、未知写入先核对），其余策略仍待逐项评审，尚未实施本次决定。独立需求；连接、协议、调用与审查沿用 [plugin-platform-v2](../plugin-platform-v2/spec.md) 和 Prologue `mcp/` 合同，本 spec 只补“哪些服务器可信、发现什么、坏了怎么办、怎么让人看懂”。
+状态：需求已整理（2026-10-21；2026-10-27 用户确定三种权限选项、本次工作/持续授权，以及同账号、地址和有效授权下短暂断线自动恢复、未知写入先核对），其余策略仍待逐项评审，尚未实施本次决定。独立需求；连接、协议、调用与审查沿用 [plugin-platform-v2](../archive/plugin-platform-v2/spec.md) 和 Prologue `mcp/` 合同，本 spec 只补“哪些服务器可信、发现什么、坏了怎么办、怎么让人看懂”。
 
 同系列：[Skill](skill.md) · [Tool](tool.md) · [Context](context.md)。
 
 ## 1. 问题与现状
 
-Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版本握手、`connected/disconnected/unavailable/not-reattached` 四态、工具/资源/提示三个控制面分开报、形状指纹与漂移拒绝、连接世代与撤权、`refreshMcp` 原子替换、resources/prompts 读取、elicitation 进同一本等待账、OAuth Node 实现（未公开）。Molis 的 `prologue-mcp` 适配器按项目保存配置、给每个配置版本独立连接身份、处理账号变化、忙碌/错误、主动关闭。
+Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版本握手、`connected/disconnected/unavailable/not-reattached` 四态、工具/资源/提示三个控制面分开报（注：Prologue `113-7` 已移除形状指纹与 `MCP_SHAPE_DRIFTED` 漂移拒绝）、连接世代与撤权、`refreshMcp` 原子替换、resources/prompts 读取、elicitation 进同一本等待账、OAuth Node 实现（未公开）。Molis 的 `prologue-mcp` 适配器按项目保存配置、给每个配置版本独立连接身份、处理账号变化、忙碌/错误、主动关闭。
 
 早期版本的主要限制如下。当前工具分类与授权见 [§3.3](#tool-annotations)。
 
@@ -186,7 +186,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 ## 9. 参考
 
-- [plugin-platform-v2](../plugin-platform-v2/spec.md)：插件、MCP 与宿主装配。
+- [plugin-platform-v2](../archive/plugin-platform-v2/spec.md)：插件、MCP 与宿主装配。
 - [prologue-adoption](../prologue-adoption/spec.md)：Molis 的 MCP 采用与剩余边界。
 - [Agent Host](../../docs/horizontal/agent-host.md)：项目 MCP 配置与 partial 能力。
 - [MCP 规范](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)

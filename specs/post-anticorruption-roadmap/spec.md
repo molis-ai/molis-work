@@ -1,6 +1,6 @@
 # 防腐后路线书 · 执行目录
 
-状态：执行中（2026-12-08 更新：第 `113` 批已合入 `main`，第 `113.1` 批按[决定 87](reference/decisions.md#decision-87)在 `batch/113.1-fixes` 完成全量审校整改收口，正式解锁 `110` 及后续批次）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
+状态：执行中（2026-12-19 更新：第 `113` 批、`113.1` 批、`111-3b`、`127-5`、`128-1`～`128-3`、`129-2`、`129-6`、`62-3`、`62-4A`、`62-4B-1`、`63-1`、`63-2`、`75-A`、`91-3`、`91-4`、`91B-2` 已合入 `main`，`91B-3` 部分合入；实时进度以 `pnpm roadmap:status --all` 为准）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
 
 **当前入口：[本期 01～129 和 132](reference/batches/) · [后续独立批次](#later-batches) · [泳道并行执行手册](reference/batch-runbook.md) · [本人试用单](reference/acceptance-01.md)。** 批次文件说明排期、前置和验收要求，在途工作看开放 PR。
 
@@ -12,7 +12,7 @@
 
 **12-12 工作台调整。** [91-0c](reference/batches/91.md#batch-91-item-0c) 保留可选组件和作者指引，强制统一布局不再执行。[91B-1 与 111-3a 共用外壳](reference/dependencies.md#deps-2026-11-22-list-detail-shared-styles)，以[体验规格 §2.3](../product-experience-polish/spec.md#workbench-directory)逐项验收。以下历次排期中依赖旧布局的部分按此替代。
 
-**交付进度只在[交付状态表](reference/delivery-status.json)登记一次。** 每个交付 PR 合入前按[收尾规则](reference/batch-runbook.md#delivery-status)更新本项。全景图依据 GitHub 合入证据和开放 PR 同步展示同一进度。下方目录和各批次文件供查排期、需求及历史证据。
+**交付进度只在交付 PR 正文末尾写一次回执块。** 每个交付 PR 转 Ready 合入前按[收尾规则](reference/batch-runbook.md#delivery-status)填写 `<!-- delivery ... -->` 回执（不手改[交付状态表](reference/delivery-status.json)），合入 `main` 后自动结算并同步全景图三个视图；历史基线与手工状态（`暂停`、`无需处理`）保留在[交付状态表](reference/delivery-status.json)。下方目录和各批次文件供查排期、需求及历史证据。
 
 验收编号：不适用（排期文档；验收以各原需求书为准）。
 

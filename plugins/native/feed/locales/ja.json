@@ -551,8 +551,6 @@
     "feed.actions.events.description": "指定期間内に注目すべき Feed の動きと開く先を読み取り、ホームやブリーフに表示します。操作は実行しません。",
     "feed.actions.runs-overview.title": "Feed 取得の実行概要",
     "feed.actions.runs-overview.description": "今後の自動取得予定を表示します。",
-    "feed.actions.runs-decide.title": "見逃した取得を処理",
-    "feed.actions.runs-decide.description": "見逃した取得はスキップされ、再実行されません。",
     "feed.actions.sources-wake.title": "期限の来たソースを取得",
     "feed.actions.sources-wake.description": "タイマーの起動時に期限の来た Feed ソースを取得し、次回の取得時刻を更新します。",
     "feed.actions.information-plan.title": "情報整理プランを作成",

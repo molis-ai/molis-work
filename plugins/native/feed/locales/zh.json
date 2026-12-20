@@ -521,8 +521,6 @@
     "feed.actions.events.description": "读取当前时间段内值得留意的 Feed 动态和打开位置，供首页和简报展示；不执行任何操作。",
     "feed.actions.runs-overview.title": "Feed 来源拉取概况",
     "feed.actions.runs-overview.description": "查看接下来要自动拉取的来源。",
-    "feed.actions.runs-decide.title": "处理错过的拉取",
-    "feed.actions.runs-decide.description": "错过的拉取已跳过，无法补拉。",
     "feed.actions.sources-wake.title": "拉取到期来源",
     "feed.actions.sources-wake.description": "定时器到点时拉取已到期的 Feed 来源，并更新它们的下一次拉取时间。",
     "feed.actions.information-plan.title": "起草信息处理方案",

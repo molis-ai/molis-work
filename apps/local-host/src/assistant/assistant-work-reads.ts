@@ -118,6 +118,30 @@ export class AssistantWorkReads {
       ...sessionProblem(recovery, rounds, session) };
   }
 
+  /** Literal search over the person's transcript only. Do not match a prompt, file body, tool trace or draft. */
+  async matchesConversation(work: StoredWork, query: string, dispatcher: Pick<AssistantDispatch, "carried">, check: () => void) {
+    const matches = (text: string) => text.toLocaleLowerCase().includes(query);
+    const spoken = (turns: AssistantRound["turns"]) =>
+      turns.some(turn => (turn.kind === "user" || turn.kind === "assistant") && matches(turn.text));
+    if (matches(work.title)) return true;
+    if (work.session_id) {
+      const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
+      if (stored.some(round => matches(openingText(round)))) return true;
+      const adapter = (await this.ports.host()).adapter(RUNTIME);
+      for (let end = stored.length; end > 0; end -= WORK_VIEW_PAGE) {
+        check();
+        const page = stored.slice(Math.max(0, end - WORK_VIEW_PAGE), end);
+        const { views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
+        if (page.some(round => spoken(spokenTurns(views.get(round.run_id)?.turns ?? [], round, openingText(round))))) return true;
+      }
+    }
+    check();
+    const carried = await dispatcher.carried(work);
+    if (!carried) return false;
+    check();
+    return (await this.executorPart(work, carried)).rounds.some(round => matches(round.text) || spoken(round.turns));
+  }
+
   /** The rounds run in the executor's session the work carries, read through the executor's own actions. */
   async executorPart(work: StoredWork, carried: { plugin_id: string; session_id: string }): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; recovery: boolean; starting: boolean; unreadable?: boolean;
     mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {

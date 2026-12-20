@@ -5,10 +5,25 @@ import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materi
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
-import type { MaterialDocument, MaterialDocumentBatch, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
-import { decodeMaterialText, isMaterialFailure, materialErrors } from "./material-text.js";
+import type { MaterialDocument, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
+import { decodeMaterialText, isMaterialFailure, materialErrors } from "./material-text-core.js";
+
+export type DocumentWorkerWarning =
+  | { kind: "nested-archive"; name: string }
+  | { kind: "unsupported-file"; name: string }
+  | { kind: "docx-images"; count: number }
+  | { kind: "word-note"; message: string }
+  | { kind: "empty-body" }
+  | { kind: "ignored-metadata"; name: string; count: number };
+
+export type RawMaterialDocument = Omit<MaterialDocument, "coverage"> & {
+  coverage: Omit<MaterialDocument["coverage"], "issues"> & { issues: DocumentWorkerWarning[] };
+};
+
+export interface RawMaterialDocumentBatch {
+  documents: RawMaterialDocument[];
+  warnings: DocumentWorkerWarning[];
+}
 
 interface ArchiveEntry {
   name: string;
@@ -160,24 +175,20 @@ function unpackArchive(data: Buffer, source: string, budget: ImportBudget): Arra
   }
 }
 
-export async function parseMaterialDocuments(sources: readonly MaterialSource[]): Promise<MaterialDocumentBatch> {
+export async function parseMaterialDocuments(sources: readonly MaterialSource[]): Promise<RawMaterialDocumentBatch> {
   let archiveOutputBytes = 0;
-  const result: MaterialDocumentBatch = { documents: [], warnings: [] };
+  const result: RawMaterialDocumentBatch = { documents: [], warnings: [] };
   const budget: ImportBudget = { expandedBytes: 0, entries: 0 };
 
   async function addDocument(name: string, data: Buffer, fromArchive: boolean): Promise<void> {
     const format = materialFormatOf(name)?.document;
     if (!format || format === "archive") {
-      result.warnings.push(readWorkbenchText(
-        format === "archive" ? "workbench.material.warning.nested-archive" : "workbench.material.warning.unsupported-file",
-        undefined,
-        textArgs({ name }),
-      ));
+      result.warnings.push({ kind: format === "archive" ? "nested-archive" : "unsupported-file", name });
       return;
     }
     try {
       let content: string, documentFormat: MaterialDocument["format"];
-      const warnings: string[] = [];
+      const warnings: DocumentWorkerWarning[] = [];
       if (format === "word") {
         const entries = unpackArchive(data, name, budget);
         if (!entries.some((entry) => entry.name === "[Content_Types].xml")
@@ -197,8 +208,8 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
             return { src: "" };
           }),
         });
-        if (imageCount) warnings.push(readWorkbenchText("workbench.material.warning.docx-images", undefined, textArgs({ count: String(imageCount) })));
-        for (const message of html.messages) warnings.push(readWorkbenchText("workbench.material.warning.word-note", undefined, textArgs({ message: message.message })));
+        if (imageCount) warnings.push({ kind: "docx-images", count: imageCount });
+        for (const message of html.messages) warnings.push({ kind: "word-note", message: message.message });
         content = html.value; documentFormat = "html";
       } else {
         content = decodeMaterialText(data, { allowUtf16Bom: true }); documentFormat = format;
@@ -207,9 +218,9 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
         archiveOutputBytes += Buffer.byteLength(content);
         if (archiveOutputBytes > DOCUMENT_IMPORT_BYTES) invalid("Extracted text exceeds 20 MiB", { key: "workbench.material.error.text-size" });
       }
-      if (!content.trim()) warnings.push(readWorkbenchText("workbench.material.warning.empty-body"));
+      if (!content.trim()) warnings.push({ kind: "empty-body" });
       result.documents.push({ name, format: documentFormat, content,
-        coverage: { status: !content.trim() ? "insufficient" : warnings.length ? "partial" : "sufficient", issues: [...new Set(warnings)], truncated: false } });
+        coverage: { status: !content.trim() ? "insufficient" : warnings.length ? "partial" : "sufficient", issues: warnings, truncated: false } });
     } catch (error) {
       if (isMaterialFailure(error)) throw error;
       invalid("Document conversion failed", { key: "workbench.material.error.conversion", args: { name } });
@@ -231,7 +242,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
       }
       await addDocument(`${upload.file_name} / ${entry.name}`, entry.data, true);
     }
-    if (metadataCount) result.warnings.push(readWorkbenchText("workbench.material.warning.ignored-metadata", undefined, textArgs({ name: upload.file_name, count: String(metadataCount) })));
+    if (metadataCount) result.warnings.push({ kind: "ignored-metadata", name: upload.file_name, count: metadataCount });
   }
   return result;
 }

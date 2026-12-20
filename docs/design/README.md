@@ -12,12 +12,12 @@
 
 ## 1. 唯一共享原型实件（画新原型只引这里）
 
-- [组件板实件 kit](kit/README.md) — `pnpm build && node docs/design/kit/build.mjs` 一键生成全量 `kit.css / kit.js / settings.css` 与 `dist/`，取代已归档的 `_catalog`、`component-board`、`coding-frame`、`assistant-cards`
+- [组件板实件 kit](kit/README.md) — `pnpm build && node docs/design/kit/build.mjs` 一键生成 `kit.css / kit.js` 与 `dist/`（含 `dist/settings.css`），`--check` 校验漂移；取代已归档的 `_catalog`、`component-board`、`coding-frame`、`assistant-cards`
 
 ## 2. 视觉与壳层参考
 
 - [工作台底栏 · Mention](workbench-mention/Mention.html) · [已选角色](workbench-mention/Mention.html?draft=multi) · [长稿与附件](workbench-mention/Mention.html?draft=long)。在本地浏览器中打开，输入 `@` 选择本条消息的角色。三种状态共用一页和组件板实件。仅供 91B-1 与 111-3a 组合设计参考，内容与操作均为模拟，不变更工作台约定或插件接入要求。
-- [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/catalog-consolidation/spec.md)。
+- [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/archive/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
 - [Folio 配色定样](folio-baseline/README.md)
 
@@ -32,7 +32,7 @@
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
 - [第 37 批合并定样与事项工作台](batch-37-workbench/README.md) 已于 2026-11-23 确认设计，工程交付见 [#2288](https://github.com/molis-ai/molis-work/pull/2288)。实机体验另验。
 - [Onboarding 全程：可点的定样（路线书第 04 批）](onboarding-full-journey/README.md)
-- [运行与恢复定样（第 25、26 批）](runtime-and-recovery/README.md)
+- [运行与恢复定样（第 25、26 批，已归档）](archive/runtime-and-recovery/README.md) — 按 `3C #28` 归档（决定 70 / `REL-2..4` 豁免注记见对应批次）
 - [主线：顶部事项切换定样（第 37-2 批）](work-mainline-switch/README.md)
 - [Jelly 瘦身定样（第 112-2 批，用户选方案 B：日历旁放当天）](jelly-slim/README.md) — 2026-11-26 新增，实现与定样同一个 PR；落地核对完后按决定 60 移入归档
 - [待办详情页定样（可点，已定稿）](todo-detail/README.md) — 2026-11-21 新增，实现与定样同一个 PR；落地核对完后按决定 60 移入归档

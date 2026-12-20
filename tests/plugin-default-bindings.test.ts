@@ -110,10 +110,10 @@ test("W4-03-02 a default is not bound over the person's choice, nor when its sou
 test("W4-03-04 a plugin nobody agreed for gets no default (not Coding's changesets, not its default group, not under a built-in's id), and no built-in reads it by default", project(async (platform, consents) => {
   const installed = "fc66b67e-e858-4069-8344-3d5ca15eb0e7";
   const changesetPort = (port: string, plugin_id: string, source: string): PluginInputPortDeclaration =>
-    ({ port, artifact_type_id: "coding.changeset.v1", schema_version: 1, optional: true, default_source: { plugin_id, port: source } });
+    ({ port, artifact_type_id: "workspace.run-changeset.v1", schema_version: 1, optional: true, default_source: { plugin_id, port: source } });
   const collector = probe([changesetPort("changes", "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "changeset"), snapshotPort("text", { plugin_id: FILES, port: "before" })],
     [{ group_id: "all", title: "全部", ports: ["changes", "text"], default: true }], installed);
-  collector.manifest.artifacts.consumes.push({ artifact_type_id: "coding.changeset.v1", schema_version: 1 });
+  collector.manifest.artifacts.consumes.push({ artifact_type_id: "workspace.run-changeset.v1", schema_version: 1 });
   collector.manifest.ports!.outputs.push({ port: "summary", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION });
   // One of the Host's own plugins that names the installed plugin's output as its default source.
   const reader = probe([snapshotPort("text", { plugin_id: installed, port: "summary" })]);

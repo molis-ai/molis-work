@@ -123,7 +123,7 @@ test("W1-05: destinations only take recommended slots: never in more, and listed
   assert.equal(word.primary.some(key => word.candidates.find(item => item.key === key)?.origin === "intake"), false, "a word keeps its slots for its own actions");
   // A judgment that likes two destinations puts them in the slots, and they are listed with them.
   const [first, second] = [...destinationKeys];
-  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { basis: "jev", next: { [first!]: 0.5, [second!]: 0.3 }, intent: {}, surface: "none", surface_probability: null, speak_up: null, confidence: 0.7, latency_ms: 1 } });
+  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { basis: "jev", next: { [first!]: 0.5, [second!]: 0.3 }, intent: {}, surface: "none", surface_probability: null, confidence: 0.7, latency_ms: 1 } });
   assert.deepEqual(judged.primary.slice(0, 2), [first, second]);
   assert.deepEqual(judged.candidates.filter(item => item.origin === "intake").map(item => item.key).sort(), judged.primary.filter(key => destinationKeys.has(key)).sort());
 });
@@ -142,7 +142,7 @@ test("W4-1 §6.1: the rules pick their one destination by directory order alone,
   // With a judgment the rule does not apply: the slots are what the judgment ranks, as before W4-1.
   const candidates = contextualCandidates([...offers, ...entries], hand());
   const own = candidates.filter(item => item.origin !== "intake").map(item => item.key);
-  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { basis: "jev", next: { [own[0]!]: 0.6, [own[1]!]: 0.5, [own[2]!]: 0.4 }, intent: {}, surface: "none", surface_probability: null, speak_up: null, confidence: 0.7, latency_ms: 1 } });
+  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { basis: "jev", next: { [own[0]!]: 0.6, [own[1]!]: 0.5, [own[2]!]: 0.4 }, intent: {}, surface: "none", surface_probability: null, confidence: 0.7, latency_ms: 1 } });
   assert.deepEqual(judged.primary, own.slice(0, 3));
 });
 
@@ -174,7 +174,7 @@ test("W4-2-01: with rules only, proposal-type and batch entries are skipped for 
 test("W4-2-01: a judgment that names a proposal-type entry puts it in a slot, and the rules' skip does not apply", () => {
   const directory = [...ownFragments(4), proposing, plain("one")];
   const proposalKey = contextualCandidates(directory, hand()).find(item => item.action.capability_id === "goals.tree.submit")!.key;
-  const judgment = { basis: "jev" as const, next: { [proposalKey]: 0.7 }, intent: {}, surface: "none" as const, surface_probability: null, speak_up: null, confidence: 0.8, latency_ms: 1 };
+  const judgment = { basis: "jev" as const, next: { [proposalKey]: 0.7 }, intent: {}, surface: "none" as const, surface_probability: null, confidence: 0.8, latency_ms: 1 };
   const { plan, destinations } = pickedBy(directory, judgment);
   assert.equal(plan.basis, "judgment");
   assert.equal(plan.primary[0], proposalKey);
@@ -203,7 +203,7 @@ const spreadFragments = () => {
 };
 
 /** W4-2 (context-program §21.10, decision D-4): an entry that always needs a card and has no slot waits under 更多, with or without a judgment. */
-const verdict = (next: Record<string, number>) => ({ basis: "jev" as const, next, intent: {}, surface: "none" as const, surface_probability: null, speak_up: null, confidence: 0.8, latency_ms: 1 });
+const verdict = (next: Record<string, number>) => ({ basis: "jev" as const, next, intent: {}, surface: "none" as const, surface_probability: null, confidence: 0.8, latency_ms: 1 });
 const capabilityOf = (candidates: readonly ContextualCandidate[], capability_id: string) => candidates.find(item => item.action.capability_id === capability_id)!;
 /** The creation entries under 更多, as [the group's intent, capability id] in the order shown. */
 const waiting = (plan: ReturnType<typeof planContextualLayout>, candidates: readonly ContextualCandidate[]) =>

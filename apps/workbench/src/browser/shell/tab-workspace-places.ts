@@ -1,5 +1,6 @@
 import type { Pane, Tab } from "./tabs.js";
 import type { Workspace } from "./tab-workspace.js";
+import { editable, historyShortcut } from "../history-shortcuts.js";
 
 /** Places and the way back: each pane's history, covers over the panes, leaving a plugin, closing a tab back, announcing the place, and stepping back from the keyboard and mouse. */
 
@@ -137,6 +138,7 @@ export function createPlaces(
     entry.index = entry.stack.length - 1;
   };
   const syncHistoryButtons = () => {
+    if (document.body.hasAttribute("data-assistant-max")) return;
     const back = document.querySelector<HTMLButtonElement>("[data-workspace-history=back]");
     const forward = document.querySelector<HTMLButtonElement>("[data-workspace-history=forward]");
     if (!back || !forward) return;
@@ -211,6 +213,10 @@ export function createPlaces(
     }
   };
   const goHistory = (delta: number) => {
+    if (document.body.hasAttribute("data-assistant-max")) {
+      document.dispatchEvent(new CustomEvent("molis:assistant-history", { detail: delta }));
+      return true;
+    }
     // The shell's own back step is where a located target is left: tell the work records (OCL-07「返回」).
     const stepped = (moved: boolean) => {
       if (moved && delta < 0) workspace.host.returned();
@@ -403,24 +409,6 @@ export function createPlaces(
     workspace.panes.apply();
     workspace.panes.persist();
   };
-  const editable = (node: HTMLElement) =>
-    node?.nodeType === 1 &&
-    Boolean(node.closest<HTMLTextAreaElement>('input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm'));
-  const historyStep = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.repeat) return 0;
-    if (workspace.MAC && event.metaKey && !event.altKey && !event.ctrlKey && (event.key === "[" || event.key === "]"))
-      return event.key === "[" ? -1 : 1;
-    if (
-      event.altKey &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.shiftKey &&
-      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-      !editable(event.target as HTMLElement)
-    )
-      return event.key === "ArrowLeft" ? -1 : 1;
-    return 0;
-  };
   // The side buttons would otherwise take the browser away from the workbench.
   const sideButton = (event: MouseEvent) => event.button === 3 || event.button === 4;
   const openLayer = () =>
@@ -448,7 +436,7 @@ export function createPlaces(
     editable,
     rememberPlace,
     goHistory,
-    historyStep,
+    historyStep: (event: KeyboardEvent) => historyShortcut(event, workspace.MAC),
     sideButton,
     openLayer,
     coverKindOf,

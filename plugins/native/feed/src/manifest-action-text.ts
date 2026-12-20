@@ -53,7 +53,6 @@ export const ACTION_TEXT = {
   "feed.search.entries": ["feed.actions.search-entries.title", "feed.actions.search-entries.description"],
   "feed.events": ["feed.actions.events.title", "feed.actions.events.description"],
   "feed.runs.overview": ["feed.actions.runs-overview.title", "feed.actions.runs-overview.description"],
-  "feed.runs.decide": ["feed.actions.runs-decide.title", "feed.actions.runs-decide.description"],
   "feed.sources.wake": ["feed.actions.sources-wake.title", "feed.actions.sources-wake.description"],
   "feed.information.plan": ["feed.actions.information-plan.title", "feed.actions.information-plan.description"],
   "feed.presentation.values": ["feed.actions.presentation-values.title", "feed.actions.presentation-values.description"],

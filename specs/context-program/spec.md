@@ -582,7 +582,7 @@ Coding 有两类东西和这套设计相关：一类是**现在就有的能力**
 
 ### 21.2 方案：以输入框为中心的一条动线
 
-可点的高保真切片：claude.ai 私有页面 `https://claude.ai/artifact/1PphQCPrX7CgnH5eSWK6FN`（模拟数据，不连 Home；本地副本与截图在统筹的共享笔记目录 `contextual-line/`）。
+可点的高保真切片：claude.ai 私有页面 `<redacted-private-artifact>`（模拟数据，不连 Home；本地副本与截图在统筹的共享笔记目录 `contextual-line/`）。
 
 ```
 ┌ 助理面板 ──────────────────────────────────────────────┐

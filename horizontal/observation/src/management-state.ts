@@ -100,7 +100,6 @@ export function usesViewOf(stored: StoredObservationSettings): ObservationUses {
     assistant: stored.uses.assistant,
     evaluation: stored.uses.evaluation,
     export: stored.uses.export,
-    upload: false,
     statistics: stored.uses.statistics,
   };
 }

@@ -25,6 +25,14 @@ interface Options {
 
 export function createPermissions({ readText, reload, getWork, session, choices, island }: Options) {
 
+  // Archive ends the work grant. A restore is only a read until the person saves a new work grant.
+  const needsPermission = () => !!session.view?.archived_permission_ended && session.view.work.work_id === session.curId;
+  const requirement = () => {
+    const work = getWork();
+    if (!work || !needsPermission()) return null;
+    return { text: readText("workbench.assistant-workspace.renew"), label: readText("workbench.assistant-workspace.confirm"),
+      run: () => { void openSubtaskPermission(document.activeElement instanceof HTMLElement ? document.activeElement : island, work); } };
+  };
   let openSubtaskPermission: OpenPermission = async () => false;
   const permissionDialog = island.querySelector<HTMLDialogElement>("[data-assistant-permission-dialog]");
   if (permissionDialog) {
@@ -188,5 +196,5 @@ export function createPermissions({ readText, reload, getWork, session, choices,
     if (permission) permission.hidden = !work || work.executor.kind !== "assistant" || work.archived || Boolean(work.reply_target);
   };
 
-  return { openSubtaskPermission, paintPermissionSummary };
+  return { openSubtaskPermission, paintPermissionSummary, requirement, needsPermission };
 }

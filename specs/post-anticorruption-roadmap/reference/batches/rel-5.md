@@ -4,7 +4,7 @@
 
 <a id="rel-5"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -47,7 +47,7 @@
 本批交付：
 1. `REL-5-1` 无开发环境干净第二台 Apple Silicon（arm64）Mac 全套真机验收与 M1（1.0.0）正式发行立标（#rel-5-item-1）：前置必须已满足第 90 批 01～129 和 132 非服务端全线收官（含 113）与 Clean v1 封板以及 REL-1～REL-4；在无 Xcode/Node 开发环境的第二台 arm64 Mac 实测公证安装、瘦身随包组件自检（molis-material、120-2 Swift 语音 helper 等，零 626MB 语音包）、120-2 公证后离线语音听写与权限提示（决定 84 R-19）、zh/en/ja 三语首跑向导与全屏更新确认页（D-40 B）、决定 70 D-01 / 决定 76 ⑪ / 决定 79 A4 新建项目默认预设卡片（Pages+Todo+Jelly，可自定义或空白）、全插件统一无签名无版本安装与同 UUID 卸载重装保留永久权限、决定 70 D-55 解绑 39 家重审后的快审／免审核心连接登录（GitHub App／Linear／Notion／飞书＋IMAP／CalDAV／Google Drive drive.file）、119-6（原 75-B）系统入口、REL-3 脱敏日志轮转／崩溃恢复／温和本地闪退反馈条／透明预览诊断包、REL-4-B 轻量 SQLite 热备＋APFS clonefile 快照校验与桌面二进制回到上一版、REL-4-C 结构变更步骤空清单零改动、REL-4-D 自动更新（预发布包演练旧包→新包→退回，运行中任务不被打断）；经我确认在 package.json / tauri.conf.json / Cargo.toml 切 1.0.0 产品版本号、过 profile.mjs --profile release --check 并在 docs/system/CONTRACT-CHANGES.md 登记 M1 1.0.0 发行与云同步协议基线（不再维护已删的 tooling/versions.json 或重型升级连续性引擎）。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [CEND]: ../../../archive/repository-anti-corruption/c-end-readiness.md

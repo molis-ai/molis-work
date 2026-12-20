@@ -59,7 +59,7 @@ description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计�
 2. **去特权、尽可能平台化与产品化、不帮用户做决策、减少操作与理解步骤**：必读 [`references/02-deprivilege-platformize-and-ux-sovereignty.md`](references/02-deprivilege-platformize-and-ux-sovereignty.md)。
 3. **五大唯一主链、全量权限 100% 过 UPS 单链（10 域 + 7 破窗点）、数据 `D6`/零迁移与 `C-09`/`C-01..C-12`**：必读 [`references/03-data-concurrency-and-security.md`](references/03-data-concurrency-and-security.md)。
 4. **AI Agent OS 内核（`agent-host` / 提示词与 KV-Cache / 压缩 / 记忆 / 观测）与 Working PA 连续协作**：涉及 AI、助理、任务板、Skill、终端、验收与 MCP 时加载 [`references/04-agent-os-and-working-pa.md`](references/04-agent-os-and-working-pa.md)。
-5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。改动目录、对象导航或发布入口时，区分现行接口和待落地的工作台设计，按触及的路径验证。涉及移位、嵌入、原处卡片或浏览器入口时，按影响核对 [01](references/01-inventory-and-anticorruption.md#差异退化与接缝检查) 的旧路径删除证据、[02](references/02-deprivilege-platformize-and-ux-sovereignty.md) 的公共接入、[03](references/03-data-concurrency-and-security.md#跨框消息与原处确认) 的授权与迟到结果、[06](references/06-ui-craft-and-gui-operations.md#静置与动态定位) 的静置和随动实测，以及 [07](references/07-testing-docs-and-delivery.md#浏览器交付与随包指引) 的包体、行为用例和指引。
+5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。涉及目录、嵌入、原处卡片或浏览器入口时，按影响同步对照 `01`（旧路径删除）、`02`（公共接入）、`03`（跨框授权与迟到结果）、`06`（静置与随动）与 `07`（包体、行为用例与指引）。
 6. **界面与桌面操作专项。** 核查用户可见的交互时，从 `docs/design/DESIGN.md` 的场景与验收章节进入。涉及桌面操控或侧栏浏览器时单独核查安全边界。按需加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
 7. **测试治理与断言侵蚀排查、跨文档内容冲突与各类 Docs 收口防发散、五节中文报告 + 决定 86 小 PR 处置方案**：收尾验证、文档对账与写报告前必读 [`references/07-testing-docs-and-delivery.md`](references/07-testing-docs-and-delivery.md)。
 

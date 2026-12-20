@@ -6,7 +6,7 @@ import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
 import { characterErrors, CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { directory, inside, sensitive, sensitiveEntry } from "./character-import-paths.js";
+import { directory, inside, sensitive, sensitiveEntry, sensitiveTarget } from "./character-import-paths.js";
 
 /** Parse the scalar metadata used by Skills without interpreting arbitrary YAML tags or objects. */
 function skillFrontmatterScalar(frontmatter: string, key: string): string | undefined {
@@ -60,7 +60,12 @@ export class CharacterScan {
 
   readonly warn = (message: string) => { this.incomplete = true; if (!this.warnings.includes(message)) this.warnings.push(message); };
 
-  allow(path: string) { if (directory(path)) this.allowed.add(realpathSync(path)); }
+  /** A place the scan may read. One the person chose comes at its real path; a known place that only links to a credential folder is no source. */
+  allow(path: string) {
+    if (!directory(path)) return;
+    const target = realpathSync(path);
+    if (!isCredentialPath(target) || isCredentialPath(path)) this.allowed.add(target);
+  }
 
   private warnRead(path: string, error: unknown, folder = false): void {
     const reason = resolveActionErrorText(error) ?? readWorkbenchText(folder ? "workbench.desktop-shelf.folder-read-failed" : "workbench.desktop-shelf.file-read-failed");
@@ -71,6 +76,11 @@ export class CharacterScan {
     const target = realpathSync(path);
     if (![...this.allowed].some(root => inside(root, target))) { this.outsideSelectedRoots = true; throw characterErrors.invalid("Import link leaves the selected source", { key: "workbench.characters.error.outside" }); }
     return target;
+  }
+
+  /** Inside the selected source too, a link (the path itself or a folder above it) is judged by what it leads to, unless the source is such a folder. */
+  private leadsToCredentials(target: string): boolean {
+    return isCredentialPath(target) && ![...this.allowed].some(root => isCredentialPath(root) && inside(root, target));
   }
 
   private read(path: string): Buffer | null {
@@ -113,6 +123,7 @@ export class CharacterScan {
   addRule(path: string, scope: "global" | "project") {
     if (this.rulePaths.has(path) || !existsSync(path)) return;
     if (lstatSync(path).isSymbolicLink()) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-symlink", undefined, textArgs({ path }))); return; }
+    if (this.leadsToCredentials(realpathSync(path))) return;
     const content = this.text(path); if (content === null) return;
     const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
     const condition = frontmatter && /^(?:paths|globs|alwaysApply):/m.test(frontmatter) ? frontmatter : undefined;
@@ -125,6 +136,7 @@ export class CharacterScan {
     if (lstatSync(path).isSymbolicLink()) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-dir-symlink", undefined, textArgs({ path }))); return; }
     let target: string;
     try { target = this.safeReal(path); } catch (error) { this.warnRead(path, error); return; }
+    if (this.leadsToCredentials(target)) return;
     if (seen.has(target) || depth > 8) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-dir-depth", undefined, textArgs({ path }))); return; }
     seen.add(target);
     for (const name of this.entries(path)) {
@@ -154,6 +166,7 @@ export class CharacterScan {
         let actualFile: string;
         try { actualFile = this.safeReal(child); } catch (error) { this.warnRead(child, error); continue; }
         if (!inside(target, actualFile)) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-symlink-outside", undefined, textArgs({ path: child }))); continue; }
+        if (sensitiveTarget(target, actualFile)) continue;
         if (directory(child)) { walk(child, depth + 1); continue; }
         const bytes = this.read(child); if (bytes === null) continue;
         let encoding: "utf8" | "base64" = "utf8", content: string;
@@ -190,6 +203,7 @@ export class CharacterScan {
         if (!linked.split(sep).some(sensitive) && !isCredentialPath(linked) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
       target = this.safeReal(path);
+      if (this.leadsToCredentials(target)) return;
     } catch (error) { this.warnRead(path, error); return; }
     if (seen.has(target) || depth > 4) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-dir-depth", undefined, textArgs({ path }))); return; }
     seen.add(target);

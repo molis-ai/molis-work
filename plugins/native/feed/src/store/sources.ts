@@ -7,8 +7,6 @@ import { randomUUID } from "node:crypto";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type {
-  MissedPullRecord,
-  SourceMissedPulls,
   SourceEvent,
   SourceHistoryDecision,
   SourceRecord,
@@ -34,7 +32,6 @@ const FEED_SOURCES_COLUMNS = `
       description TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL,
       enabled INTEGER NOT NULL DEFAULT 1,
-      item_count INTEGER NOT NULL DEFAULT 0,
       origin TEXT NOT NULL CHECK (origin = 'molis_work'),
       config_json TEXT NOT NULL DEFAULT '{}',
       schedule_json TEXT NOT NULL DEFAULT '{"mode":"manual"}',
@@ -68,16 +65,6 @@ export const SOURCES_SCHEMA_SQL = `
       ON source_events(source_id, at, event_id);
 `;
 
-/** The pulls a source missed while Molis Work was not running, and the person's decision on each (`SourceMissedPulls`). */
-export const FEED_MISSED_PULLS_COLUMNS = `feed_missed_pulls (
-      run_id TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL,
-      decision TEXT CHECK (decision IN ('run_now', 'skip')), decided_at TEXT,
-      PRIMARY KEY (run_id)
-    )`;
-export const FEED_MISSED_PULLS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${FEED_MISSED_PULLS_COLUMNS};`;
-/** Rows a month past their end are deleted: a decided one a month after the decision, an undecided one a month after it expired. */
-const ENDED_KEPT_MS = 30 * 86_400_000;
-
 export class SourcesModule implements SourcesApi {
   readonly query = {
     list: (projectId: string, includeDeleted = false) => this.list(projectId, includeDeleted),
@@ -98,29 +85,6 @@ export class SourcesModule implements SourcesApi {
 
   readonly events = {
     list: (projectId: string, sourceId?: string) => this.listEvents(projectId, sourceId),
-  };
-
-  readonly missed: SourceMissedPulls = {
-    record: (entry) => this.db.transaction(() => {
-      const at = Date.parse(entry.missed_at);
-      const expiredBefore = new Date(at - ENDED_KEPT_MS).toISOString();
-      const forgotten = this.db.changed ? this.db.all<{ source_id: string }>("SELECT DISTINCT source_id FROM feed_missed_pulls WHERE decision IS NULL AND due_at < ?", expiredBefore) : [];
-      this.db.run(`DELETE FROM feed_missed_pulls WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))`, new Date(at - ENDED_KEPT_MS).toISOString(), expiredBefore);
-      for (const row of forgotten) this.db.changed?.("source", row.source_id, ["overview"]);
-      const inserted = this.db.run(`INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(run_id) DO NOTHING`, entry.run_id, entry.source_id, entry.title, entry.due_at, entry.missed_at);
-      if (inserted.changes) this.db.changed?.("source", entry.source_id, ["overview"]);
-    }),
-    list: keptAfter => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC, run_id",
-      keptAfter) as Row[]).map(row => missedPull(row)),
-    get: (runId) => {
-      const row = this.db.get("SELECT * FROM feed_missed_pulls WHERE run_id = ?", runId) as Row | undefined;
-      return row ? missedPull(row) : null;
-    },
-    decide: (runId, decision, at) => {
-      const result = this.db.run("UPDATE feed_missed_pulls SET decision = ?, decided_at = ? WHERE run_id = ? AND decision IS NULL", decision, at, runId);
-      if (result.changes && this.db.changed) this.db.changed("source", this.missed.get(runId)!.source_id, ["overview"]);
-    },
   };
 
   constructor(private readonly db: FeedSql) {}
@@ -147,10 +111,10 @@ export class SourcesModule implements SourcesApi {
       this.db.run(`
       INSERT INTO feed_sources (
         source_id, kind, definition_id, sync_kind, name, description,
-        status, enabled, item_count, origin, config_json, schedule_json,
+        status, enabled, origin, config_json, schedule_json,
         credential_ref, account_label, last_sync_at, last_outcome,
         last_error_code, imported_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(source_id) DO UPDATE SET
         kind = excluded.kind,
         definition_id = excluded.definition_id,
@@ -303,9 +267,4 @@ function asText(value: unknown): string {
 function optionalText(value: unknown): string | null {
   const valueText = asText(value);
   return valueText || null;
-}
-
-function missedPull(row: Row): MissedPullRecord {
-  const decision = row.decision === "run_now" || row.decision === "skip" ? row.decision : null;
-  return { run_id: String(row.run_id), source_id: String(row.source_id), title: String(row.title), due_at: String(row.due_at), missed_at: String(row.missed_at), decision };
 }

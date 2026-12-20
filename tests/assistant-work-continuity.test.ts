@@ -296,14 +296,12 @@ test("an object the person moved to another project is named where it went, not 
   } finally { await f.close(); }
 });
 
-test("a subject reader may live in the Home, and one declared with the schema before `open` is still accepted", async () => {
-  const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
+test("a subject reader may live in the Home and accept schema extensions without breaking the protocol", async () => {
+  const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { inspectActionDeclarations } = await import("@molis-ai/molis-work-plugin-sdk");
   const home = defineSubjectContextAction("fixture.calendar.subject.read", "calendar_item", "日历事项", ["calendar:read"], "home");
   assert.equal(home.action.scope, "home");
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
-  const older = { ...subject, action: { ...subject.action, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } };
-  assert.deepEqual(inspectActionDeclarations([older], undefined), []);
   // SLIM-20-L1-ci: fields may extend the protocol, but a caller can use the shared input alone and rely on the nested result.
   const input = { ...SUBJECT_CONTEXT_INPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_INPUT_SCHEMA.properties, style: { type: "string", maxLength: 15 } } };
   const result = { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA.properties, rating: { type: "number" } } };

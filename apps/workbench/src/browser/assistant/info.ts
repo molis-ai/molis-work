@@ -7,13 +7,12 @@ import type { createPermissions } from "./permissions.js";
 import type { createSideKit } from "./side-kit.js";
 import { el } from "./stage.js";
 import type { createStrip } from "./strip.js";
-import type { ReadText, Host, LineEvent, Session, Selection, Display, View, Api } from "./types.js";
+import type { ReadText, Host, LineEvent, Session, Selection, View, Api } from "./types.js";
 
 interface Options {
   eventOf: () => LineEvent | null;
   host: Host;
   stripPending: () => { kind: AssistantMaterial["kind"]; title: string }[];
-  display: Display;
   layout: ReturnType<typeof createLayout>;
   setPanel: (open: boolean) => void;
   getWork: () => AssistantWork | null;
@@ -44,7 +43,7 @@ interface Options {
 }
 
 export function createInfo({
-  eventOf, host, stripPending, display, layout, setPanel, getWork, titleEl, permissions, stateLabel, ringState,
+  eventOf, host, stripPending, layout, setPanel, getWork, titleEl, permissions, stateLabel, ringState,
   stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView, input, showWorkError, executorSession,
   kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot,
 }: Options) {
@@ -70,7 +69,7 @@ export function createInfo({
   // choices of a new one take the information column's place; the back key, or Esc, returns to what the column showed.
   const detailsPane = island.querySelector<HTMLElement>("[data-info-details]"), infoColumn = island.querySelector<HTMLElement>("[data-assistant-side]");
   const setDetails = (open: boolean, back?: boolean) => { if (!detailsPane) return;
-    if (open && !layout.spacious() && !display.drawerOpen) { display.drawerOpen = true; layout.paintLayout(); } // a phone's width: asking for the details asks for the column
+    if (open && !layout.sideOpen()) layout.setSide(true);
     if (detailsPane.hidden === !open) return; detailsPane.hidden = !open; infoColumn?.toggleAttribute("data-details", open);
     if (open) { setPanel(true); detailsPane.querySelector<HTMLElement>("[data-info-details-close]")?.focus(); } else if (back) island.querySelector<HTMLElement>("[data-assistant-more]")?.focus();
   };

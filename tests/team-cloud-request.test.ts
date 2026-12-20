@@ -148,9 +148,10 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
       calls++;
       assert.equal(input.endpoint, 'https://alice.model.invalid/v1/chat/completions');
       assert.equal(input.model, 'alice-model');
-      assert.equal(input.credential_ref, actorRef);
+      assert.equal(input.credential_ref, `primary:${actorRef}`);
       assert.equal(await input.resolveCredential(input.credential_ref), 'alice-test-key');
       assert.equal(await input.resolveCredential(peerRef), null);
+      assert.equal(await input.resolveCredential(`primary:${peerRef}`), null);
       if (overflow) {
         const { key, attempts } = overflow;
         attempts.push({ uses: homePrompts(teamHome).uses(key).length, inline: Boolean(input.system?.includes(original)),

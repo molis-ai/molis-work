@@ -77,7 +77,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
       const warn=tr("original-not-registered");
       if(warn)display=message.slice(0,-originalWarning.length)+warn;
     }
-    relayShelfEvent("molis:shelf-notice",{message:notice?display:message});
+    relayShelfEvent("molis:shelf-notice",{message:display});
     const toast=document.querySelector("[data-settings-toast], [data-toast]");
     if(!toast||!globalThis.molisWorkRequest?.toast)return;
     globalThis.molisWorkRequest.toast(toast,null,display,{ms:5000});

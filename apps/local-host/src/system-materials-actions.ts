@@ -145,10 +145,10 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     return saved.artifact;
   }
   /** Reading another folder than the ports last carried withdraws what they hand on, in the same transaction as the read's own writes. */
-  function switchFolder(graph: PluginInputGraph | null, workspaceId: string) {
+  function switchFolder(graph: PluginInputGraph | null, workspaceId: string, locale?: string | null) {
     if (values.get(LAST_FOLDER_KEY) === workspaceId) return;
     values.set(LAST_FOLDER_KEY, workspaceId);
-    for (const port of Object.values(MATERIALS_PORTS)) graph?.invalidate(MATERIALS_PROVIDER_ID, port, "浏览的文件夹换了，请在这个文件夹里重新固定快照");
+    for (const port of Object.values(MATERIALS_PORTS)) graph?.invalidate(MATERIALS_PROVIDER_ID, port, readWorkbenchText("workbench.materials-stage.folder-switched", locale));
   }
   /** The one write window: after the caller's last wait, its authority asked again in the same turn as the transaction. */
   function commit<T>(caller: ActionExecutionContext, write: () => T): T {
@@ -203,7 +203,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
           content: { kind: "inline", payload }, supersedes_version: null, producer, scope: "personal" }).artifact;
       }
-      switchFolder(graph, folder.workspace_id);
+      switchFolder(graph, folder.workspace_id, caller.locale);
       return handOn(graph, port, type, payload, caller.actor_id);
     });
     graph?.evaluateAll();
@@ -237,7 +237,7 @@ export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id">, rec
  * the whole lines its range names; a current folder as its listing.
  */
 function materialsReader({ projectId, ports, cursors, folders, read }: MaterialsCore) {
-  const title = (path: readonly string[]) => path.at(-1) ?? "资料";
+  const title = (path: readonly string[], locale?: string | null) => path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", locale);
   /** A folder as it is now: its one-level listing, folders first and each with a trailing "/", under its revision (`workspaceFolderRevision`). */
   async function readFolder(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean): Promise<MaterialsReadResult> {
     if (ref.pin.mode !== "current" || ref.range) throw new ActionError("actions.subject_incompatible", "A folder is read as it is now, whole", { text_key: "common.error.invalid" });
@@ -249,7 +249,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     // Every name the workspace read listed: its own limit is the only one, and its `truncated` says when it stopped short.
     const names = [...result.entries].sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name))
       .map(entry => entry.kind === "directory" ? `${entry.name}/` : entry.name);
-    return { ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.read_revision } }, title: title(named.path), read_revision: revision, comparable: true,
+    return { ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.read_revision } }, title: title(named.path, caller.locale), read_revision: revision, comparable: true,
       state: revision === ref.pin.read_revision ? "ok" : "changed", ...(withText ? { text: names.join("\n") } : {}), ...(result.truncated ? { truncated: true as const } : {}) };
   }
   async function readRef(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean, cursor?: string): Promise<MaterialsReadResult> {
@@ -265,7 +265,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
       const { record, content, selection } = pinnedFile(caller, store.query.getArtifactVersion(projectId, ref.pin.version), ref.subject.id, system);
       if (!content && withText) throw new ActionError("actions.subject_incompatible", "Artifact is not a text material", { text_key: "workbench.materials-stage.error.open-artifact" });
       const owned: MaterialRef = { subject: ref.subject, pin: ref.pin, ...(ref.range ? { range: ref.range } : {}) };
-      const named = content ? title(content.path) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : "成果";
+      const named = content ? title(content.path, caller.locale) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : readWorkbenchText("workbench.materials-stage.default-artifact-title", caller.locale);
       return { ref: owned, title: named, read_revision: record.content_digest, comparable: true, state: "ok",
         ...(withText && content ? { text: content.text } : {}), ...(selection ? { selection } : {}) };
     }
@@ -274,7 +274,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     if (!named) throw new ActionError("actions.subject_unavailable", "File folder no longer in project", { text_key: "workbench.materials-stage.error.folder-missing" });
     const answer = (revision: string, extra: Partial<MaterialsReadResult>): MaterialsReadResult => ({
       ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.mode === "current" ? ref.pin.read_revision : revision }, ...(ref.range ? { range: ref.range } : {}) },
-      title: title(named.path), read_revision: revision, comparable: !revision.startsWith("size:"),
+      title: title(named.path, caller.locale), read_revision: revision, comparable: !revision.startsWith("size:"),
       state: ref.pin.mode === "current" && revision === ref.pin.read_revision ? "ok" : "changed", ...extra });
     // Whole lines of a file are cut from it read whole: every later read of the same reference gives the same lines of the same revision.
     const line = ref.range?.line;
@@ -317,7 +317,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
         const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
         if (!content) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
-        return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? "资料", read_revision: record.content_digest };
+        return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", caller.locale), read_revision: record.content_digest };
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
         return { version, ref: null, title: null, read_revision: null };
@@ -364,7 +364,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       // A file named by another device's folder reads from the folder the person named for it here (SSC-26).
       const named = resolveWorkspaceFileSubject({ id: String(input.subject?.id ?? "") }, await folders(call));
       if (!named) throw new ActionError("actions.subject_unavailable", "File outside project folders", { text_key: "workbench.materials-stage.outside" });
-      const title = named.path.at(-1) ?? "文件", format = materialFormatOf(title), media = format?.mime ?? "text/plain";
+      const title = named.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-file-title", caller.locale), format = materialFormatOf(title), media = format?.mime ?? "text/plain";
       // Only inline images and PDFs need the original bytes. SVG stays on the text path.
       const whole = (format?.linked_media && media.startsWith("image/") && media !== "image/svg+xml") || media === "application/pdf";
       let result: WorkspaceFileResult;
@@ -396,7 +396,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       const call = nested(caller, materialsFileSource.subject), subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: input.subject_id };
       const named = resolveWorkspaceFileSubject(subject, await folders(call));
       if (!named) throw new ActionError("actions.subject_unavailable", "File outside project folders", { text_key: "workbench.materials-stage.outside" });
-      const title = named.path.at(-1) ?? "文件", open = { surface: MATERIALS_SURFACE, id: subject.id };
+      const title = named.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-file-title", caller.locale), open = { surface: MATERIALS_SURFACE, id: subject.id };
       const result = await read(call, named.workspace_id, named.path, "text");
       if (result.outcome === "text") return subjectContextPage({ subject, revision: result.fingerprint, title, content: result.text, open }, input, caller);
       if (result.outcome === "too-large") return subjectContextPage({ subject, revision: `size:${result.bytes}`, title, content: "", truncated: true, open }, input, caller);
@@ -432,7 +432,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
         const handed = commit(caller, () => {
           values.set(positionKey(caller.actor_id), JSON.stringify({ workspace_id: folder.workspace_id, path }));
           if (!graph || root.outcome !== "directory") return false;
-          switchFolder(graph, folder.workspace_id);
+          switchFolder(graph, folder.workspace_id, caller.locale);
           handOn(graph, MATERIALS_PORTS.files, { artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION }, {
             workspace: { workspace_id: folder.workspace_id, name: folder.display_name },
             collection: { handle: folder.workspace_id, display_name: folder.display_name, entry_count: root.entries.length, truncated: root.truncated },

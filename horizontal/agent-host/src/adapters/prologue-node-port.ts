@@ -32,6 +32,7 @@ import { agentExecutionRules } from "./prologue-execution-rules.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
@@ -216,15 +217,15 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
       let armed: { waitId: string; already: boolean };
       try {
         armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: queued.target.board, node: queued.target.node },
-          `等「${queued.target.title}」办完后再开始`);
+          tryUiText("workbench.agent-host.board.wait-title", { title: queued.target.title }) ?? `Wait for "${queued.target.title}" to finish first`);
       } catch (error) {
         // That conversation is already waiting on this one: they would wait on each other for ever.
-        await giveUp("没有排上：会互相等待");
+        await giveUp(tryUiText("workbench.agent-host.board.wait-cycle") ?? "Not queued: these conversations would wait on each other");
         if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw agentErrors.collaboration_conflict("Waiting would create a session cycle", { key: "workbench.prologue.error.wait-cycle", args: { title: queued.target.title } });
         throw error;
       }
       if (armed.already) {
-        await giveUp("要等待的那段对话手上的事已经办完");
+        await giveUp(tryUiText("workbench.agent-host.board.wait-already-done") ?? "The conversation to wait for has already finished");
         throw agentErrors.collaboration_conflict("The target conversation has finished", { key: "workbench.prologue.error.wait-done" });
       }
       const view = await boards.project.armed(index.ref.id, armed.waitId);

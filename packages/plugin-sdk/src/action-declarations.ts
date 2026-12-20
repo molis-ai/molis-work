@@ -387,6 +387,14 @@ function sceneContractProblems(s: Record<string, unknown>): string[] {
       problems.push(`Action scene ${s.scene_id} recommendation_labels must match options in result_schema`);
     }
   }
+  if (s.recommendation_label_texts !== undefined) {
+    const schema = s.result_schema as { properties?: { suggested_behavior_ids?: { items?: { enum?: unknown } } } } | undefined;
+    const keys = schema?.properties?.suggested_behavior_ids?.items?.enum;
+    if (!isRecord(s.recommendation_label_texts) || s.result_type !== "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
+      || Object.entries(s.recommendation_label_texts).some(([label, value]) => !keys.includes(label) || !validActionTextRef(value))) {
+      problems.push(`Scene ${String(s.scene_id)} recommendation_label_texts must match result enum options with parameterless single-line text refs`);
+    }
+  }
   return problems;
 }
 

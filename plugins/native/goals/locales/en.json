@@ -1384,6 +1384,27 @@
     "goals.collection-model.molis-work": "Molis Work",
     "goals.dialogs-client.restored-title": "Restored “{title}”",
     "goals.document-ui.restore-returns-goal-everyday-list": "Restoring returns this Goal to your active list; relations that can’t be restored automatically stay marked as pending.",
-    "goals.event-document-ui.back-goal": "Back to Goal"
+    "goals.event-document-ui.back-goal": "Back to Goal",
+    "goals.decision.authorize-agreement": "Approve agreement change",
+    "goals.decision.deny-agreement": "Deny agreement change",
+    "goals.decision.confirm-whole-proposal": "Confirm entire goal tree proposal",
+    "goals.decision.submit-item-decisions": "Submit decisions for these items",
+    "goals.decision.return-undecided-items": "Return remaining undecided items",
+    "goals.decision.confirm-whole-reason": "Confirmed whole proposal",
+    "goals.decision.return-item-reason": "Returned item",
+    "goals.hint.completed-reopen": "Completed; explicitly continue to start a new round",
+    "goals.hint.cancelled-no-reopen": "Cancelled; ordinary records do not reopen it",
+    "goals.hint.pending-decision": "Can record; awaiting user decision",
+    "goals.hint.blocked-closure": "Can record; cannot be completed yet",
+    "goals.hint.recordable": "Can record",
+    "goals.resume.status.open": "In progress",
+    "goals.resume.status.completed": "Completed",
+    "goals.resume.status.cancelled": "Cancelled",
+    "goals.input.reason-fixed-material": "Fixed material linked by user",
+    "goals.input.reason-linked-material": "Material linked by user",
+    "goals.input.source-reviewed": "Source change reviewed by person",
+    "goals.input.source-removed": "Source reference removed by person",
+    "goals.proposal.revision-summary": "User requested revision v{version}: {reasons}",
+    "goals.event-config.local-definition": "Local definition on this goal"
   }
 }

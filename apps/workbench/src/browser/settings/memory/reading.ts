@@ -50,7 +50,7 @@ export function invalidateRead(page: MemoryPage) {
     };
     paint();
   }
-  part("list").replaceChildren(el("li", "memory-empty settings-muted", unread));
+  part("list").replaceChildren(el("li", "memory-empty settings-muted", unread()));
   paintNavigation(page);
 }
 
@@ -84,7 +84,7 @@ export async function readPage(page: MemoryPage, cursor?: string, trail: Cursor[
     if (state.reader === active && root.isConnected) {
       state.readFailed = true;
       fail(failure);
-      part("list").replaceChildren(el("li", "memory-empty settings-muted", unread));
+      part("list").replaceChildren(el("li", "memory-empty settings-muted", unread()));
     }
   } finally {
     if (state.reader === active) {

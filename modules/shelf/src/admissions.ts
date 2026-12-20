@@ -1,4 +1,5 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { shelfFolderDigest } from "./file-hash.js";
 import path from "node:path";
@@ -200,8 +201,8 @@ export class ShelfAdmissions {
    * A link is captured as a page unless the caller asks for the link itself
    * (`capture: false`); everything else lands as text.
    */
-  admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl, assertCurrent?: () => void, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> {
-    return this.admitCapturedText(body, title, capture, control, assertCurrent, options);
+  admitText(body: string, title?: string, capture = true, control?: ShelfExecutionControl, assertCurrent?: () => void, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> {
+    return this.admitCapturedText(body, title ?? (tryUiText("shelf.items.default-paste-title") ?? "Pasted text"), capture, control, assertCurrent, options);
   }
 
   private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> {

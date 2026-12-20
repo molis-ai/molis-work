@@ -32,12 +32,12 @@ function connectionWhy(row: AutomationSuggestion): string {
 
 function choiceOf(row: AutomationSuggestion): AssistantCardChoice {
   const description = row.next.kind === "skill"
-    ? uiText.text("workbench.automation-adoption.skill-detail", { source: row.requirements.slice(0, 2).join(" · "), why: row.reason.slice(0, 160) })
+    ? uiText.text("workbench.automation-adoption.skill-detail", { source: row.requirements.slice(0, 2).join(" · "), why: row.reason })
     : connectionWhy(row);
   const review = row.next.kind === "skill" ? [description,
     ...(row.requirements.length > 2 ? [uiText.text("workbench.automation-adoption.declared-tools", { tools: listArg(row.requirements.slice(2)) })] : []),
     row.risk] : [description, row.effect, row.risk];
-  return { value: row.id, label: row.title, description: review.join("　").slice(0, 300) };
+  return { value: row.id, label: row.title, description: review.filter(Boolean).join(" · ") };
 }
 
 function offered(row: AutomationSuggestion): OfferedItem | null {

@@ -230,7 +230,7 @@ test("a link is shelved as a captured page, and a dead link still lands with its
 
       const dead = await store.admitText("http://127.0.0.1:1/missing");
       assert.equal(dead.kind, "website");
-      assert.match(dead.preview_text ?? "", /没有抓到正文/u);
+      assert.match(dead.preview_text ?? "", /No body text was captured|没有抓到正文/u);
       assert.match(dead.preview_text ?? "", /http:\/\/127\.0\.0\.1:1\/missing/u);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

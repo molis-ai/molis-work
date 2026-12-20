@@ -115,7 +115,7 @@ import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
-import { isPersonalSpace } from "./personal-space.js";
+import { isPersonalSpace, personalSpaceTitle } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
@@ -912,7 +912,7 @@ export class MolisWorkLocalHost {
     const home = this.personalPlanningHome;
     if (!home || !this.catalogRunner) return [];
     const rows = await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions());
-    return rows.map(row => ({ project_id: row.project_id, display_name: row.display_name }));
+    return rows.map(row => ({ project_id: row.project_id, display_name: isPersonalSpace(row) ? personalSpaceTitle() : row.display_name }));
   }
 
   /** The catalog's projects that are not open now, the ones whose library is there; none without a catalog. */

@@ -126,7 +126,9 @@ export const detail = (
           " · " +
           globalThis.format.date(skill.enabled.at, "date") +
           " · " +
-          skill.enabled.by +
+          (skill.enabled.by === "person" || skill.enabled.by === "owner"
+            ? readText("workbench.settings-skills.enabled-by-person")
+            : readText("workbench.settings-skills.enabled-by-system")) +
           " · " +
           readText(
             skill.enabled.scope === "home"

@@ -89,7 +89,7 @@ export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWr
     // An edit becomes the whole-file replacement of the text it was checked against: if the file changes before it runs, the
     // find no longer matches and the edit fails as any stale edit does.
     const rewritten = context.toolName === "write" ? { path: file, text: checked.text } : { path: file, find: before!, replace: checked.text };
-    return { kind: "rewrite" as const, input: rewritten, why: "格式化后再审查" };
+    return { kind: "rewrite" as const, input: rewritten, why: "Format before review" };
   } });
   let stopped = false;
   return () => {

@@ -129,7 +129,7 @@ for (const taken of ["actions-revoked", "plugin-stopped", "directory-revoked", "
       : { text: "在等。" });
     await f.start("等作业 j-1", file ? {} : { action_tools: [f.refs.status] });
     const checks = f.calls.roundChecks;
-    await until("the first look", async () => /回答 running|还没有 out/.test((await f.wait())?.conditions[0]?.last.note ?? ""));
+    await until("the first look", async () => /Returned running|does not exist yet/.test((await f.wait())?.conditions[0]?.last.note ?? ""));
     assert.ok(f.calls.roundChecks > checks, "the look asked the round's own check again");
     if (!file) assert.equal(f.calls.status, 1);
     let adapter = f.adapter;

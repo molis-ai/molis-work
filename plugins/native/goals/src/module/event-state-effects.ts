@@ -320,7 +320,7 @@ export class GoalEventStateEffects {
       const result = input.result?.trim() || null;
       if (kind === "cancel") {
         if (status === "completed") {
-          this.records.outcomes.supersedeAppliedClosures(goal.goal_id, "用户取消使已完成效果不再成立");
+          this.records.outcomes.supersedeAppliedClosures(goal.goal_id, "User cancelled; prior completion no longer applies");
         }
         const closureId = `gclo-${randomUUID()}`;
         const event = this.core.insertSystem(goal, input.actor_id, actorKind, {

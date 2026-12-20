@@ -142,23 +142,23 @@ function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCall
   if (!isDirectShelfHuman(caller)) {
     throw shelfErrors.forbidden("Only the owner can search clipboard history", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
   }
-  const untitled = tryUiText("shelf.search.clipboard") ?? "剪贴板";
+  const untitled = tryUiText("shelf.search.clipboard") ?? "Clipboard";
   return snapshot.clipboard.map((clip): SearchEntry => ({ subject: { kind: "shelf_clip", id: clip.clip_id }, revision: clip.fingerprint,
     title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: SHELF_PLUGIN_ID, id: clip.clip_id } }));
 }
 
 /** The side panel's file tab (specs/archive/side-panel): what is on the shelf, originals previewed as themselves. Folders stay on the shelf. */
-const shelfFileKinds = [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }];
-export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-entries");
-export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-content");
+const shelfFileKinds = [{ kind: "shelf_item", title: "Shelf material", surface: SHELF_PLUGIN_ID }];
+export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-entries");
+export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-content");
 
 const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
   ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
 
 function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
   const human = isDirectShelfHuman(caller);
-  const resultFolder = tryUiText("shelf.board-specimens.results") ?? "结果";
-  const materialFolder = tryUiText("shelf.board-specimens.materials") ?? "材料";
+  const resultFolder = tryUiText("shelf.board-specimens.results") ?? "Results";
+  const materialFolder = tryUiText("shelf.board-specimens.materials") ?? "Materials";
   return [...snapshot.materials, ...snapshot.results]
     .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
     .map(item => ({

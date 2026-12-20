@@ -87,7 +87,7 @@ const reviewControls: Command = async (page, button) => {
   if (data.todoCloseBatch) {
     await page.request("POST", `/organize/${encodeURIComponent(batch.batch_id)}/close`, {});
     await page.load();
-    page.showNote(uiText.text("todo.note.put-away", { title: batch.title }));
+    page.showNote(uiText.text("todo.note.put-away", { title: batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length }) }));
     return true;
   }
   if (data.todoIgnoreRest) {

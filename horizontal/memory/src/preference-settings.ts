@@ -13,9 +13,9 @@ export const MEMORY_SETTING_KEYS = { personal: "memory.personal_preferences", pr
 const actions = defineSettingsActions({
   scope: "home",
   read: { capability_id: "memory.preferences.read", 
-    title: "读取记忆偏好", description: "Let the person view current memory preferences and the choice made at each level.", permissions: [MEMORY_CONFIGURE_PERMISSION] },
+    title: "Read memory preferences", description: "Let the person view current memory preferences and the choice made at each level.", permissions: [MEMORY_CONFIGURE_PERMISSION] },
   write: { capability_id: "memory.preferences.write", effect: "local_write",
-    title: "修改记忆偏好", description: "本人采用或恢复已查看的记忆设置", permissions: [MEMORY_CONFIGURE_PERMISSION] },
+    title: "Update memory preferences", description: "Apply or restore reviewed memory preferences as the local person.", permissions: [MEMORY_CONFIGURE_PERMISSION] },
 });
 const declaration: SettingsDeclaration = {
   entries: [

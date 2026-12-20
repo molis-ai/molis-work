@@ -19,10 +19,11 @@ import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
 import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
 import { textModelRequired, type HostTextRequestOptions } from './host-complete-text.js';
 import { hostLog } from './host-log.js';
+import { readWorkbenchText } from './ui-error-words.js';
 import type { SkillImportPorts } from './skill-import.js';
 
 /** The package's own name; the settings page shows its own words for this plugin id. */
-const PACKAGE_NAME = '我的技能';
+const packageName = () => readWorkbenchText('workbench.skill-authoring.package-name');
 const SUMMARY_CHARS = 300;
 
 interface Who { project_id: string; actor_id: string }
@@ -92,7 +93,7 @@ export class SkillAuthoringService {
 
   /** The package holding `skills`, as it will be installed. */
   private draftOf(skills: readonly FolderSkill[], scope: SkillScope) {
-    return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, skills });
+    return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: packageName(), scope, skills });
   }
 
   private holdMayEdit(skillId: string, caller: ActionExecutionContext): () => void {

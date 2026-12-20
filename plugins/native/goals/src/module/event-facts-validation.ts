@@ -1,5 +1,5 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import {
@@ -71,7 +71,7 @@ function normalizeTypeSource(source: GoalEventTypeSource | undefined, actorId: s
   if (source?.label != null) {
     normalized.label = assertConfigText(source.label, "record type source");
   }
-  if (!normalized.label) normalized.label = kind === "runtime" ? `Runtime · ${actorId}` : "当前 Goal 局部定义";
+  if (!normalized.label) normalized.label = kind === "runtime" ? `Runtime · ${actorId}` : (tryUiText("goals.event-config.local-definition") ?? "Local definition on this goal");
   return normalized;
 }
 

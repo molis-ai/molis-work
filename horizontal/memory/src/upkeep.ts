@@ -8,7 +8,8 @@ import type { MemoryPromotion } from "./promotion.js";
 import { MemoryOperations } from "./operations.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { memoryErrors } from "./errors.js";
-import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_RULE, MEMORY_UPKEEP_VERSION } from "./policy.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
 
 type Count = "expired" | "unused" | "basis_gone" | "resumed" | "merged";
 type StateAction = "disable" | "resume";
@@ -125,7 +126,9 @@ export class MemoryUpkeep {
     if (existing?.phase === "committed") return false;
     const at = this.ports.now().toISOString();
     const trigger_evidence: MemoryEvidence[] = count === "expired"
-      ? [{ kind: "expiry", text: `到期时间 ${one.meta.expires_at ?? ""}`.trim(), at }]
+      ? [{ kind: "expiry", text: (one.meta.expires_at
+          ? tryUiText("workbench.memory.upkeep.expiry-evidence", { expiry: one.meta.expires_at }) ?? `Expires at ${one.meta.expires_at}`
+          : tryUiText("workbench.memory.upkeep.expired-evidence") ?? "Expired"), at }]
       : count === "unused"
         ? [{ kind: "unused", text: reason, at: lastUsedAt ?? at }]
         : one.meta.evidence.filter(item => item.kind === "object" && item.ref);
@@ -156,7 +159,8 @@ export class MemoryUpkeep {
       at,
     }];
     let step: Step = existing ?? { operation_id: operation.operation_id!, change_id: this.ports.newId(), scope: keep.scope, owner: keep.owner,
-      memory_id: keep.entry.memory_id, expected_version: keep.entry.version, kind: "merge", count: "merged", reason: "合并了意思相同的记忆",
+      memory_id: keep.entry.memory_id, expected_version: keep.entry.version, kind: "merge", count: "merged",
+      reason: tryUiText("workbench.memory.upkeep.merged") ?? "Merged duplicate memories with the same meaning",
       change: "merged", undo: null, trigger_evidence, at, authority: authority(caller), phase: "pending",
       drop: { memory_id: drop.entry.memory_id, expected_version: drop.entry.version, operation_id: this.ports.newId() } };
     if (!existing) {
@@ -304,10 +308,10 @@ export class MemoryUpkeep {
       }
       const change: MemoryChangeRecord = { change_id: step.change_id, operation_id: step.operation_id, applied_version: entry.version,
         actor_id: caller.actor_id, owner: step.owner, scope: step.scope, project_id: step.scope === "personal" ? null : step.authority.project_id,
-        kind: step.change, memory_id: entry.memory_id, text: entry.text, by: "maintenance", rule: MEMORY_UPKEEP_RULE,
+        kind: step.change, memory_id: entry.memory_id, text: entry.text, by: "maintenance", rule: memoryUpkeepRuleText(),
         policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
         ...(step.trigger_evidence?.length ? { trigger_evidence: step.trigger_evidence } : {}),
-        reason: removed ? `合并了意思相同的「${removed.text}」` : step.reason,
+        reason: removed ? tryUiText("workbench.memory.upkeep.merged-text", { text: removed.text }) ?? `Merged duplicate memory "${removed.text}"` : step.reason,
         work: null, at: step.at, undoable: undo !== null, state: "active", undo };
       this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: step.kind === "merge" ? "merged" : "restored", by: "maintenance", at: step.at });
       this.ports.ledger.saveChange(change);

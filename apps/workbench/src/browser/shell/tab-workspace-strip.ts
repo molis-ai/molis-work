@@ -403,7 +403,9 @@ export function createStrip(
       close.title = globalThis.t.text("common.control.close") + " · " + workspace.places.coverLabel(workspace.state.exclusive) + " (Esc)";
       close.setAttribute(
         "aria-label",
-        globalThis.t.text("common.control.close") + " " + workspace.places.coverLabel(workspace.state.exclusive),
+        globalThis.t.text("workbench.tab-strip.close-named", {
+          label: workspace.places.coverLabel(workspace.state.exclusive),
+        }),
       );
       close.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
       cover.append(close);

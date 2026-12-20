@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedPluginSkillRoots } from "./character-import-plugins.js";
 import type { CharacterScan } from "./character-import-scan.js";
+import { readWorkbenchText } from "./ui-error-words.js";
 
 /** Where one runtime is read: its configuration directory, the person's home, and the directories the person chose. */
 export interface RuntimeSources {
@@ -18,7 +20,7 @@ function project(scan: CharacterScan, { projectRoot }: RuntimeSources, ruleFiles
   for (const name of ruleFiles) scan.addRule(join(projectRoot, name), "project");
   for (const dir of skillTrees) scan.scanSkills(join(projectRoot, dir, "skills"));
   for (const [dir, extension] of ruleDirectories) scan.walkRules(join(projectRoot, dir), "project", [extension]);
-  scan.warn("项目导入只读取所选根目录和固定规则/Skills 目录；父目录及其他子目录的指令未扫描，使用时仍须核对工作目录范围。");
+  scan.warn(readWorkbenchText("workbench.characters.import.runtime.project-scope"));
 }
 
 /** The shared Agent Skills tree is an explicit source, not permission to traverse the home directory. */
@@ -55,7 +57,7 @@ function scanCursor(scan: CharacterScan, sources: RuntimeSources): boolean {
   if (!manualRoot) scan.allow(join(home, ".agents/skills"));
   if (projectRoot) scan.allow(projectRoot);
   scan.addRule(join(root, "AGENTS.md"), "global");
-  scan.warn("Cursor 的全局 User Rules 位于编辑器设置；没有稳定文件协议，本次未读取该设置。仅扫描显式规则文件与 Skills。");
+  scan.warn(readWorkbenchText("workbench.characters.import.runtime.cursor-user-rules"));
   scan.scanSkills(join(root, "skills"));
   sharedSkills(scan, sources);
   project(scan, sources, ["AGENTS.md", "CLAUDE.md"], [".cursor", ".agents"], [[".cursor/rules", ".mdc"]]);
@@ -106,6 +108,6 @@ export function scanRuntime(runtime: CharacterImportRuntimeId, scan: CharacterSc
   const fixedPathsOnly = RUNTIME_SCANS[runtime](scan, sources);
   const { root, projectRoot } = sources;
   for (const skillRoot of installedPluginSkillRoots({ runtime, root, projectRoot, text: scan.text, entries: scan.entries, warn: scan.warn })) scan.scanSkills(skillRoot);
-  if (!binary) scan.warn(`未找到已确认的 ${label} 命令；可以导入配置，原生执行暂不可用。`);
-  if (fixedPathsOnly) scan.warn("本次只读取固定规则与 Skills 路径；配置中自定义 instructions、额外 skills 路径或禁用项尚未解析，请核对预览。 ");
+  if (!binary) scan.warn(readWorkbenchText("workbench.characters.import.runtime.binary-missing", undefined, textArgs({ label })));
+  if (fixedPathsOnly) scan.warn(readWorkbenchText("workbench.characters.import.runtime.fixed-paths-only"));
 }

@@ -216,6 +216,8 @@
     "inbox.pager.previous": "前の項目",
     "inbox.pager.next": "次の項目",
     "inbox.pager.position": "{total} 件中 {index} 件目",
-    "inbox.note.partial": "{done}。ほかに {count} 件を更新できませんでした：{reason}"
+    "inbox.note.partial": "{done}。ほかに {count} 件を更新できませんでした：{reason}",
+    "inbox.search.item-title": "Inbox の項目",
+    "inbox.scene.option.compose": "下書きにまとめる"
   }
 }

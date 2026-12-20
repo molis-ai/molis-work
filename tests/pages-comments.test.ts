@@ -66,7 +66,7 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     const target = { subject_id: page.id, thread_id: thread.thread_id };
     const contextInput = { ...target, message_id: thread.messages[0]!.message_id, draft: { text: "用户明确附上的未保存内容", revision: String(page.version) } };
     const context = await service.invoke(caller, pagesCommentActions.context, contextInput) as AssistantThreadContext;
-    assert.match(context.text, /用户明确附上的未保存草稿/);assert.match(context.text, /未保存内容/);
+    assert.match(context.text, /\(unsaved draft explicitly attached by the user\)/);assert.match(context.text, /未保存内容/);
     assert.doesNotMatch(context.text, /可定位的原文/);assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
     await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), { code: "pages.conflict", text_key: "pages.comments.doc-changed" });
     // Another partition is another library (batch 107): the host hands partition b its own store, where this thread does not exist.
@@ -136,7 +136,7 @@ const shape = (value: string) => `${value.length} units, starts ${JSON.stringify
 const same = (actual: string, expected: string, what: string) => assert.ok(actual === expected, `${what}: got ${shape(actual)}, wanted ${shape(expected)}`);
 /** The two parts of a context text. */
 function contextParts(text: string) {
-  const match = /\n正文:\n([\s\S]*?)\n\n本评论线程:\n([\s\S]*)$/.exec(text);
+  const match = /\nBody:\n([\s\S]*?)\n\nComment thread:\n([\s\S]*)$/.exec(text);
   assert.ok(match, "the context text has a document part and a thread part");
   return { document: match[1]!, thread: match[2]! };
 }
@@ -179,7 +179,7 @@ test("RAC-1971 decision 91: a long thread is the thread part whole, its first co
 test("RAC-1972: a short context reads exactly as written; without a draft the saved document is the document part (not a draft)", async () => {
   await withThread({ comments: ["请看"] }, async (context, messageId) => {
     const plain = await context("短草稿");
-    assert.equal(plain.text, `Page: 长文档\n版本: ${plain.revision}（用户明确附上的未保存草稿）\n引用: 长文档\n正文:\n短草稿\n\n本评论线程:\nuser [${messageId}]: 请看`);
+    assert.equal(plain.text, `Page: 长文档\nVersion: ${plain.revision} (unsaved draft explicitly attached by the user)\nQuote: 长文档\nBody:\n短草稿\n\nComment thread:\nuser [${messageId}]: 请看`);
   });
   // Looks like a draft but is not one: no draft given, so the saved body is read and nothing claims an unsaved draft.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-saved-")), store = openPagesStore(home, "a");
@@ -190,7 +190,7 @@ test("RAC-1972: a short context reads exactly as written; without a draft the sa
     const page = store.create({ title: "已保存", body: body(false) });
     const thread = (await service.invoke(caller, pagesCommentActions.append, { page_id: page.id, thread_id: "saved", request_id: "send-1", body: "看看", anchor: { kind: "document" } }) as { thread: PagesCommentThread }).thread;
     const saved = await service.invoke(caller, pagesCommentActions.context, { subject_id: page.id, thread_id: "saved", message_id: thread.messages.at(-1)!.message_id }) as AssistantThreadContext;
-    assert.ok(!saved.text.includes("未保存草稿"), "no unsaved draft is claimed");
+    assert.ok(!saved.text.includes("unsaved draft"), "no unsaved draft is claimed");
     assert.match(contextParts(saved.text).document, /可定位的原文/u, "the saved document is the document part");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 });
@@ -201,7 +201,7 @@ test("RAC-1973 decision 91: a long quote with a long draft and thread is handed 
   await withThread({ body: marked, anchor: { kind: "text", mark_id: "m1" }, comments: [emoji(20000), emoji(20000)] }, async context => {
     const draft = emoji(40000);
     const handed = await context(draft);
-    assert.ok(handed.text.includes("引用: " + quote + "\n"), "the quoted words are whole");
+    assert.ok(handed.text.includes("Quote: " + quote + "\n"), "the quoted words are whole");
     same(contextParts(handed.text).document, draft, "the draft is whole");
     assert.ok(handed.text.length > 200000, `past what the Host once refused: ${handed.text.length} units`);
   });

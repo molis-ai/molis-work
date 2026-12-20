@@ -221,6 +221,9 @@
     "images.permission.images-read.reason": "View image generation jobs, history, and generated images in the current project",
     "images.permission.model-invoke.reason": "Call your selected image generation service when you explicitly start a generation",
     "images.permission.storage-private.reason": "Store image service configurations, project generation history, and image files on this computer",
-    "images.service.delete-action": "Delete service"
+    "images.service.delete-action": "Delete service",
+    "images.connection.model-detail": "Image model: {model}",
+    "images.search.record-title": "Generation record",
+    "images.files.default-folder": "Generated images"
   }
 }

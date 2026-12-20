@@ -31,7 +31,7 @@ test("Markdown preserves editable headings, inline marks, blockquote, code and s
   assert.equal(nodesOfType(doc, "code_block")[0].textContent, "const message = '你好';");
   assert.equal(nodesOfType(doc, "blockquote")[0].textContent, "引用正文");
   assert.equal(nodesOfType(doc, "horizontal_rule").length, 1);
-  assert.ok(warnings.some((warning) => warning.includes("三级标题")));
+  assert.ok(warnings.some((warning) => warning.includes("level 3")));
 });
 
 test("Markdown preserves nested lists, checked tasks, mixed list items and ordered starts", () => {
@@ -55,7 +55,7 @@ test("Notion HTML preserves title, styled text, checkbox state, tables and reada
   assert.deepEqual(nodesOfType(doc, "task_item").map((node) => node.attrs.checked), [true, false]);
   assert.ok(doc.textContent.includes("子页面 abcdef1234567890.md"));
   assert.equal(nodesOfType(doc, "text").find((node) => node.text === "重点")?.marks.length, 3);
-  assert.ok(warnings.some((warning) => warning.includes("相对链接")));
+  assert.ok(warnings.some((warning) => warning.includes("relative links")));
 });
 
 test("title falls back to HTML title or decoded filename without a Notion UUID", () => {
@@ -106,7 +106,7 @@ test("non-leading headings and headings with additional imported content stay in
   const linked = convert('<h1><a href="child.md">入口</a></h1><p>说明</p>', "html");
   assert.equal(linked.title, "入口");
   assert.equal(linked.doc.firstChild?.type.name, "heading");
-  assert.equal(linked.doc.firstChild?.textContent, "入口（child.md）");
+  assert.equal(linked.doc.firstChild?.textContent, "入口 (child.md)");
 });
 
 test("title deduplication retains first headings that carry navigable links", () => {
@@ -123,10 +123,10 @@ test("title deduplication retains first headings that carry navigable links", ()
 
 test("block-level anchors retain relative paths and apply the same URL safety rules", () => {
   const { doc, warnings } = convert('<a href="child-page.md"><div>子页面</div></a><a href="资料/%E8%AF%B4%E6%98%8E.md"><section><p>说明文档</p></section></a><a href="https://example.com/spec"><div>外部规范</div></a><a href="javascript:alert(1)"><div>不安全链接</div></a>', "html");
-  assert.ok(doc.textContent.includes("子页面（child-page.md）"));
-  assert.ok(doc.textContent.includes("说明文档（资料/说明.md）"));
-  assert.ok(warnings.some((warning) => warning.includes("相对链接")));
-  assert.ok(warnings.some((warning) => warning.includes("不安全")));
+  assert.ok(doc.textContent.includes("子页面 (child-page.md)"));
+  assert.ok(doc.textContent.includes("说明文档 (资料/说明.md)"));
+  assert.ok(warnings.some((warning) => warning.includes("relative links")));
+  assert.ok(warnings.some((warning) => warning.includes("Unsafe")));
   const links = nodesOfType(doc, "text").flatMap((node) => node.marks.filter((mark) => mark.type.name === "link"));
   assert.deepEqual(links.map((mark) => mark.attrs.href), ["https://example.com/spec"]);
   assert.ok(!JSON.stringify(doc.toJSON()).includes("javascript:"));
@@ -143,17 +143,17 @@ test("HTML scripts and unsafe URLs never survive as executable content", () => {
   assert.ok(!json.includes("base64"));
   const links = nodesOfType(doc, "text").flatMap((node) => node.marks.filter((mark) => mark.type.name === "link"));
   assert.deepEqual(links.map((mark) => mark.attrs.href), ["https://example.com/?a=1&b=2"]);
-  assert.ok(warnings.some((warning) => warning.includes("不安全")));
-  assert.ok(warnings.some((warning) => warning.includes("脚本")));
+  assert.ok(warnings.some((warning) => warning.includes("Unsafe")));
+  assert.ok(warnings.some((warning) => warning.includes("Scripts")));
 });
 
 test("images and embeds remain visible as safe links or explicit placeholders", () => {
   const { doc, warnings } = convert('![远程图](https://example.com/photo.png)\n\n![本地图](assets/图片.png)\n\n<iframe src="https://example.com/embed" title="演示"></iframe>');
-  assert.ok(doc.textContent.includes("图片：远程图"));
+  assert.ok(doc.textContent.includes("Image: 远程图"));
   assert.ok(doc.textContent.includes("assets/图片.png"));
-  assert.ok(doc.textContent.includes("内嵌内容：演示"));
+  assert.ok(doc.textContent.includes("Embedded content: 演示"));
   assert.equal(nodesOfType(doc, "text").flatMap((node) => node.marks.filter((mark) => mark.type.name === "link")).length, 2);
-  assert.ok(warnings.some((warning) => warning.includes("附件文件未保存")));
+  assert.ok(warnings.some((warning) => warning.includes("attachment files were not saved")));
 });
 
 test("relative path labels decode Chinese and spaces without changing link safety", () => {
@@ -170,7 +170,7 @@ test("Markdown GFM tables remain editable tables and block embeds remain visible
   const { doc } = convert("| 名称 | 进度 |\n| --- | --- |\n| **文档** | [完成](https://example.com) |\n\n<object data=\"https://example.com/file.pdf\"><p>附件回退内容</p></object>");
   assert.equal(nodesOfType(doc, "table_row").length, 2);
   assert.equal(nodesOfType(doc, "table_header").length, 2);
-  assert.ok(doc.textContent.includes("内嵌内容：object"));
+  assert.ok(doc.textContent.includes("Embedded content: object"));
   assert.ok(nodesOfType(doc, "text").some((node) => node.marks.some((mark) => mark.attrs.href === "https://example.com/file.pdf")));
 });
 
@@ -179,8 +179,8 @@ test("merged tables and unsupported cell blocks keep all text with explicit warn
     <td rowspan="2"><h2>标题</h2><ul><li>一</li><li><a href="https://example.com">二</a></li></ul></td><td>三</td></tr><tr><td>四</td></tr></table>`, "html");
   assert.ok(doc.textContent.includes("销售数据"));
   for (const text of ["总览", "标题", "一", "二", "三", "四"]) assert.ok(doc.textContent.includes(text));
-  assert.ok(warnings.some((warning) => warning.includes("合并单元格")));
-  assert.ok(warnings.some((warning) => warning.includes("转为段落")));
+  assert.ok(warnings.some((warning) => warning.includes("Merged table cells")));
+  assert.ok(warnings.some((warning) => warning.includes("converted to paragraphs")));
   assert.deepEqual(nodesOfType(doc, "table_row").map((node) => node.childCount), [2, 2, 2]);
 });
 
@@ -191,7 +191,7 @@ test("CSV preserves quoted commas, newlines, quotes, BOM and uneven rows", () =>
   assert.ok(doc.textContent.includes("第一行,逗号"));
   assert.ok(doc.textContent.includes('他说"你好"'));
   assert.equal(nodesOfType(doc, "hard_break").length, 1);
-  assert.ok(warnings.some((warning) => warning.includes("列数不一致")));
+  assert.ok(warnings.some((warning) => warning.includes("different column counts")));
   const name = "数据  {name}.csv";
   assert.throws(() => convert('列\n"未闭合', "csv", name), { code: "pages.invalid", text_key: "pages.error.csv-open-quote", text_args: { name } });
   assert.throws(() => convert('列\n"值"非法', "csv"), { code: "pages.invalid", text_key: "pages.error.csv-after-quote" });

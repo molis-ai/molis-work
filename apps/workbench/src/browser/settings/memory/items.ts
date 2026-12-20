@@ -173,11 +173,11 @@ export function paintItems(page: MemoryPage) {
         el(
           "span",
           "memory-tag memory-tag--character",
-          readText("workbench.settings-memory.role-named", { title: item.character_title || item.character_id! }),
+          readText("workbench.settings-memory.role-named", { title: item.character_title || readText("workbench.settings-memory.actor-agent") }),
         ),
       );
     if (item.plugin_id)
-      meta.append(el("span", "memory-tag", readText("workbench.settings-memory.plugins-n", { name: item.plugin_id })));
+      meta.append(el("span", "memory-tag", readText("workbench.settings-memory.plugins-n", { name: readText("workbench.settings-memory.src-plugin-generic") })));
     meta.append(
       el(
         "span",

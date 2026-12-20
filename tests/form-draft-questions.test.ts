@@ -190,7 +190,7 @@ test("BP form drafted questions kept: valid questions and single-option choices 
   assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: readonly { label: string }[] }) => [question.type, question.title, question.options?.map(option => option.label)]), [
     ["text", "你最常用的工具是什么？", undefined],
     ["singleChoice", "选一个", ["只有一个"]],
-    ["dropdown", "问题 3", ["甲", "乙"]],
+    ["dropdown", "Question 3", ["甲", "乙"]],
   ], "a single-option choice keeps its type and option text verbatim for the person to decide; a missing title gets the form's own name; an empty row is left out");
 });
 

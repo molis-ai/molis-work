@@ -162,7 +162,7 @@ const ROUTES: RouteMaker[] = [
       let artifact, title;
       // The report is saved through Coding's own save action: keeping a version waits on its bytes, which a call of that action may do.
       if (kind === "report") { const saved = await actions.invoke(codingRouteActions["coding.save-report"]!.definition, { session_id: record.session_id, run_id: runId }) as Awaited<ReturnType<typeof roundReport>>; if (!saved.reference) throw codingErrors.invalid("Round has no fixed report", { key: "coding.server.report-not-fixed" }); artifact = saved.reference; title = saved.report.title; }
-      else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingErrors.invalid("Delivery requires a fixed change set", { key: "coding.server.fix-change-first" }); artifact = saved.reference; title = "固定变更"; }
+      else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingErrors.invalid("Delivery requires a fixed change set", { key: "coding.server.fix-change-first" }); artifact = saved.reference; title = codingText("coding.server.fixed-change-label"); }
       const reply = await actions.invoke(agent.sendPeopleMessage, [record.runtime_id, { from_session: mine, to_session: letter.from_session, kind: "reply", in_reply_to: letter.message_id,
         body: JSON.stringify({ kind, run_id: runId, title, note }), attachments: [asAttachment(artifact)], ttl_ms: DELEGATION_TTL_MS }]);
       await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, reply.message_id, "deliver", {}]);
@@ -197,7 +197,7 @@ const ROUTES: RouteMaker[] = [
       } else {
         if (!delivery.artifact) throw codingErrors.invalid("Delivery has no fixed result", { key: "coding.server.delivery-empty" });
         // The delivered fixed version, read the way every material is, by its exact reference.
-        const delivered: CodingMaterial = artifactMaterial(delivery.artifact, delivery.title || "交付的成果");
+        const delivered: CodingMaterial = artifactMaterial(delivery.artifact, delivery.title || codingText("coding.coop.which-result"));
         await checkPicks(context, [delivered], codingActionControl(beforeWrite));
         await beforeWrite(); beforeWrite.assert_current();
         if (busy.has(record.session_id)) throw codingErrors.invalid("Session is submitting or accepting a delivery", { key: "coding.server.busy-delivery" });

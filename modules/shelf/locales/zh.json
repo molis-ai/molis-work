@@ -424,6 +424,20 @@
     "shelf.skill.combine.name": "整合多份材料",
     "shelf.skill.combine.description": "合并重复内容，保留重要细节，并列标出有分歧的说法和出处，写成一页简报或完整文档。",
     "shelf.skill.combine.when-to-use": "需要把多份材料整理成一份文档。",
-    "shelf.skill.combine.when-not-to-use": "只有一份材料，或每份材料需要单独交付。"
+    "shelf.skill.combine.when-not-to-use": "只有一份材料，或每份材料需要单独交付。",
+    "shelf.ai.material-coverage-heading": "材料覆盖说明：\n",
+    "shelf.ai.issue-separator": "；",
+    "shelf.ai.coverage-note": "{source}：{status}，{processed}/{total} 页；{issues}",
+    "shelf.ai.output-truncated": "模型输出达到长度上限，末尾内容可能不完整，请按需分段或继续生成",
+    "shelf.extract.note": "提取说明：{issues}",
+    "shelf.extract.partial-default": "仅提取了部分内容，请核对原件",
+    "shelf.website.body-truncated": "（正文超过提取上限，仅保存了部分内容。）",
+    "shelf.website.no-body": "没有抓到正文。链接还在，可以直接打开。",
+    "shelf.items.default-paste-title": "粘贴文字",
+    "shelf.settings.default-action-name": "动作",
+    "shelf.jobs.isolation-agent": "仅发送所选材料，无终端或文件写入工具",
+    "shelf.jobs.isolation-local": "本机抽字，不调用模型",
+    "shelf.jobs.event-copied-input": "复制到只读 input/",
+    "shelf.jobs.event-wrote-output": "写入 output/"
   }
 }

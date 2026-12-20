@@ -374,11 +374,11 @@ export class GoalTreeProposalNormalizer {
         const path = `items[${index}].affected_objects[${objectIndex}]`;
         if (!object || typeof object !== "object" || !GOAL_TREE_WRITE_AFFECTED_OBJECT_TYPES.has(object.object_type)) {
           issues.push({ code: "goals.goal_tree_proposal.affected_object_type_invalid", path: `${path}.object_type`,
-            message: `${path}.object_type 必须是 goal 或 relation；使用 object_type/object_id，不能使用 kind/id` });
+            message: `${path}.object_type must be "goal" or "relation"; use object_type/object_id instead of kind/id` });
         }
         const objectId = typeof object?.object_id === "string" ? object.object_id.trim() : "";
         if (!objectId) issues.push({ code: "goals.goal_tree_proposal.affected_object_required", path: `${path}.object_id`,
-          message: `${path}.object_id 必须是非空对象 ID` });
+          message: `${path}.object_id must be a non-empty object ID` });
         if (!objectId || !object || !GOAL_TREE_WRITE_AFFECTED_OBJECT_TYPES.has(object.object_type)) return;
         const key = `${object.object_type}:${objectId}`;
         if (seenObjects.has(key)) return;
@@ -387,7 +387,7 @@ export class GoalTreeProposalNormalizer {
       };
       if (item.affected_objects !== undefined && !Array.isArray(item.affected_objects)) {
         issues.push({ code: "goals.goal_tree_proposal.affected_objects_required", path: `items[${index}].affected_objects`,
-          message: `items[${index}].affected_objects 必须是对象数组；Goal 和关系条目可省略，让系统从 payload 推导` });
+          message: `items[${index}].affected_objects must be an array of objects; goal and relation items may omit it so it can be derived from payload` });
       } else item.affected_objects?.forEach(addAffectedObject);
       if (item.kind === "goal") {
         const goalId = String(payload.goal_id ?? "").trim();
@@ -403,13 +403,13 @@ export class GoalTreeProposalNormalizer {
       }
       if (affectedObjects.length === 0 && issues.length === 0) {
         issues.push({ code: "goals.goal_tree_proposal.affected_objects_required", path: `items[${index}].affected_objects`,
-          message: `第 ${index + 1} 个条目必须标出受影响对象；无法从 payload 推导时提供 object_type/object_id` });
+          message: `Item ${index + 1} must specify affected_objects; provide object_type/object_id when it cannot be derived from payload` });
       }
       if (issues.length) {
         // The provenance owner and the affected-object validation above produce this finite set.
         throw treeErrors[issues[0]!.code as TreeErrorCode](`Invalid proposal item at ${issues[0]!.path}`, proposalIssueText(issues[0]!.code, index), {
           path: issues[0]!.path, issues,
-          recovery: "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。",
+          recovery: "Fix the listed fields and retry goals.tree.submit; a failed call does not create a proposal.",
         });
       }
       return {

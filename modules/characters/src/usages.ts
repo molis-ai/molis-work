@@ -1,4 +1,5 @@
 import { referencesAction, type ActionReference, type ActionUsage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CharactersService } from "./service.js";
 
 /**
@@ -8,12 +9,21 @@ export function characterActionUsages(drafts: CharactersService, projectId: stri
   const catalog = drafts.roles.catalog(projectId, drafts.list()), usages: ActionUsage[] = [];
   for (const entry of catalog.originals) {
     if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
-    usages.push({ usage_id: `original:${entry.ref.character_id}`, title: `角色「${entry.title}」`, detail: "按这个角色做任务时可以调用", enabled: entry.availability.available });
+    usages.push({
+      usage_id: `original:${entry.ref.character_id}`,
+      title: tryUiText("workbench.characters.usage-original-title", { title: entry.title }) ?? `Role "${entry.title}"`,
+      detail: tryUiText("workbench.characters.usage-original-detail") ?? "Available when running a task with this role",
+      enabled: entry.availability.available,
+    });
   }
   for (const entry of catalog.members) {
     if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
-    usages.push({ usage_id: `member:${entry.role.current.member_id}`, title: `角色「${entry.title}」（本项目）`, detail: "在本项目里按这个角色做任务时可以调用",
-      enabled: entry.availability.available });
+    usages.push({
+      usage_id: `member:${entry.role.current.member_id}`,
+      title: tryUiText("workbench.characters.usage-member-title", { title: entry.title }) ?? `Role "${entry.title}" (this project)`,
+      detail: tryUiText("workbench.characters.usage-member-detail") ?? "Available when running a task with this role in this project",
+      enabled: entry.availability.available,
+    });
   }
   return usages;
 }

@@ -263,7 +263,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           const now = boundCaller(requested) ?? runFor(requested)?.caller;
           if (!now || !same(context(now), requested)) return false;
           const holds = decision.current?.() ?? true;
-          requireSynchronous(holds, "记忆最终授权检查必须同步完成");
+          requireSynchronous(holds, "Final memory authority check must complete synchronously");
           return holds;
         };
         const revoked = revokedWhen(stillCurrent);

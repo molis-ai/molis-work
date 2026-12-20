@@ -238,9 +238,9 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
     const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: a.id, thread_id: thread.thread_id };
     assert.equal(await api<Status | null>("/api/assistant/threads/status", { target }), null, "a plain comment has no phantom assistant run");
     // The oversized draft has a Unicode tail that can only reach the provider through a tool read.
-    const head = `Page: ${a.title}\n版本: ${a.version}（用户明确附上的未保存草稿）\n引用: ${thread.anchor.excerpt}\n正文:\n`;
+    const head = `Page: ${a.title}\nVersion: ${a.version} (unsaved draft explicitly attached by the user)\nQuote: ${thread.anchor.excerpt}\nBody:\n`;
     const draft = "a".repeat(170_999 - head.length) + "🟢" + "只属于 A 的明确未保存草稿";
-    const context = `${head}${draft}\n\n本评论线程:\nuser [${thread.messages[0]!.message_id}]: 请回答 A 的问题`;
+    const context = `${head}${draft}\n\nComment thread:\nuser [${thread.messages[0]!.message_id}]: 请回答 A 的问题`;
     assert.equal(context.slice(170_999, 171_001), "🟢", "the tail emoji spans the chosen UTF-16 boundary");
     const start = { target, message_id: thread.messages[0]!.message_id, draft: { text: draft, revision: String(a.version) } };
     const db = openPartitionLibraryDatabase(home, project.project_id, PAGES_PLUGIN_ID);

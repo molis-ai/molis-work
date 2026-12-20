@@ -3,7 +3,7 @@ import { automationRecommendationActions as actions } from "@molis-ai/molis-work
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation } from "./automation-recommendations.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";
 
@@ -28,7 +28,7 @@ export async function handleAutomationRecommendationsHttp(context: ProjectReques
   try {
     control.assertCurrent();
     if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Project page required for suggestions", { text_key: "workbench.automation.error.entry-required" });
-    if (request.method !== route.method) { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    if (request.method !== route.method) { sendMethodNotAllowed(response, [route.method]); return true; }
     if (!serverOptions.homeDirectory || !context.options.project) throw new ActionError("actions.missing", "Project selection required", { text_key: "workbench.authorization.error.project-required" });
     const input = route.method === "GET" || route.definition === actions.offer ? {} : await readLocalWebBody(request);
     const entry = await host.automationRecommendationEntry(hostReference, route.scan, assistant);

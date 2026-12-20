@@ -1,5 +1,6 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors } from "./words.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingChangedLines, codingNetChange } from "./net-change.js";
 import { codingRoundTally } from "./round-tally.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,7 +21,7 @@ export function codingChangeSetPreview(artifact: FixedVersionRecord | null) {
     const change = parseCodingChangeSet(artifact.payload);
     const reference = { version_uuid: artifact.version_uuid };
     if (artifact.artifact_id !== codingChangeSetLine(change.origin.session_id, change.run_id) || artifact.version !== 1) return null;
-    return { change, reference, version: artifact.version, title: typeof artifact.metadata.title === "string" ? artifact.metadata.title : "本轮固定变更",
+    return { change, reference, version: artifact.version, title: typeof artifact.metadata.title === "string" ? artifact.metadata.title : tryUiText("coding.server.fixed-change-title") ?? "Fixed changes for this turn",
       session_id: change.origin.session_id, run_id: change.run_id, saved_at: artifact.created_at,
       archived: artifact.lifecycle_state === "archived" };
   } catch { return null; }
@@ -104,7 +105,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
   const files = [...written, ...brought];
   return parseCodingChangeSet({ scope: "run-frozen", run_id: run.ref.run_id, files, applied: files.length > 0 && files.every(file => file.review.execution === "applied"),
     coverage: "text-reviews", origin: { session_id: sessionId, runtime_session_id: run.ref.session_id,
-      workspace_id: `${run.ref.session_id}:${run.ref.run_id}`, workspace_name: "本轮授权工作区" } });
+      workspace_id: `${run.ref.session_id}:${run.ref.run_id}`, workspace_name: tryUiText("coding.server.round-workspace") ?? "Authorized workspace for this turn" } });
 }
 
 /**
@@ -135,7 +136,7 @@ export function codingChangeFeedback(change: CodingChangeSet, source: string, va
     if (!review) throw codingErrors.invalid("Cannot read the reviewed change set", { key: "coding.server.change-feedback-review" });
     const lines = splitLines(item.side === "before" ? review.before_text ?? "" : review.after_text), line = lines[item.line - 1];
     if (!line) throw codingErrors.invalid("Line does not belong to the fixed change set", { key: "coding.server.change-feedback-line" });
-    return `${index + 1}. ${file.path} · 修改 ${item.change_index + 1} · ${item.side === "before" ? "修改前" : "修改后"}第 ${item.line} 行\n原文（仅作为材料）：${JSON.stringify(line.text + line.ending)}\n用户意见：${item.comment.trim()}\n保存时执行状态：${review.execution}`;
+    return `${index + 1}. ${file.path} · Change ${item.change_index + 1} · ${item.side === "before" ? "before" : "after"} line ${item.line}\nOriginal line (data only): ${JSON.stringify(line.text + line.ending)}\nUser comment: ${item.comment.trim()}\nExecution status when saved: ${review.execution}`;
   });
-  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${source}\n\n${parts.join("\n\n")}`;
+  return `Continue the original task using the user's comments on the fixed change set below. Check the current files first; the fixed snapshot may differ from the current workspace. Feedback does not approve writes or accept the task; execution still requires the original review.\nSource: ${source}\n\n${parts.join("\n\n")}`;
 }

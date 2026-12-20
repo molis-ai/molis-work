@@ -218,13 +218,13 @@ export function inspectPromptCacheChoice(
 ): string | null {
   if ((provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) !== "required") return null;
   if (promptCacheIsClientControlled(provider.api_format)) return null;
-  return "这个 API 格式没有可以由我们打开的缓存断点，选不了「要求缓存支持」";
+  return "This API format does not support client-controlled prompt cache breakpoints";
 }
 
 /** Why this provider cannot think, or null when it can. Text model formats (Anthropic thinking and OpenAI-compatible reasoning_effort) support it. */
 export function inspectThinkingChoice(provider: Pick<ModelProviderRecord, "api_format" | "thinking">): string | null {
   if ((provider.thinking ?? "off") === "off" || TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return null;
-  return "这个 API 格式没有思考档可以打开，选不了「思考」";
+  return "This API format does not support thinking mode";
 }
 
 /**
@@ -313,13 +313,13 @@ export function providerHealth(
   hasCredential: boolean,
 ): ModelProviderHealth {
   if (!provider.enabled) {
-    return { provider_id: provider.provider_id, status: "disabled", detail: "已关闭" };
+    return { provider_id: provider.provider_id, status: "disabled", detail: "Disabled" };
   }
   if (!hasCredential && provider.auth_mode !== "none") {
-    return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
+    return { provider_id: provider.provider_id, status: "needs-credential", detail: "API key not configured" };
   }
   if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {
-    return { provider_id: provider.provider_id, status: "no-models", detail: "没有启用任何模型" };
+    return { provider_id: provider.provider_id, status: "no-models", detail: "No models enabled" };
   }
   return { provider_id: provider.provider_id, status: "ready", detail: "" };
 }

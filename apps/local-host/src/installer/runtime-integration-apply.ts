@@ -74,14 +74,14 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
         config_path: configPath, config_entry_fingerprint: inspection.entryFingerprint, connected_at: new Date().toISOString() }, originalReceiptIdentity?.mode);
       receiptIdentity = writtenReceipt.identity; receiptAfter = writtenReceipt.contents; receiptMutated = true; current();
       return integrationResult("connected", plan.runtime_id, plan.plan_id, plan.backup_path, ports.receiptPath,
-        `${plan.display_name} 已接入 Molis Work。${plan.restart_instructions.join(" ")}`);
+        readWorkbenchText("workbench.installer.runtime.connected", undefined, textArgs({ tool: plan.display_name, instructions: plan.restart_instructions.join(" ") })));
     }
     if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Integration receipt changed before removal", { key: "workbench.installer.error.config-changed" });
     current();
     await fs.rm(ports.receiptPath, { force: true });
     receiptMutated = true; current();
     return integrationResult("removed", plan.runtime_id, plan.plan_id, plan.backup_path, null,
-      `${plan.display_name} 的 Molis Work 接入已移除，其他 Runtime 配置保持不变。`);
+      readWorkbenchText("workbench.installer.runtime.removed", undefined, textArgs({ tool: plan.display_name })));
   } catch (error) {
     // Strict C-09 zero-write (User 2026-12-08 A2 ruling): once authority is withdrawn/revoked, perform zero post-revocation disk writes.
     const stillCurrent = () => { try { current(); return true; } catch { return false; } };

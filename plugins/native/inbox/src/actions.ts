@@ -14,7 +14,7 @@ import type { InboxBriefs } from "./content-actions.js";
 import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";
 import { inboxStageEntries, type InboxJudgment } from "./projection.js";
 import type { UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 export type { InboxJudgment } from "./projection.js";
 
 const empty = { type: "object", properties: {} } as const;
@@ -86,7 +86,7 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
   return entries.map(entry => {
     if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") {
       const item = items.get(entry.subject_id);
-      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || "Feed" };
+      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || (tryUiText("inbox.ui.other-source") ?? "Other source") };
     }
     if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") {
       const source = sources.get(entry.subject_id);
@@ -134,10 +134,10 @@ const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台"
     required: ["entries", "subjects", "judgments"] }, ["inbox:read", "feed:read", "evidence:read"]);
 export const inboxActions = {
   stage: { ...stage, action: { ...stage.action, audiences: ["user"] } },
-  offers: defineSubjectOffersAction("inbox.actions.prepare", ["inbox_entry"], "Inbox 可用动作", ["inbox:read"], [
-    { offer_id: "inbox.done", title: "标记已处理", action: { capability_id: "inbox.entry.status" } },
-    { offer_id: "inbox.dismiss", title: "忽略", action: { capability_id: "inbox.entry.status" } },
-    { offer_id: "inbox.pages", title: "整理成文稿", action: { capability_id: "inbox.pages.generate" } },
+  offers: defineSubjectOffersAction("inbox.actions.prepare", ["inbox_entry"], "Inbox available actions", ["inbox:read"], [
+    { offer_id: "inbox.done", title: "Mark as handled", action: { capability_id: "inbox.entry.status" } },
+    { offer_id: "inbox.dismiss", title: "Dismiss", action: { capability_id: "inbox.entry.status" } },
+    { offer_id: "inbox.pages", title: "Compose a document", action: { capability_id: "inbox.pages.generate" } },
   ]),
   list: define<Page<InboxActionEntry> & { partial?: boolean }>()("inbox.list", "待处理事项", "List a page of Inbox items and their current versions in this project. A partial result does not cover all sources.", "query",
     { type: "object", properties: pageFields }, { ...pageSchema(entrySchema), properties: { ...pageSchema(entrySchema).properties, partial: { type: "boolean" } } }, ["inbox:read"]),
@@ -219,14 +219,17 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox entry not found", { text_key: "inbox.error.entry-not-found" });
       if (entry.status !== "open" && entry.status !== "in_progress") return { offers: [] };
       const model = modelReadsAction(caller);
-      const offers: SubjectActionOffer[] = ([["done", model ? "Mark as handled" : "标记已处理"], ["dismissed", model ? "Dismiss" : "忽略"]] as const).map(([status, title]) => ({
+      const offers: SubjectActionOffer[] = ([
+        ["done", model ? "Mark as handled" : (tryUiText("inbox.ui.mark-handled") ?? "Mark as handled")],
+        ["dismissed", model ? "Dismiss" : (tryUiText("inbox.ui.ignore") ?? "Dismiss")],
+      ] as const).map(([status, title]) => ({
         offer_id: status === "done" ? "inbox.done" : "inbox.dismiss", title,
         action: { capability_id: inboxActions.setStatus.capability_id },
         input: { entry_key: entry.entry_key, status },
       }));
       if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
         const pages = await ports.preparePages(input, caller);
-        if (pages) offers.push({ offer_id: "inbox.pages", title: model ? "Compose a document" : "整理成文稿",
+        if (pages) offers.push({ offer_id: "inbox.pages", title: model ? "Compose a document" : (tryUiText("inbox.ui.create-document") ?? "Compose a document"),
           action: { capability_id: inboxActions.generatePages.capability_id }, input: pages });
       }
       return { offers };

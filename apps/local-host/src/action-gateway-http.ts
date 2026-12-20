@@ -11,7 +11,7 @@ import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
@@ -40,7 +40,7 @@ export interface ActionGatewayOwner {
  */
 export async function handleActionGatewayHttp(request: IncomingMessage, response: ServerResponse, url: URL, owner: ActionGatewayOwner): Promise<boolean> {
   if (url.pathname !== ACTION_GATEWAY_PATH) return false;
-  if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   const fail = (error: unknown) => {
     // Its words are already chosen with the refusing plugin's own reader: written as they are, not read again without it.
     const failure = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));

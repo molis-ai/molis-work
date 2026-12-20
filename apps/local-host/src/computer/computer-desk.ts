@@ -1,4 +1,5 @@
 import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -12,7 +13,6 @@ import type { ComputerRecords } from "./computer-records.js";
 import type { ComputerSettings } from "./computer-settings.js";
 import { type HelperConnection, type HelperEvent, type HelperStatus } from "./helper-connection.js";
 import { eachListener } from "../host-log.js";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
@@ -178,10 +178,10 @@ export class ComputerDesk implements DeskContext {
   private presence(status: HelperStatus | null): ComputerState["presence"] {
     const presence = status?.presence;
     if (!presence) return { locked: false, away: false, reason: null };
-    if (presence.locked) return { locked: true, away: false, reason: "屏幕已锁定" };
-    if (presence.screensaver) return { locked: true, away: false, reason: "屏幕保护程序在运行" };
-    if (presence.displays_asleep) return { locked: true, away: false, reason: "显示器在睡眠" };
-    if (!presence.on_console) return { locked: true, away: false, reason: "这台 Mac 现在是别的用户在用" };
+    if (presence.locked) return { locked: true, away: false, reason: readWorkbenchText("workbench.computer.presence.locked") };
+    if (presence.screensaver) return { locked: true, away: false, reason: readWorkbenchText("workbench.computer.presence.screensaver") };
+    if (presence.displays_asleep) return { locked: true, away: false, reason: readWorkbenchText("workbench.computer.presence.displays-asleep") };
+    if (!presence.on_console) return { locked: true, away: false, reason: readWorkbenchText("workbench.computer.presence.other-user") };
     return { locked: false, away: false, reason: null };
   }
 
@@ -342,7 +342,7 @@ export class ComputerDesk implements DeskContext {
     }
     const lease = this.lease;
     if (lease) { try { requireSynchronous(lease.control.assertCurrent()); } catch { return; } }
-    if (event.event === "app_exit" && this.targetApp && event.pid === this.targetApp.pid) { this.note(`「${this.targetApp.name}」已经退出`); this.changed(); return; }
+    if (event.event === "app_exit" && this.targetApp && event.pid === this.targetApp.pid) { this.note(readWorkbenchText("workbench.computer.step.app-exited", undefined, textArgs({ app: this.targetApp.name }))); this.changed(); return; }
     if (event.event !== "input" || !this.lease || this.mode !== "assistant") return;
     if (event.kind === "move") { this.lastPersonMove = Date.now(); return; }
     // The person clicked, scrolled or typed somewhere other than Molis Work: they are using the computer, so the Assistant
@@ -351,7 +351,7 @@ export class ComputerDesk implements DeskContext {
       if (molis || !lease || this.lease !== lease || this.mode !== "assistant") return;
       try { requireSynchronous(lease.control.assertCurrent()); } catch { return; }
       this.pauseForPerson();
-      this.note("用户动了鼠标或键盘，助理暂停");
+      this.note(readWorkbenchText("workbench.computer.step.paused-for-user"));
     });
   }
 

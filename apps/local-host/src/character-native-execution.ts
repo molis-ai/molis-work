@@ -12,7 +12,7 @@ import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
 import { folderBusyNotice } from "./folder-busy.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模型与权限，并读取电脑上的规则、插件和扩展连接。Molis Work 会传入本次角色配置与补充要求；请在下方终端中确认权限与回答提问（内置工具限制仅对 Molis Work 内置 AI 生效）。";
+const characterNativeNotice = () => readWorkbenchText("workbench.characters.native-notice");
 
 /** Interactive invocations deliberately preserve the original trust and permission prompts. */
 export function characterNativeArgs(runtime: CharacterImportRuntimeId, cwd: string, prompt: string): string[] {
@@ -80,7 +80,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
     ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") } : run;
   return {
     execution: async content => ({ executable: content.import_snapshot ? options.executable(content.import_snapshot.runtime_id) : null,
-      workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: CHARACTER_NATIVE_NOTICE }),
+      workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: characterNativeNotice() }),
     runs: async characterId => runs(store => store.list(characterId).map(present)),
     async launch(content, input, control) {
       if (!content.import_snapshot) throw characterErrors.invalid("Native execution requires an imported character", { key: "workbench.characters.error.not-imported" });
@@ -130,7 +130,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
         }
         // A plugin's approved operation changing this folder right now is told, never refused: the person decides (batch 109-2 B4).
         const busy = folderBusyNotice(options.home, cwd);
-        return { run: store.settle(run, "dispatched", "原生进程已派发。固定角色包读取指令已提供；实际加载与执行结果以终端为准。"), spawn, ...(busy ? { folder_busy: busy } : {}) };
+        return { run: store.settle(run, "dispatched", readWorkbenchText("workbench.characters.native-dispatched")), spawn, ...(busy ? { folder_busy: busy } : {}) };
       });
     },
   };

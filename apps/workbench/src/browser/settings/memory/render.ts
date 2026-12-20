@@ -253,7 +253,7 @@ function paintUpkeep({ part }: MemoryPage, data: MemoryData) {
   box.textContent =
     readText("workbench.settings-memory.last-tidied-at", {
       date: day(last.at),
-      time: new Date(last.at).toTimeString().slice(0, 5),
+      time: globalThis.format.date(new Date(last.at).toISOString(), "time"),
     }) +
     " · " +
     (done || readText("workbench.settings-memory.nothing-do"));

@@ -96,6 +96,12 @@ export function sendLocalWebJson(response: ServerResponse, status: number, value
   writeLocalJson(response, status, sanitized);
 }
 
+/** Shared RFC 9110 405 response localized via `common.error.method-not-allowed`. */
+export function sendMethodNotAllowed(response: ServerResponse, allow?: readonly string[], localeOverride?: string | null): void {
+  if (allow?.length && !response.headersSent) response.setHeader("allow", allow.join(", "));
+  sendLocalWebJson(response, 405, { error: "Method not allowed" }, localeOverride);
+}
+
 /**
  * A refusal answers by its kind and with its code (SDK `actionErrorResponse`), the same as every other exit. Anything that is not
  * an ActionError is not a refusal: it goes on to the Host's unhandled answer (`sendUnhandledWebError`), logged, without its message.

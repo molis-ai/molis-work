@@ -7,7 +7,9 @@ import { hostTextGeneration, textModelRequired, type HostTextReceipt } from "./h
 import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { invokeManaged, managedTeamReceipt, memberModelHome, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendMethodNotAllowed } from "./web-http.js";
 
 export function teamAiInput(body: Record<string, unknown>) {
   if (Object.keys(body).some(key => !["track", "requestId", "prompt"].includes(key))
@@ -27,7 +29,7 @@ function assertRecipient(authority: TeamAiAuthority, signal: AbortSignal) {
 
 export async function handleTeamAiHttp(req: IncomingMessage, res: ServerResponse, authority: TeamAiAuthority,
   installation: string, teamHome: string, pageSignal: AbortSignal) {
-  if (req.method !== "POST") { sendLocalWebJson(res, 405, { error: "Method not allowed" }); return; }
+  if (req.method !== "POST") { sendMethodNotAllowed(res, ["POST"]); return; }
   const connection = requestAbortSignal(req, res);
   const signal = AbortSignal.any([authority.lease.signal, pageSignal, connection.signal]);
   try {
@@ -68,7 +70,8 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   await check();
   assertRecipient(authority, signal);
   answer.validateResult();
-  const label = `AI（${identity.displayName ?? authority.lease.userId}发起）`;
+  const actor = typeof identity.displayName === "string" && identity.displayName ? identity.displayName : authority.lease.userId;
+  const label = readWorkbenchText("workbench.team-ai.initiator-label", undefined, textArgs({ actor }));
   // Team use waits until the member still has access to the answer.
   accept();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);

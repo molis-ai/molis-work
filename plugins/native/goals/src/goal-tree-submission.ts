@@ -103,7 +103,7 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
             conflicting_proposal_id: conflictingProposalId,
             conflicting_project_id: existingItem.project_id,
             next_action: "use_unique_item_id",
-            recovery: "生成新的全局唯一 item_id；若这是对旧条目的修订，同时填写 supersedes_proposal_id 和 supersedes_item_id。失败调用不会创建 Proposal。",
+            recovery: "Generate a new globally unique item_id; if revising an existing item, also set supersedes_proposal_id and supersedes_item_id. A failed call does not create a proposal.",
           });
       }
 

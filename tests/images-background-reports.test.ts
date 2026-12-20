@@ -228,7 +228,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
     await harness.actions.invoke(caller, { capability_id: declaration.pin_action }, { subject_id });
     return pinned.at(-1)!;
   };
-  assert.deepEqual((await pin("image_job", draft.id)).content, { json: { title: "生图任务", prompt: "雪山日出", size: "", aspect_ratio: "3:2" } });
+  assert.deepEqual((await pin("image_job", draft.id)).content, { json: { title: "Image job", prompt: "雪山日出", size: "", aspect_ratio: "3:2" } });
   assert.deepEqual((await pin("generated_image", picture.id)).content, { media_type: "image/png", bytes });
   const artifact = { version_uuid: uuid, version: 1, content_kind: "reference", content_ref: uuid, artifact_type_id: "images.picture", title: "image.png" };
   const file = await harness.actions.invoke(caller, { capability_id: "images.picture.preview" }, { artifact }) as FileContent;
@@ -244,7 +244,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
     { artifact: { ...artifact, version_uuid: refusedVersion, content_ref: refusedVersion } }), { code: "actions.forbidden" });
   const currentFile = () => call.invoke(imagesActions.fileContent, { subject: { kind: "generated_image", id: picture.id } });
   const before = await currentFile();
-  assert.equal(before.title, "image.png");
+  assert.equal(before.title, "Generation record.png");
   await call.invoke(imagesActions.editCopy, { id: picture.id, prompt: "封面" });
   const after = await currentFile();
   assert.equal(after.title, "封面.png");

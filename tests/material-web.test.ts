@@ -67,7 +67,7 @@ test('Host web extraction shares HTML semantics, preserves plaintext, follows bo
   assert.equal((await readMaterialLocalPage(f.origin + '/plain')).text, 'literal <tag> &amp;');
   const before = f.requests();
   const pure = await f.store().admitUrl(f.origin + '/page');
-  assert.equal(f.requests(), before); assert.match(f.store().readFile(pure.item_id).bytes.toString(), /没有抓到正文/);
+  assert.equal(f.requests(), before); assert.match(f.store().readFile(pure.item_id).bytes.toString(), /No body text was captured|没有抓到正文/);
   const imported = await f.service.invoke(f.caller, shelfActions.capture, { url: f.origin + '/page' }) as { item: { item_id: string } };
   const saved = f.store().readFile(imported.item.item_id).bytes.toString();
   assert.match(saved, /# 网页 & 材料/); assert.match(saved, /中文 🙂/); assert.match(saved, new RegExp(f.origin));
@@ -87,14 +87,14 @@ for (const path of ['/large', '/gzip'] as const) test(`Host capture bounds decod
   if (path === '/large') assert.ok(f.sentBytes() < 6 * 1024 * 1024, 'the Host stops the producing response instead of downloading it all');
   const result = await f.service.invoke(f.caller, shelfActions.capture, { url: f.origin + path }) as { item: { item_id: string } };
   const saved = f.store().readFile(result.item.item_id).bytes.toString();
-  assert.match(saved, /没有抓到正文/); assert.ok(saved.length < 300); assert.match(saved, new RegExp(path));
+  assert.match(saved, /No body text was captured|没有抓到正文/); assert.ok(saved.length < 300); assert.match(saved, new RegExp(path));
 });
 
 test('a broken response preserves only the link, without claiming its partial body was captured', async t => {
   const f = await fixture(t);
   const result = await f.service.invoke(f.caller, shelfActions.capture, { url: f.origin + '/broken' }) as { item: { item_id: string } };
   const saved = f.store().readFile(result.item.item_id).bytes.toString();
-  assert.match(saved, /没有抓到正文/); assert.doesNotMatch(saved, /partial/);
+  assert.match(saved, /No body text was captured|没有抓到正文/); assert.doesNotMatch(saved, /partial/);
 });
 
 // A page is fetched by `shelf.items.capture` (admit@2 keeps a link as a link), or by putting a clipboard entry on the shelf.
@@ -133,7 +133,7 @@ test('a bounded text extraction keeps its partial-content notice in the saved Sh
   const saved = f.store().readFile(result.item.item_id).bytes.toString();
   assert.ok(saved.includes('a'.repeat(2_000_000)));
   assert.ok(!saved.includes('a'.repeat(2_000_001)));
-  assert.match(saved, /仅保存了部分内容/);
+  assert.match(saved, /only part of its content was saved|仅保存了部分内容/);
 });
 
 test('no wall clock: an unfinished response waits for the caller, whose cancel stops it and closes the response', async t => {

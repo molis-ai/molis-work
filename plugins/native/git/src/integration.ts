@@ -1,7 +1,6 @@
 import { constants as bufferLimits } from "node:buffer";
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsScratch, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { hasConflictBlock } from "./conflict-blocks.js";
@@ -99,7 +98,7 @@ async function inspectIntegration(context: GitReadContext, selection: WriterInte
     try {
       const segments = parseFilePath(change.path), name = segments.join("/");
       if (segments.some(s => s.toLowerCase() === ".git")) throw gitRefusal("Cannot integrate repository metadata", { key: "git.error.integration-git-metadata" });
-      if (isCredentialPath(name)) throw gitRefusal("Credential file cannot be integrated", { key: "common.error.forbidden" });
+      if (await vcs.isCredentialFile({ directory: parent, path: name })) throw gitRefusal("Credential file cannot be integrated", { key: "common.error.forbidden" });
       await rawTextAllowed(vcs, parent, name);
       await rawTextAllowed(vcs, source, name);
       const area = scratch ??= await vcs.scratch();

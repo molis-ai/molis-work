@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { parsePorcelainStatus } from "./porcelain.js";
 import type { GitFileMode, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
@@ -43,9 +42,12 @@ export function statusWithoutHelpers(vcs: PluginVcsClient, workspaceId: string, 
 }
 const statusText = (vcs: PluginVcsClient, workspaceId: string) => statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]);
 interface Entry { mode: string; oid: string }
+/** The index records of exactly this path: once a folder took a file's place, Git also answers every file below it, which nobody asked for or checked. */
+export async function indexRecords(vcs: PluginVcsClient, workspaceId: string, name: string): Promise<string[]> {
+  return (await runGit(vcs, folder(workspaceId), ["ls-files", "--stage", "-z", "--", name])).split("\0").filter(record => record.slice(record.indexOf("\t") + 1) === name);
+}
 async function indexEntry(vcs: PluginVcsClient, workspaceId: string, name: string): Promise<{ raw: string; entry: Entry | null }> {
-  const raw = await runGit(vcs, folder(workspaceId), ["ls-files", "--stage", "-z", "--", name]);
-  const records = raw.split("\0").filter(Boolean);
+  const records = await indexRecords(vcs, workspaceId, name), raw = records.map(record => `${record}\0`).join("");
   if (records.length > 1 || records.some(record => !/^\d+ [a-f0-9]+ 0\t/.test(record))) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
   const match = /^(\d+) ([a-f0-9]+) 0\t/.exec(records[0] ?? "");
   return { raw, entry: match ? { mode: match[1]!, oid: match[2]! } : null };
@@ -95,7 +97,7 @@ export async function readRepository(context: GitReadContext, query: Extract<Wor
     const selected = candidates.find(item => item.path.join("/") === name);
     if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
     const previousPath = query.side === "index" ? selected.orig_path : undefined;
-    if (isCredentialPath(name) || (previousPath && isCredentialPath(previousPath.join("/")))) {
+    for (const file of previousPath ? [name, previousPath.join("/")] : [name]) if (await vcs.isCredentialFile({ directory: folder(id), path: file })) {
       failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
     }
     let index: { raw: string; entry: Entry | null };

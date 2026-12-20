@@ -2,7 +2,8 @@ import { feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldChoiceTextRef, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { reviewField, reviewText } from "../review-presentation.js";
 import type { AgentActionOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { toolFeedback } from "./prologue-action-invocation.js";
@@ -21,16 +22,43 @@ export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedb
 
 interface ReadableProperty { title?: string; description?: string; properties?: Record<string, ReadableProperty> }
 
-/** A yes/no or a list of names reads in words; any other value is shown as the data it is. */
-function valueWords(value: unknown): AgentReviewWords | undefined {
-  if (typeof value === "boolean") return [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }];
+interface ValuePresentation {
+  readonly words: AgentReviewWords;
+  /** True when `words` holds structured platform choice keys (`oneOf`/`anyOf` `$comment: "i18n:..."`), so no static fallback `value` should shadow it. */
+  readonly structuredChoice?: true;
+}
+
+/** A yes/no, an annotated `oneOf`/`anyOf` choice, or a list of names/choices reads in words; any other value is shown as the data it is. */
+function valueWords(value: unknown, declared?: unknown): ValuePresentation | undefined {
+  if (typeof value === "boolean") return { words: [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }] };
+  if (typeof value === "string") {
+    const choice = actionFieldChoiceTextRef(value, declared);
+    return choice ? { words: [choice], structuredChoice: true } : undefined;
+  }
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {
-    return [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }];
+    const itemsSchema = actionFieldItemsSchema(declared);
+    if (itemsSchema !== undefined) {
+      const choiceRefs = value.map(item => actionFieldChoiceTextRef(item, itemsSchema));
+      if (choiceRefs.some(Boolean)) {
+        const labels = new Map(actionFieldOptions(itemsSchema, tryUiText)?.map(option => [option.value, option.label]));
+        const words: (string | OwnedTextRef)[] = value.flatMap((item, index) => {
+          const word: string | OwnedTextRef = choiceRefs[index] ?? cutWithEllipsis(labels.get(item) ?? item, 4000, { prefixLength: 4000 });
+          return index ? [{ owner: "workbench", key: "common.punctuation.clause-separator" }, word] : [word];
+        });
+        return { words, structuredChoice: true };
+      }
+      const options = actionFieldOptions(itemsSchema, tryUiText);
+      if (options) {
+        const labels = new Map(options.map(option => [option.value, option.label]));
+        return { words: [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value.map(item => labels.get(item) ?? item)) }) }] };
+      }
+    }
+    return { words: [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }] };
   }
   return undefined;
 }
 
-const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =>
+const reviewValue = (key: string, value: unknown, declared?: unknown) =>
   actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "";
 
 const INPUT_KEYS = {
@@ -71,10 +99,12 @@ const INPUT_KEYS = {
 } as const satisfies Record<keyof typeof COMMON_ACTION_FIELD_KEYS, `workbench.assistant-review.field.${string}`>;
 
 function inputField(key: string, value: unknown, declared?: ReadableProperty): AgentToolReviewField {
-  const label = actionFieldLabelSource(key, declared), words = valueWords(value);
-  return { key: label.defaultKey ?? key, label_text: [label.defaultKey ? reviewText(INPUT_KEYS[label.defaultKey]) : label.label],
+  const label = actionFieldLabelSource(key, declared), presented = valueWords(value, declared);
+  const label_text = [label.defaultKey ? reviewText(INPUT_KEYS[label.defaultKey]) : label.label];
+  if (presented?.structuredChoice) return { key: label.defaultKey ?? key, label_text, value_text: presented.words };
+  return { key: label.defaultKey ?? key, label_text,
     value: cutWithEllipsis(reviewValue(key, value, declared), 4000, { prefixLength: 4000 }),
-    ...(words ? { value_text: words } : {}), ...(typeof value === "string" ? { subject: true } : {}) };
+    ...(presented ? { value_text: presented.words } : {}), ...(typeof value === "string" ? { subject: true } : {}) };
 }
 
 /** Bookkeeping a person does not decide: the card itself is the confirmation, and the retry key means nothing to them. */
@@ -83,8 +113,9 @@ const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 /** The input as a person reads it: each field by its declared title, text as text; the exact JSON stays a field of its own. */
 export function inputFields(schema: Record<string, unknown>, input: unknown): AgentToolReviewField[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    const words = valueWords(input);
-    return [reviewField("content", { value: reviewValue("", input), ...(words ? { value_text: words } : {}) })];
+    const presented = valueWords(input, schema);
+    if (presented?.structuredChoice) return [reviewField("content", { value_text: presented.words })];
+    return [reviewField("content", { value: reviewValue("", input, schema), ...(presented ? { value_text: presented.words } : {}) })];
   }
   const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ReadableProperty>;
   // Each supplied business value stays visible, except the two bookkeeping fields.

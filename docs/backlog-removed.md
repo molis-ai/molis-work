@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-313 | 已补回归并删除 | 2026-12-20，[Coding 报告跨会话回归](../tests/coding-material-consumption.test.ts)通过公开路由保存带围栏的补充并在新会话引用报告。模型收到完整报告和固定版本，报告原文、摘要中的引文和版本号都留在不可信材料区，系统提示与用户任务保持不变。 |
 | BL-310 | 已补回归并删除 | 2026-12-20，[Coding 补充回执回归](../tests/coding-input-replay.test.ts)在真实宿主收下补充后截断回复。运行中和结束后手动重发都复用原输入编号，记录和模型输入各一份，队列和页面均无重复。 |
 | BL-inbox-partial-refresh | 已修复并删除 | 2026-12-20，[收件箱整页刷新](../plugins/native/inbox/src/browser/refresh.ts)按本次读取结果更新来源提示。[浏览器回归](../tests/inbox-pages-recovery.e2e.test.ts)覆盖来源失效、重复刷新与恢复，核对当前记录、选中材料和草稿。 |
 | BL-listbox-multiselect-sdk | 已实现并删除 | 2026-12-19，[UXP-18 列表多选与动效完成](../specs/product-experience-polish/spec.md#listbox-selection)。Todo、Inbox 和组件板复用 SDK 的 `bindListboxSelection`，Todo、Inbox 和 Feed 用 `waitForMotion` 等列表补位。 |

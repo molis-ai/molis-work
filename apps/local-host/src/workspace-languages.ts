@@ -1,5 +1,5 @@
 import path from "node:path";
-import { codeIntelligenceReadiness, documentSymbols, installedLanguageServer, serverFor } from "@molis-ai/molis-work-service-agent-host";
+import { codeIntelligenceReadiness, documentSymbols, installedLanguageServer, serverFor } from "@molis-ai/molis-work-service-code-intelligence";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";

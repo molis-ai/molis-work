@@ -5,7 +5,7 @@ import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY } from "../tool-prompts.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
-import { SYMBOL_TOOL_PREFIX } from "../code-intelligence/symbol-tools.js";
+import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
 import { READ_ROLE_PROMPT } from "./prologue-role-materials.js";

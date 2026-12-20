@@ -20,7 +20,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { homeKey, createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -36,7 +36,7 @@ import type { ConnectorSetupCheckScope } from "./directory.js";
 import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
 import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, connectorAccountControl, oauthRefreshGuard, readApiOAuthAccount, resolveApiOAuthToken } from "./oauth.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
-import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, connectorHomeKey, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
 import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant, tokenParts } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
@@ -306,7 +306,7 @@ async function exchangeCredential(home: string, connectionId: string | undefined
   username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("Credential exchange origin mismatch", { key: "workbench.connectors.error.site-mismatch" });
-  const name = connectorHomeKey(home);
+  const name = homeKey(home);
   const key = connectionId && JSON.stringify([name, connectionId]);
   const stored = key ? tenantTokens.get(key) : undefined;
   const start = Date.now();

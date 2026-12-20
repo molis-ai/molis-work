@@ -4,8 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
+import { canonicalHomePath } from "./path-containment.js";
 import { statExistingSafeSqliteFile } from "./safe-sqlite.js";
-import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
+import { createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
 import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, idempotentSqliteSchema, onHeldHomeSqliteReleased, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
 
 /**
@@ -185,7 +186,7 @@ function refreshRegistered(tables: HomeTables, library: PartitionLibrary): void 
 }
 
 function poolOf(home: string): LibraryPool<HomeBlock, PartitionLibrary> {
-  const key = canonicalHome(home);
+  const key = canonicalHomePath(home);
   let pool = pools.get(key);
   if (pool === undefined) {
     pool = createLibraryPool<HomeBlock, PartitionLibrary>({

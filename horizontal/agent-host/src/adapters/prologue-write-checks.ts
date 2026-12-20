@@ -5,11 +5,12 @@ import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { hitsHardSensitive, type ResolveCheck, type Runtime, type WriteCheckContext } from "@prologue/sdk";
+import type { ResolveCheck, Runtime, WriteCheckContext } from "@prologue/sdk";
 import type { AgentWriteCheckNote, AgentWriteCheckerStore, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
-import type { CodeIntelligence } from "../code-intelligence/index.js";
+import { isProtectedWorkspacePath } from "./prologue-protected-paths.js";
+import type { CodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
 
 /**
  * The check before review of a round's writes (Coding A4-2): before a `write` or `edit` is proposed, the round's language server
@@ -29,16 +30,6 @@ export function writeCheckKey(sessionId: string, file: string, text: string): st
 export function keepWriteCheck(store: Map<string, AgentWriteChecks>, key: string, checks: AgentWriteChecks): void {
   store.delete(key); store.set(key, checks);
   for (const old of store.keys()) { if (store.size <= KEPT) break; store.delete(old); }
-}
-
-function isProtectedWorkspacePath(relativePath: string): boolean {
-  const normalized = relativePath.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "");
-  if (!normalized) return false;
-  if (hitsHardSensitive(normalized)) return true;
-  return normalized.split("/").some(part => {
-    const lower = part.toLowerCase();
-    return lower === ".git" || lower === "node_modules";
-  });
 }
 
 /** Whether the file (or, for a new one, the nearest folder that exists above it) is inside the directory and not protected (links resolved). */

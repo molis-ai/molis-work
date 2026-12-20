@@ -4,26 +4,26 @@ import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
-import { ACTION_ERROR_TEXT_KEYS, actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
-import { reviewField, reviewText } from "../review-presentation.js";
-import type { AgentActionClient, AgentActionOffer, AgentDelegatedWork, AgentFrozenRole, AgentReviewWords, AgentToolActivity, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ToolFailureRecords } from "./prologue-stream.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionClientFailure, modelActionFailure, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
+import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-gateway-input.js";
+import { offerWords } from "./prologue-gateway-review.js";
 
 /** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
 export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
@@ -41,6 +41,7 @@ const MAX_DELEGATE_WAIT_SECONDS = 50;
  */
 export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL, STEP_PROGRESS_TOOL,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];
+
 function lookupPage(args: Record<string, unknown>): PageRequest {
   if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "Invalid capability cursor", { text_key: "common.error.invalid" });
   return { cursor: args.cursor, ...(args.page_size !== undefined ? { page_size: pageSize(args.page_size, 1) } : {}) };
@@ -49,8 +50,6 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { declare?(view: ActionView): void; feedback?: GatewayFeedback };
-/** `beside`: any other fields written next to the identity, which are not the capability's input. */
-interface CapabilityArgs { capability_id: string; provider_id: string; input?: unknown; beside: string[] }
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
@@ -74,6 +73,7 @@ const describe = (view: ActionView, direct = false) => {
 const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): boolean => !(Object.values(MEMORY_TOOLS) as string[]).includes(name)
   || (!!memory && (name !== MEMORY_TOOLS.remember || !!memory.remember) && (name !== MEMORY_TOOLS.forget || !!memory.forget)
     && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
+
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
 const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || gateway.client.offer) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
   && (name !== GATEWAY_TOOLS.change || gateway.operate)
@@ -81,6 +81,7 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
 type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string) => Promise<string>;
+
 function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
   switch (error.details?.reason) {
     case "no-character": return feedback("memoryNoCharacter");
@@ -243,23 +244,6 @@ function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[
   if (!providers.length) return `${feedback("missing")} ${feedback("lookup")}`;
   const identity = { provider_id: args.provider_id, offered_by: providers };
   return `${feedback("providerMismatch")} ${feedback("lookup")} ${JSON.stringify(identity)}`;
-}
-
-function parseCapability(feedback: GatewayFeedback, args: Record<string, unknown>): CapabilityArgs {
-  for (const field of ["capability_id", "provider_id"] as const) {
-    if (typeof args[field] !== "string" || !args[field]) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("missingId", { field }), { text_key: "common.error.invalid" }));
-  }
-  const { capability_id: _id, provider_id: _provider, input, ...beside } = args;
-  return { capability_id: args.capability_id as string, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
-}
-
-/**
- * What a gateway call gives the capability: its `input` as written. Fields written beside the identity are not read
- * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
- */
-function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", "Fields outside capability input", { text_key: "common.error.invalid" });
-  return capabilityInput(view, args.input);
 }
 
 /** Whether the input as the gateway sends it passes the capability's own contract (the check dispatch does), running nothing. */
@@ -754,26 +738,6 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
   };
 }
 
-/** A suggestion's own words beside its action: the button, what clicking does, what the person may adjust and what is still missing. */
-export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedback): Pick<AgentActionOffer, "title" | "summary" | "editable" | "missing"> {
-  const text = (value: unknown, field: string, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("offerLength", { field, max }), { text_key: "common.error.invalid" })); return value.trim(); };
-  const editable = Array.isArray(args.editable) ? args.editable.filter((item): item is string => typeof item === "string").slice(0, 20) : undefined;
-  const missing = Array.isArray(args.missing) ? args.missing.flatMap(item => item && typeof item === "object" && typeof (item as { field?: unknown }).field === "string" && typeof (item as { question?: unknown }).question === "string"
-    ? [{ field: (item as { field: string }).field, question: (item as { question: string }).question.slice(0, 300) }] : []).slice(0, 10) : undefined;
-  return { title: text(args.title, "title", 40), summary: text(args.summary, "summary", 600), ...(editable?.length ? { editable } : {}), ...(missing?.length ? { missing } : {}) };
-}
-
-/**
- * The input a capability receives: exactly the value the model wrote, which the capability's contract judges (a string
- * of JSON, a number written as text or plain text for an object is refused, with the contract, not read as what it might
- * mean). Only an input left out entirely is `{}` for an object contract: the tools declare `input` optional. The person
- * reviews exactly this input when review is required.
- */
-export function capabilityInput(view: ActionView, input: unknown): unknown {
-  const schema = view.action.input_schema;
-  return input !== undefined ? input : schema.type === "object" ? {} : schema.type === "array" && schema.maxItems === 0 ? [] : input;
-}
-
 /** A gateway refusal: its code as a field, the fields a refused input broke, and the words the model reads (code first). */
 export interface GatewayRefusal { code: string; why: string; fields?: AgentToolActivity["error_fields"] }
 const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: modelActionFailure({ code, message }) });
@@ -842,113 +806,5 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
       `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`), ...(fields?.length ? { fields } : {}) };
   }
   return null;
-}
-
-interface ReadableProperty { title?: string; description?: string; properties?: Record<string, ReadableProperty> }
-
-/** A yes/no or a list of names reads in words; any other value is shown as the data it is. */
-function valueWords(value: unknown): AgentReviewWords | undefined {
-  if (typeof value === "boolean") return [{ owner: "workbench", key: value ? "common.generated.yes" : "common.generated.no" }];
-  if (Array.isArray(value) && value.every(item => typeof item === "string")) {
-    return [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }];
-  }
-  return undefined;
-}
-const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =>
-  actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "";
-
-const INPUT_KEYS = {
-  title: "workbench.assistant-review.field.title",
-  name: "workbench.assistant-review.field.name",
-  text: "workbench.assistant-review.field.text",
-  body: "workbench.assistant-review.field.body",
-  content: "workbench.assistant-review.field.content",
-  notes: "workbench.assistant-review.field.notes",
-  note: "workbench.assistant-review.field.note",
-  description: "workbench.assistant-review.field.description",
-  summary: "workbench.assistant-review.field.summary",
-  kind: "workbench.assistant-review.field.kind",
-  type: "workbench.assistant-review.field.type",
-  status: "workbench.assistant-review.field.status",
-  priority: "workbench.assistant-review.field.priority",
-  category_id: "workbench.assistant-review.field.category_id",
-  tags: "workbench.assistant-review.field.tags",
-  url: "workbench.assistant-review.field.url",
-  date: "workbench.assistant-review.field.date",
-  start_date: "workbench.assistant-review.field.start_date",
-  end_date: "workbench.assistant-review.field.end_date",
-  due_date: "workbench.assistant-review.field.due_date",
-  start_time: "workbench.assistant-review.field.start_time",
-  end_time: "workbench.assistant-review.field.end_time",
-  time_zone: "workbench.assistant-review.field.time_zone",
-  starts_at: "workbench.assistant-review.field.starts_at",
-  ends_at: "workbench.assistant-review.field.ends_at",
-  remind_at: "workbench.assistant-review.field.remind_at",
-  expected_revision: "workbench.assistant-review.field.expected_revision",
-  expected_version: "workbench.assistant-review.field.expected_version",
-  id: "workbench.assistant-review.field.id",
-  item: "workbench.assistant-review.field.item",
-  markdown: "workbench.assistant-review.field.markdown",
-  folder_id: "workbench.assistant-review.field.folder_id",
-  project_id: "workbench.assistant-review.field.project_id",
-  starred: "workbench.assistant-review.field.starred",
-} as const satisfies Record<keyof typeof COMMON_ACTION_FIELD_KEYS, `workbench.assistant-review.field.${string}`>;
-
-function inputField(key: string, value: unknown, declared?: ReadableProperty): AgentToolReviewField {
-  const label = actionFieldLabelSource(key, declared), words = valueWords(value);
-  return { key: label.defaultKey ?? key, label_text: [label.defaultKey ? reviewText(INPUT_KEYS[label.defaultKey]) : label.label],
-    value: cutWithEllipsis(reviewValue(key, value, declared), 4000, { prefixLength: 4000 }),
-    ...(words ? { value_text: words } : {}), ...(typeof value === "string" ? { subject: true } : {}) };
-}
-
-/** Bookkeeping a person does not decide: the card itself is the confirmation, and the retry key means nothing to them. */
-const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
-
-/** The input as a person reads it: each field by its declared title, text as text; the exact JSON stays a field of its own. */
-export function inputFields(schema: Record<string, unknown>, input: unknown): AgentToolReviewField[] {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    const words = valueWords(input);
-    return [reviewField("content", { value: reviewValue("", input), ...(words ? { value_text: words } : {}) })];
-  }
-  const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ReadableProperty>;
-  // Each supplied business value stays visible, except the two bookkeeping fields.
-  return Object.entries(input as Record<string, unknown>).flatMap(([key, value]) => {
-    if (value === undefined || BOOKKEEPING_FIELDS.has(key)) return [];
-    // One level of nesting reads field by field, as the person would name them.
-    if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc") {
-      const children = Object.entries(value);
-      if (children.length) return children.flatMap(([child, inner]) => inner === undefined || BOOKKEEPING_FIELDS.has(child)
-        ? [] : [inputField(child, inner, properties[key]?.properties?.[child])]);
-    }
-    return [inputField(key, value, properties[key])];
-  });
-}
-
-/** The readable review for a requested change: which capability, from whom, what it does, with the exact input. */
-export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change, accountSelection?: ServiceSelection) {
-  const args = JSON.parse(input) as Record<string, unknown>;
-  const parsed = parseCapability(feedbackFor(), args);
-  return actionToolReview(view, tool, gatewayInput(view, parsed), accountSelection);
-}
-
-/** Both the round's fixed tools and its searchable gateway present the view held for the original proposal. */
-export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountSelection?: ServiceSelection) {
-  const effect = view.action.effect;
-  const review = view.action.agent_scenario?.review;
-  const proposal = sent && typeof sent === 'object' && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
-  const pluginReview = review && { kind: review.kind, title: review.title, fields: review.fields.flatMap(({ field, label }) =>
-    typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
-  const delivery = accountSelection?.delivery;
-  const summary_text = [view.provider.title, view.action.title, accountSelection?.label].filter(Boolean).flatMap((part, index) => index ? [" · ", part!] : [part!]);
-  return { kind: "tool-operation", tool, summary_text, ...(pluginReview ? { plugin_review: pluginReview } : {}), fields: [
-    reviewField("effect", { value_text: [reviewText(effect === "read" ? "workbench.assistant-review.value.scoped-query"
-      : isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
-    ...delivery ? [
-      reviewField("site", { value: [delivery.method + " " + delivery.url, ...Object.entries(delivery.headers ?? {}).map(([key, value]) => key + ": " + value)].join("\n"), format: "exact" }),
-      reviewField("content", { value: typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), format: "exact" }),
-    ] : inputFields(view.action.input_schema, sent),
-    reviewField("exact-arguments", { value: JSON.stringify(sent, null, 2), format: "exact" }),
-    reviewField("capability", { value: `${view.action.description} (${view.capability_id}, ${view.provider.provider_id})`, format: "exact" }),
-  ] } satisfies AgentToolOperationReviewDocument;
 }
 

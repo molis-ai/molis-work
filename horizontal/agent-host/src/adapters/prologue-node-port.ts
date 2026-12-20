@@ -1,64 +1,45 @@
 import { acknowledgeWrites, checkHandoffWrite, handoffWrites, readHandoffWrite } from "./prologue-handoff.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
-import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
-import { modelReceipts } from "./prologue-model-receipts.js";
-import type { ChildPromptDispatch } from "../model-dispatch.js";
-import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PRIORITY, hostNote } from "../coordination-prompts.js";
-import { appliedSupplements, stageSupplement, steerNotice } from "./prologue-supplements.js";
-import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
-import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { stageSupplement } from "./prologue-supplements.js";
 import type { ModelPrice } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type { PriceEstimator } from "@prologue/sdk";
+import { type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult, type Runtime } from "@prologue/sdk";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
-import { personalContinuationOpenings } from "./prologue-session-opening.js";
-import { bindChildGateway } from "./prologue-child-setup.js";
-import { rolePromptReader } from "./prologue-role-materials.js";
-import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
-import { stopSdkRun } from "./prologue-stop-run.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
 import { conversationPort } from "./prologue-conversations.js";
 import { GOAL_VERIFIER, type goalVerifier } from "./prologue-goals.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
-import type { ReviewDecisionControl } from "../review-decisions.js";
-import { bindExistingWorkDelegation } from "./prologue-delegations.js";
-import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
-import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-question-port.js";
+import type { ReviewDecisionStore } from "../review-decisions.js";
+import { readPendingQuestion } from "./prologue-question-port.js";
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
-import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import type { TrackTextRun } from "./prologue-inference.js";
-import { type AgentReviewReceipt, type AgentRunRef, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewReceipt, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
-import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
 import { workPaths } from "./prologue-conversation-board.js";
-import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
-import { startPrologueRun, type RunDeps } from "./prologue-run.js";
-import { watchReplyIds } from "./prologue-reply-ids.js";
+import { queuedInput } from "./prologue-recovery.js";
+import type { RunDeps } from "./prologue-run-deps.js";
+import { startPrologueRun } from "./prologue-run.js";
 import { assertJudgedRuntimeHost, type PrologueEffects } from "./prologue-effects.js";
-import { runModelParams } from "./prologue-run-params.js";
-import type { createPrologueSchedule } from "./prologue-schedule.js";
-import { createPrologueSubagents, childGrant, runLineage, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
+import { runLineage } from "./prologue-subagents.js";
 import { surfaceRules, type PrologueSurfaces } from "./prologue-surfaces.js";
 import { agentExecutionRules } from "./prologue-execution-rules.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { agentErrors } from "../errors.js";
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
-import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, sameSessionOwner, type ChildAttemptOpening, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { readResource, stageTextResource, unexecutedApprovalCallOf, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
+import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
-import type { ReviewDecisionStore } from "../review-decisions.js";
+import { type PortDeps, openSessionOf } from "./prologue-port-deps.js";
+import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 
 /**
@@ -81,6 +62,7 @@ const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
   return { ...policy, modelOrigin: "label" as const, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...policy.formation } };
 }
+
 /**
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
  * write is judged in `runtimeHost`'s storage (S-18), so a Runtime on the bare host would let it through. That storage carries a
@@ -190,17 +172,6 @@ export function createNodePluginOperations(options: PrologueNodeAdapterOptions, 
   });
 }
 
-interface PortDeps extends RunDeps {
-  readonly host: NodeHost;
-  readonly starts: ContinuationStarts;
-  readonly schedule: ReturnType<typeof createPrologueSchedule>;
-  readonly effects: PrologueEffects;
-  readonly recovery: ReturnType<typeof createPrologueRecovery>;
-  readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
-  readonly readQuestion: (run: AgentRunRef, id: string, revision: number) => ReturnType<Runtime["effects"]["pendings"]["read"]> extends Promise<infer P> ? Promise<NonNullable<P>> : never;
-  readonly shutdown: PrologueRuntimePort["shutdown"];
-}
-
 /** Marking a session as priority: only the caller's own other sessions working on the same files are asked to give them up for now (R8 rules 3, 4). */
 function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]>["prioritize"] {
   return async (project, sessionId, actorId) => {
@@ -264,7 +235,7 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
   };
 }
 
-export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
+function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
   Required<Pick<PrologueRuntimePort, "readCommandOutput" | "readWriteChecks">> {
   return {
     async readCommandOutput(sessionId, ref) {
@@ -497,415 +468,6 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
 }
 
-/** The runtime's session behind one of ours, or the reason it cannot be read. */
-async function openSessionOf(deps: PortDeps, sessionId: string) {
-  const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
-  if (!session) throw agentErrors.session_unknown("Cannot open the session for queued input", { key: "workbench.prologue.error.queue-unavailable" });
-  return session;
-}
-
-/** The SDK's retained worktree binding selects one frozen Host grant. Shared children inherit their original parent's directory. */
-function continuationDirectory(child: SubagentHandle, parent: SessionIndex["attempts"][number]): string | undefined {
-  if (!child.root) return undefined;
-  const atDispatch = sameRef(child.attempts?.[0] ?? child.run, child.run);
-  if (child.workspace) {
-    const binding = child.workspace;
-    const matches = parent.subagent_roots?.filter(root => root.id === binding.id && sameRef(root.rootRef, binding.rootRef));
-    if (matches?.length === 1 && (!atDispatch || sameRef(child.root, binding.rootRef))) return matches[0]!.path;
-  } else if (parent.root_ref && parent.frozen.directory?.realpath_verified && (!atDispatch || sameRef(child.root, parent.root_ref))) {
-    return parent.frozen.directory.canonical_path;
-  }
-  throw agentErrors.directory_unauthorized("Cannot verify the subtask directory grant", { key: "workbench.prologue.error.subtask-folder" });
-}
-
-async function assertContinuationDirectory(deps: PortDeps, owner: SessionIndex["owner"], directory: string): Promise<void> {
-  const authorized = deps.options.checks?.directoryAuthorized;
-  if (await realpath(directory).catch(() => undefined) !== directory || (authorized && !await authorized(owner.project_id, directory))) {
-    throw agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
-  }
-}
-
-async function renewContinuationDirectory(deps: PortDeps, directory: string, posture: "workspace-write" | "read-only") {
-  try {
-    const grant = await deps.host.authorizeRoot({ path: directory, requireCanonical: true });
-    return await deps.runtime.workspace.adopt(grant, { posture });
-  } catch (error) {
-    if (error instanceof Error && "code" in error && (error.code === "ROOT_PATH_DENIED" || error.code === "ROOT_NOT_FOUND")) {
-      throw agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
-    }
-    throw error;
-  }
-}
-
-/** Rechecks the original child directory and MCP grants for every new dispatch. */
-function continuationGrantGuard(deps: PortDeps, parentRun: AgentRunRef, owner: SessionIndex["owner"], parentAttempt: SessionIndex["attempts"][number], directory: string | undefined, directoryProof?: ReviewDecisionControl): DispatchGuard {
-  return async () => {
-    const latestParent = await deps.index.read(parentRun.session_id);
-    if (!latestParent || !sameSessionOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("Cannot continue a subtask without its parent session", { key: "workbench.prologue.error.parent-missing" });
-    if (directoryProof) await directoryProof.beforeEffect();
-    else if (directory) await assertContinuationDirectory(deps, owner, directory);
-    await deps.mcpLibrary.validate(owner, parentAttempt.frozen.mcp_tools ?? []);
-    await deps.mcpLibrary.validateSources(owner, parentAttempt.frozen.mcp_sources ?? []);
-    return directoryProof?.assertCurrent;
-  };
-}
-
-function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullable<PrologueSubagentHooks["continueChild"]>>[0], "parentRun" | "execution">,
-  role: NonNullable<SessionIndex["attempts"][number]["subagent_roles"]>[number][1],
-  work: Awaited<ReturnType<typeof bindExistingWorkDelegation>>, fallbackGuard: DispatchGuard) {
-  const { runtime, state } = deps, { parentRun, execution } = input;
-  let stopped = false;
-  const policies = new Map<string, () => void>(), exact = new Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>();
-  const activeExact = () => {
-    for (const [id, held] of exact) if (!["awaiting-approval", "authorized", "dispatching"].includes(runtime.effects.get(held.ref)?.state ?? "")) exact.delete(id);
-    return exact.values();
-  };
-  const assertCurrent = () => {
-    if (stopped) throw agentErrors.capability_unavailable("Original subtask run ended", { key: "workbench.prologue.error.round-ended" });
-    work?.assertCurrent();
-    for (const check of policies.values()) check();
-    for (const held of activeExact()) held.control.assertCurrent();
-    requireSynchronous(execution?.assertBeforeDispatch?.()); execution?.assertSubagent?.(role);
-  };
-  let releaseBinding!: () => void, refuseBinding!: (reason: unknown) => void;
-  const bound = { promise: new Promise<void>((resolve, reject) => { releaseBinding = resolve; refuseBinding = reject; }),
-    resolve: () => releaseBinding(), reject: (reason: unknown) => refuseBinding(reason) };
-  void bound.promise.catch(() => undefined);
-  const prepare = async () => {
-    assertCurrent();
-    const assertGrant = await fallbackGuard();
-    for (const held of activeExact()) await held.control.beforeEffect();
-    const original = await state.dispatchChecks.get(parentRun.run_id)?.();
-    const current = await execution?.beforeDispatch?.();
-    execution?.assertSubagent?.(role);
-    return () => { original?.(); current?.(); assertGrant?.(); assertCurrent(); };
-  };
-  // The SDK recalls while preparing the attempt. Its actual run dispatch must also wait for the new run id to be bound.
-  const guard = async () => { await bound.promise; return prepare(); };
-  const control: DispatchControl = {
-    assertCurrent,
-    prepareDispatch: guard,
-    beforeEffect: async () => { const fence = await guard(); requireSynchronous(fence?.()); assertCurrent(); },
-  };
-  return { assertCurrent, control, bound, prepare, stopping: () => stopped,
-    finish: () => { stopped = true; work?.release(); },
-    usePolicy: (id: string, check: () => void) => { policies.set(id, check); },
-    useExact: (id: string, control: ReviewDecisionControl) => {
-      const ref = state.reviewEffects.get(`prologue:${id}`);
-      if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
-      exact.set(id, { ref, control });
-    },
-  };
-}
-
-type ChildContinuation = Parameters<NonNullable<PrologueSubagentHooks["continueChild"]>>[0];
-
-async function holdRenewalDirectory(deps: PortDeps, projectId: string, directory: string, worktreeId?: string): Promise<ReviewDecisionControl> {
-  const refuse = () => agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
-  const proof = await deps.options.checks?.holdWorkspaceDirectory?.(projectId, directory, worktreeId).catch(() => undefined);
-  if (!proof) throw refuse();
-  return {
-    beforeEffect: async () => { try { await proof.beforeEffect(); } catch { throw refuse(); } },
-    assertCurrent: () => { try { requireSynchronous(proof.assertCurrent()); } catch { throw refuse(); } },
-  };
-}
-
-async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, actorId }: ChildContinuation,
-  parent: SessionIndex, attempt: SessionIndex["attempts"][number], role: NonNullable<SessionIndex["attempts"][number]["subagent_roles"]>[number][1]) {
-  const childIndex = await deps.index.read(child.session.id);
-  const baseFrozen = childIndex?.attempts[0]?.frozen;
-  const directory = continuationDirectory(child, attempt);
-  if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameSessionOwner(childIndex.owner, parent.owner)
-      || childIndex.parent_run?.session_id !== parentRun.session_id || childIndex.parent_run.run_id !== parentRun.run_id
-      || directory !== baseFrozen?.directory?.canonical_path)) {
-    throw agentErrors.directory_unauthorized("Cannot verify subtask ownership or workspace", { key: "common.error.invalid" });
-  }
-  const currentRoot = child.root && deps.runtime.workspace.get(child.root);
-  const renew = child.root !== undefined && !sameRef(currentRoot?.ref, child.root);
-  if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("Caller cannot renew the subtask directory grant", { key: "workbench.prologue.error.folder-renewal" });
-  const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!, child.workspace?.id) : undefined;
-  if (directory && !directoryProof) await assertContinuationDirectory(deps, parent.owner, directory);
-  const writes = role.execution === "operate" || role.execution === "text-edit";
-  const canWrite = child.envelope?.sandbox === "workspace-write" || child.envelope?.sandbox === "danger-full-access";
-  const renewed = renew ? await renewContinuationDirectory(deps, directory!, writes && canWrite ? "workspace-write" : "read-only") : undefined;
-  return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
-}
-
-function childAttempt({ queued, text, source, baseTask, attemptNumber, reason }: ChildContinuation,
-  dispatch?: ReturnType<ChildPromptDispatch>): { opening: ChildAttemptOpening; directive?: string } {
-  if (queued) {
-    dispatch?.select(PARKED_ANSWER);
-    return { opening: { kind: "resume-answer", text: "", source }, directive: PARKED_ANSWER.body };
-  }
-  if (text !== undefined) return { opening: { kind: "continue", text, source } };
-  const feedback = reason?.trim();
-  const evidence = fencedMaterialText({ source: "subagent-retry", cause: source, ...(feedback ? { reason: feedback } : {}) });
-  const task = joinMaterialText(baseTask, "\n\n", evidence);
-  dispatch?.select(CHILD_RETRY);
-  const notice = dispatch?.select(MATERIALS_NOTICE);
-  if (dispatch && notice) for (const at of task.material_notice_offsets ?? []) dispatch.tagMaterial(null, at, at + MATERIALS_NOTICE.body.length, notice);
-  return {
-    opening: { kind: "retry", text: task.text, source, ...(feedback ? { reason: feedback } : {}), task_spans: dispatch?.taskSpans },
-    directive: fillPrompt(CHILD_RETRY.body, { attempt: attemptNumber }),
-  };
-}
-
-function continuationOpening(child: SubagentHandle, baseTask: string, retryTasks: Readonly<Record<string, ChildAttemptOpening>> | undefined,
-  dispatch?: ReturnType<ChildPromptDispatch>): SessionOpeningReader {
-  const firstRunId = (child.attempts?.[0] ?? child.run).id;
-  const original = { ...retryTasks };
-  return async ({ sessionRef, runRef }) => {
-    if (!sameRef(sessionRef, child.session) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
-    if (runRef.id === firstRunId) return { status: "original", user: [baseTask] };
-    const priorTask = original[runRef.id];
-    if (typeof priorTask?.text !== "string") return { status: "unavailable" };
-    dispatch?.replay(priorTask.task_spans);
-    return { status: "original", user: priorTask.text ? [priorTask.text] : [] };
-  };
-}
-
-async function continueSubagentAttempt(
-  deps: PortDeps,
-  input: ChildContinuation,
-  restoreRole: ReturnType<typeof childRoleRestorer>,
-): Promise<AgentRunRef> {
-  const { parentRun, child, baseTask, requestKey, queued, execution } = input;
-  const { runtime, state } = deps;
-  const parentIndex = await deps.index.read(parentRun.session_id);
-  const parentAttempt = parentIndex?.attempts.find(item => item.run_id === parentRun.run_id);
-  if (!parentIndex || !parentAttempt) throw agentErrors.run_unknown("Missing parent run for subtask retry", { key: "workbench.prologue.error.parent-run-missing" });
-  const role = childGrant(new Map(parentAttempt.subagent_roles), child.character);
-  if (!role) throw agentErrors.role_not_declared("Cannot verify original subagent role", { key: "common.error.invalid" });
-  const model = parentAttempt.model_selection
-    ? await deps.options.modelConfiguration(parentAttempt.model_selection)
-    : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
-  if (!model) throw new ActionError("actions.model_required", "No model configured for subtask retry", { text_key: "common.error.model-required" });
-  const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
-  const { budget, reasoning_effort, model_context } = parentAttempt.frozen;
-  const params = runModelParams(model, budget, reasoning_effort, model_context?.window_tokens);
-  const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
-  await deps.effects.beforeEffect();
-  deps.effects.assertCurrent();
-  execution?.assertSubagent?.(role);
-  const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
-  // A child of a round that worked through the gateway continues through a gateway of its own.
-  const gatewayParent = parentAttempt.frozen.action_gateway === true;
-  const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
-  if (child.character) await restoreRole(child.character, role, child, gatewayParent, delivery);
-  const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
-  prepareToolClauses(child.tools ?? [], dispatch?.select);
-  const labels = new Map<string, ActionLabels>();
-  if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
-  const { opening, directive } = childAttempt(input, dispatch);
-  const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
-  const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
-  const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
-    continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
-  const { assertCurrent, control, bound } = authority;
-  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
-    parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys()), dispatch?.select) : undefined;
-  if (gatewayParent) {
-    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("Subtask continuation lacks gateway authority", { key: "common.error.invalid" });
-    const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
-      ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
-    labels.set(child.session.id, effects);
-    const scope = state.replyScopes.get(child.session.id);
-    if (scope) scope.task = opening.text;
-  } else if (reader) {
-    await runtime.sessions.open(child.session, { tools: [reader] });
-  }
-  // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const idleMinutes = parentAttempt.frozen.budget?.max_duration_ms === undefined
-    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
-  if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
-  const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-  const childCleanup = new AbortController();
-  const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels, undefined, childCleanup.signal) }, () => runtime.subagents.continue({
-    child: child.ref,
-    expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
-    assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
-    ...(renewedRoot ? { renewedRoot } : {}),
-    history: "session",
-    ...(queued ? { queued } : {}),
-    readOpening,
-    start: {
-      protocol: model.protocol,
-      endpoint: model.endpoint,
-      model: model.model,
-      credentialRef,
-      ...(Object.keys(params).length ? { params } : {}),
-      timeoutMs: parentAttempt.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
-      messages: [
-        ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
-        ...childTail(role, child.character ? undefined : delivery.instructions), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
-      ],
-      ...cache,
-    },
-    agent: {
-      idempotencyKey: requestKey,
-      mode: child.envelope?.mode ?? "autonomous",
-      toolNames: child.tools ? [...child.tools] : [],
-      budget: {
-        maxWallClockMs: parentAttempt.frozen.budget?.max_duration_ms ?? Infinity,
-      },
-    },
-  }));
-  const continued = await (!child.character && parentAttempt.memory_context
-    ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, authority.prepare, undefined, child.session)
-    : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
-  deps.effects.accept();
-  try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
-  const newRunId = continued.run.ref.id;
-  const childRun = { session_id: child.session.id, run_id: newRunId };
-  state.sessionRuns.add(newRunId);
-  state.activeRuns.set(newRunId, {
-    selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
-    stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
-    ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
-    assertAuthority: assertCurrent,
-    steer: steerNotice(deps.index, parentRun.session_id, continued.control, assertCurrent),
-  });
-  state.liveSessions.set(child.session.id, newRunId);
-  state.runSessions.set(newRunId, child.session.id); state.runRefs.set(newRunId, continued.run.ref);
-  const childController = state.childActionControllers.get(child.session.id);
-  if (childController) {
-    state.childActionControllers.delete(child.session.id);
-    state.actionControllers.set(newRunId, childController);
-    watchReplyIds(state, continued.run);
-  }
-  if (rootRef) state.runRoots.set(newRunId, rootRef);
-  const bridgeFailed = async () => {
-    const failReason = "Host review or ownership record of the subtask failed; it was stopped";
-    const errors = state.subagentBridgeErrors.get(parentRun.run_id) ?? {};
-    errors[newRunId] = failReason;
-    state.subagentBridgeErrors.set(parentRun.run_id, errors);
-    continued.control.stop("cancelled");
-    try {
-      await deps.index.update(parentRun.session_id, saved => {
-        const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
-        if (attempt) attempt.subagent_errors = { ...attempt.subagent_errors, [newRunId]: failReason };
-      });
-    } catch {
-      errors[newRunId] = failReason + " (this record could not be saved)";
-    }
-  };
-  let continuedDone = false;
-  let unsubContinued: (() => void) | undefined;
-  const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
-  unsubContinued = continued.run.subscribe(event => {
-    observeSupplement(event);
-    for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
-    if (isTerminalEventType(event.type)) {
-      if (!continuedDone) {
-        continuedDone = true;
-        queueMicrotask(() => { unsubContinued?.(); });
-      }
-      authority.finish();
-      if (state.liveSessions.get(child.session.id) === newRunId) state.liveSessions.delete(child.session.id);
-      state.activeRuns.delete(newRunId);
-      state.runRefs.delete(newRunId);
-      state.runRoots.delete(newRunId);
-      childController?.abort(); state.actionControllers.delete(newRunId);
-      childCleanup.abort();
-    }
-    if (event.type === "command-receipt") {
-      const events = state.commandEvents.get(newRunId) ?? [];
-      if (!events.some(saved => sameRef(saved.receiptRef, event.receiptRef))) events.push(event);
-      state.commandEvents.set(newRunId, events);
-    }
-    if (event.type === "awaiting-approval" && deps.approvals) {
-      void deps.approvals.mirrorPending({ pendingRef: event.pendingRef, owner: parentIndex.owner, run: childRun })
-        .catch(rootRef ? bridgeFailed : () => continued.control.stop("cancelled"));
-    }
-  });
-  try {
-    await deps.effects.start(execution, async () => {
-    await deps.index.update(parentRun.session_id, saved => {
-      const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
-      if (!attempt) return;
-      (attempt.subagent_retry_tasks ??= {})[newRunId] = opening;
-      if (opening.kind === "continue") (attempt.subagent_person_continuations ??= []).push(newRunId);
-    });
-    if (childIndex && baseFrozen && (rootRef || baseFrozen.action_gateway)) {
-      await deps.index.update(child.session.id, saved => {
-        saved.attempts.push({ started_at: new Date().toISOString(), task: opening.text, task_spans: opening.task_spans, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
-      });
-    }
-    });
-    bound.resolve();
-  } catch (error) {
-    bound.reject(error);
-    continued.control.stop("cancelled");
-    throw error;
-  }
-  return childRun;
-}
-
-function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["subagents"]> {
-  const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
-  const port = createPrologueSubagents(deps.runtime, async run => {
-      const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
-      if (!attempt || !attempt.frozen.directory && !attempt.frozen.action_gateway) throw agentErrors.directory_unauthorized("Parent lacks a directory or action gateway", { key: "common.error.invalid" });
-      return {
-        child_openings: attempts.length === 1 && !attempt.refused ? attempt.child_openings : undefined,
-        path: attempt.frozen.directory?.canonical_path ?? null,
-        roles: attempt.subagent_roles ?? [],
-        roots: attempt.subagent_roots,
-        plan_revision: attempt.plan_revision,
-        budgets: attempt.subagent_budgets,
-        person_openings: personalContinuationOpenings(attempts),
-        retry_openings: attempts.length === 1 && !attempt.refused ? attempt.subagent_retry_tasks : undefined,
-        nodes: attempt.subagent_nodes,
-        errors: { ...attempt.subagent_errors, ...deps.state.subagentBridgeErrors.get(run.run_id) },
-      };
-    }, {
-      defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
-      readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),
-      answerQuestion: async (parent, child, answer) => (await answerPending(deps, await childQuestionScope(deps.index, parent, child))({ session_id: child.session.id, run_id: child.run.id }, answer)) as "delivered" | "queued",
-      async extendBudget(parentRun, subagentId, addAttempts) {
-        await deps.index.update(parentRun.session_id, saved => {
-          const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
-          if (!attempt) throw agentErrors.run_unknown("Missing parent run for subtask budget change", { key: "workbench.prologue.error.parent-run-missing" });
-          const budgets = attempt.subagent_budgets ??= {};
-          const current = budgets[subagentId]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS;
-          budgets[subagentId] = { max_attempts: current + addAttempts };
-        });
-      },
-      continueChild: input => continueSubagentAttempt(deps, input, restoreRole),
-    });
-  return {
-    workspaces: true as const,
-    ...port,
-    async subscribe(run, changed) {
-      const listen = (parentRunId: string, kind?: "delta") => { if (parentRunId === run.run_id) changed(kind); };
-      deps.state.subagentListeners.add(listen);
-      const stopSdk = deps.runtime.subagents.subscribe(event => {
-        if (event.handle.parentRun.id === run.run_id) changed();
-      });
-      return () => { deps.state.subagentListeners.delete(listen); stopSdk(); };
-    },
-    command: async (run, id, input, control) => {
-      const child = deps.runtime.subagents.list().find(one => one.ref.id === id && one.parentRun.id === run.run_id && one.parentSession.id === run.session_id);
-      if (!child) throw agentErrors.collaboration_unknown("Subtask does not belong to this parent run", { key: "common.error.invalid" });
-      const parent = await deps.index.read(run.session_id);
-      const role = childGrant(new Map(parent?.attempts.find(one => one.run_id === run.run_id)?.subagent_roles), child.character);
-      if (!role) throw agentErrors.role_not_declared("Cannot verify original subagent role", { key: "common.error.invalid" });
-      const execution = { ...control.execution, assertBeforeStart: () => {
-        control.execution.assertBeforeStart?.(); control.execution.assertSubagent?.(role);
-        if (input.kind !== "answer") return;
-        const current = deps.runtime.subagents.list().find(one => one.ref.id === id);
-        if (!current || current.parentSession.id !== run.session_id || current.parentRun.id !== run.run_id
-          || current.run.id !== input.child_run.run_id || current.session.id !== input.child_run.session_id) throw agentErrors.collaboration_conflict("Original subtask run changed", { key: "workbench.prologue.error.subtask-changed" });
-        const problem = subagentAuthorityProblem(deps.runtime, current);
-        if (problem) throw agentErrors.collaboration_conflict("Subtask authority changed", { key: SUBTASK_AUTHORITY_KEYS[problem] });
-      } };
-      try { return await deps.effects.start(execution, () => port.command!(run, id, input, { ...control, execution })); }
-      finally { for (const changed of deps.state.subagentListeners) changed(run.run_id); }
-    },
-  };
-}
-
 /** The port the adapter drives: every capability the Node composition offers, each from its own part. */
 export function createNodePort(deps: PortDeps): PrologueRuntimePort {
   const { runtime, state, stepBoards, messages, mcpLibrary } = deps;
@@ -1067,7 +629,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
       let saved = session && await index.read(session);
       if (!saved && session) {
-        // Read-only children in the main folder intentionally have no SessionIndex (prologue-run.ts:508-509);
+        // Read-only children in the main folder intentionally have no SessionIndex (prologue-round-children.ts);
         // trace back to their owning parent session via runtime.subagents.list() so project B cannot block project A (P1-14).
         const seen = new Set<string>([session]);
         let cursor: string | undefined = session;

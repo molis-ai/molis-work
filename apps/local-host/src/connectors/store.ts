@@ -1,8 +1,6 @@
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
+import { homeKey, SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
 import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -913,18 +911,9 @@ export function projectConnectorStatus(input: {
 // connector-lifecycle.ts
 // ---------------------------------------------------------------------------
 
-/**
- * One name per Home, however it was spelled: a change noticed through `/var/...` must reach the work running under `/private/var/...`.
- * A Home that does not exist yet keeps its resolved path.
- */
-export function connectorHomeKey(home: string): string {
-  const path = resolve(home);
-  try { return realpathSync.native(path); } catch { return path; }
-}
-
 const listeners = new Map<string, Set<(id: string) => void>>();
 export function subscribeConnectorChanges(home: string, listener: (id: string) => void): () => void {
-  const name = connectorHomeKey(home); const rows = listeners.get(name) ?? new Set(); rows.add(listener); listeners.set(name, rows);
+  const name = homeKey(home); const rows = listeners.get(name) ?? new Set(); rows.add(listener); listeners.set(name, rows);
   return () => { rows.delete(listener); if (!rows.size) listeners.delete(name); };
 }
 
@@ -933,7 +922,7 @@ export function subscribeConnectorChanges(home: string, listener: (id: string) =
 const changeMarks = new Map<string, { counts: Map<string, number>; unsubscribe: () => void }>();
 /** This connection's revocation count: work that read it before a model was sent reads it again before keeping the answer (C-09). */
 export function connectorChangeMark(home: string, id: string): number {
-  const name = connectorHomeKey(home);
+  const name = homeKey(home);
   let entry = changeMarks.get(name);
   if (!entry) {
     const counts = new Map<string, number>();
@@ -944,13 +933,13 @@ export function connectorChangeMark(home: string, id: string): number {
 }
 
 const requests = new Map<string, Map<AbortController, { done: Promise<void>; binding?: string }>>();
-const key = (home: string, id: string) => JSON.stringify([connectorHomeKey(home), id]);
+const key = (home: string, id: string) => JSON.stringify([homeKey(home), id]);
 const bindingKey = (binding: ConnectorBindingKey) => JSON.stringify([binding.scope_id, binding.plugin_id, binding.slot_id]);
 
 // A receipt can outlive its network request. Keep one marker per observed, bound slot until its connector or binding is invalidated.
 const boundUses = new Map<string, Map<string, { connectionId: string; id: string }>>();
 export function connectorBindingUseId(home: string, connectionId: string, binding: ConnectorBindingKey): string {
-  const name = connectorHomeKey(home), slot = bindingKey(binding);
+  const name = homeKey(home), slot = bindingKey(binding);
   const slots = boundUses.get(name) ?? new Map<string, { connectionId: string; id: string }>();
   const use = slots.get(slot);
   if (use?.connectionId === connectionId) return use.id;
@@ -965,7 +954,7 @@ export const connectorRequestErrors = defineErrorCodes("connector.request", { ch
 
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
-  const name = connectorHomeKey(home), slots = boundUses.get(name);
+  const name = homeKey(home), slots = boundUses.get(name);
   if (slots) for (const [slot, use] of slots) if (use.connectionId === id) slots.delete(slot);
   for (const listener of listeners.get(name) ?? []) listener(id);
   for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(connectorRequestErrors.changed("Connection changed during a request", { key: "workbench.connectors.error.request-changed" }));
@@ -973,7 +962,7 @@ export function invalidateConnectorRequests(home: string, id: string): void {
 
 /** A binding change permanently cancels only requests using that exact slot, including A→B→A. */
 export function invalidateConnectorBindingRequests(home: string, binding: ConnectorBindingKey): void {
-  const name = connectorHomeKey(home), changed = bindingKey(binding);
+  const name = homeKey(home), changed = bindingKey(binding);
   boundUses.get(name)?.delete(changed);
   for (const [connectionKey, pending] of requests) {
     if ((JSON.parse(connectionKey) as string[])[0] !== name) continue;
@@ -1003,7 +992,7 @@ export function onConnectorResourcesClose(closer: (home: string) => Promise<void
 
 /** Stop only this Home's active operations and await their owned children before the Host releases its directory. */
 export async function closeConnectorResources(home: string | undefined, directory: { close(): void } | undefined): Promise<void> {
-  const name = home === undefined ? undefined : connectorHomeKey(home);
+  const name = home === undefined ? undefined : homeKey(home);
   if (name !== undefined) {
     boundUses.delete(name);
     const entry = changeMarks.get(name);

@@ -9,10 +9,10 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodeIntelligence, languageServersFrom, registerWriteChecks, writeCheckKey } from "@molis-ai/molis-work-service-agent-host";
+import { registerWriteChecks, writeCheckKey, symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
-import { checkProposedWrite } from "../horizontal/agent-host/dist/code-intelligence/write-check.js";
-import { CheckCauseError } from "../horizontal/agent-host/dist/code-intelligence/check-cause.js";
+import { createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { languageServersFrom, checkProposedWrite, CheckCauseError } from "@molis-ai/molis-work-service-code-intelligence/testing";
 
 test("write-check causes are source facts even when an error's wording resembles another cause", async () => {
   const failure = async (error: Error) => checkProposedWrite({ clientFor: async () => { throw error; }, closeDocument() {} }, { absolute: "/isolated/a.ts", before: undefined, after: "const n = 1;" });
@@ -36,7 +36,7 @@ function round(t: test.TestContext, env: Record<string, string> = {}) {
     { extensions: [".go"], command: process.execPath, args: [fake], languageId: "go" },
     { extensions: [".ts"], command: process.execPath, args: [fake], languageId: "typescript" },
   ] });
-  const intelligence = createCodeIntelligence({ findProgram, servers, rootPath: root });
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers, rootPath: root });
   t.after(async () => {
     await intelligence.close(); rmSync(root, { recursive: true, force: true });
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -205,13 +205,13 @@ test("A4-2 CLS-03: the cause of an unchecked write is the one thrown with it; wo
   assert.equal(none.checks.diagnostics.state === "unchecked" && none.checks.diagnostics.cause, "no-server", "no server for the file type");
   const silent = await intelligence.checkWrite({ path: "src/new.go", before: undefined, after: "package test\n" });
   assert.equal(silent.checks.diagnostics.state === "unchecked" && silent.checks.diagnostics.cause, "silent", "a server that gave no diagnostics for this version");
-  const absent = createCodeIntelligence({ findProgram: () => null, rootPath: root,
+  const absent = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: () => null, rootPath: root,
     servers: languageServersFrom({ servers: [{ extensions: [".go"], command: "molis-no-such-language-server", languageId: "go" }] }) });
   t.after(() => absent.close());
   const missing = await absent.checkWrite({ path: "src/new.go", before: undefined, after: "package test\n" });
   assert.equal(missing.checks.diagnostics.state === "unchecked" && missing.checks.diagnostics.cause, "missing", "its program is not on this machine");
   // A failure whose own words happen to say "not on this machine" or "no language server is configured" is still only a failure.
-  const { checkProposedWrite } = await import("../horizontal/agent-host/dist/code-intelligence/write-check.js");
+  const { checkProposedWrite } = await import("@molis-ai/molis-work-service-code-intelligence/testing");
   for (const words of ["the wrapper said: npm is not on this machine", "no language server is configured, it claims", "no diagnostics, it says"]) {
     const checked = await checkProposedWrite({ clientFor: async () => { throw new CheckCauseError("failed", "Server failed", { report: words }); }, closeDocument: () => undefined },
       { absolute: join(root, "src/x.go"), before: undefined, after: "package x\n" });

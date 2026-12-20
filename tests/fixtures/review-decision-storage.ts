@@ -1,4 +1,4 @@
-import { ReviewDecisionStore } from "@molis-ai/molis-work-service-agent-host";
+import { ReviewDecisionStore } from "@molis-ai/molis-work-service-agent-host/testing";
 
 /** Deterministic CAS failures for owner integration tests; Node durability is covered separately. */
 export function reviewDecisionStorage() {

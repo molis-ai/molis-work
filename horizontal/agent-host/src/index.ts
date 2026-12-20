@@ -18,7 +18,7 @@ export interface TaskPromptDelivery {
   readonly spans: readonly import("./model-dispatch.js").MaterialSpan[];
 }
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
-export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
+export { readSavedAgentHistory, savedAgentHistoryView, type PrologueSavedHistoryPort } from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
@@ -60,122 +60,46 @@ import {
   type AgentHostWorktree, type AgentProjectGuidance,
 } from "./run-start.js";
 
-export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority, type DecisionOwner } from "./reviews.js";
-export { mcpToolTarget, commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
-export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
-export { isValidStoryPoints } from "./execution-plan.js";
-export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
-export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
+export { AgentReviewQueue, assertPluginReviewHeld, pluginOperationOf, type ReviewAuthority } from "./reviews.js";
+export { mcpToolTarget } from "./review-permissions.js";
+export type { ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 export type { DelegationRefusal } from "./gateway-feedback.js";
-export { DELEGATION_TOOLS } from "./gateway-prompts.js";
-export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
-export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput } from "./adapters/prologue-frozen.js";
-export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
-export { createPrologueImageIntake } from "./adapters/prologue-images.js";
-export { takeImagesIn } from "./adapters/prologue-run-start.js";
+export { withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+export { fitsModelInput } from "./adapters/prologue-frozen.js";
 export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
 export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
 export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial } from "./supplement-context.js";
-export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion, type AgentJudgmentRequest, type AgentJudgmentResult } from "./judgment.js";
+export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment } from "./judgment.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
-export { attachedImages } from "./run-images.js";
-export { reviewField, reviewText } from "./review-presentation.js";
-export { AGENT_PICK_LIMITS, checkPickedMaterials, pickedTextMaterial, pickedTextMaterials, readPickedMaterials, withPickedMaterials,
-  type AgentMaterialReaders, type AgentOwnerRead, type AgentPickFailure, type AgentPickLimits, type AgentPickMaterialOptions, type AgentPickRead, type AgentPickReadOptions,
-  type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
+export { reviewText } from "./review-presentation.js";
+export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
-export { roleWorksInFolder, type AgentHostWorktree, type AgentProjectGuidance } from "./run-start.js";
-export { emptyCapabilityMatrix } from "./capabilities.js";
+export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 import { WORK_POLICIES } from "./work-policies.js";
 export { WORK_POLICIES };
-export { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "./taskboard-prompt.js";
+export { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
 export { ROLE_SKILLS_PROMPT } from "./role-skills.js";
-export { AGENT_RUNTIME, AGENT_TOOLS, agentToolActivityKind, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
-export {
-  PrologueCredentialBridge,
-  prologueAcceptsProtocol,
-  prologueProtocolFacts,
-  type PrologueCredentialHost,
-} from "./adapters/prologue-node.js";
-export {
-  createModelConfigurationPort,
-  prologueModelConfiguration,
-  prologueProtocolFor,
-  type ModelSelectionPort,
-  type ResolvedModelSelection,
-} from "./model-configuration.js";
-export { fetchModelList, listProviderModels, modelListErrors, modelListRequest, readModelListPage, type ListedModel, type ModelListPage, type ModelListSend } from "./model-list.js";
+export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
+export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSelection } from "./model-configuration.js";
+export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-ports.js";
 export { subagentExecution } from "./subagent-authority.js";
-export { waitForSubagentChange } from "./subagent-wait.js";
-export { runViewVersion } from "./run-wait.js";
-export { actionDigest } from "./action-digest.js";
-export { ReviewDecisionStore, reviewProposalVersion, reviewDecisionKey, type ReviewDecisionControl, type ReviewDecisionStorage, type ReviewDecisionSave, type StoredReviewDecision } from "./review-decisions.js";
-export { WorkDelegationStore, workDelegationKey, type WorkDelegationStorage, type WorkDelegationGrant, type WorkDelegationChange, type WorkDelegationInvalidation } from "./delegations.js";
-export { actionDelegationMatches, delegationScopesNarrow } from "./delegation-scopes.js";
-export type { WorkDelegationPermission } from "./delegation-permissions.js";
-export type { WorkDelegationCancellation } from "./delegation-cancellations.js";
-export type {
-  AgentCapabilityPorts,
-  AgentCapabilityRegistrar,
-} from "./capability-registration.js";
-export { PrologueAgentAdapter, PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
+export { reviewProposalVersion } from "./review-decisions.js";
+export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
+export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
-export { createCommandDispatchGuard } from "./adapters/prologue-dispatch.js";
-export { observeRun, type RoundObserver, type RunObservationStart } from "./adapters/prologue-run-observation.js";
-export { RUN_EVENT_RECORDING, runtimeFailureClass, usageFactDetail, type RecordedRunEvent } from "./adapters/prologue-event-recording.js";
-export { createPrologueSurfaces, surfaceRules } from "./adapters/prologue-surfaces.js";
-export { createCollaborationHost, createContinuationStarts } from "./adapters/prologue-collaboration.js";
-export { deliverDesktopAct } from "./adapters/desktop-act-delivery.js";
+export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-event-recording.js";
 export { screenModelMaterial } from "./adapters/prologue-screening.js";
-export { projectQuestion, answerProblems } from "./adapters/prologue-questions.js";
-export { boundReferenceKinds, REFERENCE_KIND_LIMITS, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-reference-kinds.js";
+export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-reference-kinds.js";
 export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/node-model-dns.js";
-export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
-export {
-  applyRunEvent,
-  applyToolFailures,
-  closeInterruptedPrologueStream,
-  emptyPrologueStreamState,
-  prologuePhaseOf,
-  settleProloguePending,
-  type ToolFailureRecords,
-} from "./adapters/prologue-stream.js";
-export type {
-  PrologueApprovalWaiting,
-  PrologueControlState,
-  PrologueEvent,
-  PrologueStreamState,
-  PrologueUsageReceipt,
-} from "./adapters/prologue-stream.js";
-export type {
-  MirrorPendingInput,
-  ProloguePending,
-  ProloguePendingPort,
-  ProloguePendingState,
-  PrologueApprovalBridgeOptions,
-} from "./adapters/prologue-approvals.js";
+export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
-export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
-export { documentSymbols } from "./code-intelligence/document-symbols.js";
-export { connectLanguageServer } from "./code-intelligence/lsp-client.js";
-export { codeIntelligenceReadiness, installedLanguageServer, type FindProgram } from "./code-intelligence/readiness.js";
-export { serverFor, BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, ensureTool, languageServersFrom, languageServerSettings, type CodeIntelligence, type LanguageServerSettings, type LanguageServerSpec, type ToolInstallSpec } from "./code-intelligence/index.js";
-export type {
-  PrologueAdapterOptions,
-  PrologueAdapterPorts,
-  PrologueControlPort,
-  PrologueModelConfiguration,
-  PrologueRunPort,
-  PrologueRunTiming,
-  PrologueRuntimePort,
-  PrologueStartInput,
-} from "./adapters/prologue.js";
+export type { PrologueModelConfiguration } from "./adapters/prologue.js";
 
 /** A session names the role its rounds run as when it names one at all: that role must be the plugin's own. Where it works is each round's. */
 function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority): void {
@@ -676,5 +600,4 @@ function goalCheckOf(authority: AgentStartAuthority, runtimeId: string, { plugin
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
-export type { PrologueAttemptReceipt, PrologueFallbackTarget, PrologueCredentialInput, PrologueProbeInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
-export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
+export type { PrologueAttemptReceipt, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueStructuredRequest, PrologueTextProgress, PrologueInferenceClient } from "./inference.js";

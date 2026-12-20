@@ -38,10 +38,10 @@ test("the committed CODEOWNERS and the SSOT 归属 column are what the owner rul
   assert.equal(renderSsot(ssot(), WORKSPACE_PACKAGES), ssot());
 });
 
-test("the lead answers for every package; the second reviewer also for Coding, Agent Host, Jelly, Shelf and Diff", () => {
+test("the lead answers for every package; the second reviewer also for Coding, Agent Host and the code intelligence split from it, Jelly, Shelf and Diff", () => {
   assert.deepEqual(reviewedBy(LEAD), WORKSPACE_PACKAGES.map((item) => item.path).sort());
   assert.deepEqual(reviewedBy(CODING_REVIEWER), [
-    "horizontal/agent-host", "modules/shelf", "plugins/native/coding", "plugins/native/diff", "plugins/native/jelly",
+    "horizontal/agent-host", "horizontal/code-intelligence", "modules/shelf", "plugins/native/coding", "plugins/native/diff", "plugins/native/jelly",
   ]);
   const rules = codeowners().split("\n").filter((line) => line && !line.startsWith("#"));
   assert.equal(rules[0], `* ${LEAD}`);

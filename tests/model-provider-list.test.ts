@@ -8,7 +8,8 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fetchModelList, listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
+import { listProviderModels } from "@molis-ai/molis-work-service-agent-host";
+import { fetchModelList, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // ASC-56: the settings page asks a model service for its models (spec assistant-service-connections §13.2, PF-A04).

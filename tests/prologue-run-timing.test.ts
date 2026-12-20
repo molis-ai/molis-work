@@ -1,7 +1,14 @@
-import { waitForRunChange } from "@molis-ai/molis-work-service-agent-host/testing";
+import {
+  waitForRunChange,
+  PrologueAgentAdapter,
+  runViewVersion,
+  type PrologueControlPort,
+  type PrologueEvent,
+  type PrologueRunTiming,
+  type PrologueRuntimePort,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PrologueAgentAdapter, runViewVersion, type PrologueControlPort, type PrologueEvent, type PrologueRunTiming, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "timing-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "timing-install", actor_id: "user" };

@@ -1,7 +1,8 @@
 import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { realPathThroughExisting } from "./path-containment.js";
 
 /**
  * One owner's files in a partition (or in the Home, for the Home Runtime): `<root>/plugin-files/<owner>/`, the one path rule for them, beside
@@ -30,28 +31,10 @@ export function ownerFilesBase(root: string, owner: string): string {
   return join(root, OWNER_FILES_DIRECTORY, owner);
 }
 
-/** The real location of a path through its deepest existing ancestor: a link inside the root pointing elsewhere resolves outside it. */
-function resolveExisting(candidate: string): string {
-  const absolute = resolve(candidate);
-  const rest: string[] = [];
-  let at = absolute;
-  for (;;) {
-    try {
-      return join(realpathSync(at), ...rest.reverse());
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const parent = dirname(at);
-      if (parent === at) return absolute;
-      rest.push(basename(at));
-      at = parent;
-    }
-  }
-}
-
 /** Refuses any link escape before an owner's folder is made, opened, staged or removed (C-03, S-partition-isolation, S-64). */
 function assertOwnPath(root: string, base: string): void {
-  const resolvedParent = resolveExisting(dirname(base));
-  const resolvedBase = resolveExisting(base);
+  const resolvedParent = realPathThroughExisting(dirname(base));
+  const resolvedBase = realPathThroughExisting(base);
   if (
     resolvedParent !== join(root, OWNER_FILES_DIRECTORY)
     || !(resolvedParent + sep).startsWith(root + sep)

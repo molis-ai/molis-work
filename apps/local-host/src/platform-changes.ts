@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 /**
@@ -7,15 +7,8 @@ import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform
  * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic.
  */
 type Listener = (topic: PlatformShellTopic) => void;
+/** By `homeKey`: one Home, however its path is spelled. */
 const LISTENERS = new Map<string, Set<Listener>>();
-const KEYS = new Map<string, string>();
-
-/** One Home, however its path is spelled: the page bus is keyed by the real path too (`pluginPagesFor`). */
-function homeKey(home: string): string {
-  const known = KEYS.get(home);
-  if (known !== undefined) return known;
-  try { const key = realpathSync(home); KEYS.set(home, key); return key; } catch { return home; }
-}
 
 /** `topic` may have changed in `home`. Said synchronously after the owner's own write; the bus does the rest. */
 export function platformChanged(home: string, topic: PlatformShellTopic): void {

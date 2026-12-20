@@ -11,7 +11,8 @@ import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/ag
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantCardHtml, readText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginInteraction } from "../apps/local-host/dist/plugin-interaction.js";
-import { createPrologueNodeAdapter, AgentReviewQueue, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { prologueActionGateway } from "@molis-ai/molis-work-service-agent-host/testing";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";

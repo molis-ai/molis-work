@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_QUESTION_PROBLEM_REASONS, AGENT_QUESTION_TYPES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-agent-host";
+import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // specs/ai-interaction-experience C1+H1: AC-19 is the contract (typed questions, the closed sets of types and reasons), AC-20 the
 // Host taking them from the Runtime (the explicit projection, the answer checked before the SDK, the types it offers).

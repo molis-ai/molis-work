@@ -407,8 +407,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     return dispose;
   }
 
-  discover(context: ActionCallContext, observe?: ObserveActionRegistration, select?: ActionSelection): ActionView[] {
-    return this.directory(context, false, observe, select);
+  discover(context: ActionCallContext): ActionView[] {
+    return this.directory(context, false);
   }
 
   /** Non-blocking counterpart to `discover`: runs inside an isolated `AsyncLocalStorage` listing pass and evaluates plugin availability stubs in parallel without `Atomics.wait`. */
@@ -491,12 +491,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     } };
   }
 
-  private directory(context: ActionCallContext, inspection: boolean, observe?: ObserveActionRegistration, select?: ActionSelection): ActionView[] {
+  private directory(context: ActionCallContext, inspection: boolean): ActionView[] {
     // Visibility is checked before any row is made. One pass: a provider is asked once for all its actions, the caller once for its authority.
     const visible = inspection ? undefined : (definition: ActionDefinition, provider: ActionProvider) =>
-      (!select || select(definition, provider)) && visibleAction(definition, provider, context), caller = rowCaller(context);
-    return inDirectoryPass(() => discoveredActionViews(this.registry, caller,
-      registeredActionMetadata(this.registry, context, visible), observe));
+      visibleAction(definition, provider, context), caller = rowCaller(context);
+    return inDirectoryPass(() => discoveredActionViews(this.registry, caller, registeredActionMetadata(this.registry, context, visible)));
   }
 
   private directoryAsync(context: ActionCallContext, inspection: boolean, observe?: ObserveActionRegistration, select?: ActionSelection): Promise<ActionView[]> {

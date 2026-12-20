@@ -4,7 +4,7 @@ import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectLanguageServer, type LanguageServerSpec } from "@molis-ai/molis-work-service-agent-host";
+import { connectLanguageServer, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
 import { seatbeltProfile } from "./extension-host/launch.js";
 
 /** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted.

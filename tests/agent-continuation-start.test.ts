@@ -4,7 +4,7 @@ import type { AgentContinuationStartAnswer, AgentContinuationStartRequest, Agent
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { HOST_AGENT_CONTINUATION_READY_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentContinuationStarts, continuationForwarder, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host";
-import { createCollaborationHost, createContinuationStarts } from "@molis-ai/molis-work-service-agent-host";
+import { createCollaborationHost, createContinuationStarts } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // specs/work-line/spec.md, result return (user decisions 2026-11-15): the runtime asks the Home's one starter to start a continuation
 // that may go on by itself; the Assistant starts its own sessions, a plugin's are told to the installation that owns them.

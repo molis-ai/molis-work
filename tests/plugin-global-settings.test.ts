@@ -1241,7 +1241,6 @@ test("RB-P1-06 a plugin settings write keeps the projects store's own refusal", 
   req.headers = { host: "127.0.0.1", "content-type": "application/json" };
   req.push(JSON.stringify({ plugin_id: "5e08d574-ba8b-4fc7-9650-27eda74735c5", scope: "home", key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }));
   req.push(null);
-  req.complete = true; // a request received whole; Node reads one that ends incomplete as aborted
   const chunks: Buffer[] = [];
   let status = 0;
   const res = new ServerResponse(req);

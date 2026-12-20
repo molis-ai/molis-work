@@ -86,7 +86,9 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
   const prefix = scope ? "molis-account-cache:" + encodeURIComponent(scope) + ":" : "";
   for (const [collection, width, storage, expected] of [
     ["current", 820, { [key + ":current"]: '{"treeWidth":240}' }, 240],
-    ["current", 1440, { [key]: '{"treeWidth":311}' }, 311],
+    ["current", 1440, { [key + ":current"]: '{"treeWidth":311}' }, 311],
+    // Only the collection's own key is read: the key without one is never a fallback (audit B5).
+    ["current", 1440, { [key]: '{"treeWidth":311}' }, undefined],
     ["current", 820, { [key + ":current"]: '{"treeWidth":900}', [key]: '{"treeWidth":311}' }, 460],
     ["archive", 820, { [key + ":archive"]: '{"treeWidth":190}', [key + ":current"]: '{"treeWidth":311}' }, 200],
     ["trash", 1440, { [key + ":trash"]: '{"treeWidth":367}' }, 367],
@@ -117,7 +119,7 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
     assert.deepEqual(localReads, ["molis-work:theme", "molis-work:density", "molis-work:terminal-theme"]);
     assert.deepEqual(documentElement.dataset, { theme: "system", resolvedTheme: "light", density: "standard", terminalTheme: "auto", resolvedTerminalTheme: "light" });
     assert.deepEqual(styles.map(style => style.textContent), expected === undefined ? [] : [`body.immersive-workbench .immersive-workspace[data-workspace]{--tree-width:${expected}px}`]);
-    assert.ok(reads.every(name => name === prefix + key + ":" + collection || collection === "current" && name === prefix + key));
+    assert.ok(reads.every(name => name === prefix + key + ":" + collection));
   }
   }
 });

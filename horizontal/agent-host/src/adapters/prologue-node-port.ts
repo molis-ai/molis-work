@@ -59,6 +59,7 @@ import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, typ
 import { SESSION_INDEX_SCHEMA, sameSessionOwner, type ChildAttemptOpening, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
+import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 
 /**
  * The runtime the Node composition makes, and the port it hands the adapter (W4-06 split these out of
@@ -307,15 +308,61 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("Execution session permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
   };
-  /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
+  /** This session and the earlier sessions it continued from (`Sk..S1`), stopping on any cycle or missing index. */
+  const conversationChain = async (head: SessionIndex): Promise<SessionIndex[]> => {
+    const chain: SessionIndex[] = [head], seen = new Set([head.ref.id]);
+    let current: SessionIndex | undefined = head;
+    while (current?.continues && !seen.has(current.continues)) {
+      seen.add(current.continues);
+      const prior = await deps.index.read(current.continues);
+      if (!prior) break;
+      chain.push(prior);
+      current = prior;
+    }
+    return chain;
+  };
+  /** Every indexed session owned by this conversation (`S1..Sk` plus any indexed child sessions they opened). */
+  const conversationTree = async (head: SessionIndex): Promise<SessionIndex[]> => {
+    const queue = await conversationChain(head), found: SessionIndex[] = [], seen = new Set<string>();
+    while (queue.length) {
+      const entry = queue.shift()!;
+      if (seen.has(entry.ref.id)) continue;
+      seen.add(entry.ref.id);
+      found.push(entry);
+      for (const opening of entry.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
+        if (seen.has(opening.session.id)) continue;
+        const child = await deps.index.read(opening.session.id);
+        if (child && sameSessionOwner(child.owner, head.owner)) queue.push(child);
+      }
+    }
+    return parentsFirst(found);
+  };
+  const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
+    "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
+  ]);
+  /** Cancel every active wait across `S1..Sk` synchronously (both board-step and session-scoped waits). */
+  const cancelConversationWaits = async (chain: readonly SessionIndex[]) => {
+    for (const entry of chain) {
+      for (const wait of deps.runtime.waits.list({ session: entry.ref.id, states: ["waiting"] })) {
+        await deps.runtime.waits.cancel(wait.ref.id, "这段对话已结束").catch((error: unknown) => {
+          const code = (error as { code?: string })?.code ?? "";
+          if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
+          throw error;
+        });
+      }
+    }
+  };
+  /** The round running in the conversation stops first; only then are its cells and waits cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
     const { index, session } = await open(ref);
     // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
     if (index.continued_by) return { cancelled: [] };
+    const chain = await conversationChain(index);
     const ended = await deps.conversationBoards.end(ref.session_id, async () => {
       const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
       if (active?.live()) await active.stop?.();
     });
+    await cancelConversationWaits(chain);
     if (session.state === "active") await session.closeObjective();
     return ended;
   };
@@ -335,6 +382,8 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       },
       async handoff(ref, key, title, writes) {
         const { index, session } = await open(ref);
+        // Strip unread platform execution reminders before handoff so none migrate into the successor's queue.
+        await withoutQueuedReminders(index, session);
         // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
         const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
           boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
@@ -379,7 +428,17 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       end,
       async remove(ref) {
         const { index } = await open(ref), ended = await end(ref);
-        if (!index.continued_by) await deps.conversationBoards.remove(ref.session_id);
+        if (index.continued_by) return ended;
+        const owned = await conversationTree(index);
+        for (const entry of owned) {
+          if (entry.ref.id === ref.session_id || entry.continued_by) continue;
+          const childSession = await deps.runtime.sessions.open(entry.ref);
+          if (!childSession || childSession.state === "purged") continue;
+          await end({ runtime_id: PROLOGUE_RUNTIME_ID, session_id: entry.ref.id });
+          await deps.conversationBoards.remove(entry.ref.id);
+        }
+        await deps.conversationBoards.remove(ref.session_id);
+        for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
         return ended;
       },
       async removeProject(projectId) {

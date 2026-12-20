@@ -1,18 +1,26 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRunRef, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
+import { AgentHost, AgentReviewQueue, COORDINATION_PROMPTS, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+
+const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 
 type Adapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
 type Call = { name: string; input: Record<string, unknown> };
@@ -284,4 +292,245 @@ test("stopping a round that asks for its next step takes the question away and l
   assert.equal(c.queue.receipt(review.review_id)?.status, "cancelled");
   assert.deepEqual((await adapter.conversationBoard!.read(c.session)).tasks.map(task => task.id), ["draft"], "the step never started");
   assert.equal((await adapter.conversation!.read(c.session)).goal?.state, "open");
+});
+
+/** Leaves an unread platform execution reminder in `session`'s SDK queue (via crash/reopen before call #7 answers). */
+async function sessionWithUnreadReminder(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "molis-conv-reminder-")), project = join(home, "project");
+  await mkdir(project);
+  const bodies: string[] = [];
+  const state = { calls: 0, ref: undefined as AgentRunRef | undefined, carrying: Promise.withResolvers<void>() };
+  const write = (text: string) => cogniaScriptedResponse({ name: "write", input: { path: "notes.md", text } });
+  const read = () => cogniaScriptedResponse({ name: "read", input: { path: "notes.md" } });
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    bodies.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    switch (++state.calls) {
+      case 1: return write("one\n");
+      case 2: case 4: return read();
+      case 3: return write("one\ntwo\n");
+      case 5: return write("one\ntwo\nthree\n");
+      case 6: {
+        await until(async () => (await adapter.read(state.ref!)).turns.some(turn => turn.notice === "execution-reminder") || undefined);
+        return read();
+      }
+      case 7: {
+        state.carrying.resolve();
+        await new Promise<void>(resolve => { if (init.signal?.aborted) resolve(); else init.signal?.addEventListener("abort", () => resolve(), { once: true }); });
+        return cogniaModelResponse("Too late.");
+      }
+      default: return cogniaModelResponse("Done.");
+    }
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, reviewQueue: queue,
+    app: { appId: "0b7c5f0e-9a43-4d55-a3d1-6f0f6c8e2a92", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+    executionReminders: () => ({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  let adapter = await open();
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  let approving = true;
+  void (async () => {
+    while (approving) {
+      for (const review of queue.list("board", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "owner" }).catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  })();
+  t.after(() => { approving = false; });
+  const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: project, realpath_verified: true } };
+  const session = await adapter.createSession({ ...owner, title: "Notes" });
+  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "writer", execution: "text-edit", host_tools: ["read-file", "write"],
+    prompts: [resolvedPrompt("base", "You keep the notes the person asks for.", { layer: "base" })] };
+  const start = async (task: string, where: AgentSessionRef = session, queued?: "carry") => {
+    const handle = await adapter.start({ ...owner, session: where, role_id: "writer", task, role, ...(queued ? { queued } : {}) },
+      { beforeDispatch: modelDispatch(() => undefined, () => undefined, () => undefined) });
+    state.ref = handle.ref;
+    return handle.ref;
+  };
+  const first = await start("Keep notes.md", session, "carry");
+  await state.carrying.promise;
+  const noteId = (await adapter.read(first)).turns.find(turn => turn.notice === "execution-reminder")!.steer!.id;
+  await adapter.close();
+  adapter = await open();
+  // Close the interrupted run without calling `readSession` first so the unread reminder stays in the SDK queue.
+  const { runs } = await adapter.recovery!.inspect(session);
+  const cut = runs.find(run => run.run_id === first.run_id);
+  if (cut) await adapter.recovery!.close(session, first.run_id, cut.version);
+  const living = COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.living-document")!.body.slice(0, 40);
+  return { get adapter() { return adapter; }, session, start, bodies, living, noteId };
+}
+
+test("P1-3: continue, handoff, and non-queued start strip unread platform execution reminders without leaking to successor sessions", { timeout: 90_000 }, async t => {
+  // 1. conversation.continue(S1) -> S2 strips queued reminder before handoffSession.
+  {
+    const r = await sessionWithUnreadReminder(t);
+    const next = await r.adapter.conversation!.continue(r.session);
+    assert.deepEqual((await r.adapter.readSession(next)).queued_inputs ?? [], [], "successor queue must not inherit unread platform reminders");
+    const from = r.bodies.length;
+    const second = await r.start("Continue notes.md", next, "carry");
+    const view = await ended(r.adapter, second);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(r.bodies.slice(from).every(body => !body.includes(r.living) && !body.includes("Platform notice")), "successor model requests must not carry leaked reminder");
+    assert.ok(!view.turns.some(turn => turn.text.includes("Platform notice") || turn.notice === "execution-reminder"), "successor run view must not leak platform reminder");
+  }
+  // 2. sessionLifecycle.handoff(S1) -> S2 also strips queued reminder before handoffSession.
+  {
+    const r = await sessionWithUnreadReminder(t);
+    const next = await r.adapter.sessionLifecycle!.handoff!(r.session, "handoff-strip-reminder", "Notes continued");
+    assert.deepEqual((await r.adapter.readSession(next)).queued_inputs ?? [], [], "handoff successor queue must not inherit unread platform reminders");
+    const from = r.bodies.length;
+    const second = await r.start("Continue after handoff", next, "carry");
+    const view = await ended(r.adapter, second);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(r.bodies.slice(from).every(body => !body.includes(r.living) && !body.includes("Platform notice")), "handoff successor requests must not carry leaked reminder");
+  }
+  // 3. Starting a round without `queued` (Coding / external plugin path) still strips stale reminders from the queue.
+  {
+    const r = await sessionWithUnreadReminder(t);
+    const from = r.bodies.length;
+    const second = await r.start("Fresh turn without queued option");
+    const view = await ended(r.adapter, second);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.deepEqual(await r.adapter.inputs!.read!({ session_id: r.session.session_id, input_id: r.noteId }),
+      { state: "withdrawn", ref: { session_id: r.session.session_id, input_id: r.noteId } });
+    assert.ok(r.bodies.slice(from).every(body => !body.includes(r.living) && !body.includes("Platform notice")));
+  }
+});
+
+test("2A-2: conversation end cancels S1..Sk waits synchronously and remove purges the S1..Sk session chain and indexes", { timeout: 90_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-")), home = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-home-"));
+  const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a12", storageRoot = join(root, "runtime");
+  const script: Turn[] = [() => openTask("hold", "还在办"), () => "还在办。"];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.stringify(JSON.parse(init.body));
+    const at = [...body.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
+    const turn = script.shift();
+    assert.ok(turn);
+    return response(await turn(body, { board: at?.[1] ?? "", version: Number(at?.[2] ?? 0) }));
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId, appVersion: "1.0.0" }, storageRoot, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  let adapter = await open(), host = new AgentHost({ prompts, permissions: testPermissionService() });
+  host.register(adapter);
+  t.after(async () => { await adapter.close(); await Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]); });
+
+  const s1 = await adapter.createSession({ ...owner, title: "原会话" });
+  const other = await adapter.createSession({ ...owner, title: "另一对话" });
+  const otherRun = (await host.start("prologue", { ...owner, session: other, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "开个任务" },
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] })).ref;
+  await ended(adapter, otherRun);
+
+  // Arm a session-scoped wait directly on S1 (handoffSession allows session-scoped waits to remain on archived S1).
+  await adapter.close();
+  let raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  const otherBoard = raw.boards.refs().find((ref: { id: string }) => raw.boards.get(ref).nodes.some((node: { id: string }) => node.id === "hold"));
+  assert.ok(otherBoard, "other conversation opened a task on its board");
+  const { wait: sessionWait } = await raw.waits.arm({
+    session: { kind: "session", id: s1.session_id, revision: 1 },
+    reason: "watch other session", by: "app",
+    arrangement: { scope: { kind: "session", session: { kind: "session", id: s1.session_id, revision: 1 } }, mode: "all", until: "success",
+      on: [{ kind: "node", board: otherBoard.id, node: "hold" }] },
+  });
+  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "waiting");
+  await raw.shutdown();
+
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
+  const s2 = await adapter.conversation!.continue(s1);
+  // Arm a board-step wait on S2 queued behind `other`.
+  const queued = await adapter.projectBoard!.queue("project", { session: s2, directory: root, task: "等另一对话结束", after: other.session_id }, "user");
+  assert.ok(queued.wait_id);
+  assert.equal((await adapter.collaboration!.read("project", s2.session_id))[0]?.wait?.state, "waiting");
+
+  // Ending S2 must cancel BOTH S2's board-step wait AND S1's session-scoped wait synchronously before returning.
+  await adapter.sessionLifecycle!.end(s2);
+  assert.equal((await adapter.collaboration!.read("project", s2.session_id)).some(item => item.wait?.state === "waiting"), false,
+    "no waiting wait remains on S2 when end() resolves");
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "cancelled", "S1 session-scoped wait is cancelled by end(S2)");
+  assert.equal(raw.waits.get(queued.wait_id!)?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
+  await raw.shutdown();
+
+  // Removing head S2 must purge BOTH S2 and superseded ancestor S1 (and their SessionIndex records), leaving `other` intact.
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
+  await adapter.sessionLifecycle!.remove(s2);
+  await assert.rejects(adapter.conversation!.read(s2), { code: "agent.session_unknown" });
+  await assert.rejects(adapter.conversation!.read(s1), { code: "agent.session_unknown" });
+  assert.equal((await adapter.conversation!.read(other)).session.session_id, other.session_id);
+
+  const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
+  const liveIndexes = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id);
+  assert.deepEqual(liveIndexes, [other.session_id], "S1 and S2 indexes are both removed, leaving only unrelated sessions");
+
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  assert.equal(await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }), undefined, "S1 is purged in SDK storage");
+  assert.equal(await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }), undefined, "S2 is purged in SDK storage");
+  assert.equal((await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }))?.state, "active");
+  await raw.shutdown();
+  adapter = await open();
+});
+
+test("P2-2a: a failed run start after stageMaterials and roundFocus revokes every staged textResource", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-conv-revoke-")), home = await mkdtemp(join(tmpdir(), "molis-conv-revoke-home-"));
+  const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a13", storageRoot = join(root, "runtime");
+  const script: Turn[] = [() => openTask("step-1", "先开一个任务"), () => "开好了。"];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.stringify(JSON.parse(init.body));
+    const at = [...body.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
+    const turn = script.shift();
+    assert.ok(turn);
+    return response(await turn(body, { board: at?.[1] ?? "", version: Number(at?.[2] ?? 0) }));
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId, appVersion: "1.0.0" }, storageRoot, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => { await adapter.close(); await Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]); });
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const host = new AgentHost({ prompts, permissions: testPermissionService() });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "资源撤销" });
+  const role: NonNullable<AgentStartRequest["role"]> = {
+    role_id: "builder", execution: "text-edit", host_tools: ["read-file", "board-open", "board-read", "board-report"],
+    prompts: [resolvedPrompt("base", "Work on the task board.", { layer: "base" })],
+  };
+  // Open a board task so the next start stages BOTH `agent-material` and `agent-board-focus`.
+  const first = (await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", role, task: "开个任务" })).ref;
+  await ended(adapter, first);
+
+  const storage = createNodeHost({ storageRoot }).storage;
+  const activeResources = async () => (await storage.list({ kind: `${appId}~published-resource` })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned);
+  const beforeIds = new Set((await activeResources()).map((record: { id: string }) => record.id));
+  let sawBothStaged = false;
+  await assert.rejects(adapter.start({
+    ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", role, task: "这轮会在启动阶段被拒",
+    queued: "carry",
+    text_materials: [{ material_id: "m1", title: "需求材料", text: "必须在启动失败时撤销的材料正文" }],
+  }, {
+    async beforeStart() {
+      const freshLabels = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id))
+        .map((record: { metadata?: { label?: string } }) => record.metadata?.label);
+      if (freshLabels.includes("agent-material") && freshLabels.includes("agent-boards") && freshLabels.includes("agent-board-focus")) {
+        sawBothStaged = true;
+        throw Object.assign(new Error("start refused after staging"), { code: "actions.revoked" });
+      }
+    },
+  }), /start refused after staging/);
+
+  assert.equal(sawBothStaged, true, "both roundMaterials and roundFocus staged resources before start failed");
+  const leaked = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id));
+  assert.deepEqual(leaked, [], "every textResource staged by a failed start must be revoked");
 });

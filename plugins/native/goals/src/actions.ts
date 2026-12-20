@@ -1,4 +1,5 @@
 import { GOALS_PLUGIN_ID } from "./identity.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { searchEntriesPage, pageCaller, subjectContextPage, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
@@ -199,11 +200,11 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       return { ...page, entries: page.entries.map(entry => {
         const row = summaries?.get(entry.subject.id);
         if (row) {
-          const hint = row.work_status === "completed" ? "已完成，明确继续后开启新一轮"
-            : row.work_status === "cancelled" ? "已取消，普通记录不会重开"
-            : row.has_pending_decision ? "可记录，待用户决定"
-            : row.has_blocking_concern ? "可记录，尚不可完成"
-            : "可记录";
+          const hint = row.work_status === "completed" ? (tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round")
+            : row.work_status === "cancelled" ? (tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it")
+            : row.has_pending_decision ? (tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision")
+            : row.has_blocking_concern ? (tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet")
+            : (tryUiText("goals.hint.recordable") ?? "Can record");
           return { ...entry, summary: searchText(row.progress_summary ?? hint, 400) };
         }
         const state = events.readState(projectId, entry.subject.id);

@@ -216,6 +216,8 @@
     "inbox.pager.previous": "上一条",
     "inbox.pager.next": "下一条",
     "inbox.pager.position": "第 {index} 条，共 {total} 条",
-    "inbox.note.partial": "{done}；另有 {count} 条没能更新：{reason}"
+    "inbox.note.partial": "{done}；另有 {count} 条没能更新：{reason}",
+    "inbox.search.item-title": "Inbox 事项",
+    "inbox.scene.option.compose": "整理成稿"
   }
 }

@@ -63,8 +63,7 @@ export const when = (iso: string | null): string => {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return (date.getMonth() + 1) + "/" + date.getDate() + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+  return globalThis.format.date(date.toISOString(), "month-day-time");
 };
 
 export const count = (value: number): string => globalThis.format.number(value);

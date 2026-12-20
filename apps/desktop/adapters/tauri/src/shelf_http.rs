@@ -385,7 +385,10 @@ fn folder_entries(
             })?;
         children.sort_by_key(|entry| entry.file_name());
         for entry in children {
-            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            let kind = entry.file_type().map_err(|error| {
+                eprintln!("shelf_http::folder_entries file_type error: {error}");
+                text(words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS).to_string()
+            })?;
             let file = entry.path();
             // Do not follow symlinks out of the selected folder or into cycles.
             if kind.is_symlink() {
@@ -401,7 +404,13 @@ fn folder_entries(
             if kind.is_dir() {
                 walk(root, &file, molis_home, entries, size, has_sensitive)?;
             } else if kind.is_file() {
-                let file_len = entry.metadata().map_err(|error| error.to_string())?.len();
+                let file_len = entry
+                    .metadata()
+                    .map_err(|error| {
+                        eprintln!("shelf_http::folder_entries metadata error: {error}");
+                        read_file_err()
+                    })?
+                    .len();
                 let next_size = size.saturating_add(file_len);
                 if next_size > FOLDER_MAX_BYTES {
                     return Err(folder_too_large());
@@ -425,7 +434,10 @@ fn folder_entries(
                 *size = size.saturating_add(bytes.len() as u64);
                 let relative = file
                     .strip_prefix(root)
-                    .map_err(|error| error.to_string())?
+                    .map_err(|error| {
+                        eprintln!("shelf_http::folder_entries strip_prefix error: {error}");
+                        read_file_err()
+                    })?
                     .to_string_lossy();
                 if is_credential_path(&relative) {
                     *has_sensitive = true;

@@ -1,4 +1,6 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { ContextualDraft } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import type { HostTextRequestOptions } from "../host-complete-text.js";
@@ -116,16 +118,18 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
 }
 
 /** What the card says when a model was wanted and not used: the passage is kept either way, and so is a provider's own result. */
-const FALLBACK_MESSAGE = {
-  unconfigured: ["没有可用的文字模型，已带着原文去新建", "没有可用的文字模型，没能按补充的话起草，先用原文的结果"],
-  failed: ["起草没有完成，已带着原文去新建，可以重试", "起草没有完成，没能按补充的话起草，先用原文的结果，可以重试"],
-  invalid: ["模型没有给出可用的内容，已带着原文去新建", "模型没有给出可用的内容，没能按补充的话起草，先用原文的结果"],
+const FALLBACK_KEYS = {
+  unconfigured: ["workbench.drafting.fallback.unconfigured", "workbench.drafting.fallback.unconfigured-prepared"],
+  failed: ["workbench.drafting.fallback.failed", "workbench.drafting.fallback.failed-prepared"],
+  invalid: ["workbench.drafting.fallback.invalid", "workbench.drafting.fallback.invalid-prepared"],
 } as const;
-const fallbackOf = (reason: keyof typeof FALLBACK_MESSAGE, prepared: boolean) => ({ reason, message: FALLBACK_MESSAGE[reason][prepared ? 1 : 0] });
+const fallbackOf = (reason: keyof typeof FALLBACK_KEYS, prepared: boolean) => ({ reason, message: readWorkbenchText(FALLBACK_KEYS[reason][prepared ? 1 : 0]) });
 
 function summaryOf(input: DraftInput, values: Record<string, unknown>, fields: Fillable): string {
   const first = fields.names.map(name => values[name]).find((value): value is string => typeof value === "string" && value.trim().length > 0);
-  return first ? `${input.target.verb}：「${first.length > 40 ? `${cutHead(first, 39)}…` : first}」` : input.target.verb;
+  if (!first) return input.target.verb;
+  const text = first.length > 40 ? `${cutHead(first, 39)}…` : first;
+  return readWorkbenchText("workbench.drafting.summary", undefined, textArgs({ verb: input.target.verb, text }));
 }
 
 /**

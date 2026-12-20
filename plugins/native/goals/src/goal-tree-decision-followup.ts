@@ -1,4 +1,5 @@
 import { treeErrors } from "./goal-tree-errors.js";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { GoalsQueryApi, GoalsPlanningApi } from "./contract/goals.js";
 import type { GovernanceApplicationApi, GoalTreeSemanticReview, GoalTreeProposalRecord, GoalTreeProposalDecisionAuthority } from "./contract/governance-collaboration.js";
@@ -54,7 +55,8 @@ export class GoalTreeDecisionFollowup {
       }
     }
     const version = proposal.version + 1;
-    const summary = `用户要求修订 v${proposal.version}：${revisions.map((item) => item.reason).join("；")}`;
+    const summary = tryUiText("goals.proposal.revision-summary", { version: proposal.version, reasons: listArg(revisions.map((item) => item.reason)) })
+      ?? `User requested revision v${proposal.version}: ${revisions.map((item) => item.reason).join("; ")}`;
     this.ports.governance.records.insertGoalTreeProposal({
       proposal_id: proposalId,
       project_id: projectId,

@@ -17,7 +17,7 @@ export const ARTIFACTS_HOST_PRODUCER: {
   readonly actions: readonly ActionDefinition[];
 } = {
   plugin_id: ARTIFACTS_PLUGIN_ID, name: ARTIFACTS_PROVIDER_TITLE,
-  produces: [{ artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION, title: "导入的文件",
+  produces: [{ artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION, title: "Imported file",
     preview: { capability_id: artifactsActions.preview.capability_id } }],
   actions: [artifactsActions.preview],
 };

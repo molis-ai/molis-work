@@ -9,7 +9,7 @@ import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/p
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { homeKey, resolveHomeDirectory, homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
@@ -284,12 +284,6 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
   return () => { stopRevocations(); stopActivation(); };
 }
 
-export function homeKey(home: string): string {
-  const resolved = resolve(home);
-  if (!existsSync(resolved)) return resolved;
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
-
 /** The active `UnifiedPermissionService` registered for `home` by its running Host, if any. */
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(homeKey(home));
@@ -313,12 +307,13 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
   const cached = standaloneHomePermissions.get(key);
   if (cached) return cached.service;
   registerHomeTables(PERMISSIONS_HOME_TABLES);
+  const directory = resolveHomeDirectory(home);
   let markStale: (() => void) | undefined;
   const service = createPermissionService({
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(
       { partition: () => [], home: () => undefined },
-      { workspaceRoots: catalogWorkspaceRoots(key), mcpEnabled: homeMcpEnabled(key) },
+      { workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
     ),
     callEnded: onCallEnded,
     invalidations: (stale: () => void) => {

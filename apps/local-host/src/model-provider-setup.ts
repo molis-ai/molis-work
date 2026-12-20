@@ -242,7 +242,7 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
   // The key lives in a model-api connection: a typed key becomes a new one, otherwise the chosen or current one is used.
   const credentialRef = home && !keyless ? withConnectorConnections(home, (store) => {
     if (apiKey) {
-      const created = store.createToken({ serviceId: "model-api", displayName: input.display_name.trim() || "模型", token: apiKey });
+      const created = store.createToken({ serviceId: "model-api", displayName: input.display_name.trim() || uiText.text("workbench.model-provider-setup.default-name"), token: apiKey });
       store.assertTarget(created.connection_id, "model-api", input.base_url);
       return created.credential_ref ?? undefined;
     }

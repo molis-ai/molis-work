@@ -41,7 +41,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
       let data: string|null|undefined; const file=avatar.files?.[0];
       if(file) {
         if(file.type!=='image/png'||file.size>135*1024){message.textContent=uiText.text("workbench.account-management.choose-png-image-no-larger-than-135-kb");return;}
-        data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(Error('Image'));reader.onerror=reject;reader.readAsDataURL(file);});
+        data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(Object.assign(new Error('Image'),{text_key:'workbench.account-management.choose-png-image-no-larger-than-135-kb'}));reader.onerror=()=>reject(Object.assign(new Error('Image'),{text_key:'workbench.account-management.choose-png-image-no-larger-than-135-kb'}));reader.readAsDataURL(file);});
       }
       if(!current())return;
       await request('/profile',{displayName:name.value.trim(),expectedVersion:user.version,...(data!==undefined?{avatarDataUrl:data}:{})},{'Idempotency-Key':crypto.randomUUID()},'PATCH');

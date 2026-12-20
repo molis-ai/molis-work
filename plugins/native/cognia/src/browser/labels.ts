@@ -19,3 +19,9 @@ export const SKIP_REASON_KEY: Readonly<Record<string, string>> = {
 
 /** The two sources every library has that are not an import: a person's own material and the saved drafts. They cannot be renamed or deleted. */
 export const OWN_SOURCES: readonly string[] = ["manual", "knowledge"];
+
+export function sourceDisplayName(source: { readonly id: string; readonly name: string }): string {
+  if (source.id === "manual") return globalThis.t.text("cognia.source.manual");
+  if (source.id === "knowledge") return globalThis.t.text("cognia.source.knowledge");
+  return source.name;
+}

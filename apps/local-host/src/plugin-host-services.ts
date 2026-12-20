@@ -1,7 +1,7 @@
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { givenService } from "./plugin-declared-services.js";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
-import { installHostUiText } from "./ui-text-provider.js";
+import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
 import { savedHistoryFor } from "./saved-history-host.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
 import { pluginInteraction } from "./plugin-interaction.js";
@@ -163,7 +163,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     background = pluginBackgroundFor(definition, context, assertActive, { actor_id: options.actor_id, home: options.home?.directory, project_id: options.project_id,
       ...(options.record ? { record: () => options.record!(context.install_id) } : {}) });
     directory = options.home
-      ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
+      ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: pluginDisplayName(manifest, null),
         project_id: options.project_id, actor_id: options.actor_id, person_level: manifest.databases?.partition !== undefined,
         assertCurrent: () => { assertActive(); context.requireGrant(DIRECTORY_READ_PERMISSION); } }) : undefined;
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);

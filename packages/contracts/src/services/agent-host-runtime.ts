@@ -96,11 +96,11 @@ export type ProjectRuntimeResolution =
 export function resolveProjectRuntime(runtimes: readonly AgentRuntimeDescriptor[], pickedId: string | null): ProjectRuntimeResolution {
   if (pickedId === null) {
     const first = defaultAgentRuntime(runtimes);
-    return first ? { runtime: first, picked: false } : { runtime: null, picked: false, reason: "宿主还没有可用的运行时" };
+    return first ? { runtime: first, picked: false } : { runtime: null, picked: false, reason: "No available execution engine is configured" };
   }
   const picked = runtimes.find(runtime => runtime.runtime_id === pickedId);
   if (picked && hostsAgentSessions(picked)) return { runtime: picked, picked: true };
-  return { runtime: null, picked: true, reason: `项目选定的运行时「${picked?.display_name ?? pickedId}」现在不可用，请在项目设置里改选，或恢复为默认运行时` };
+  return { runtime: null, picked: true, reason: `The selected execution engine "${picked?.display_name ?? pickedId}" is currently unavailable. Choose another one in project settings or restore the default.` };
 }
 
 export interface AgentRuntimeHealth {

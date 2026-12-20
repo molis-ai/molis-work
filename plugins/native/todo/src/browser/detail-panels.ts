@@ -1,5 +1,5 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoChange, TodoItem, TodoLink } from "../contract.js";
+import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink } from "../contract.js";
 import { STATUS_RINGS } from "./detail-head.js";
 import { iconSvg, make } from "./dom.js";
 import type { AssistantWork, TodoPage } from "./types.js";
@@ -67,10 +67,15 @@ export function renderSources(page: TodoPage, item: TodoItem): void {
     // surface opens that kind of object; none or several, and it stays text.
     const { open, subject } = source, id = (open ?? subject)?.id, surface = open ? open.surface : subject && page.host.surfaceFor(subject.kind);
     const here = id && surface ? { surface, id } : null;
-    const name = here ? make("button", "mw-btn mw-btn--link", source.title) : make("strong", "", source.title);
+    const sourceTitle = source.title || (source.plugin_id === TODO_PLUGIN_ID && "key" in source.label_ref
+      ? source.label_ref.key === "todo.source.assistant" ? uiText.text("todo.source.created-by-assistant")
+        : source.label_ref.key === "todo.source.manual" ? uiText.text("todo.source.created-manually")
+        : globalThis.say.text(source.label_ref)
+      : globalThis.say.text(source.label_ref));
+    const name = here ? make("button", "mw-btn mw-btn--link", sourceTitle) : make("strong", "", sourceTitle);
     if (here && name instanceof HTMLButtonElement) {
       name.type = "button";
-      opener(name, here, source.title);
+      opener(name, here, sourceTitle);
       name.title = uiText.text("todo.source.open-original");
     }
     head.append(tag("source", globalThis.say.text(source.label_ref)), name, make("time", "", page.timeLabel(source.added_at)));

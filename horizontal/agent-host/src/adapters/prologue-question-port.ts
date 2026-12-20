@@ -1,7 +1,7 @@
 import type { Runtime, ExactRef, PendingAnswer, SubagentHandle } from "@prologue/sdk";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { RunDeps } from "./prologue-run.js";
+import type { RunDeps } from "./prologue-run-deps.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 import { sameRef } from "./prologue-node-kit.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";

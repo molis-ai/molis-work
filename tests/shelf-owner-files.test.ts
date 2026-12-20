@@ -55,7 +55,7 @@ test("PG-026-S1-7 a real job writes its events through the client, and the catal
     assert.equal(snapshot.running_jobs.length, 0);
     for (const outcome of [first, second]) {
       const events = linesOf(readFileSync(join(root, "jobs", outcome.job.job_id, "events.jsonl"), "utf8"));
-      assert.deepEqual(events, ["复制到只读 input/", "写入 output/"]);
+      assert.deepEqual(events, ["Copied to read-only input/", "Wrote output/"]);
     }
   });
 });
@@ -152,7 +152,7 @@ test("PG-026-S2-2 the Home instance captures a page on this machine through the 
     `https://localhost:${port}/page`, `${origin}/api/settings/models`]) {
     const copy = await shelve(url);
     assert.ok(copy.includes(url), `${url} keeps its link`);
-    assert.match(copy, /没有抓到正文/, `${url} has no body`);
+    assert.match(copy, /No body text was captured|没有抓到正文/, `${url} has no body`);
   }
   assert.equal(hits.length, 2, "none of them reached the page server");
 });

@@ -424,6 +424,20 @@
     "shelf.skill.combine.name": "複数の資料を統合",
     "shelf.skill.combine.description": "重複をまとめ、重要な詳細を残し、食い違う記述は出典を添えて並べます。1 ページの概要か全文書を作成できます。",
     "shelf.skill.combine.when-to-use": "複数の資料から 1 つの文書を作成したいとき。",
-    "shelf.skill.combine.when-not-to-use": "資料が 1 つだけのときや、資料ごとに成果物が必要なとき。"
+    "shelf.skill.combine.when-not-to-use": "資料が 1 つだけのときや、資料ごとに成果物が必要なとき。",
+    "shelf.ai.material-coverage-heading": "資料の適用範囲：\n",
+    "shelf.ai.issue-separator": "、",
+    "shelf.ai.coverage-note": "{source}：{status}、{processed}/{total} ページ（{issues}）",
+    "shelf.ai.output-truncated": "モデルの出力が長さの上限に達したため、末尾が途切れている可能性があります。必要に応じて分割するか続けて生成してください。",
+    "shelf.extract.note": "抽出メモ：{issues}",
+    "shelf.extract.partial-default": "一部のみ抽出されました。元のファイルを確認してください。",
+    "shelf.website.body-truncated": "（本文が抽出上限を超えたため、一部のみ保存しました。）",
+    "shelf.website.no-body": "本文を取得できませんでした。リンクは保存されているため、そのまま開けます。",
+    "shelf.items.default-paste-title": "貼り付けたテキスト",
+    "shelf.settings.default-action-name": "アクション",
+    "shelf.jobs.isolation-agent": "選択した資料のみ送信（ターミナルやファイル書き込みツールは未使用）",
+    "shelf.jobs.isolation-local": "端末内で文字を抽出（モデルは未使用）",
+    "shelf.jobs.event-copied-input": "読み取り専用の input/ にコピーしました",
+    "shelf.jobs.event-wrote-output": "output/ に書き込みました"
   }
 }

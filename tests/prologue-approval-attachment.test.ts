@@ -3,16 +3,15 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import {
-  AgentHost,
-  AgentReviewQueue,
   PrologueAgentAdapter,
   PrologueApprovalBridge,
   type PrologueEvent,
   type ProloguePending,
   type ProloguePendingPort,
   type PrologueRuntimePort,
-} from "@molis-ai/molis-work-service-agent-host";
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentStartRequest,

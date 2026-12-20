@@ -24,16 +24,16 @@ export function codingNetChange(change: CodingChangeSet, path: string):
   | { available: false; indices: number[]; reason: string } {
   const netReason = (key: string, fallback: string) => tryUiText(key) ?? fallback;
   const indices = change.files.flatMap((file, index) => file.path === path ? [index] : []);
-  if (indices.length < 2) return { available: false, indices, reason: netReason("coding.change.net-single", "这个文件本轮只写入了一次") };
+  if (indices.length < 2) return { available: false, indices, reason: netReason("coding.change.net-single", "This file was only written once this turn") };
   const entries = indices.map(index => change.files[index]!);
   if (entries.some(({ review }) => review.decision !== "approved" || review.execution !== "applied"))
-    return { available: false, indices, reason: netReason("coding.change.net-unsettled", "有写入未批准或执行结果不确定，只能逐次查看") };
+    return { available: false, indices, reason: netReason("coding.change.net-unsettled", "Some writes were not approved or have an uncertain outcome; inspect them one by one") };
   for (let at = 1; at < entries.length; at++) {
-    if (entries[at]!.review.before_text !== afterState(entries[at - 1]!)) return { available: false, indices, reason: netReason("coding.change.net-changed-between", "两次写入之间文件被改过，只能逐次查看") };
+    if (entries[at]!.review.before_text !== afterState(entries[at - 1]!)) return { available: false, indices, reason: netReason("coding.change.net-changed-between", "The file changed between writes; inspect them one by one") };
   }
   const first = entries[0]!, last = entries.at(-1)!;
   if (first.review.before_text === null && afterState(last) === null) {
-    return { available: false, indices, reason: netReason("coding.change.net-created-deleted", "文件在本轮新建后又被删除，请逐次查看") };
+    return { available: false, indices, reason: netReason("coding.change.net-created-deleted", "This file was created and then deleted in the same turn; inspect each write") };
   }
   return { available: true, indices, before_text: first.review.before_text, after_text: last.review.after_text };
 }

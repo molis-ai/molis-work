@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertPinnedMaterialResult, pinnedMaterialRevisions, withPinnedKnowledgeRevision } from "@molis-ai/molis-work-service-agent-host";
+import { assertPinnedMaterialResult, pinnedMaterialRevisions, withPinnedKnowledgeRevision } from "@molis-ai/molis-work-service-agent-host/testing";
 import { KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 import { knowledgeWorkspace } from "./fixtures/knowledge-workspace.js";

@@ -1,6 +1,7 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { lstat, realpath } from "node:fs/promises";
-import { realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,6 +12,7 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import type { DirectoryReadOrigin, PluginDirectoryGrant, PluginDirectoryReadResult, PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { homeKey, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { readGrantedDirectory } from "./plugin-directory-read.js";
@@ -157,18 +159,15 @@ async function sameDirectory(grant: StoredDirectoryGrant): Promise<boolean> {
   } catch { return false; }
 }
 
-function canonicalHomeKey(homeDirectory: string): string {
-  const resolved = resolve(homeDirectory);
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
-
 /**
  * One grant owner per Home, backed solely by `UnifiedPermissionService` (`permission_grants` in `home.db`, keyed by
  * `plugin:<uuid>` + scope + canonical path — no separate store, no `install_id`, no `dev+ino`, never cleared on uninstall).
  */
 export function directoryForHome(homeDirectory: string): DirectoryGrantService {
-  const key = canonicalHomeKey(homeDirectory), existing = byHome.get(key);
+  const key = homeKey(homeDirectory), existing = byHome.get(key);
   if (existing) return existing;
+  // What is asked of other owners names the Home by its own path; the key is this table's only.
+  const home = resolveHomeDirectory(homeDirectory);
   const bindings = new Set<Binding>(), deleted = new Map<string, number>(), told = new WeakMap<object, Set<string>>();
   // Every way a grant goes away in this process (including direct UPS revocations) moves this on; a read under way rechecks immediately (C-09).
   let revision = 0;
@@ -176,7 +175,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
   let unsubscribe: (() => void) | undefined;
 
   const permissions = (): LocalPermissionService => {
-    const current = homePermissionServiceFor(key);
+    const current = homePermissionServiceFor(home);
     if (subscribedTo !== current) {
       unsubscribe?.();
       subscribedTo = current;
@@ -188,7 +187,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
   };
 
   const listAll = (readsLimit = 20): (StoredDirectoryGrant & { reads: DirectoryReadRecord[] })[] => {
-    if (!hasHomePermissionStore(key)) return [];
+    if (!hasHomePermissionStore(home)) return [];
     const rows = permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });
     return rows
       .map(row => grantFromRecord(row, readsLimit))
@@ -197,14 +196,14 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
   };
 
   const findGrant = (grantId: string): StoredDirectoryGrant | null => {
-    if (!hasHomePermissionStore(key)) return null;
+    if (!hasHomePermissionStore(home)) return null;
     const row = permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" })
       .find(item => item.grantId === grantId);
     return row ? grantFromRecord(row, 0) : null;
   };
 
   const matchingGrant = (match: { plugin_id: string; project_id: string | null; actor_id: string; root: string }): StoredDirectoryGrant | null => {
-    if (!hasHomePermissionStore(key)) return null;
+    if (!hasHomePermissionStore(home)) return null;
     const scopeKey = permissionScopeKey(scopeFor(match.project_id));
     const subjectKey = pluginSubjectKey(match.plugin_id);
     const cap = capability.pluginDir(match.root);
@@ -229,15 +228,15 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
   const removed = (gone: readonly RemovedDirectoryGrant[], by: GrantChangedBy) => {
     if (!gone.length) return 0;
     revision++;
-    recordGrantChanges(key, by, gone.map(grant => ({ fact: "grants.directory", change: "revoked", project_id: grant.project_id,
+    recordGrantChanges(home, by, gone.map(grant => ({ fact: "grants.directory", change: "revoked", project_id: grant.project_id,
       subjects: [{ kind: "directory_grant", id: grant.grant_id }, { kind: "plugin", id: grant.plugin_id }], detail: {} })));
     return gone.length;
   };
 
   // A deleted project's project-scoped grants go unrecorded: its work records go with it (person-level Home grants stay).
-  projectDeletedHooksFor(key).register({ id: "directory-grants", label: null, survivesRebuild: true, clear: projectId => {
+  projectDeletedHooksFor(home).register({ id: "directory-grants", label: null, survivesRebuild: true, clear: projectId => {
     deleted.set(projectId, (deleted.get(projectId) ?? 0) + 1);
-    if (projectId && hasHomePermissionStore(key)) {
+    if (projectId && hasHomePermissionStore(home)) {
       const scopeKey = permissionScopeKey({ kind: "partition", partitionId: projectId });
       const rows = permissions().listGrantsSync({ scopeKey, capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });
       if (rows.length) revokeRows(rows, hostHumanCaller(projectId));
@@ -315,7 +314,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
         // One notice for each call that read; a kept job, one for each window it reads in.
         const shown = told.get(invocation) ?? new Set<string>(), notice = "job" in invocation ? `${grant.grant_id}:${Math.floor(now / JOB_NOTICE_WINDOW_MS)}` : grant.grant_id;
         if (!shown.has(notice)) {
-          tellDirectoryRead(key, grant.actor_id, { plugin_name: grant.plugin_name, folder: basename(grant.root) || grant.root, origin, outcome: result.outcome });
+          tellDirectoryRead(home, grant.actor_id, { plugin_name: grant.plugin_name, folder: basename(grant.root) || grant.root, origin, outcome: result.outcome });
           shown.add(notice); told.set(invocation, shown);
         }
         check(); return result;
@@ -333,7 +332,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
         binding.assertCurrent();
       };
       check();
-      const picked = await picker(`允许「${binding.name}」读取所选目录（只读；一直有效，可在设置「本机目录」里撤回）`, signal); check();
+      const picked = await picker(readWorkbenchText("workbench.plugin-directory.picker-prompt", undefined, textArgs({ plugin: binding.name })), signal); check();
       if (picked.status === "cancelled") return null;
       if (picked.status === "busy") throw new ActionError("actions.unavailable", "Directory picker is already open", { text_key: "workbench.plugin-directory.error.picker-busy" });
       if (picked.status !== "picked") throw new ActionError("actions.unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });
@@ -373,7 +372,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       }]);
       const stored = findGrant(grantId);
       const grantedAt = stored?.granted_at ?? new Date().toISOString();
-      recordGrantChanges(key, person, [{ fact: "grants.directory", change: "granted", project_id,
+      recordGrantChanges(home, person, [{ fact: "grants.directory", change: "granted", project_id,
         subjects: [{ kind: "directory_grant", id: grantId }, { kind: "plugin", id: binding.plugin_id }], detail: {},
         evidence: [{ role: "folder", ref: { kind: "content", media_type: "text/plain", text: root } }] }]);
       return { grant_id: grantId, root, granted_at: grantedAt };
@@ -383,7 +382,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       ...grant, directory_status: await sameDirectory(grant) ? "current" : "changed",
     }))),
     revoke: (target, by) => {
-      if (!hasHomePermissionStore(key)) return 0;
+      if (!hasHomePermissionStore(home)) return 0;
       const rows = "grant_id" in target
         ? permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" }).filter(row => row.grantId === target.grant_id)
         : permissions().listGrantsSync({ subjectKey: pluginSubjectKey(target.plugin_id), capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });

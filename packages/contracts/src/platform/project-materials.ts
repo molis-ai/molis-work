@@ -101,7 +101,7 @@ export const MATERIALS_PORTS = Object.freeze({ files: "files", before: "before",
 /** The one registration of the platform as a producer: what it may write and which ports it offers. */
 export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
   plugin_id: MATERIALS_PROVIDER_ID,
-  name: "资料",
+  name: "Materials",
   signature: "molis-work:system.materials",
   process_items: Object.freeze([
     Object.freeze({ artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION }),
@@ -259,7 +259,7 @@ export const materialsActions = {
  */
 /** The workbench's main-area reader of the project's folders: where a listed file opens when the person asks for room to read. */
 export const MATERIALS_SURFACE = "materials";
-const projectFileKinds = [{ kind: WORKSPACE_FILE_SUBJECT_KIND, title: "项目文件夹里的文件", surface: MATERIALS_SURFACE }];
+const projectFileKinds = [{ kind: WORKSPACE_FILE_SUBJECT_KIND, title: "Project folder files", surface: MATERIALS_SURFACE }];
 const readingFolders = <Definition extends ActionDefinition>(definition: Definition): Definition => ({ ...definition, action: { ...definition.action, ...materialsReading } });
 export const materialsFileSource = {
   entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", projectFileKinds, "List project folder files", [])),

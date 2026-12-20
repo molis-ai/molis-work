@@ -14,7 +14,7 @@
 2. **`SRV-6-B` · 全量 20 个平等插件分层协同、在线光标与人机任务接续（PR 2，原 `80`）**：按 `SRV-1-2`／`SRV-4-1` 定好的分层规则，把 `Pages` 富文稿实时增量共编（在线成员、光标选区）和其余 19 个平等 UPP 分区插件（含 `112-2` 瘦身后 4 表 `Jelly`、待办、数据表、`PPT` 等）的按行／字段版本化协同、人与 AI 交错修改（守 `SRV-3` 发起人自有模型／授权边界）及任务交接全部接通。
 3. **`SRV-6-C` · 在途撤权、自动清退被移出项目本地副本（保住本人离线草稿）与两名真实成员完整项目验收（PR 3，原 `81`）**：成员退出或被移出后服务端立即切断读写，客户端联网收到撤权后**自动清理该共享项目在本机的分区库副本及搜索／总览索引**（若该成员恰有断网期间自己刚敲的未提交增量，单独另存到其个人 `system.shelf` 置物架防丢字，如实不承诺抹除此前已导出到桌面外的文件）；最后由两名真实成员从头到尾合作完成一个真实项目。
 
-**IM 衔接**　[131-6](131.md#batch-131-item-6) 已纳入 1.0 前本地验收。SRV-6-A 核对现有 Rust 服务与云端适配，接成员身份、可见范围、按接收者授权的引用与活卡。SRV-6-C 用两个真实成员复验授权变化、断线、重连、撤权和本人离线草稿。见[交接范围](../../../project-discussion/spec.md#handoff)。
+**IM 衔接**　[132-6](132.md#batch-132-item-6) 已纳入 1.0 前本地验收。SRV-6-A 核对现有 Rust 服务与云端适配，接成员身份、可见范围、按接收者授权的引用与活卡。SRV-6-C 用两个真实成员复验授权变化、断线、重连、撤权和本人离线草稿。见[交接范围](../../../project-discussion/spec.md#handoff)。
 
 ## 交付与前置
 
@@ -49,7 +49,7 @@
 ### `SRV-6-A`（PR 1：团队身份、项目共享邀请、三档统一访问与项目讨论 IM）
 
 ```text
-先核对 131-6 的本机交接与已有云端路径，只在此补多人身份、权限与讨论交互。
+先核对 132-6 的本机交接与已有云端路径，只在此补多人身份、权限与讨论交互。
 你在 Molis Work 仓库里推进路线书第 SRV-6 批的单职责小 PR `SRV-6-A`「团队身份、项目共享邀请、三档统一访问拦截与项目讨论 IM」（SRV-3-A ACL 内核合入后即可与 SRV-5-A 并行启动；合入后立即解锁 SRV-7-A/B）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估（独占 server/src/im/*、modules/local-collab/src/im/*、apps/local-host/src/cloud-im-*.ts 与邀请/ACL UI，绝不顺手改多插件目录）。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-1 为准。
 
 服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；严禁手改 horizontal/account；协同线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
@@ -78,7 +78,7 @@
 ### `SRV-6-C`（PR 3：在途撤权、本地副本清理［保本人离线草稿］与双真实成员完整项目验收）
 
 ```text
-对照 131-6 的本机交接，用双真实成员验证讨论撤权、重连和草稿恢复，单人证据不能代替。
+对照 132-6 的本机交接，用双真实成员验证讨论撤权、重连和草稿恢复，单人证据不能代替。
 你在 Molis Work 仓库里推进路线书第 SRV-6 批的收口小 PR `SRV-6-C`「在途撤权、本地副本清理（保本人离线草稿）、跨端恢复与双真实成员完整项目验收」（与 SRV-7-A/B 并行；严禁触碰 server/src/lib.rs 且保持 SRV-3-A 撤权通道契约不可变）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-3 为准。
 
 原需求：specs/team-collaboration/spec.md（§2.2、§2.5、TCO-01～15）

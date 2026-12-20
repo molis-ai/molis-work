@@ -1,7 +1,7 @@
 import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoEditableField, TodoItem, TodoSource } from "./contract.js";
-import { storedTextRefOf, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { todoSourceRef } from "./contract.js";
+import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { TODO_PLUGIN_ID, todoSourceRef } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { text } from "./store-support.js";
@@ -58,17 +58,18 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
 }
 
 export function normalizeSources(input: TodoCreateInput["sources"], access: TodoAccess, at: string): TodoSource[] {
-  const createdBy = access.actor === "assistant" ? "todo.source.created-by-assistant" : "todo.source.created-manually";
   const manual: TodoSource = { source_id: crypto.randomUUID(), ...todoSourceRef(access.actor === "assistant" ? "todo.source.assistant" : "todo.source.manual"),
     manually_entered: access.actor !== "assistant",
-    title: tryUiText(createdBy) ?? (access.actor === "assistant" ? "助理按你的要求创建" : "你手动记下"), excerpt: "", reason: "", subject: null, open: null, added_at: at };
+    title: "", excerpt: "", reason: "", subject: null, open: null, added_at: at };
   if (!input?.length) return [manual];
   return input.map(source => {
     const { plugin_id } = source;
     const label_ref = storedTextRefOf(source.label_ref, plugin_id);
     if (!plugin_id?.trim() || !label_ref) throw todoErrors.invalid("Invalid source plugin or label reference", { key: "common.error.invalid" });
     const title = String(source.title ?? "").trim();
-    if (!title) throw todoErrors.invalid("A source needs a title", { key: "todo.error.source-title-required" });
+    const builtinSource = plugin_id === TODO_PLUGIN_ID && "key" in label_ref
+      && (label_ref.key === "todo.source.manual" || label_ref.key === "todo.source.assistant");
+    if (!title && !builtinSource) throw todoErrors.invalid("A source needs a title", { key: "todo.error.source-title-required" });
     const excerpt = String(source.excerpt ?? ""), reason = String(source.reason ?? "");
     const subject = source.subject ? { kind: String(source.subject.kind), id: String(source.subject.id) } : null;
     if (subject && (!text(subject.kind, 80) || !text(subject.id, 200))) throw todoErrors.invalid("Invalid source subject", { key: "common.error.invalid" });

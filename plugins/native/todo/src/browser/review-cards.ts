@@ -1,6 +1,6 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoBatch, TodoCandidate, TodoMaterialFailure } from "../contract.js";
-import { todoReplyLabel } from "../reply-label.js";
+import { TODO_PLUGIN_ID, type TodoBatch, type TodoCandidate, type TodoMaterialFailure } from "../contract.js";
+import { batchNoteRef, todoReplyLabel } from "../reply-label.js";
 import { make } from "./dom.js";
 import { actionFor, applyLabel, choiceFor } from "./review-choices.js";
 import type { CandidateChoice, TodoPage } from "./types.js";
@@ -116,7 +116,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   for (const entry of candidate.evidence) {
     const quote = make("blockquote", "todo-candidate-evidence", `“${entry.excerpt}”`);
     const material = batch.materials[entry.material - 1];
-    quote.append(make("small", "", ` — ${material ? material.title : uiText.text("todo.source.material")}`));
+    quote.append(make("small", "", ` — ${material ? (material.title || uiText.text("todo.batch.material-fallback", { n: material.index })) : uiText.text("todo.source.material")}`));
     body.append(quote);
   }
   if (candidate.uncertain.length) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.uncertain", { details: listArg(candidate.uncertain) })));
@@ -145,14 +145,22 @@ export function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElemen
   section.dataset.todoBatchReview = batch.batch_id;
   const open = batch.candidates.filter((candidate) => !candidate.decision).length;
   const head = make("header", "todo-batch-head");
-  head.append(make("h2", "", batch.title), make("small", "", `${uiText.text("todo.review.open-count", { count: open })} · ${page.timeLabel(batch.created_at)}`));
+  const title = batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length });
+  head.append(make("h2", "", title), make("small", "", `${uiText.text("todo.review.open-count", { count: open })} · ${page.timeLabel(batch.created_at)}`));
   section.append(head);
-  for (const line of batch.notes) section.append(make("p", "todo-muted", line));
+  const noteLines = batch.note_entries
+    ? batch.note_entries.map((entry) => globalThis.say.text({
+      owner: TODO_PLUGIN_ID,
+      ...batchNoteRef(entry, entry.kind === "material_unreadable" ? uiText.text("todo.batch.material-fallback", { n: entry.index }) : undefined),
+    }))
+    : batch.notes;
+  for (const line of noteLines) section.append(make("p", "todo-muted", line));
   const read = make("details", "todo-batch-materials");
   read.append(make("summary", "", uiText.text("todo.review.read-count", { count: batch.materials.length })));
   for (const material of batch.materials) {
-    read.append(make("p", "todo-muted", material.read === "read" ? material.title : uiText.text(
-      material.read === "truncated" ? "todo.review.partly-read" : material.failure ? NOT_ORGANIZED[material.failure] : "todo.review.not-read", { title: material.title })));
+    const matTitle = material.title || uiText.text("todo.batch.material-fallback", { n: material.index });
+    read.append(make("p", "todo-muted", material.read === "read" ? matTitle : uiText.text(
+      material.read === "truncated" ? "todo.review.partly-read" : material.failure ? NOT_ORGANIZED[material.failure] : "todo.review.not-read", { title: matTitle })));
   }
   section.append(read);
   for (const reply of batch.raw_replies ?? []) {

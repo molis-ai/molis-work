@@ -1361,6 +1361,27 @@
     "goals.collection-model.molis-work": "Molis Work",
     "goals.dialogs-client.restored-title": "「{title}」を復元しました",
     "goals.document-ui.restore-returns-goal-everyday-list": "復元するとこの目標は通常のリストに戻ります。自動で戻せない関係は確認待ちとして表示されます。",
-    "goals.event-document-ui.back-goal": "目標に戻る"
+    "goals.event-document-ui.back-goal": "目標に戻る",
+    "goals.decision.authorize-agreement": "合意変更を承認",
+    "goals.decision.deny-agreement": "合意変更を却下",
+    "goals.decision.confirm-whole-proposal": "目標ツリー提案全体を確認",
+    "goals.decision.submit-item-decisions": "これらの項目の決定を送信",
+    "goals.decision.return-undecided-items": "未決定の項目を差し戻す",
+    "goals.decision.confirm-whole-reason": "提案全体を確認しました",
+    "goals.decision.return-item-reason": "項目を差し戻しました",
+    "goals.hint.completed-reopen": "完了済み。新しいラウンドを始めるには明示的に続行してください",
+    "goals.hint.cancelled-no-reopen": "キャンセル済み。通常の記録では再開されません",
+    "goals.hint.pending-decision": "記録可能（ユーザーの決定待ち）",
+    "goals.hint.blocked-closure": "記録可能（まだ完了できません）",
+    "goals.hint.recordable": "記録可能",
+    "goals.resume.status.open": "進行中",
+    "goals.resume.status.completed": "完了",
+    "goals.resume.status.cancelled": "キャンセル済み",
+    "goals.input.reason-fixed-material": "ユーザーが関連付けた固定資料",
+    "goals.input.reason-linked-material": "ユーザーが関連付けた資料",
+    "goals.input.source-reviewed": "ソース変更を確認済み",
+    "goals.input.source-removed": "ソース参照を削除済み",
+    "goals.proposal.revision-summary": "ユーザーが改訂 v{version} を要求：{reasons}",
+    "goals.event-config.local-definition": "この目標のローカル定義"
   }
 }

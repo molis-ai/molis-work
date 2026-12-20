@@ -6,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { TodoBatch, TodoCandidate } from "./contract.js";
-import { todoReplyLabel } from "./reply-label.js";
+import { batchNoteRef, todoReplyLabel } from "./reply-label.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { actionFor } from "./candidate-action.js";
 import type { TodoCandidateDecision } from "./organize.js";
@@ -63,7 +63,7 @@ function meta(candidate: TodoCandidate): TextRef[] {
  * a cut-short one is flagged on the batch, and the onboarding page says so in the platform's one sentence (104-1b).
  */
 export function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
-  const notes: TextRef[] = batch.notes.map(note => ({ literal: note }));
+  const notes: TextRef[] = batch.note_entries ? batch.note_entries.map(entry => batchNoteRef(entry)) : batch.notes.map(note => ({ literal: note }));
   for (const reply of batch.raw_replies ?? []) {
     const { key, titles } = todoReplyLabel(batch, reply);
     notes.push({ key, args: [{ name: "materials", kind: "list", items: titles }] }, { literal: reply.text });

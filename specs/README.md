@@ -54,11 +54,11 @@
 
 - [team-memory](team-memory/spec.md)：独立团队记忆需求（BL-022）；像持续在线的 PMO 观察获准项目、沟通和工作，积累决策、风险、知识、偏好及协作模式，减少人与人／人与 AI／AI 与 AI 的上下文交接，支持主动协作、工作习惯与交付质量改善。发布、收回与管理员维护见该需求第 2 节。形成、融合及使用仍待完整验收。需求维护 Codex，实现待分配；不改变现有记忆 P0 边界。
 
-- [IM 项目讨论](project-discussion/spec.md)（[131](post-anticorruption-roadmap/reference/batches/131.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。2026-12-20 只立需求，定样与实施待分配。
+- [IM 项目讨论](project-discussion/spec.md)（[132](post-anticorruption-roadmap/reference/batches/132.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。2026-12-20 只立需求，定样与实施待分配。
 
 - [team-collaboration](team-collaboration/spec.md)：团队协作按项目明确共享，首版需要多人实时共同编辑，整体参考 Codex Projects；2026-10-28 已定成员只访问获准项目内容，个人空间、其他项目与个人外部 AI 会话不自动公开；工作记录、简报与 AI 输出遵守相同边界。首版查看／编辑／管理三档、后续插件／资产粒度，以及成员发布／管理员管理团队记忆已定；团队记忆已另立需求，本需求保留身份与访问衔接；实时编辑、人与 AI 共同工作及恢复已纳入目标，协作协议、覆盖清单与细粒度规则待细化，尚未实现或验收。需求维护 Codex，实现待分配；阶段 1 与个人同步共同设计，阶段 2 验关键并发与恢复，阶段 3 收拢方案、阶段 4 完整实施。
 
-- [sessions-rebuild](sessions-rebuild/spec.md)：Sessions 按平台能力重做，覆盖国内外主流 AI 开发工具的冷启动导入、持续跟进与直接控制。第 34 批已随 #2097 合入 `4a08c41ca7`，交付服务、来源适配、发现、历史、归属建议、搜索和工作台。持续跟进、恢复、发送和交接仍在原路线，[本人验收](backlog/BL-b34-sessions-acceptance.md)待做。需求维护 Codex，第 34 批实现 Antigravity。
+- [sessions-rebuild](sessions-rebuild/spec.md) 覆盖外部 AI 工具历史、整理、持续跟进与控制。第 34 批历史和第 35 批引导整理已合入。[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 按[已定高保真](../docs/design/external-sessions/README.md)一并改版页面、接通工作台内整理，待实现。控制与交接归 [115-6](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)，持续跟进归 [115-12](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-12)。[34](backlog/BL-b34-sessions-acceptance.md)、[35](backlog/BL-b35-acceptance.md) 本人验收另记。
 
 - [product-flow-governance](product-flow-governance/spec.md)：全平台产品与架构系统性审查和优化——覆盖全部功能、入口、设置、交互与公共机制，核功能完整性、流程依赖、AI 效果和检查审查；Onboarding 与服务连接为已暴露案例，全平台覆盖与优化验证后才算专项完成。2026-10-27 首轮静态盘点已完成，具体发现与五批优化顺序见[核查记录](product-flow-governance/audit-2026-10-27.md)；真实路径实操与整改未完成。需求维护/本轮核查 Codex，后续整改统筹待分配。
 
@@ -99,7 +99,7 @@
 - [code-modernization](code-modernization/spec.md)：代码现代化工作流；评估 → 地图 → 业务规则 → 计划批准 → 增量改造 → 行为等价证明 → 报告；2026-10-18 新立，尚未实现。
 - [onboarding-coverage](onboarding-coverage/spec.md)：先接通真实文件选择、模型整理、失败恢复与材料进入项目/Coding；再扩场景包、动态引导、全局/项目/任务设置、项目助理团与 AI 交互首页；2026-11-02 补页面帮助与下一步进入引导、复用配置并返回原任务（ONB-47～49）。第 33 批已交 ONB-35～46 的混合材料、大清单、密钥扣留、增量改范围、错误分类、重启接续与 `onboarding.takes`（#2082，`91962f651c`，2026-11-15）；工程与自动化实操已过，本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)，其余场景与后续批次照旧。F 轨统筹；需求维护：Codex。
 - [prologue-strategies](prologue-strategies/spec.md)：Prologue Context、MCP、Skill、Tool 四份策略合并为一份总纲 + 四份子文档；需求已整理，尚未实施。
-- [post-anticorruption-roadmap](post-anticorruption-roadmap/spec.md)：防腐后的执行目录，01～129 和 131（含 36A、44B、44C、63A、91B）、[后续独立批次](post-anticorruption-roadmap/spec.md#later-batches)、服务端批与发行批每项一行；交付详情、需求来源、依赖、轨道、决策、阶段验收及历史分别放在 [reference 分类](post-anticorruption-roadmap/spec.md#reference)。[开发手册](post-anticorruption-roadmap/reference/development-workflow.md)规定每项／每片开工前先讲清具体工作。各批合入证据见批次页，实时认领与分支看[认领板 #1743](https://github.com/molis-ai/molis-work/issues/1743)。
+- [post-anticorruption-roadmap](post-anticorruption-roadmap/spec.md)：防腐后的执行目录，01～129 和 132（含 36A、44B、44C、63A、91B）、[后续独立批次](post-anticorruption-roadmap/spec.md#later-batches)、服务端批与发行批每项一行；交付详情、需求来源、依赖、轨道、决策、阶段验收及历史分别放在 [reference 分类](post-anticorruption-roadmap/spec.md#reference)。[开发手册](post-anticorruption-roadmap/reference/development-workflow.md)规定每项／每片开工前先讲清具体工作。各批合入证据见批次页，实时认领与分支看[认领板 #1743](https://github.com/molis-ai/molis-work/issues/1743)。
 
 
 

@@ -1,5 +1,3 @@
-/** Generated as the F2 contract-only workspace boundary. */
-
 import type { TenantRole } from "../services/account-dto.js";
 
 /** A team has a separate local replica for each signed-in user. */

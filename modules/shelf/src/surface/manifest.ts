@@ -41,7 +41,7 @@ export const shelfManifest: PluginManifest = {
   settings_entries: shelfSettings,
   actions: [shelfPreferences.read, shelfPreferences.write, ...SHELF_ACTIONS, ...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS],
   // R8 owner catalog and S-136. Shelf's existing document journal keeps both sides of an unresolved edit.
-  sync:{protocol_version:1,collections:[{id:'copies',owner_document:SHELF_DOCUMENT_PATH,title:'材料、结果与终态任务',schema_version:1,requires:[],
+  sync:{protocol_version:1,collections:[{id:'copies',owner_document:SHELF_DOCUMENT_PATH,title:'Materials, results and finished jobs',schema_version:1,requires:[],
     adapter:{projection:'owner',conflict:'keep-both'}}]},
   // Shelf names no plugin's types: it reads the 成果 and process items their producers mark `copy_out`, which the Host gives it on each call.
   // What Shelf saves into a project is an imported document there.

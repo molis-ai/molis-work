@@ -108,8 +108,8 @@ function roleIntake(station: WorkflowStationSpec, role: WorkflowContentRole): Ac
   if (role === "receive") return { intake_id: `${station.id}.receive`, item_kind: station.subject_kind, accepts: [{ kind: "handoff" }] };
   if (role !== "create" || typeof station.create !== "object") return undefined;
   const { title, title_text } = station.create;
-  return { intake_id: `${station.id}.create`, item_kind: station.subject_kind, title, ...(title_text ? { title_text } : {}), verb: "新建",
-    describe: `新建一份空白的${title}`, accepts: [], examples: [] };
+  return { intake_id: `${station.id}.create`, item_kind: station.subject_kind, title, ...(title_text ? { title_text } : {}), verb: "New", verb_text: { key: "common.intake.new" },
+    describe: `Create a blank ${title}`, accepts: [], examples: [] };
 }
 
 /** One role of one station, at the role's current version. Every station gets its roles from here, so a version moves for all of them at once. */

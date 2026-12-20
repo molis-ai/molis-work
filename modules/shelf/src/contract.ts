@@ -94,8 +94,8 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitI
       properties: { item: { type: "object", required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
       required: ["item"],
     },
-    result_view: { summary: "已接收材料", title_pointer: "/item/name",
-      link: { label: "打开材料", href_template: objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" }) } },
+    result_view: { summary: "Material received", title_pointer: "/item/name",
+      link: { label: "Open material", href_template: objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" }) } },
   },
 };
 

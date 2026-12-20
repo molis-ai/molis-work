@@ -1,10 +1,8 @@
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { assistantFailureWords } from "./assistant-error.js";
-import { realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { onHeldHomeSqliteReleased, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -202,24 +200,8 @@ const MAX_OBSERVED_HOMES = 64;
 const observedOffers = new Map<string, ObservedHome>();
 let offerStateRevision = 0;
 
-function homeScopeKey(homeDirectory: string): string {
-  if (!homeDirectory) return "";
-  const resolved = resolveHomeDirectory(homeDirectory);
-  let current = resolved;
-  const tail: string[] = [];
-  for (;;) {
-    try {
-      const real = (realpathSync.native ?? realpathSync)(current);
-      return tail.length ? join(real, ...tail.reverse()) : real;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const parent = dirname(current);
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
-      tail.push(basename(current));
-      current = parent;
-    }
-  }
-}
+/** A scope without a Home has the empty key. */
+const homeScopeKey = (homeDirectory: string): string => homeDirectory ? homeKey(homeDirectory) : "";
 
 const installIdOf = (provider: ExecutorProvider): string | null => provider.roles.state.provider.plugin_install_id ?? null;
 

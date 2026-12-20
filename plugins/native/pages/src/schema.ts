@@ -5,6 +5,7 @@ import { safePagesLanguage } from "./code-language.js";
 import { bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./link.js";
 import { safePagesTone } from "./tone.js";
 import { cardDom } from "./card-content.js";
+import { readPagesText as localized } from "./ui-text-safe.js";
 
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 640;
@@ -257,7 +258,7 @@ const nodes = {
     }],
     toDOM: (node) => {
       const src = safePagesImageSrc(node.attrs.src);
-      const alt = String(node.attrs.alt || imageAlt(src) || "图片");
+      const alt = String(node.attrs.alt || imageAlt(src) || localized("pages.media.image", "Image"));
       const width = safePagesImageWidth(node.attrs.width);
       const caption = safePagesImageCaption(node.attrs.caption);
       const sized: Record<string, string> = { class: "pages-image" };
@@ -289,7 +290,7 @@ const nodes = {
     }],
     toDOM: (node) => {
       const href = safePagesHref(node.attrs.href);
-      const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || "链接";
+      const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || localized("pages.media.link", "Link");
       if (!href) return ["div", domAttrs(node, { class: "pages-bookmark" }), title];
       return ["a", domAttrs(node, {
         class: "pages-bookmark",

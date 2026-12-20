@@ -68,9 +68,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
       assert.equal(error.details?.path, "items[0].requires_user_confirmation");
       assert.deepEqual(error.details?.issues, [
         { code: "goals.goal_tree_proposal.user_confirmation_required", path: "items[0].requires_user_confirmation",
-          message: "Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实", expected: "省略或 true" },
+          message: "Every Goal Tree proposal item must wait for user confirmation and cannot be materialized early", expected: "omit or true" },
       ]);
-      assert.equal(error.details?.recovery, "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。");
+      assert.equal(error.details?.recovery, "Fix the listed fields and retry goals.tree.submit; a failed call does not create a proposal.");
       return true;
     });
     assert.deepEqual(invalidInput, originalInvalid);

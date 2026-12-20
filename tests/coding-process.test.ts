@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host";
+import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fold.js";
 import { groupEntries, replyInHand } from "../plugins/native/coding/src/browser/main/run-entries.js";
 import { turnHtml } from "../plugins/native/coding/src/browser/rich-text.js";

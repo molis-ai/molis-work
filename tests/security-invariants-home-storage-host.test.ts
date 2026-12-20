@@ -8,7 +8,7 @@ import { MolisWorkLocalHost, LocalHost, ShelfPart, ensureSystemAgentService, cap
 import { createDesktopWebCore, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACCOUNT_PROVIDER_ID } from "@molis-ai/molis-work-service-account";
-import { PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host/testing";
 import { deferred } from "./fixtures/home-runtime.js";
 import { partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";

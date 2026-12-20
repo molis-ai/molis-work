@@ -1,6 +1,6 @@
 # IM 项目讨论 · 看懂变化、回复和留下结论
 
-状态：需求与排期（2026-12-20）。需求维护 Codex，设计、实现待分配。一骏已确认[第 131 批](../post-anticorruption-roadmap/reference/batches/131.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。本次只更新需求和路线，未定样、未开发、未验收。
+状态：需求与排期（2026-12-20）。需求维护 Codex，设计、实现待分配。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。本次只更新需求和路线，未定样、未开发、未验收。
 
 **如何使用**　本文维护当前 IM 需求。沿用个人空间一人群、主群和项目内公开话题、统一聊天底座及工作台布局等已有决定。新增交互和功能是供定样与验收使用的提案，具体取舍见[待定事项](#choices)。[归档版](../archive/molis-work-im/redesign-v2/spec.md)保留原始场景与历史证据。
 
@@ -23,7 +23,7 @@
 | [113 合并聊天底座](../slimming-and-unified-permissions/spec.md)和 [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#details-91b-1)已交付。[底部与右栏](../../apps/workbench/src/discussion-unified.ts)共用[讨论控制器](../../apps/workbench/src/browser/side-tools/discussion/entry.ts)，底部信息栏有新话题、成员，右栏抽屉有搜索和话题 | 从右栏独立完成同样的任务需要几步，收起、停靠、返回时去向和焦点是否明确。归档版的独立分屏、顶部常驻标签和旧 `im-ui` 不再作为实现依据 |
 | [消息行](../../apps/workbench/src/browser/side-tools/discussion/stream.ts)已能引用、从原话开题及分享回复。[搜索](../../apps/workbench/src/browser/side-tools/discussion/bindings.ts)可查正文和话题，[房间读取](../../apps/workbench/src/browser/side-tools/discussion/room.ts)能跨页定位和回到最新 | 引用和分享能否直接回原句，再回结果与原阅读位置。现有读游标在显示最新页时取末条，实测上翻、遮挡和后台到达会不会提前消未读 |
 | [草稿](../../apps/workbench/src/browser/side-tools/discussion/drafts.ts)按项目、群和话题保存文字及对象，引用消息另在内存。[发送](../../apps/workbench/src/browser/side-tools/discussion/send.ts)有在途复用、重载重试和确认后刷新 | 核对账号隔离、引用随草稿恢复和迟到回执。开题与分享有独立提交路径，需分别验证丢回执时只写一次 |
-| [本机 IM](../../modules/local-collab/src/im/)与[对象读取](../../apps/local-host/src/im-discussion-surfaces.ts)已有真实路径。[云端讨论](../../server/src/im/)、[云端适配](../../apps/local-host/src/cloud-im-http.ts)和[双账号记录](../../docs/qa/2026-12-12/team-sync.md)也已存在 | 131 负责本地路径和已有隔离，团队空间拒绝本机通道时绝不转成本地群。后续按[团队同步整改](../team-collaboration/sync-remediation.md)补验共享与撤权 |
+| [本机 IM](../../modules/local-collab/src/im/)与[对象读取](../../apps/local-host/src/im-discussion-surfaces.ts)已有真实路径。[云端讨论](../../server/src/im/)、[云端适配](../../apps/local-host/src/cloud-im-http.ts)和[双账号记录](../../docs/qa/2026-12-12/team-sync.md)也已存在 | 132 负责本地路径和已有隔离，团队空间拒绝本机通道时绝不转成本地群。后续按[团队同步整改](../team-collaboration/sync-remediation.md)补验共享与撤权 |
 
 产品线归工作台讨论。沿[设计规范](../../docs/design/DESIGN.md)和[整体样稿](../../docs/design/whole-product/README.md)，复用统一输入、右栏、对象呈现、跳转、授权和模型调用。IM 服务持有消息、话题、回执和读游标。讨论只引用业务对象，正文及修改由各对象的主人负责。涉及新公共合同、可见范围变化、新的外发或成本时，先评估影响并按现有授权流程处理。
 
@@ -106,7 +106,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 <a id="handoff"></a>
 ## 6. 分工与交接
 
-| 交付 | 交给 131 的内容 | 131 如何衔接 |
+| 交付 | 交给 132 的内容 | 132 如何衔接 |
 | --- | --- | --- |
 | [91B-1、91B-4](../post-anticorruption-roadmap/reference/batches/91b.md) | 现有工作台和全站回归 | 在现有底部、右栏和主题上定样，补本地业务场景，不把全站样式检查当作讨论验收 |
 | [119-5](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5) 与 [F12](../context-program/spec.md) | 情境和置物架将材料交给讨论输入框 | 明确目标、插入草稿、确认来源与返回，收下不等于发出 |

@@ -1,4 +1,5 @@
 import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -194,13 +195,13 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
       const request = connectorAuthorizationStatus(home, idOf(input));
       if (!request) return { status: "failed", note: readWorkbenchText("workbench.connectors.error.setup-missing") };
       const source = { ref: `connector-setup:${request.id}` };
-      if (request.status === "prepared" || request.status === "pending") return { status: "pending", source, note: "仍在等待本人完成接入；关闭页面不会取消" };
+      if (request.status === "prepared" || request.status === "pending") return { status: "pending", source, note: readWorkbenchText("workbench.connectors.setup.waiting") };
       if (request.status !== "connected") return { status: "failed", source, note: request.status === "cancelled"
         ? readWorkbenchText("workbench.connectors.error.setup-cancelled") : request.status === "expired"
           ? readWorkbenchText("workbench.connectors.error.expired") : readWorkbenchText("workbench.connectors.error.setup-failed") };
       const connection = listConnectorConnectionViews(home, request.service_id).find(row => row.connection_id === request.connection_id);
       if (!connection?.enabled || connection.state !== "connected") return { status: "failed", source, note: readWorkbenchText("workbench.connectors.error.disconnected") };
-      return { status: "satisfied", source, note: `「${connection.display_name}」已提交接入；继续前核对当前账号、权限及实际能力。登录成功不代表原任务完成` };
+      return { status: "satisfied", source, note: readWorkbenchText("workbench.connectors.setup.submitted", undefined, textArgs({ name: connection.display_name })) };
     },
   };
 }

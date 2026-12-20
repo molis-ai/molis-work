@@ -140,14 +140,9 @@ export interface LibraryPool<K extends string, C extends { close(): void }> {
 /** Every pool this process made and has not disposed, by the canonical path of its Home. */
 const homePools = new Map<string, Set<{ closeAll(): void }>>();
 
-/** The path through any existing ancestor link, so aliases of one Home and a Home not made yet name the same key. */
-export function canonicalHome(target: string): string {
-  return canonicalHomePath(target);
-}
-
 /** Closes every pooled connection of the Home now; each pool reopens on its next acquire. Called by `releaseHeldHomeSqlite`. */
 export function closeHomeLibraryPools(home: string): void {
-  for (const key of new Set([resolve(home), canonicalHome(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
+  for (const key of new Set([resolve(home), canonicalHomePath(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
 }
 
 interface Entry<C> {
@@ -162,7 +157,7 @@ interface Entry<C> {
  */
 export function createLibraryPool<K extends string, C extends { close(): void }>(options: LibraryPoolOptions<K, C>): LibraryPool<K, C> {
   const entries = new Map<K, Entry<C>>();
-  const home = canonicalHome(options.homeDirectory);
+  const home = canonicalHomePath(options.homeDirectory);
   let disposed = false;
   // Node timers hold a signed 32-bit delay; a larger or non-finite value would fire at once, so it is clamped (a physical limit, not a policy).
   const idleMs = Number.isFinite(options.idleMs) ? Math.min(Math.max(0, options.idleMs), MAX_TIMER_MS) : MAX_TIMER_MS;

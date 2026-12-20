@@ -1,4 +1,6 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -14,7 +16,7 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
   const { runtime, root, text, entries, warn } = source, result = new Set<string>();
   const layout = externalTool(runtime).character_import.plugin_index;
   if (!layout) {
-    if (existsSync(join(root, "plugins"))) warn("暂不支持读取该 AI 工具的插件索引，仅导入独立技能文件。");
+    if (existsSync(join(root, "plugins"))) warn(readWorkbenchText("workbench.characters.import.plugin.unsupported-index"));
     return [];
   }
   // R8 third-party fixed formats: each reader decodes its installation index within the verified cache.
@@ -23,19 +25,19 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
     try { const body = text(path); if (body === null) return null; const value: unknown = JSON.parse(body);
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid object");
       return value as Record<string, unknown>;
-    } catch { warn(`${path}：插件索引无法解析，未导入其技能`); return null; }
+    } catch { warn(readWorkbenchText("workbench.characters.import.plugin.index-invalid", undefined, textArgs({ path }))); return null; }
   };
   const add = (pluginRoot: string) => {
-    if (!isDir(pluginRoot)) { warn(`${pluginRoot}：安装索引引用的插件目录不存在`); return; }
+    if (!isDir(pluginRoot)) { warn(readWorkbenchText("workbench.characters.import.plugin.dir-missing", undefined, textArgs({ path: pluginRoot }))); return; }
     const cacheRoot = join(root, "plugins/cache");
-    if (!isDir(cacheRoot) || !inside(realpathSync(cacheRoot), realpathSync(pluginRoot))) { warn(`${pluginRoot}：插件索引路径越出缓存，未导入`); return; }
+    if (!isDir(cacheRoot) || !inside(realpathSync(cacheRoot), realpathSync(pluginRoot))) { warn(readWorkbenchText("workbench.characters.import.plugin.outside-cache", undefined, textArgs({ path: pluginRoot }))); return; }
     const manifest = json(join(pluginRoot, layout.manifest));
-    if (!manifest) { warn(`${pluginRoot}：没有有效插件 manifest，未猜测技能目录`); return; }
+    if (!manifest) { warn(readWorkbenchText("workbench.characters.import.plugin.manifest-missing", undefined, textArgs({ path: pluginRoot }))); return; }
     const values = manifest.skills === undefined ? ["./skills"] : [...(layout.include_default_skills ? ["./skills"] : []), ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills])];
     for (const value of values) {
-      if (typeof value !== "string" || isAbsolute(value) || value.includes("\0") || value.includes("\\")) { warn(`${pluginRoot}：不支持的插件技能路径`); continue; }
+      if (typeof value !== "string" || isAbsolute(value) || value.includes("\0") || value.includes("\\")) { warn(readWorkbenchText("workbench.characters.import.plugin.skill-path-unsupported", undefined, textArgs({ path: pluginRoot }))); continue; }
       const path = resolve(pluginRoot, value);
-      if (!inside(pluginRoot, path) || (existsSync(path) && !inside(realpathSync(pluginRoot), realpathSync(path)))) { warn(`${pluginRoot}：插件技能路径越界，未导入`); continue; }
+      if (!inside(pluginRoot, path) || (existsSync(path) && !inside(realpathSync(pluginRoot), realpathSync(path)))) { warn(readWorkbenchText("workbench.characters.import.plugin.skill-path-outside", undefined, textArgs({ path: pluginRoot }))); continue; }
       if (isDir(path)) result.add(path);
     }
   };
@@ -50,11 +52,11 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
         if (enabled?.[id] === false || !Array.isArray(installs)) continue;
         const matching = installs.filter(value => value && typeof value === "object" &&
           (value.scope === "user" || (source.projectRoot && ["project", "local"].includes(value.scope) && value.projectPath === source.projectRoot)));
-        if (matching.length > 1) { warn(`${id}：安装索引存在多个适用版本，未自动选择`); continue; }
+        if (matching.length > 1) { warn(readWorkbenchText("workbench.characters.import.plugin.multiple-versions", undefined, textArgs({ id }))); continue; }
         const install = matching[0];
         if (install && typeof install.installPath === "string" && isAbsolute(install.installPath)) {
           const cache = join(root, "plugins/cache");
-          if (!isDir(install.installPath) || !isDir(cache) || !inside(realpathSync(cache), realpathSync(install.installPath))) { warn(`${id}：插件索引路径越界或不存在`); continue; }
+          if (!isDir(install.installPath) || !isDir(cache) || !inside(realpathSync(cache), realpathSync(install.installPath))) { warn(readWorkbenchText("workbench.characters.import.plugin.path-outside-or-missing", undefined, textArgs({ id }))); continue; }
           const manifest = json(join(install.installPath, layout.manifest));
           const split = id.lastIndexOf("@"), name = id.slice(0, split), market = id.slice(split + 1);
           const location = (marketplaces?.[market] as Record<string, unknown> | undefined)?.installLocation;
@@ -86,13 +88,13 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
         }
       }
     }
-    if (remote) warn("Codex 远程插件根据本机安装标记发现；该标记不提供启用状态，请在预览中核对选择。");
+    if (remote) warn(readWorkbenchText("workbench.characters.import.plugin.codex-remote-marker"));
     for (const id of installed) {
       const split = id.lastIndexOf("@"), name = id.slice(0, split), market = id.slice(split + 1);
-      if (split < 1 || !component(name) || !component(market)) { warn(`${id}：插件标识无法安全解析`); continue; }
+      if (split < 1 || !component(name) || !component(market)) { warn(readWorkbenchText("workbench.characters.import.plugin.id-invalid", undefined, textArgs({ id }))); continue; }
       const parent = join(cache, market, name);
       const versions = entries(parent).filter(version => component(version) && isDir(join(parent, version)) && existsSync(join(parent, version, layout.manifest)));
-      if (versions.length !== 1) { warn(`${id}：安装索引未唯一确定缓存版本（${versions.length} 个），未自动选取技能`); continue; }
+      if (versions.length !== 1) { warn(readWorkbenchText("workbench.characters.import.plugin.cache-version-ambiguous", undefined, textArgs({ id, count: String(versions.length) }))); continue; }
       add(join(parent, versions[0]!));
     }
   }

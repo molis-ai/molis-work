@@ -1018,8 +1018,8 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
       },
       {},
     );
-    assert.ok(out.coverage?.some(note => note.includes("长度上限")), "truncated AI reply must record explicit coverage notice");
-    assert.ok(out.text.includes("材料覆盖说明") && out.text.includes("长度上限"), "deliverable text must explicitly notify truncation");
+    assert.ok(out.coverage?.some(note => /length limit|长度上限|長さの上限/u.test(note)), "truncated AI reply must record explicit coverage notice");
+    assert.ok(/Material coverage:|材料覆盖说明：|資料の適用範囲：/u.test(out.text) && /length limit|长度上限|長さの上限/u.test(out.text), "deliverable text must explicitly notify truncation");
   });
 });
 

@@ -607,6 +607,20 @@
     "feed.journal.item-ignore-undone": "Feed Item の無視を取り消し、無視する前の行き先に戻しました",
     "feed.journal.item-read": "Feed Item の詳細を開きました",
     "feed.journal.item-promoted": "Feed Item を Goal に格上げしました",
-    "feed.journal.item-history-deleted": "ソースのローカル履歴を削除しました"
+    "feed.journal.item-history-deleted": "ソースのローカル履歴を削除しました",
+    "feed.source.web-query-name": "ウェブ検索：{query}",
+    "feed.source.web-query-description": "固定の公開ウェブ検索。手動同期のたびに再検索します。",
+    "feed.item.offer.restore": "Feed に戻す",
+    "feed.item.offer.inbox": "Inbox に追加",
+    "feed.item.offer.save": "資料として保存",
+    "feed.item.offer.promote": "目標を作成",
+    "feed.item.offer.archive": "無視",
+    "feed.preview.source": "出典：{source}",
+    "feed.preview.open-original": "原文を開く",
+    "feed.hand-in.workflow.name": "ワークフロー",
+    "feed.hand-in.workflow.description": "ワークフローから Feed または Inbox に渡された内容",
+    "feed.hand-in.other.name": "追加された内容",
+    "feed.hand-in.other.description": "配置・フローティングバー・アシスタント・MCP 経由で Feed または Inbox に追加された内容",
+    "feed.notification.source-description": "プラグインから送信された通知"
   }
 }

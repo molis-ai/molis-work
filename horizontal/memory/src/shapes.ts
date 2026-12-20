@@ -5,7 +5,8 @@ import { MEMORY_FORMAL_KINDS, isMemoryDisabledReason, type MemoryActor, type Mem
 import { completeRevisionSnapshot } from "./classification.js";
 import { memoryErrors } from "./errors.js";
 import { fromAppliesWhen } from "./facts.js";
-import { CONSUMER_LABELS } from "./prefs.js";
+import { consumerLabel } from "./prefs.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCaller } from "./service.js";
 
 /** The longest memory text, in characters. */
@@ -24,9 +25,11 @@ export function memoryActor(caller: MemoryCaller): MemoryActor {
 /** What a work's memory use is called in 最近用于: the work, the caller's own label, or the consumer. */
 export function useTitle(caller: MemoryCaller, usedFor?: string): string {
   const label = typeof usedFor === "string" ? usedFor.trim() : "";
-  if (caller.work) return `工作「${caller.work.title}」`;
+  if (caller.work) return tryUiText("workbench.memory.use-title.work", { title: caller.work.title }) ?? `Work "${caller.work.title}"`;
   if (label) return label;
-  return caller.consumer === "plugin" && caller.plugin_id ? `插件 ${caller.plugin_id}` : CONSUMER_LABELS[caller.consumer];
+  return caller.consumer === "plugin" && caller.plugin_id
+    ? tryUiText("workbench.memory.use-title.plugin", { plugin: caller.plugin_id }) ?? `Plugin ${caller.plugin_id}`
+    : consumerLabel(caller.consumer);
 }
 
 export function candidateView(record: MemoryCandidateRecord): MemoryCandidate {

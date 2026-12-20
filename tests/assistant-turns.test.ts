@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compactionActivityWords, presentActivity, roundDiagnostics, spokenTurns } from "../apps/local-host/src/assistant/assistant-present.js";
 import { runDevelopmentText, runWithLocale, textScope } from "../apps/local-host/src/web-locale.js";

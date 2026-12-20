@@ -8,7 +8,7 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeReadRequest, KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { checkPickedMaterials } from "@molis-ai/molis-work-service-agent-host";
+import { checkPickedMaterials } from "@molis-ai/molis-work-service-agent-host/testing";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { fakeKnowledgeReader, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";

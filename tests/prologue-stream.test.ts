@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -11,8 +12,7 @@ import {
   settleProloguePending,
   type PrologueEvent,
   type PrologueStreamState,
-  type PrologueUsageReceipt,
-} from "@molis-ai/molis-work-service-agent-host";
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
 const AT = "2026-09-19T00:00:00.000Z";

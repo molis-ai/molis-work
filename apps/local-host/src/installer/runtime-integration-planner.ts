@@ -49,7 +49,7 @@ export class RuntimeIntegrationPlanner {
         target_path: adapter.configPath,
         operation: snapshot.configInspection.state === "absent" ? "add" : "replace",
         before: snapshot.configInspection.summary,
-        after: `Molis Work MCP（命令 ${snapshot.artifacts.launcherPath}；环境仅含 MOLIS_WORK_HOME、MOLIS_WORK_MCP_AUDIENCE、MOLIS_WORK_RUNTIME_ID、MOLIS_WORK_CLIENT_AUTH，不含密钥）`,
+        after: readWorkbenchText("workbench.installer.plan.config-after", undefined, textArgs({ launcher: snapshot.artifacts.launcherPath })),
       });
     }
     if (!alreadyConnected) {
@@ -57,15 +57,17 @@ export class RuntimeIntegrationPlanner {
         kind: "ownership_receipt",
         target_path: this.paths.receiptPath(adapter.id),
         operation: receipt ? "replace" : "add",
-        before: receipt ? `Molis Work 所有权收据（${receipt.config_path}）` : "无",
-        after: `记录 ${adapter.configPath} 中的 Molis Work 字段指纹，不保存用户配置内容`,
+        before: receipt ? readWorkbenchText("workbench.installer.plan.receipt-existing", undefined, textArgs({ path: receipt.config_path })) : readWorkbenchText("workbench.installer.plan.none"),
+        after: readWorkbenchText("workbench.installer.plan.receipt-after", undefined, textArgs({ path: adapter.configPath })),
       });
     }
     if (!snapshot.credentialPresent) changes.push({ kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory),
-      operation: "add", before: "无", after: "在本机密钥库里创建仅属于此客户端的连接凭据，不显示密钥；旧 Session 需重新连接" });
+      operation: "add", before: readWorkbenchText("workbench.installer.plan.none"), after: readWorkbenchText("workbench.installer.plan.credential-add") });
 
     const publicPlan = this.publicPlan(common, alreadyConnected ? "no_change" : "ready", changes, backupPath,
-      alreadyConnected ? `${adapter.displayName} 已经接入，无需重复写入。` : `准备接入 ${adapter.displayName}。`);
+      alreadyConnected
+        ? readWorkbenchText("workbench.installer.plan.already-connected", undefined, textArgs({ tool: adapter.displayName }))
+        : readWorkbenchText("workbench.installer.plan.prepare-connect", undefined, textArgs({ tool: adapter.displayName })));
     return {
       publicPlan,
       adapter,
@@ -85,7 +87,7 @@ export class RuntimeIntegrationPlanner {
       const status = hasMolisWorkState ? "conflict" : "no_change";
       const message = hasMolisWorkState
         ? { key: "workbench.installer.error.config-unowned" }
-        : `${adapter.displayName} 没有由 Molis Work 管理的接入。`;
+        : { key: "workbench.installer.plan.not-managed", args: { tool: adapter.displayName } };
       return preparedWithStatus(common, snapshot, receipt, status, message);
     }
     if (!ownsRuntimeEntry(snapshot, receipt)) {
@@ -97,24 +99,26 @@ export class RuntimeIntegrationPlanner {
       ? this.paths.backupPath(adapter.id, common.planId)
       : null;
     const changes: RuntimeIntegrationChange[] = [
-      { kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory), operation: "remove", before: "本机密钥库里此客户端的连接凭据", after: "撤销此客户端连接凭据，包含在途调用" },
+      { kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory), operation: "remove",
+        before: readWorkbenchText("workbench.installer.plan.credential-existing"), after: readWorkbenchText("workbench.installer.plan.credential-remove") },
       {
         kind: "runtime_config",
         target_path: adapter.configPath,
         operation: "remove",
         before: snapshot.configInspection.summary,
-        after: "只移除 Molis Work MCP entry，保留其他 Runtime 配置",
+        after: readWorkbenchText("workbench.installer.plan.config-remove"),
       },
       {
         kind: "ownership_receipt",
         target_path: this.paths.receiptPath(adapter.id),
         operation: "remove",
-        before: "Molis Work 所有权收据",
-        after: "无",
+        before: readWorkbenchText("workbench.installer.plan.receipt-label"),
+        after: readWorkbenchText("workbench.installer.plan.none"),
       },
     ];
     return {
-      publicPlan: this.publicPlan(common, "ready", changes, backupPath, `准备移除 ${adapter.displayName} 的 Molis Work 接入。`),
+      publicPlan: this.publicPlan(common, "ready", changes, backupPath,
+        readWorkbenchText("workbench.installer.plan.prepare-remove", undefined, textArgs({ tool: adapter.displayName }))),
       adapter,
       beforeConfigText: snapshot.configText,
       beforeConfigHash: snapshot.configHash,
@@ -155,7 +159,6 @@ export class RuntimeIntegrationPlanner {
     backupPath: string | null,
     message: string,
   ): RuntimeIntegrationPlan {
-    const verb = common.action === "connect" ? "接入" : "移除接入";
     return {
       schema_version: 1,
       plan_id: common.planId,
@@ -166,8 +169,8 @@ export class RuntimeIntegrationPlanner {
       status,
       changes,
       backup_path: backupPath,
-      confirmation: `确认${verb} ${common.adapter.displayName}`,
-      alternative: "可以保持当前状态，稍后再从设置页操作；Molis Work 本体和已有项目不会受影响。",
+      confirmation: readWorkbenchText(common.action === "connect" ? "workbench.installer.plan.confirm-connect" : "workbench.installer.plan.confirm-remove", undefined, textArgs({ tool: common.adapter.displayName })),
+      alternative: readWorkbenchText("workbench.installer.plan.alternative"),
       restart_instructions: [...common.adapter.restartInstructions],
       message,
     };
@@ -181,7 +184,6 @@ function preparedWithStatus(
   status: RuntimeIntegrationPlan["status"],
   words: string | ActionErrorText,
 ): PreparedPlan {
-  const verb = common.action === "connect" ? "接入" : "移除接入";
   return {
     publicPlan: {
       schema_version: 1,
@@ -193,8 +195,8 @@ function preparedWithStatus(
       status,
       changes: [],
       backup_path: null,
-      confirmation: `确认${verb} ${common.adapter.displayName}`,
-      alternative: "可以保持当前状态，稍后再从设置页操作；Molis Work 本体和已有项目不会受影响。",
+      confirmation: readWorkbenchText(common.action === "connect" ? "workbench.installer.plan.confirm-connect" : "workbench.installer.plan.confirm-remove", undefined, textArgs({ tool: common.adapter.displayName })),
+      alternative: readWorkbenchText("workbench.installer.plan.alternative"),
       restart_instructions: [...common.adapter.restartInstructions],
       // The preview and its later confirmation can be read in different languages.
       get message() { return typeof words === "string" ? words : readWorkbenchText(words.key, undefined, words.args && textArgs(words.args)); },

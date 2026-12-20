@@ -3,7 +3,8 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { codeIntelligenceReadiness, createCodeIntelligence, type LanguageServerSpec } from "@molis-ai/molis-work-service-agent-host";
+import { codeIntelligenceReadiness, type LanguageServerSpec, createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import { buildCodeIntelligenceHtml, missingLanguages } from "../plugins/native/coding/dist/page/code-intelligence-parts.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
@@ -60,7 +61,7 @@ test("B35-R8 a directory and a non-executable file are missing; an executable th
     assert.equal(languages[0]?.state, "missing");
   }
   const command = await program(root, "exits-on-start");
-  const intelligence = createCodeIntelligence({ findProgram, rootPath: root, servers: [{ command, extensions: [".ts"] }] });
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, rootPath: root, servers: [{ command, extensions: [".ts"] }] });
   t.after(() => intelligence.close());
   assert.equal((await intelligence.readiness()).languages[0]?.state, "ready", "discovery found the executable");
   const checked = await intelligence.checkWrite({ path: "main.ts", before: "const a = 1;\n", after: "const a = 2;\n" });

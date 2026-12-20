@@ -1,7 +1,7 @@
 import type { MemoryPage } from "./page.js";
 import { readText } from "./labels.js";
 
-export const unread = readText("workbench.settings-memory.reading-did-not-finish-reload-try-again");
+export const unread = () => readText("workbench.settings-memory.reading-did-not-finish-reload-try-again");
 
 export function paintSelection({ root, part, state }: MemoryPage) {
   const { selected, batchPositions, busy, reading } = state;
@@ -43,7 +43,7 @@ export function paintNavigation(page: MemoryPage) {
   part("page-status").textContent = reading
     ? readText("workbench.settings-memory.loading")
     : readFailed
-      ? unread
+      ? unread()
       : !data
         ? ""
         : readText("workbench.settings-memory.shown-page") +

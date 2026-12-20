@@ -114,7 +114,7 @@ export function codingExecutor(a: CodingActivation): void {
     return { session_id: read.session.session_id, title: read.session.title, mode: read.configuration?.intent ?? null, runs: read.runs,
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
-      recovery: read.recovery_required ? { message: cutHead(read.error || "这个会话的执行记录要先在 Coding 页面核对", 2000) } : null,
+      recovery: read.recovery_required ? { message: cutHead(read.error || t.text("coding.server.record-check-in-coding"), 2000) } : null,
       workspace_id: read.configuration?.workspace_id ?? null, mcp_tools: read.mcp_tools ?? [] };
   });
   action(codingExecutorActions["session.update"], async (input, call) => {

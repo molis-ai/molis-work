@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { observationActions, type ObservationReportInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
-import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
+import { sendLocalWebJson as json, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { webEntryDoor } from "./web-entry-actions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -20,7 +20,7 @@ const MAX_BODY_BYTES = 1_200_000;
 /** Under a project's address (`/projects/<id>/api/observation/ui`) the stages are that project's; under the Home's they belong to none. */
 export async function handleObservationShellHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, reference?: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== ROUTE) return false;
-  if (request.method !== "POST") { json(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   try {
     // The action checks the shape against its schema before its handler runs; only `facts` is taken from the body.
     const body = await readNativePluginJsonBody(request, MAX_BODY_BYTES), input = { facts: body.facts } as ObservationReportInput;

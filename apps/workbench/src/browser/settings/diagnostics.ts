@@ -304,14 +304,7 @@ export function mount(container: SettingsContainer) {
             " " +
             frozen.execution +
             (frozen.character
-              ? " · Character " +
-                frozen.character.title +
-                globalThis.t.text("common.punctuation.in-parens", {
-                  value:
-                    frozen.character.ref.kind === "personal"
-                      ? frozen.character.ref.character_id
-                      : frozen.character.ref.member_id,
-                })
+              ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.character-named", { title: frozen.character.title })
               : "") +
             (frozen.history === "digest"
               ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.earlier-turns-summarized")

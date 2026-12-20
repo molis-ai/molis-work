@@ -12,6 +12,7 @@ import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -533,4 +534,147 @@ test("P2-2a: a failed run start after stageMaterials and roundFocus revokes ever
   assert.equal(sawBothStaged, true, "both roundMaterials and roundFocus staged resources before start failed");
   const leaked = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id));
   assert.deepEqual(leaked, [], "every textResource staged by a failed start must be revoked");
+});
+
+test("R-2B: parallel board-open/dispatch-subagent calls after the same finished step emit one card and share its outcome cleanly", async () => {
+  const { registerStepPause } = await import("../horizontal/agent-host/dist/adapters/prologue-step-pause.js");
+  type Hook = (context: { origin?: { session?: string; run?: string }; input?: unknown }) => Promise<{ kind: string; why?: string }>;
+  let hook!: Hook;
+  const runtime = { hooks: { register(reg: { handler: Hook }) { hook = reg.handler; } } } as never;
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i" };
+  const startedAt = new Date(1_000).toISOString();
+  const savedSession = {
+    ref: { id: "session-1" },
+    owner,
+    step_pause_mode: "ask_before_next_step" as const,
+    attempts: [{ run_id: "run-0", started_at: startedAt }],
+  };
+  let nodes = [{ id: "draft", title: "写提醒", state: "succeeded", endedAtMs: 2_000, assignee: { kind: "session", id: "session-1" } }];
+  const conversationBoards = { read: async () => ({ nodes }) } as never;
+  const index = { read: async (id: string) => (id === "session-1" ? savedSession : undefined) } as never;
+  const state = { heldSteps: new Set<string>(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  try {
+    registerStepPause({ runtime, index, conversationBoards, state: state as never, queue });
+
+    // 1. Concurrent board-open + dispatch-subagent after the same finished cell -> only 1 card; approving allows both.
+    const approveCtrl = new AbortController();
+    state.activeRuns.set("run-approve", { signal: approveCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const parallelApprove = Promise.all([
+      hook({ origin: { session: "session-1", run: "run-approve" }, input: { id: "send", title: "发出去" } }),
+      hook({ origin: { session: "session-1", run: "run-approve" }, input: { idempotencyKey: "check", instruction: "核对名单" } }),
+    ]);
+    const card = await until(() => queue.list("project", "pending")[0]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.list("project", "pending").length, 1, "concurrent calls share a single pending review card");
+    await queue.respond({ review_id: card.review_id, version: card.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await parallelApprove, [{ kind: "allow" }, { kind: "allow" }]);
+    assert.equal(queue.list("project").filter(row => row.document.kind === "step-continuation").length, 1);
+
+    // Subsequent call after the same finished step passes without asking; a newer finished step asks again.
+    assert.deepEqual(await hook({ origin: { session: "session-1", run: "run-approve" }, input: { id: "extra", title: "补发" } }), { kind: "allow" });
+    nodes = [...nodes, { id: "send", title: "发出去", state: "succeeded", endedAtMs: 3_000, assignee: { kind: "session", id: "session-1" } }];
+    const afterNewFinish = hook({ origin: { session: "session-1", run: "run-approve" }, input: { id: "close", title: "收尾" } });
+    const nextCard = await until(() => queue.list("project", "pending")[0]);
+    assert.equal(nextCard.document.kind, "step-continuation");
+    if (nextCard.document.kind === "step-continuation") assert.equal(nextCard.document.finished?.cell_id, "send");
+    await queue.respond({ review_id: nextCard.review_id, version: nextCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await afterNewFinish, { kind: "allow" });
+    approveCtrl.abort();
+    state.activeRuns.delete("run-approve");
+
+    // 2. Concurrent calls after the same finished cell -> only 1 card; rejecting denies both and holds the run.
+    const rejectCtrl = new AbortController();
+    state.activeRuns.set("run-reject", { signal: rejectCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const parallelReject = Promise.all([
+      hook({ origin: { session: "session-1", run: "run-reject" }, input: { id: "a", title: "步骤 A" } }),
+      hook({ origin: { session: "session-1", run: "run-reject" }, input: { idempotencyKey: "b", instruction: "步骤 B" } }),
+    ]);
+    const rejectCard = await until(() => queue.list("project", "pending")[0]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.list("project", "pending").length, 1, "concurrent calls emit only one card before rejection");
+    await queue.respond({ review_id: rejectCard.review_id, version: rejectCard.reference.version, decision: "reject", actor_id: "user" });
+    const rejectedVerdicts = await parallelReject;
+    assert.deepEqual(rejectedVerdicts.map(v => v.kind), ["deny", "deny"]);
+    assert.equal(state.heldSteps.has("run-reject"), true);
+    assert.equal((await hook({ origin: { session: "session-1", run: "run-reject" }, input: { id: "c", title: "步骤 C" } })).kind, "deny");
+    assert.equal(queue.list("project", "pending").length, 0, "rejected run does not emit another card");
+    rejectCtrl.abort();
+    state.activeRuns.delete("run-reject");
+    state.heldSteps.delete("run-reject");
+
+    // 3. Aborting/stopping an in-flight run cleans up pending without leaking heldSteps or poisoning unrelated runs.
+    const abortCtrl = new AbortController();
+    const otherCtrl = new AbortController();
+    state.activeRuns.set("run-abort", { signal: abortCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    state.activeRuns.set("run-other", { signal: otherCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const abortedCalls = Promise.all([
+      hook({ origin: { session: "session-1", run: "run-abort" }, input: { id: "x1", title: "中断 1" } }),
+      hook({ origin: { session: "session-1", run: "run-abort" }, input: { id: "x2", title: "中断 2" } }),
+    ]);
+    const abortCard = await until(() => queue.list("project", "pending")[0]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.list("project", "pending").length, 1);
+    state.activeRuns.delete("run-abort");
+    abortCtrl.abort();
+    assert.deepEqual((await abortedCalls).map(v => v.kind), ["deny", "deny"]);
+    assert.equal(queue.receipt(abortCard.review_id)?.status, "cancelled");
+    assert.equal(state.heldSteps.has("run-abort"), false, "ended run does not leak into heldSteps");
+
+    const otherCall = hook({ origin: { session: "session-1", run: "run-other" }, input: { id: "y1", title: "另一轮" } });
+    const otherCard = await until(() => queue.list("project", "pending")[0]);
+    await queue.respond({ review_id: otherCard.review_id, version: otherCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await otherCall, { kind: "allow" });
+    otherCtrl.abort();
+    state.activeRuns.delete("run-other");
+
+    // 4. Error in queue.request cleans up pending in finally (no poisoned promise) and C-09 revocation blocks approval.
+    const retryCtrl = new AbortController();
+    let revoked = false;
+    state.activeRuns.set("run-retry", {
+      signal: retryCtrl.signal,
+      assertAuthority() { if (revoked) throw new Error("revoked"); },
+      steer: async () => {},
+    });
+    const origRequest = queue.request.bind(queue);
+    let failOnce = true;
+    queue.request = ((...args: Parameters<typeof origRequest>) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("transient queue failure");
+      }
+      return origRequest(...args);
+    }) as typeof queue.request;
+    try {
+      await assert.rejects(Promise.all([
+        hook({ origin: { session: "session-1", run: "run-retry" }, input: { id: "r1", title: "重试 1" } }),
+        hook({ origin: { session: "session-1", run: "run-retry" }, input: { id: "r2", title: "重试 2" } }),
+      ]), /transient queue failure/);
+    } finally {
+      queue.request = origRequest;
+    }
+    // After the failure is cleaned up from pending, a fresh call asks cleanly and approves.
+    const recoveredCall = hook({ origin: { session: "session-1", run: "run-retry" }, input: { id: "r3", title: "恢复后" } });
+    const recoveredCard = await until(() => queue.list("project", "pending")[0]);
+    await queue.respond({ review_id: recoveredCard.review_id, version: recoveredCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await recoveredCall, { kind: "allow" });
+    retryCtrl.abort();
+    state.activeRuns.delete("run-retry");
+
+    // 5. C-09 revocation refuses without emitting a review card and does not record approval.
+    const revokedCtrl = new AbortController();
+    revoked = true;
+    state.activeRuns.set("run-revoked", {
+      signal: revokedCtrl.signal,
+      assertAuthority() { if (revoked) throw new Error("revoked"); },
+      steer: async () => {},
+    });
+    assert.equal((await hook({ origin: { session: "session-1", run: "run-revoked" }, input: { id: "r4", title: "撤权后" } })).kind, "deny");
+    assert.equal(queue.list("project", "pending").length, 0, "revoked run emits no review card (C-09)");
+    revokedCtrl.abort();
+    state.activeRuns.delete("run-revoked");
+    state.heldSteps.delete("run-revoked");
+  } finally {
+    queue.close();
+  }
 });

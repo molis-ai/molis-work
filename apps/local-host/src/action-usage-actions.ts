@@ -59,9 +59,15 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
       if (target?.capability_id !== capability_id || (provider_id && target.provider_id !== provider_id)
         || grantProjectId(grant) !== caller.project_id) return [];
       const client = grantClientId(grant), project = grantProjectId(grant), enabled = grant.effect === "allow";
-      return [{ usage_id: JSON.stringify([client, project, target.provider_id]), title: client === "agent:prologue" ? "内置 AI（Prologue）" : `MCP 客户端「${client}」`,
-        detail: enabled ? "已允许调用" : "已关闭", enabled,
-        href: `/settings/runtimes?${new URLSearchParams({ client, ...(project ? { project } : {}) })}` }];
+      return [{
+        usage_id: JSON.stringify([client, project, target.provider_id]),
+        title: client === "agent:prologue"
+          ? readWorkbenchText("workbench.action-usages.grant.builtin-ai", caller.locale)
+          : readWorkbenchText("workbench.action-usages.grant.mcp-client", caller.locale, textArgs({ client })),
+        detail: readWorkbenchText(enabled ? "workbench.action-usages.grant.enabled" : "workbench.action-usages.grant.disabled", caller.locale),
+        enabled,
+        href: `/settings/runtimes?${new URLSearchParams({ client, ...(project ? { project } : {}) })}`,
+      }];
     }) };
   }));
   return {

@@ -60,8 +60,8 @@ const GOALS_START_INTAKE: ActionIntake = {
 
 /** What the card says once the proposal is filed: it is not in force yet, and the way on is Goals. */
 export const GOALS_TREE_SUBMIT_RESULT: ActionResultView = {
-  summary: "已提交目标提案：要在 Goals 里确认才生效",
-  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: GOALS_PLUGIN_ID, fragment: "{/proposal/proposal_id}" }) },
+  summary: "Goal proposal submitted: confirm in Goals to take effect",
+  link: { label: "Confirm in Goals", href_template: objectLinkTemplate({ surface: GOALS_PLUGIN_ID, fragment: "{/proposal/proposal_id}" }) },
 };
 
 /** An action only the person can call, through a protected entry: the other audiences never see it. */
@@ -136,9 +136,9 @@ export const goalEntryActions = {
   fragmentSplit: { ...split, action: { ...split.action, audiences: ["user", "agent"] as const, scheduling: "concurrent" as const,
     plugin: false as const, delegation: "confirmation-only" as const,
     agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Ask the person before using the model to split the selection.",
-      review: { kind: "goal-steps", title: "拆成步骤", fields: [{ field: "summary", label: "提案" }] } },
+      review: { kind: "goal-steps", title: "Split into steps", fields: [{ field: "summary", label: "Proposal" }] } },
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
-    intake: GOALS_TREE_INTAKE, result_view: { summary: "拆分结果", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
+    intake: GOALS_TREE_INTAKE, result_view: { summary: "Split result", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
     "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", tree.treeReadInputSchema, tree.treeReadResultSchema),
   treeCheck: goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",

@@ -3,7 +3,7 @@ import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button } from "./dom.js";
-import { OWN_SOURCES, ROLE_KEY } from "./labels.js";
+import { OWN_SOURCES, ROLE_KEY, sourceDisplayName } from "./labels.js";
 import { filterValue, maybe, notice, noticeFailure, q, tx, type CogniaPage } from "./page.js";
 import type { Domain, Source, Workspace } from "./types.js";
 
@@ -11,7 +11,7 @@ const uiText = globalThis.t;
 
 /** `<option>`s for a select: the first choice (a key) and then each value by name. */
 export function options(page: CogniaPage, values: readonly (Domain | Source)[], first: string): string {
-  return `<option value="">${tx(page, first)}</option>` + values.map((value) => `<option value="${esc(value.id)}">${esc(value.name)}</option>`).join("");
+  return `<option value="">${tx(page, first)}</option>` + values.map((value) => `<option value="${esc(value.id)}">${esc("locator" in value ? sourceDisplayName(value) : value.name)}</option>`).join("");
 }
 
 export const field = (page: CogniaPage, label: string, inner: string): string => `<label class="cognia-field">${tx(page, label)}${inner}</label>`;

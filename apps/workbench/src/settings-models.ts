@@ -368,8 +368,7 @@ function renderDraftNote(template: ModelTemplateChoice | null | undefined, p: Mo
 function checkTime(at: string): string {
   const date = new Date(at);
   if (Number.isNaN(date.valueOf())) return "";
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  return format.date(date.toISOString(), "month-day-time");
 }
 
 /** Whether the provider answers, from its health and its last real check: never verified, verified, or why not, with when. */

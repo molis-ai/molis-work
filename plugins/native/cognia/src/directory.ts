@@ -1,4 +1,5 @@
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COGNIA_LIMITS, cogniaErrors, requireCognia, type ImportFile } from "./types.js";
 import { fileType, ignoredPath } from "./content.js";
 import { SKIP_REASON } from "./import-reasons.js";
@@ -50,5 +51,5 @@ export async function scanCogniaDirectory(directory: PluginDirectoryService | un
     } while (cursor !== null);
   };
   await walk(segments);
-  return { locator: "grant:" + grantId, name: segments.at(-1) ?? "本机目录", files };
+  return { locator: "grant:" + grantId, name: segments.at(-1) ?? (tryUiText("cognia.source.local-folder") ?? "Local folder"), files };
 }

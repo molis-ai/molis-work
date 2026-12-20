@@ -173,12 +173,28 @@ export async function mountCustomPageBlock(options: {
         if (!disposed) channel.port1.postMessage({ type: "reply", id: msg.id, ok: true, result });
       } catch (error) {
         if (!disposed) {
+          const failure = (error ?? {}) as {
+            code?: string;
+            message?: string;
+            status?: number;
+            callId?: string;
+            recovery?: unknown;
+            text_key?: string;
+            text_args?: Record<string, unknown>;
+            text_owner?: string;
+          };
           channel.port1.postMessage({
             type: "reply",
             id: msg.id,
             ok: false,
-            code: (error as { code?: string })?.code ?? "actions.execution_failed",
+            code: failure.code ?? "actions.execution_failed",
             message: error instanceof Error ? error.message : String(error),
+            ...(typeof failure.status === "number" ? { status: failure.status } : {}),
+            ...(typeof failure.callId === "string" ? { callId: failure.callId } : {}),
+            ...(failure.recovery !== undefined ? { recovery: failure.recovery } : {}),
+            ...(typeof failure.text_key === "string" ? { text_key: failure.text_key } : {}),
+            ...(failure.text_args && typeof failure.text_args === "object" ? { text_args: failure.text_args } : {}),
+            ...(typeof failure.text_owner === "string" ? { text_owner: failure.text_owner } : {}),
           });
         }
       }

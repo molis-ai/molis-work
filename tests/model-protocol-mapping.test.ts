@@ -5,14 +5,8 @@ import {
   TEXT_MODEL_API_FORMATS, promptCacheIsClientControlled,
   type ModelApiFormat,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import {
-  prologueAcceptsProtocol,
-  prologueModelConfiguration,
-  prologueProtocolFacts,
-  prologueProtocolFor,
-  promptIncludesCache,
-  reportedPromptTotal,
-} from "@molis-ai/molis-work-service-agent-host";
+import { prologueModelConfiguration, prologueProtocolFor, promptIncludesCache, reportedPromptTotal } from "@molis-ai/molis-work-service-agent-host";
+import { prologueAcceptsProtocol, prologueProtocolFacts } from "@molis-ai/molis-work-service-agent-host/testing";
 
 /**
  * 我们的名字和 Prologue 的名字之间那一次翻译。

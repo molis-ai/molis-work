@@ -88,7 +88,8 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
-  const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } = await import("@molis-ai/molis-work-service-agent-host");
+  const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } = await import("@molis-ai/molis-work-service-agent-host");
+  const { languageServersFrom } = await import("@molis-ai/molis-work-service-code-intelligence/testing");
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const root = mkdtempSync(join(tmpdir(), "molis-coding-index-review-"));
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-index-runtime-"));

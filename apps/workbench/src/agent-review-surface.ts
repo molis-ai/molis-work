@@ -485,7 +485,9 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
     ? document.exists ? word("workbench.agent-review.deck-approve-edit", { added: change.proposed.ops.filter(op => op.kind === "insert").length, removed: change.proposed.ops.filter(op => op.kind === "delete").length })
       : word("workbench.agent-review.deck-approve-create", { added: change.proposed.ops.filter(op => op.kind === "insert").length })
     : document.kind === "command" && (document.escalate || document.grants) ? word("workbench.agent-review.deck-approve-extra")
-    : document.kind === "command" ? word("workbench.agent-review.deck-approve-command") : word("workbench.agent-review.deck-approve-once");
+    : document.kind === "command" ? word("workbench.agent-review.deck-approve-command")
+    : document.kind === "step-continuation" ? word("workbench.agent-review.step-continue-hint")
+    : word("workbench.agent-review.deck-approve-once");
   const errors = document.kind === "text-edit" && document.checks?.diagnostics.state === "errors" ? document.checks.diagnostics.errors.length + document.checks.diagnostics.more : 0;
   const options: DeckOption[] = [
     ...fix && row.decisions.reject.available ? [{ value: "fix" as const, title: word("workbench.agent-review.checks-fix-first"), description: word("workbench.agent-review.deck-fix-desc", { n: errors }),
@@ -730,7 +732,8 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
         <p>${uiText("workbench.agent-review.after-rewind")}</p><pre>${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.file-will-be-missing") : file.after_text === "" ? uiText.text("workbench.agent-review.empty-file") : file.after_text)}</pre></section>`).join("")}</div>`;
     case "step-continuation": return `<div class="agent-review-doc" data-agent-review-kind="step-continuation">
       ${document.finished ? `<p>${p.escape(uiText.text("workbench.agent-review.step-finished", { title: document.finished.title }))}</p>` : ""}
-      <p class="agent-review-target">${p.escape(uiText.text("workbench.agent-review.step-next", { title: document.next.title }))}</p></div>`;
+      <p class="agent-review-target">${p.escape(uiText.text("workbench.agent-review.step-next", { title: document.next.title }))}</p>
+      <p class="agent-review-meta">${p.escape(uiText.text("workbench.agent-review.step-continue-hint"))}</p></div>`;
     default:
       // An unknown document kind is shown as its kind, never silently dropped:
       // a user must not approve something the surface refused to describe.

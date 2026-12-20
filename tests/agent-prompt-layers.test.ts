@@ -12,7 +12,8 @@ import {
   promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, WORK_POLICIES, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { renderCodingIdentity as drawCodingIdentity } from "../plugins/native/coding/dist/browser/cards.js";
 import { codingAgentManifest, projectCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
 

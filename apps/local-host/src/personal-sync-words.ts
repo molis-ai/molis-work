@@ -1,13 +1,34 @@
 import { ACTION_ERROR_CODE } from '@molis-ai/molis-work-contracts/platform/actions';
 import { syncNamespace, type PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
-import { partitionEnablementSyncSelection, projectCatalogSyncSelection } from './platform-sync-catalog.js';
+import { partitionEnablementSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectCatalogSyncSelection } from './platform-sync-catalog.js';
 import { readWorkbenchText, readSyncReason } from './ui-error-words.js';
 
 export const projectCatalogTitle = () => readWorkbenchText('workbench.settings-sync.project-catalog');
 export const partitionEnablementTitle = () => readWorkbenchText('workbench.settings-sync.partition-enablement');
-const catalogTitles = new Map([
+const PLATFORM_COLLECTION_TITLES: Readonly<Record<string, () => string>> = {
+  'workbench.settings-sync.collection.artifacts-library': () => readWorkbenchText('workbench.settings-sync.collection.artifacts-library'),
+  'workbench.settings-sync.collection.artifacts-process': () => readWorkbenchText('workbench.settings-sync.collection.artifacts-process'),
+  'workbench.settings-sync.collection.publishing': () => readWorkbenchText('workbench.settings-sync.collection.publishing'),
+  'workbench.settings-sync.collection.characters': () => readWorkbenchText('workbench.settings-sync.collection.characters'),
+  'workbench.settings-sync.collection.project-approvals': () => readWorkbenchText('workbench.settings-sync.collection.project-approvals'),
+  'workbench.settings-sync.collection.project-guidance': () => readWorkbenchText('workbench.settings-sync.collection.project-guidance'),
+  'workbench.settings-sync.collection.acceptance': () => readWorkbenchText('workbench.settings-sync.collection.acceptance'),
+  'workbench.settings-sync.collection.appearance': () => readWorkbenchText('workbench.settings-sync.collection.appearance'),
+  'workbench.settings-sync.collection.surfaces': () => readWorkbenchText('workbench.settings-sync.collection.surfaces'),
+  'workbench.settings-sync.collection.home-layouts': () => readWorkbenchText('workbench.settings-sync.collection.home-layouts'),
+  'workbench.settings-sync.collection.prompt-overrides': () => readWorkbenchText('workbench.settings-sync.collection.prompt-overrides'),
+  'workbench.settings-sync.collection.blueprints': () => readWorkbenchText('workbench.settings-sync.collection.blueprints'),
+  'workbench.settings-sync.collection.judgment-rules': () => readWorkbenchText('workbench.settings-sync.collection.judgment-rules'),
+  'workbench.settings-sync.collection.person-settings': () => readWorkbenchText('workbench.settings-sync.collection.person-settings'),
+  'workbench.settings-sync.collection.attention': () => readWorkbenchText('workbench.settings-sync.collection.attention'),
+};
+const catalogTitles = new Map<string, () => string>([
   [syncNamespace(projectCatalogSyncSelection), projectCatalogTitle],
   [syncNamespace(partitionEnablementSyncSelection), partitionEnablementTitle],
+  ...PLATFORM_SYNC_COLLECTIONS.flatMap(row => {
+    const read = PLATFORM_COLLECTION_TITLES[row.title_key];
+    return read ? [[syncNamespace(row.selection), read] as const] : [];
+  }),
 ]);
 
 type PluginWords = (namespace: string) => import('@molis-ai/molis-work-ui-host').PluginTextReader | null;

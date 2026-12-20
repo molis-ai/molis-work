@@ -68,6 +68,6 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
         occurred_at: report.saved_at, needs_attention: false,
         open: { kind: "item", surface: CODING_PLUGIN_ID, id: report.session_id, title: report.title, label: uiText.text("coding.home-background.open-session") } }];
     });
-    return { source: { surface: CODING_PLUGIN_ID, title: "Coding", icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
+    return { source: { surface: CODING_PLUGIN_ID, title: uiText.text("coding.directory.name"), icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
   });
 }

@@ -477,14 +477,17 @@
     "deps-2026-12-17-62-2-srv-9|115,SRV-9": "338c4379bfc25e35",
     "deps-2026-12-17-62-2-srv-9|115,124,62": "1375073229c1cb99",
     "deps-2026-12-17-62-2-srv-9|65,SRV-9": "e85a21716eb7f55f",
+    "deps-2026-12-20-sessions-workbench|115,117,118,131": "900f4b630e6b0850",
+    "deps-2026-12-20-sessions-workbench|131": "9aac5da0a8d1b4c9",
+    "deps-2026-12-20-sessions-workbench|131,34,35,91B": "693d77240cf81c74",
     "deps-2026-12-14-conversation-board|91": "28a518348ae1a676",
     "deps-2026-12-14-conversation-board|91A": "2ae3c75a50926813",
     "deps-2026-12-20-im|*": "3903833e6eadfca2",
-    "deps-2026-12-20-im|119,122,125,131": "2271fdbd87d90a78",
-    "deps-2026-12-20-im|130,131": "eee7a9d5357b7bc9",
-    "deps-2026-12-20-im|131": "56fbd06567479c37",
-    "deps-2026-12-20-im|131,90,REL-5,SRV-1,SRV-4,SRV-6": "6bd4c1fffe875bdf",
-    "deps-2026-12-20-im|131,91B": "bcc523fd3f23093b"
+    "deps-2026-12-20-im|119,122,125,132": "b1700ae26cdff5bc",
+    "deps-2026-12-20-im|130,131,132": "18f214bad7ba3c2b",
+    "deps-2026-12-20-im|132": "ab2a71702a958dcf",
+    "deps-2026-12-20-im|132,90,REL-5,SRV-1,SRV-4,SRV-6": "d5602e31abcee0ea",
+    "deps-2026-12-20-im|132,91B": "1f6ea416815c4bba"
   },
   "groups": {
     "01": [
@@ -743,14 +746,14 @@
     "87": "01d268fd71c37fd9",
     "88": "01d268fd71c37fd9",
     "89": "ca79a93ed28b131a",
-    "90": "80e395a8ddfc66fa",
+    "90": "e45abed20d49dd37",
     "91": "77e19737ddabccda",
     "91B": "041d2b66ecb5dc65",
     "REL-1": "83395e5becc2d4a4",
     "REL-2": "e7804afab1eec916",
     "REL-3": "3e23e0705d7cc8d3",
     "REL-4": "dabc0ead80af91cf",
-    "REL-5": "698f9ec21edc8ec4",
+    "REL-5": "6dfe304f7950a96a",
     "SRV-1": "f37d360d8dd17d4b",
     "SRV-2": "7154f5a2e62f294b",
     "SRV-3": "b99aa85cc13c746b",
@@ -1650,6 +1653,6 @@
   },
   "gates": {
     "57": "90626b9232dfb266",
-    "90": "f1b0accdac918e18"
+    "90": "010b3d7acf018dc4"
   }
 }

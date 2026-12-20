@@ -2,6 +2,7 @@ import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, matchedState } from "./prol
 import type { BackgroundTask, ExactRef, HeldWait, Runtime, WaitCondition } from "@prologue/sdk";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationCondition, AgentCollaborationControl, AgentCollaborationPort, AgentCollaborationSessionView, AgentCollaborationWait, AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 
 /** What the waits need to know about a session: its project, and how the person knows it. */
@@ -32,49 +33,60 @@ const boardNode = (runtime: Runtime, board: string, node: string) => { try { ret
 
 /** One condition as a person would say it. */
 const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<{ ref: string; label: string }> => {
-  if (condition.kind === "command") return { ref: condition.task, label: `后台命令 ${runtime.background.get(condition.task)?.summary ?? condition.task}${condition.until === "output" ? (condition.match ? `输出「${condition.match}」` : "的新输出") : "结束"}` };
+  if (condition.kind === "command") {
+    const task = runtime.background.get(condition.task)?.summary ?? condition.task;
+    const label = condition.until === "output"
+      ? condition.match
+        ? tryUiText("workbench.agent-host.wait.command-match", { task, match: condition.match }) ?? `Background command ${task} outputs "${condition.match}"`
+        : tryUiText("workbench.agent-host.wait.command-output", { task }) ?? `New output from background command ${task}`
+      : tryUiText("workbench.agent-host.wait.command-exit", { task }) ?? `Background command ${task} finishes`;
+    return { ref: condition.task, label };
+  }
   if (condition.kind === "envelope") {
     let to: string | undefined;
     try { to = runtime.delivery.get(condition.envelope).to.id; } catch { to = undefined; }
-    return { ref: condition.envelope.id, label: `会话「${to ? await sessions.title(to) : "?"}」的答复` };
+    const title = to ? await sessions.title(to) : "?";
+    return { ref: condition.envelope.id, label: tryUiText("workbench.agent-host.wait.session-reply", { title }) ?? `Reply from session "${title}"` };
   }
   if (condition.kind === "node") {
     const node = boardNode(runtime, condition.board, condition.node);
     const sessionTitle = node?.assignee?.kind === "session" ? await sessions.projectTitle(condition.board, node.assignee.id) : undefined;
     const title = sessionTitle ?? node?.title ?? condition.node;
-    return { ref: `${condition.board}/${condition.node}`, label: `${title}那一步` };
+    return { ref: `${condition.board}/${condition.node}`, label: tryUiText("workbench.agent-host.wait.step", { title }) ?? `Step "${title}"` };
   }
-  if (condition.kind === "pending") return { ref: condition.pending.id, label: "你的回答" };
-  return { ref: condition.check.checker.id, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : "外部检查" };
+  if (condition.kind === "pending") return { ref: condition.pending.id, label: tryUiText("workbench.agent-host.wait.your-answer") ?? "Your answer" };
+  return { ref: condition.check.checker.id, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : tryUiText("workbench.agent-host.wait.external-check") ?? "External check" };
 };
 
 /** Render a local explanation from the original parameters and the SDK's facts, without sending that explanation back. */
 function observationNote(condition: WaitCondition, seen: HeldWait["observations"][number]): string | undefined {
   if (condition.kind !== "external") return seen.note;
-  if (seen.checkerError?.code === "CHECKER_FAILED") return "暂时无法读取请求状态，稍后重试";
+  if (seen.checkerError?.code === "CHECKER_FAILED") return tryUiText("workbench.agent-host.wait.check-unavailable") ?? "Unable to read request status right now; retrying later";
   const { checker, params } = condition.check;
   if (checker.id === FILE_PRESENT_CHECKER.id) {
     const file = params as { path: string; marker?: string; failed_marker?: string };
-    if (seen.status === "failed") return `出现了失败标记 ${file.failed_marker}`;
-    if (seen.status === "satisfied") return `看到了 ${file.path}${file.marker ? ` 和完成标记 ${file.marker}` : ""}；只说明文件在，不证明内容对，也不证明生成成功`;
+    if (seen.status === "failed") return tryUiText("workbench.agent-host.wait.file-failed", { marker: file.failed_marker ?? "" }) ?? `Found failure marker ${file.failed_marker}`;
+    if (seen.status === "satisfied") return file.marker
+      ? tryUiText("workbench.agent-host.wait.file-satisfied-marker", { path: file.path, marker: file.marker }) ?? `Found ${file.path} and completion marker ${file.marker}; this confirms only the file exists, not that its contents or generation succeeded`
+      : tryUiText("workbench.agent-host.wait.file-satisfied", { path: file.path }) ?? `Found ${file.path}; this confirms only the file exists, not that its contents or generation succeeded`;
     switch (seen.note) {
-      case "old": return `${file.path} 比登记它的那一轮还旧，不算`;
-      case "empty": return `${file.path} 还是空的`;
-      case "absent": return `还没有 ${file.path}`;
-      case "missing_marker": return `有 ${file.path}，还没有完成标记 ${file.marker}`;
+      case "old": return tryUiText("workbench.agent-host.wait.file-old", { path: file.path }) ?? `${file.path} is older than the turn that registered it`;
+      case "empty": return tryUiText("workbench.agent-host.wait.file-empty", { path: file.path }) ?? `${file.path} is still empty`;
+      case "absent": return tryUiText("workbench.agent-host.wait.file-absent", { path: file.path }) ?? `${file.path} does not exist yet`;
+      case "missing_marker": return tryUiText("workbench.agent-host.wait.file-missing-marker", { path: file.path, marker: file.marker ?? "" }) ?? `${file.path} exists, but completion marker ${file.marker} is missing`;
     }
   }
   if (checker.id === ACTION_QUERY_CHECKER.id) {
     switch (seen.note) {
-      case "unavailable": return "动作暂不可用";
-      case "missing_state": return "动作的回答里没有这个状态";
-      case "unlisted_state": return "动作的回答不在给定的状态里";
+      case "unavailable": return tryUiText("workbench.agent-host.wait.action-unavailable") ?? "Action temporarily unavailable";
+      case "missing_state": return tryUiText("workbench.agent-host.wait.action-missing-state") ?? "The action response does not contain this status";
+      case "unlisted_state": return tryUiText("workbench.agent-host.wait.action-unlisted-state") ?? "The action response is not in the expected status list";
     }
     const { status } = params as { status: Record<string, string[]> };
     const state = status[seen.status]?.find((_, index) => matchedState(seen.status, index) === seen.note);
-    if (state !== undefined) return `回答 ${state}`;
+    if (state !== undefined) return tryUiText("workbench.agent-host.wait.action-state", { state }) ?? `Returned ${state}`;
   }
-  if (seen.checkerError?.code === "CHECKER_UNKNOWN") return "暂时无法读取请求状态，稍后重试";
+  if (seen.checkerError?.code === "CHECKER_UNKNOWN") return tryUiText("workbench.agent-host.wait.check-unavailable") ?? "Unable to read request status right now; retrying later";
   return seen.note;
 }
 
@@ -153,19 +165,19 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
         if (control.kind === "cancel-wait" && continuation?.state === "eligible") {
           const step = nodeOf(wait.scope.board, wait.scope.node)!;
           await runtime.boards.handOver({ ref: boardRef(wait.scope.board), nodeId: step.id, from: step.assignee, to: step.assignee,
-            scope: wait.scope, note: control.note ?? "用户取消了等待后的接续", atMs: at, human: { kind: "human", id: actorId } });
+            scope: wait.scope, note: control.note ?? tryUiText("workbench.agent-host.wait.cancelled-continuation") ?? "User cancelled the follow-up wait", atMs: at, human: { kind: "human", id: actorId } });
           return sessionView(wait.session.id);
         }
         if (!continuation || !stillHeld(wait, continuation)) throw agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });
         // The step the wait held for the person goes back to ready: the person giving the wait up is their decision, on its record.
         const held = control.kind === "cancel-wait" ? nodeOf(wait.scope.board, wait.scope.node) : undefined, ref = boardRef(wait.scope.board);
         if (held?.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: held.id, by: undefined,
-          human: { kind: "human", id: actorId }, override: true, note: control.note ?? "用户取消了等待", atMs: at, to: "ready" });
+          human: { kind: "human", id: actorId }, override: true, note: control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait", atMs: at, to: "ready" });
         else if (held?.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: held.id, to: "ready" });
         return sessionView(wait.session.id);
       }
-      if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, control.note ?? "用户取消了等待");
-      else await runtime.waits.continueEarly(wait.ref.id, control.note ?? "用户选择不再等，直接接着做");
+      if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait");
+      else await runtime.waits.continueEarly(wait.ref.id, control.note ?? tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting");
       return sessionView(wait.session.id);
     },
   };

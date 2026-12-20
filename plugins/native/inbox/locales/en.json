@@ -252,6 +252,8 @@
         "one": "{done}. {count} more couldn’t be updated: {reason}",
         "other": "{done}. {count} more couldn’t be updated: {reason}"
       }
-    }
+    },
+    "inbox.search.item-title": "Inbox item",
+    "inbox.scene.option.compose": "Compose a draft"
   }
 }

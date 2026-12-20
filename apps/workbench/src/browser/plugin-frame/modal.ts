@@ -57,11 +57,16 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
   let open = false;
   let aside: HTMLElement[] = [], parents: HTMLElement[] = [], cover: HTMLElement | null = null;
   let dimmed: Element | null = null;
-  const ancestors = () => {
+  let parentWatch: MutationObserver | null = null;
+  const stopParentWatch = () => { parentWatch?.disconnect(); parentWatch = null; };
+  const ancestors = (): HTMLElement[] | null => {
     const list: HTMLElement[] = [];
-    for (let node: HTMLElement | null = frame; node && node !== document.body; node = node.parentElement) list.push(node);
-    return list;
+    let node: HTMLElement | null = frame;
+    for (; node && node !== document.body; node = node.parentElement) list.push(node);
+    return node === document.body ? list : null;
   };
+  const sameParents = (nodes: HTMLElement[]) =>
+    nodes.length === parents.length && nodes.every((node, at) => node === parents[at]);
   const clearAside = () => {
     for (const element of aside) element.inert = false;
     aside = [];
@@ -83,21 +88,56 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
       }
     }
   };
+  const watchParents = (nodes: HTMLElement[]) => {
+    stopParentWatch();
+    if (!cover) return;
+    // Watch childList changes along the active ancestor containers so reparenting a visible frame
+    // via moveBefore/insertBefore refreshes the inert set immediately without waiting on appearance.ts.
+    const observer = new MutationObserver(() => {
+      if (!cover) return;
+      if (refreshAside()) schedule();
+    });
+    const observed = new Set<HTMLElement>();
+    for (const node of nodes) {
+      const parent = node.parentElement;
+      if (parent && !observed.has(parent)) {
+        observed.add(parent);
+        observer.observe(parent, { childList: true });
+      }
+    }
+    parentWatch = observer;
+  };
+  const refreshAside = (): boolean => {
+    if (!open || !cover) return false;
+    if (!visible()) { release(); return false; }
+    const nodes = ancestors();
+    if (!nodes) { release(); return false; }
+    if (sameParents(nodes)) return false;
+    clearAside();
+    applyAside(nodes);
+    watchParents(nodes);
+    return true;
+  };
   let box = "";
-  const follow = () => {
+  const position = () => {
     if (!cover) return;
     const { left, top, right, bottom } = frame.getBoundingClientRect();
     const x = Math.max(0, left), y = Math.max(0, top);
     const now = `"above above above" ${y}px "left . right" ${Math.max(0, bottom - y)}px "below below below" auto / ${x}px ${Math.max(0, right - x)}px auto`;
     if (now !== box) cover.style.gridTemplate = box = now;
   };
+  const follow = () => {
+    if (!cover) return;
+    refreshAside();
+    position();
+  };
   const schedule = frameLayout(scope, { get size() { return cover ? 1 : 0; } }, {
     anchors: () => (cover ? [frame] : []),
     measure: follow,
   });
-  const release = () => { clearAside(); cover?.remove(); cover = null; box = ""; schedule(); };
+  const release = () => { stopParentWatch(); clearAside(); cover?.remove(); cover = null; box = ""; schedule(); };
   /** A popover is in the top layer, so no stacking order of the workbench can put anything above it; it follows the frame's box. */
-  const lay = () => {
+  const lay = (nodes: HTMLElement[]) => {
     const shade = cover = Object.assign(document.createElement("div"), { className: "mw-modal-cover", popover: "manual" });
     // A hole cut with clip-path still swallows wheel scrolling in a nested dialog. Only the four
     // strips outside the frame may intercept input, including while the frame moves or resizes.
@@ -107,8 +147,9 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
       shade.append(strip);
     }
     document.body.append(shade); shade.showPopover();
+    watchParents(nodes);
     box = "";
-    follow();
+    position();
     schedule();
   };
   scope.own(release);
@@ -116,14 +157,17 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
   const sync = (shown: boolean) => {
     if (!open || !shown) return release();
     const nodes = ancestors();
+    if (!nodes) return release();
     if (cover) {
-      if (nodes.length === parents.length && nodes.every((node, at) => node === parents[at])) return;
+      if (sameParents(nodes)) return;
       clearAside();
       applyAside(nodes);
+      watchParents(nodes);
+      schedule();
       return;
     }
     applyAside(nodes);
-    lay();
+    lay(nodes);
   };
   return {
     sync,

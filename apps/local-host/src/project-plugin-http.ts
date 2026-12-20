@@ -18,7 +18,8 @@ import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-eve
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
+import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
+import { projectPluginPlatform, projectPluginPlatforms } from "./project-plugin-state.js";
 import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";

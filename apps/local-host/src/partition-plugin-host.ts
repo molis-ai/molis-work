@@ -1,6 +1,6 @@
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { resolveActionErrorText } from "./ui-error-words.js";
 import { storedPluginFailureText } from "./installed-recovery-errors.js";
@@ -25,6 +25,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+import { dropPartitionPluginHost, existingPartitionPluginHost, keepPartitionPluginHost, partitionHostHome } from "./partition-plugin-hosts.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
@@ -126,50 +127,23 @@ export class PartitionPeers {
 export type PartitionOpener = <Result>(partitionId: string, work: (ports: ProjectPluginPorts) => Promise<Result>) => Promise<Result>;
 
 /** Starts the instance for one plugin in this partition. */
-type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plugin-assembly.js").PartitionPluginScope, entries: readonly PluginPlatformEntry[],
+type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plugin-scope.js").PartitionPluginScope, entries: readonly PluginPlatformEntry[],
   installDatabase: ReturnType<typeof openHomePluginStore>["db"], peers: PartitionPeers, options: { keepFailedInstallation: boolean; openingPartition?: boolean }) => Promise<PartitionPluginInstance>;
 
 /** How often the Host sweeps idle instances. */
 const SWEEP_MS = 60_000;
 
-const hosts = new Map<string, PartitionPluginHost>();
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
-/**
- * A Home's hosts are keyed by its real path. Every lookup of a running host asks (each action's availability does), so a path's real path is
- * read once; one that cannot be read yet (the Home is not made) is asked again next time. This rests on a Home's folder not being pointed
- * elsewhere while its host runs: the app opens one Home for its life and never moves the link to it, and a closed host forgets its path, so
- * a Home opened again (a test's, a restore's) is resolved afresh.
- */
-const realHomes = new Map<string, string>();
-const canonical = (home: string) => {
-  const known = realHomes.get(home);
-  if (known !== undefined) return known;
-  try {
-    const real = realpathSync(home);
-    realHomes.set(home, real);
-    return real;
-  } catch { return home; }
-};
-
 /** This Home's partition plugin host, made on first use. */
 export function partitionPluginHostFor(home: string, startInstance: StartInstance): PartitionPluginHost {
-  const key = canonical(home);
-  let host = hosts.get(key);
-  if (!host || host.closed) {
-    host = new PartitionPluginHost(key, startInstance);
-    hosts.set(key, host);
-  }
+  const running = existingPartitionPluginHost(home);
+  if (running) return running;
+  const host = new PartitionPluginHost(partitionHostHome(home), startInstance);
+  keepPartitionPluginHost(host);
   return host;
 }
-
-/** This Home's partition plugin host when one exists; never makes one. */
-export const existingPartitionPluginHost = (home: string | undefined): PartitionPluginHost | undefined => {
-  if (home === undefined) return undefined;
-  const host = hosts.get(canonical(home));
-  return host && !host.closed ? host : undefined;
-};
 
 /** Stops the instances that run on this store, before it closes; none when nothing of the partition assembly used it. */
 export async function releasePartitionPlugins(store: LocalProjectDatabase, partitionId: string): Promise<void> {
@@ -222,7 +196,7 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
  */
 export function perPartitionPlugins(home: string): ReadonlySet<string> {
   const host = existingPartitionPluginHost(home);
-  return host ? host.partitionPlugins() : partitionInstallationIds(canonical(home));
+  return host ? host.partitionPlugins() : partitionInstallationIds(partitionHostHome(home));
 }
 
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */
@@ -556,7 +530,7 @@ export class PartitionPluginHost {
     return peers;
   }
 
-  private async start(scope: import("./partition-plugin-assembly.js").PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginInstance> {
+  private async start(scope: import("./partition-plugin-scope.js").PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginInstance> {
     if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
     const entry = this.entryOf(scope.plugin_id);
     if (!entry) throw new ActionError("actions.plugin_unavailable", "Plugin does not run per partition", { text_key: "common.error.unavailable" });
@@ -971,8 +945,7 @@ export class PartitionPluginHost {
     this.peers.clear();
     forgetInstalledPackageEntry(this.home);
     forgetPreinstalled(this.home);
-    if (hosts.get(this.home) === this) hosts.delete(this.home);
-    for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
+    dropPartitionPluginHost(this);
     if (failures.length) throw new AggregateError(failures, "Partition plugin host close failed");
   }
 }

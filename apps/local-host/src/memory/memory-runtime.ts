@@ -4,7 +4,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { existingPartitionPluginHost } from "../partition-plugin-host.js";
+import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { memoryHostFor } from "./memory-host.js";
 import { memoryRuntimePolicy } from "./memory-runtime-policy.js";
 import { memorySources } from "./memory-sources.js";

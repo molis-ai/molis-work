@@ -9,7 +9,7 @@ import { authorizationSettingsControl } from "./authorization-settings-control.j
 import { commandSandbox, commandTierCall, type CommandTier } from "./command-tier-entry.js";
 import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import type { WebRequestContext } from "./web-route-table.js";
-import { molisWorkHostProjectReference } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";

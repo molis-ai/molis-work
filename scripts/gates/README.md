@@ -12,7 +12,7 @@ runs on the working tree alone: no merge-base comparison and no per-file count b
 | Entry | Runs |
 | --- | --- |
 | `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, `home-runtime-entries.mjs`, `vendored-provenance.mjs`, `translations.mjs` |
-| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
+| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, `source-import-cycle.mjs` (no circle of files in `apps/local-host/src`), and the workspace package list (`scripts/workspace-packages.mjs`) |
 | `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
 | `native-checks.mjs` | Rust, Swift, shell and Python checks |
 

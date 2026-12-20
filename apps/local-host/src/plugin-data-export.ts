@@ -16,7 +16,7 @@ import { checkedOwnerFilesBase } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { LocalProjectDatabase } from "./project-database.js";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",

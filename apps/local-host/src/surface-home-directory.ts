@@ -10,7 +10,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { hasPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { runningInstallationMatches, installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease, takesOwnedId } from "./installed-stage-identity.js";
@@ -18,7 +18,7 @@ import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { currentProjectPluginState, projectPluginPlatform } from "./project-plugins.js";
+import { currentProjectPluginState, projectPluginPlatform } from "./project-plugin-state.js";
 import { captureRuntimeStageOwner, projectHomeRailOrder, projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 
 export type SurfaceHomeCatalogReader = <Result>(operation: (catalog: MolisWorkProjectCatalog) => Result) => Result | undefined;

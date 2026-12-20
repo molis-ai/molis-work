@@ -1,3 +1,4 @@
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
@@ -11,7 +12,6 @@ import type { DirectoryReadOrigin, PluginDirectoryGrant, PluginDirectoryReadResu
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { homeKey, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { readGrantedDirectory } from "./plugin-directory-read.js";
 import { tellDirectoryRead } from "./plugin-directory-notices.js";
@@ -232,7 +232,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
   };
 
   // A deleted project's project-scoped grants go unrecorded: its work records go with it (person-level Home grants stay).
-  projectDeletedHooksFor(home).register({ id: "directory-grants", label: null, survivesRebuild: true, clear: projectId => {
+  projectDeletedRegistrar(home).register({ id: "directory-grants", label: null, survivesRebuild: true, clear: projectId => {
     deleted.set(projectId, (deleted.get(projectId) ?? 0) + 1);
     if (projectId && hasHomePermissionStore(home)) {
       const scopeKey = permissionScopeKey({ kind: "partition", partitionId: projectId });

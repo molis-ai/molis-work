@@ -14,10 +14,9 @@ import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
 import { recordedPublishing } from "./publishing-record.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
-import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
@@ -364,8 +363,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     if (key && localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
     if (event.subjectKey.startsWith("plugin:")) {
       const plugin = event.subjectKey.slice("plugin:".length);
-      // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
-      if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+      // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1).
       abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
       // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
       if (event.capability.startsWith("service:")) storedAllows.end(event);

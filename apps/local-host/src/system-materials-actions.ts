@@ -16,7 +16,7 @@ import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWin
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { runningProjectPluginPlatforms } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 

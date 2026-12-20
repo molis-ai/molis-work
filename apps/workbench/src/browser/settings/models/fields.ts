@@ -40,19 +40,25 @@ export function modelFields(root: HTMLElement) {
     prompt_cache: find<HTMLSelectElement>("[data-model-prompt-cache]").value,
     thinking: thinking(),
     auth_mode: noKey() ? "none" : "key",
-    models: [...root.querySelectorAll<HTMLElement>("[data-model-rows] [data-model-row]")].map((row) => ({
-      ...(JSON.parse(row.dataset.modelRecord || "{}") as Record<string, unknown>),
-      model_id: row.querySelector<HTMLInputElement>("[data-model-id]")!.value.trim(),
-      enabled: row.querySelector<HTMLInputElement>("[data-model-enabled]")!.checked,
-      reasoning_effort: Boolean(row.querySelector<HTMLInputElement>("[data-model-effort]")?.checked),
-      vision: { true: true, false: false }[row.querySelector<HTMLSelectElement>("[data-model-vision]")!.value as "true" | "false"],
-      price: canPrice() ? priceOf(row).price : undefined,
-      context_tokens: windowOf(row),
-      max_output_tokens: maxOutputOf(row),
-      compact_at_percent: row.querySelector<HTMLInputElement>("[data-model-compact]")!.value
-        ? row.querySelector<HTMLInputElement>("[data-model-compact]")!.valueAsNumber
-        : undefined,
-    })),
+    models: [...root.querySelectorAll<HTMLElement>("[data-model-rows] [data-model-row]")].map((row) => {
+      const record = JSON.parse(row.dataset.modelRecord || "{}") as Record<string, unknown>;
+      const model_id = row.querySelector<HTMLInputElement>("[data-model-id]")!.value.trim();
+      const { display_name, ...rest } = record;
+      return {
+        ...rest,
+        ...(model_id === record.model_id && typeof display_name === "string" ? { display_name } : {}),
+        model_id,
+        enabled: row.querySelector<HTMLInputElement>("[data-model-enabled]")!.checked,
+        reasoning_effort: Boolean(row.querySelector<HTMLInputElement>("[data-model-effort]")?.checked),
+        vision: { true: true, false: false }[row.querySelector<HTMLSelectElement>("[data-model-vision]")!.value as "true" | "false"],
+        price: canPrice() ? priceOf(row).price : undefined,
+        context_tokens: windowOf(row),
+        max_output_tokens: maxOutputOf(row),
+        compact_at_percent: row.querySelector<HTMLInputElement>("[data-model-compact]")!.value
+          ? row.querySelector<HTMLInputElement>("[data-model-compact]")!.valueAsNumber
+          : undefined,
+      };
+    }),
     ...credential(),
   });
   const invalidField = () => {

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import os, { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -16,6 +16,7 @@ import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, parsePluginPa
 import { completeContentPackagePayload, contentPackageDraft, contentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, SkillImportDirectories, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
+import { createCharacterDiscovery } from "../apps/local-host/dist/character-import-discovery.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
@@ -821,4 +822,24 @@ test("BL-skill-import-followups ①+② real Host end-to-end: Home import withou
     projCatalog.skills.filter(s => s.pack.plugin_id === projInstalled.plugin_id).map(s => s.ref.skill_id),
     ["proj-a"],
   );
+});
+
+test("S-skill-import C-03 a link inside a Skill is judged by what it leads to: credentials stay out, a root the person chose stays readable", async t => {
+  const home = await mkdtemp(join(tmpdir(), "skill-import-links-")), root = join(home, "custom"), skill = join(root, "skills/safe");
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const discover = createCharacterDiscovery({ userHome: home, env: { PATH: "" }, now: () => AT });
+  const put = async (path: string, text: string) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); };
+  await put(join(skill, "SKILL.md"), "Read references."); await put(join(skill, "references/guide.md"), "Guide.");
+  await put(join(skill, ".env"), "PRIVATE"); await put(join(skill, ".aws/notes.md"), "PRIVATE"); await put(join(skill, ".config/gcloud/a.txt"), "PRIVATE");
+  await symlink(".env", join(skill, "settings.txt")); await symlink(".aws", join(skill, "cloud")); await symlink(".config/gcloud/a.txt", join(skill, "a.txt"));
+  await symlink("references/guide.md", join(skill, "guide.md"));
+  // A Skill folder that is itself a link to a credential folder of the same source.
+  await put(join(root, ".ssh/SKILL.md"), "PRIVATE"); await symlink("../.ssh", join(root, "skills/keys"));
+  const { snapshot } = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
+  assert.deepEqual(snapshot.skills.map(item => item.files.map(file => file.path)), [["SKILL.md", "guide.md", "references/guide.md"]]);
+  assert.equal(JSON.stringify(snapshot).includes("PRIVATE"), false);
+  const chosen = join(home, ".ssh/tool");
+  await put(join(chosen, "skills/own/SKILL.md"), "Own."); await put(join(chosen, "skills/own/note.md"), "Note."); await symlink("note.md", join(chosen, "skills/own/link.md"));
+  const own = discover.discover({ runtime_id: "codex", config_root: chosen })[0]!;
+  assert.deepEqual(own.snapshot.skills.map(item => item.files.map(file => file.path)), [["SKILL.md", "link.md", "note.md"]]);
 });

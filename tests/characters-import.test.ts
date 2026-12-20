@@ -155,23 +155,6 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   }
 });
 
-test("a link inside a Skill is judged by what it leads to: credentials stay out, a root the person chose stays readable", t => {
-  const { home, discover } = fixture(t), root = join(home, "custom"), skill = join(root, "skills/safe");
-  put(join(skill, "SKILL.md"), "Read references."); put(join(skill, "references/guide.md"), "Guide.");
-  put(join(skill, ".env"), "PRIVATE"); put(join(skill, ".aws/notes.md"), "PRIVATE"); put(join(skill, ".config/gcloud/a.txt"), "PRIVATE");
-  symlinkSync(".env", join(skill, "settings.txt")); symlinkSync(".aws", join(skill, "cloud")); symlinkSync(".config/gcloud/a.txt", join(skill, "a.txt"));
-  symlinkSync("references/guide.md", join(skill, "guide.md"));
-  // A Skill folder that is itself a link to a credential folder of the same source.
-  put(join(root, ".ssh/SKILL.md"), "PRIVATE"); symlinkSync("../.ssh", join(root, "skills/keys"));
-  const { snapshot } = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
-  assert.deepEqual(snapshot.skills.map(item => item.files.map(file => file.path)), [["SKILL.md", "guide.md", "references/guide.md"]]);
-  assert.equal(JSON.stringify(snapshot).includes("PRIVATE"), false);
-  const chosen = join(home, ".ssh/tool");
-  put(join(chosen, "skills/own/SKILL.md"), "Own."); put(join(chosen, "skills/own/note.md"), "Note."); symlinkSync("note.md", join(chosen, "skills/own/link.md"));
-  const own = discover.discover({ runtime_id: "codex", config_root: chosen })[0]!;
-  assert.deepEqual(own.snapshot.skills.map(item => item.files.map(file => file.path)), [["SKILL.md", "link.md", "note.md"]]);
-});
-
 test("an agent symlink to Grok never becomes a Cursor executable, while discovery never executes it", t => {
   const { home, discover } = fixture(t), binary = join(home, ".grok/bin/grok");
   put(binary, "#!/bin/sh\nexit 123\n"); chmodSync(binary, 0o755);

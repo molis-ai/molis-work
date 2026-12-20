@@ -1,6 +1,6 @@
 {
   "revision": "1e3301461a059397d82914a20252613324d8333f",
-  "generatedAt": "2026-12-20T12:00:00Z",
+  "generatedAt": "2026-12-20T13:01:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9966,6 +9966,10 @@
     {
       "number": 3553,
       "title": "fix(security): judge credential files by their real path in Git reads, imports and the Linux sandbox"
+    },
+    {
+      "number": 3555,
+      "title": "feat(agent-host,vendor): swap @prologue/sdk #262 and retire work-side glue (B10)"
     }
   ]
 }

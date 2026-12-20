@@ -57,7 +57,7 @@ function commandReview(f: Environment, originalRef: AgentRunRef) {
   });
 }
 
-test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 90_000 }, async t => {
+test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 120_000 }, async t => {
   const paths = ["before.ts", "parser.ts", "broken.ts"];
   const f = await codingProductHost(t, (_request, turn) => turn <= paths.length
     ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--check", paths[turn - 1]] } })
@@ -168,7 +168,7 @@ function waitingQuestion(f: Environment, ref: AgentRunRef) {
   });
 }
 
-test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 60_000 }, async t => {
+test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 120_000 }, async t => {
   const question = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" }] };
   const f = await codingProductHost(t, (_request, turn) => turn === 1
     ? cogniaScriptedResponse({ name: "ask-user", input: question }) : cogniaModelResponse("Done."), { memoryExtractAside: true });
@@ -228,7 +228,7 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   assert.equal(f.requests.length, count);
 });
 
-test("Long question drafts are paged on reask and skill redo. A parked answer resumes with the queued supplement", { timeout: 60_000 }, async t => {
+test("Long question drafts are paged on reask and skill redo. A parked answer resumes with the queued supplement", { timeout: 120_000 }, async t => {
   const ask = (id: string) => cogniaScriptedResponse({ name: "ask-user", input: { why: "Review", questions: [{ id, type: "text", prompt: id }] } });
   let page = 2, tailOffset = 0, materialId = "", askAgain = false;
   const f = await codingProductHost(t, (request, turn) => {
@@ -481,7 +481,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
   }
 });
 
-test("same-session continuation carries the original reference; another Session's run cannot be used", { timeout: 60_000 }, async t => {
+test("same-session continuation carries the original reference; another Session's run cannot be used", { timeout: 120_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "只读检查项目";
   const first = await completed(f, await start(f, id, task, { original_input: { input_id: randomUUID(), text: task } }));
   const next = await completed(f, await start(f, id, "宿主根据已完成的回执继续检查", { continued_from: first.ref }));

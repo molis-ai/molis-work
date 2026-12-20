@@ -101,8 +101,6 @@ export const RISK_STYLES = `
 .rk-result{border-radius:var(--r-card);padding:10px 12px;background:var(--surface-soft)}
 .rk-result__head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 .rk-result__head .rk-label{margin:0}
-.rk-toasts{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;pointer-events:none}
-.rk-toasts>*{pointer-events:auto}
 @media (pointer:coarse){.rk-chip__clear{width:44px;height:44px;margin:-10px -2px -10px 0}}
 @container plugin-stage (max-width:959px){.rk-two{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"facts" "main" "side"}}
 @container plugin-stage (max-width:760px){.rk{padding-block:16px 48px;padding-inline:var(--mw-page-insets,16px)}}

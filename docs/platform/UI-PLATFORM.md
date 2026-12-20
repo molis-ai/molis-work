@@ -159,7 +159,7 @@ The rules and pointers below bind only code inside the molis-work repository.
 
 ### Workbench and design system code
 
-- The workbench's build and debugging entry points are in the [workbench README](../../apps/workbench/README.md#browser-modules-and-debugging).
+- The workbench's build and debugging entry points are in the [workbench README](../../apps/workbench/README.md#local-development).
 - Development specimens are in the [component board](../../tooling/design-board/README.md).
 - The two page globals behind the [bottom bar and unified input](#bottom-bar-and-unified-input-page-globals):
   - `molisBarReceivers` (`apps/workbench/src/browser/plugin-frame/composer-parent.ts`): the set of frame pages that have an AI composer and are registered as bottom bar recipients in a visible pane; `front()` gives the one in the focused pane (with none, the composer is for the assistant).

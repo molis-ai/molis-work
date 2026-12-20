@@ -2,7 +2,7 @@
 
 Four zero-ceremony commands for plugin authors: `create`, `dev`, `pack` and `install`. `dev` and `install` run through the Host.
 
-`create` uses one plugin template. `--source local-results` adds a local service and a polling source to the template. The Manifest registers a health query, a personal-results read and a save action; the generated code binds the handlers from this definition, and polling calls the same registered save action. The health query can be authorized to MCP on its own, and the personal-results entry keeps the local owner restriction. The original private counts, Artifact versions and UI are still held by the original service. The generated template does not forge a scene or a business trigger for an unknown consumer. When you need judgment scenes, declare real targets, bindings and consumption as the [SDK contract](../../packages/plugin-sdk/README.md#actions-and-judgment-consumption-scenes) describes.
+`create` uses one plugin template. `--source local-results` adds a local service and a polling source to the template. The Manifest registers a health query, a personal-results read and a save action; the generated code binds the handlers from this definition, and polling calls the same registered save action. The health query can be authorized to MCP on its own, and the personal-results entry keeps the local owner restriction. The original private counts, Artifact versions and UI are still held by the original service. The generated template does not forge a scene or a business trigger for an unknown consumer. When you need judgment scenes, declare real targets, bindings and consumption as the [SDK contract](../../packages/plugin-sdk/README.md#subpath-exports-packagejson) describes.
 
 ## A typical call
 

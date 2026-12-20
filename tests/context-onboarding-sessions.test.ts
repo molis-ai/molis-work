@@ -5,6 +5,7 @@ import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // decides: off, the organizing does not run and says why, and only the person turns it on. What it reads becomes sourced material the
 // person can correct; a failed organizing keeps what was read; importing the same sessions again records them once.
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import fs, { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -16,7 +17,7 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefini
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { EXTERNAL_SESSION_LIST_MAX, SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
+  adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
   selectContextSources, sessionKeyOf, startContextJourney, updateContextDraft, waitContextJourney, withContextJourneys,
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -25,14 +26,18 @@ import { decideContextSecret, reopenContextJourney, stageContextFile } from "../
 import { CONTEXT_ONBOARDING_HOME_STORE } from "../apps/local-host/dist/context-onboarding-store.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
-type Session = { key: string; title: string; entries: ExternalSessionEntry[]; partial?: boolean };
+type Session = { key: string; title: string; entries: readonly ExternalSessionEntry[]; partial?: boolean };
 const entry = (position: string, role: ExternalSessionEntry["role"], at: string | null, text: string, step?: ExternalSessionEntry["step"]): ExternalSessionEntry =>
   ({ position, role, at, text, truncated: false, ...(step ? { step } : {}) });
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
-function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number;
+function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number; project?: string;
   authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; maxPageSize?: number; onList?: (cursor: string | null) => void; onHistory?: () => void } = {}): BoundActionClient {
+  const row = (session: Session) => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
+    title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
+    attribution: { state: "automatic", project: { project_id: options.project ?? "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } });
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
@@ -44,9 +49,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
       if (definition.capability_id === sessionsActions.list.capability_id) {
         options.onList?.(input.cursor ?? null);
         const start = Number(input.cursor ?? 0), end = start + Math.min(input.limit!, options.maxPageSize ?? input.limit!);
-        return { sessions: sessions.slice(start, end).map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
-          title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
-          attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } })),
+        return { sessions: sessions.slice(start, end).map(row),
           sources: [], unfiled_count: null, total: sessions.length, next_cursor: end < sessions.length ? String(end) : null, scope_revision: 1, trust: "untrusted" };
       }
       const session = sessions.find(one => one.key === input.session_key)!;
@@ -56,7 +59,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
       // Newest page first, two entries a page, so the reader goes back through older pages.
       const end = input.from ? session.entries.findIndex(one => one.position === input.from!.before) : session.entries.length;
       const page = session.entries.slice(Math.max(0, end - 2), end);
-      return { session_key: session.key, entries: page, older_cursor: end - 2 > 0 ? page[0]!.position : null, newer_cursor: null, matches: [], search: null,
+      return { session_key: session.key, session: row(session), entries: page, older_cursor: end - 2 > 0 ? page[0]!.position : null, newer_cursor: null, matches: [], search: null,
         read_state: session.partial ? "partial" : "complete", stopped: session.partial ? { code: "sessions.read_stopped", at: null, retryable: true } : null, activity: "idle", trust: "untrusted" };
     }) as BoundActionClient["invoke"],
   };
@@ -83,6 +86,128 @@ function existingRound(dir: string, projectId = "project-existing") {
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }] });
   return id;
 }
+
+const workSession = { ...DB_SESSION, key: "xs_" + "a".repeat(32) };
+const followUp = { key: "xs_" + "b".repeat(32), title: DB_SESSION.title, entries: [entry("last", "you", null, "Check font rendering on Friday.")] };
+const decision = { kind: "decision", text: "Use Postgres", label: "S1", quote: "Let's use Postgres, not SQLite." };
+const next = { kind: "next", text: "Check fonts", label: "S2", quote: "Check font rendering on Friday." };
+const reviewReply = (items = [decision, next]) => {
+  const structured = { title: "App", items };
+  return { value: JSON.stringify(structured), structured, validateResult() {} };
+};
+const selection = (...session_keys: string[]) => ({ sources: [{ kind: "sessions", selected: true }], session_keys });
+function workbenchRound(dir: string, project: string, ...keys: string[]) {
+  const id = randomUUID();
+  withContextJourneys(dir, store => store.create(id, project));
+  selectContextSources(dir, id, selection(...keys));
+  return id;
+}
+
+test("SRB-20: only selected histories reach synthesis, and a changed permit, incomplete page or held credential stops the pass", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "molis-selected-sessions-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  installHostUiText();
+  await withMolisWorkProjectCatalog({ homeDirectory: dir }, () => {});
+  const id = randomUUID(), invalid = { code: "onboarding.context.invalid" };
+  withContextJourneys(dir, store => store.create(id, "p"));
+  for (const keys of [[], [workSession.key, workSession.key], ["../../outside"], [42], null]) {
+    assert.throws(() => selectContextSources(dir, id, { ...selection(), session_keys: keys }), invalid);
+  }
+  assert.throws(() => selectContextSources(dir, id, { ...selection(workSession.key),
+    sources: [...selection().sources, { kind: "browser", selected: true, text: "Not a session" }] }), invalid);
+  assert.throws(() => selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true, session_keys: [] }] }), { code: "actions.input_invalid" });
+  const other = { ...workSession, key: "xs_" + "c".repeat(32), entries: [entry("1", "you", null, "Unselected content")] };
+  const keys = [workSession.key, followUp.key], reads: string[] = [], checks: string[][] = [], prompts: string[] = [];
+  const client = sessionsClient([other, followUp, workSession], { reads, authorize(keys) { checks.push([...keys]); return "initial"; } });
+  const ports = { withCatalog: withMolisWorkProjectCatalog, sessions: async () => client,
+    model: async () => ({ completeText: async (prompt: PromptCall) => { prompts.push(prompt.data); return reviewReply(); } }) };
+  selectContextSources(dir, id, selection(...keys));
+  startContextJourney(dir, id, ports);
+  const review = await waitContextJourney(dir, id);
+  assert.equal(review.phase, "review", review.error ?? "");
+  assert.ok(checks.length >= 3 && checks.every(binding => JSON.stringify(binding) === JSON.stringify(keys)));
+  assert.deepEqual(reads, [workSession.key, workSession.key, followUp.key], "both pages of S1, only S2 after it");
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0]!.includes(decision.quote) && prompts[0]!.includes(next.quote));
+  assert.ok(!prompts[0]!.includes(other.entries[0]!.text));
+  assert.deepEqual(review.summary!.items, [
+    { ...decision, keep: true, role: "you", position: "1", at: "2026-09-01T09:00:00.000Z" },
+    { ...next, keep: true, role: "you", position: "last", at: null },
+  ]);
+  assert.deepEqual(review.summary!.references.map(r => [r.label, r.session_key]), [["S1", keys[0]], ["S2", keys[1]]]);
+  assert.equal(review.drafts, undefined);
+  assert.equal(withContextJourneys(dir, store => store.latestIncomplete("p")), null);
+  assert.deepEqual(withContextJourneys(dir, store => store.sessionJourneys("p")).resume, { id });
+  assert.throws(() => updateContextDraft(dir, id, { title: "App", body: "Invented", items: [] }), invalid);
+
+  for (const [session, options, code] of [
+    [workSession, { off: true }, "sessions.project_ai_read_off"],
+    [workSession, { project: "another" }, "sessions.scope_changed"],
+    [workSession, { authorize: () => "filing-" + randomUUID() }, "sessions.scope_changed"],
+    [{ ...workSession, partial: true }, {}, "actions.source_unavailable"],
+    [{ ...workSession, entries: [entry("1", "you", null, "API_KEY=[REDACTED]")] }, {}, "onboarding.context.invalid"],
+  ] as const) {
+    const blocked = workbenchRound(dir, "p", workSession.key);
+    startContextJourney(dir, blocked, { ...ports, sessions: async () => sessionsClient([session], options) });
+    const failed = await waitContextJourney(dir, blocked);
+    assert.equal(failed.failure?.code, code, failed.error ?? "");
+    assert.equal(failed.summary, null);
+  }
+  assert.equal(prompts.length, 1, "no incomplete or unauthorized selection reached the model");
+
+  const timedOut = workbenchRound(dir, "p", workSession.key), beforeRetry = reads.length;
+  startContextJourney(dir, timedOut, { ...ports, model: async () => ({ completeText: async () => {
+    throw new ActionError("actions.timeout", "Model timeout", { text_key: "common.error.model-timed-out" });
+  } }) });
+  const stopped = await waitContextJourney(dir, timedOut);
+  assert.equal(stopped.failure_kind, "timeout");
+  assert.equal(stopped.summary, null);
+  startContextJourney(dir, timedOut, { ...ports, model: async () => ({ completeText: async () => reviewReply([decision]) }) });
+  const retried = await waitContextJourney(dir, timedOut);
+  assert.equal(retried.summary?.items?.[0]?.position, "1");
+  assert.deepEqual(reads.slice(beforeRetry), [workSession.key, workSession.key], "retry reauthorized the same staged original");
+
+  // A later answer from a cancelled generation must never replace the new selection or appear in its draft.
+  const release = deferred(), started = deferred(), cancelled = workbenchRound(dir, "p", workSession.key);
+  startContextJourney(dir, cancelled, { ...ports, model: async () => ({ completeText: async () => {
+    started.resolve(); await release.promise; return reviewReply([decision]);
+  } }) });
+  const old = waitContextJourney(dir, cancelled);
+  assert.equal(await Promise.race([started.promise, old]), undefined, "the cancelled generation must have reached the model");
+  reopenContextJourney(dir, cancelled);
+  assert.notEqual(withContextJourneys(dir, store => store.sessionJourneys("p")).resume?.id, cancelled);
+  assert.throws(() => startContextJourney(dir, cancelled, ports), invalid);
+  selectContextSources(dir, cancelled, selection(followUp.key));
+  release.resolve();
+  assert.equal((await old).summary, null);
+  const single = { ...next, label: "S1" };
+  startContextJourney(dir, cancelled, { ...ports, model: async () => ({ completeText: async () => reviewReply([single]) }) });
+  assert.deepEqual((await waitContextJourney(dir, cancelled)).summary?.references.map(r => r.session_key), [followUp.key]);
+
+  const ambiguous = { ...workSession, entries: [...workSession.entries, entry("5", "tool", null, decision.quote)] };
+  for (const [source, answer] of [
+    [ambiguous, reviewReply([decision])],
+    [workSession, reviewReply([{ ...decision, quote: workSession.title }])],
+    [workSession, reviewReply([next])],
+    [workSession, reviewReply([])],
+    [workSession, { ...reviewReply(), kept: "truncated" }],
+    [workSession, { value: "Missing citations", kept: "structure_invalid", validateResult() {} }],
+  ] as const) {
+    const failed = workbenchRound(dir, "p", workSession.key);
+    startContextJourney(dir, failed, { ...ports, sessions: async () => sessionsClient([source]),
+      model: async () => ({ completeText: async () => answer }) });
+    const round = await waitContextJourney(dir, failed);
+    assert.equal(round.phase, "review");
+    assert.deepEqual(round.summary?.items, []);
+    if ("structured" in answer && answer.structured.items.length === 0) {
+      assert.equal(round.summary?.kept, undefined);
+    } else {
+      assert.equal(round.summary?.body, answer.value);
+      assert.equal(round.summary?.kept, "kept" in answer ? answer.kept : "structure_invalid");
+    }
+    await assert.rejects(adoptContextJourney(dir, failed, { title: "App", body: "Unverified", items: [] }, ports), invalid);
+  }
+});
 
 test("SRB-09 cancellation during the last history page discards the result and reads no other sessions", async () => {
   const controller = new AbortController();
@@ -427,6 +552,86 @@ test("SRB-09 B35-R3 adopting the same session and summary again reuses the origi
   assert.notDeepEqual(grown.summary_open, first.summary_open, "a new source version is a separate summary");
 });
 
+test("SRB-21: only reviewed items and their sources reach documents; a lost receipt, restart and onboarding reuse the same results", { timeout: 120_000 }, async t => {
+  const hosts: MolisWorkLocalHost[] = [], dir = await home(t, hosts);
+  const { project_id } = await withMolisWorkProjectCatalog({ homeDirectory: dir }, catalog => catalog.createProject({ display_name: "App", actor_id: LOCAL_PERSON_ACTOR_ID }));
+  const base = projectPorts(dir, hosts);
+  let revision = "initial";
+  const ports = { ...base, sessions: async () => sessionsClient([workSession, followUp], { project: project_id, authorize: () => revision }),
+    model: async () => ({ completeText: async () => reviewReply() }) };
+  const start = async () => {
+    const id = workbenchRound(dir, project_id, workSession.key, followUp.key);
+    startContextJourney(dir, id, ports);
+    const review = await waitContextJourney(dir, id);
+    assert.equal(review.phase, "review", review.error ?? "");
+    assert.equal(review.drafts, undefined);
+    return id;
+  };
+  const accepted = "人工核对后的结论，保留  两个空格。";
+  const input = { title: "App", body: "Injected body", items: [
+    { text: accepted, keep: true, kind: "next", label: "S2", quote: next.quote },
+    { text: "Discarded follow-up", keep: false },
+  ] };
+  const stale = await start();
+  revision = "revoked and granted again";
+  assert.equal((await adoptContextJourney(dir, stale, input, ports)).failure?.code, "sessions.scope_changed");
+  assert.equal(hosts.length, 0, "no document or artifact writer was bound");
+  const revokedAtWrite = await start();
+  const blocked = await adoptContextJourney(dir, revokedAtWrite, input, { ...ports, take: async (...args: Parameters<typeof base.take>) => {
+    const client = await base.take(...args);
+    revision = "filing changed before the first artifact";
+    return client;
+  } });
+  assert.equal(blocked.phase, "failed");
+  assert.equal(blocked.summary!.references[0]!.artifact, undefined);
+  const id = await start();
+  updateContextDraft(dir, id, { ...input, title: "", items: input.items.map(() => ({ text: "", keep: false })) });
+  await assert.rejects(adoptContextJourney(dir, id, { ...input, items: input.items.map(item => ({ ...item, keep: false })) }, ports), { code: "onboarding.context.invalid" });
+  updateContextDraft(dir, id, input);
+  const draft = readContextJourney(dir, id).summary!;
+  assert.deepEqual(draft.items![0], { ...decision, text: accepted, keep: true, role: "you", position: "1", at: workSession.entries[0]!.at });
+  assert.equal(draft.items![1]!.keep, false);
+  let acceptedId: string | undefined;
+  const interrupted = await adoptContextJourney(dir, id, input, { ...ports, take: async (...args: Parameters<typeof base.take>) => {
+    const client = await base.take(...args);
+    return fakeBoundActionClient({ discover: client.discover, invoke: async (definition, request, control) => {
+      const result = await client.invoke(definition, request, control);
+      if ((request as { request_id: string }).request_id.endsWith(":summary")) {
+        acceptedId = (result as { parts: { open: { id: string } }[] }).parts[0]!.open.id;
+        throw new Error("lost response after document commit");
+      }
+      return result;
+    } });
+  } });
+  assert.equal(interrupted.phase, "failed");
+  assert.ok(acceptedId);
+  await hosts.pop()!.close();
+  const restarted = projectPorts(dir, hosts);
+  assert.deepEqual(withContextJourneys(dir, store => store.sessionJourneys(project_id)).resume, { id });
+  const recovered = await adoptContextJourney(dir, id, { title: "Ignored replacement" }, { ...restarted, sessions: ports.sessions });
+  assert.equal(recovered.phase, "complete", recovered.error ?? "");
+  assert.equal(recovered.summary_open!.id, acceptedId);
+  assert.deepEqual(recovered.session_keys, [workSession.key]);
+  assert.equal(recovered.summary!.items!.length, 1);
+  assert.deepEqual(recovered.summary!.references.map(ref => ref.session_key), [workSession.key]);
+  assert.deepEqual(withContextJourneys(dir, store => store.sessionJourneys(project_id)).saved, { id });
+  const again = existingRound(dir, project_id);
+  startContextJourney(dir, again, { ...restarted, sessions: async () => sessionsClient([workSession]),
+    model: async () => ({ completeText: async () => onboardingProposal("App", recovered.summary!.body, ["S1"]) }) });
+  assert.equal((await waitContextJourney(dir, again)).phase, "review");
+  const imported = await adoptContextJourney(dir, again, { title: "App", body: recovered.summary!.body }, restarted);
+  assert.equal(imported.phase, "complete", imported.error ?? "");
+  assert.deepEqual(imported.summary_open, recovered.summary_open);
+  assert.deepEqual(imported.artifact_references, recovered.artifact_references);
+  const pages = openPagesStore(dir, project_id);
+  try {
+    assert.equal(pages.list().length, 2, "one source and the reviewed summary");
+    const text = JSON.stringify(pages.get(acceptedId).body);
+    assert.ok(text.includes(accepted) && text.includes(decision.quote));
+    for (const value of ["Injected body", "Discarded follow-up", "Ignored replacement", next.quote]) assert.ok(!text.includes(value));
+  } finally { pages.close(); }
+});
+
 test("SRB-09 the reader is the project's AI: refused on a real Host while the permit is off, and it cannot turn the permit on; the person can", { timeout: 120_000 }, async t => {
   const { host, project } = await serveHomeRuntime(t);
   const { reference } = await project("外部会话的项目");
@@ -462,8 +667,9 @@ test("B35-R1 the real resume endpoint keeps existing and new project journeys se
     created.push(id);
   }
   const betaView = `?project=${encodeURIComponent(beta.project_id)}`;
-  assert.equal((await (await env.request(prefix + betaView)).json()).resume.id, created[0]);
-  assert.equal((await (await env.request(prefix)).json()).resume.id, created[2]);
+  const resume = async (path: string) => (await (await env.request(path)).json() as { resume: { id: string } }).resume.id;
+  assert.equal(await resume(prefix + betaView), created[0]);
+  assert.equal(await resume(prefix), created[2]);
   assert.equal((await env.request(`${prefix}/${created[1]}${betaView}`)).status, 400, "a mixed URL does not return Alpha's journey");
   assert.equal((await env.request(`${prefix}/${created[1]}`)).status, 200, "the canonical OAuth return uses the journey id");
 });
@@ -482,19 +688,20 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   const marker = "B35 real fixture conversation";
   await writeFile(join(source, "alpha.jsonl"), JSON.stringify({ sessionId: "alpha", cwd: repo, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: marker } }) + "\n");
   const entered = deferred(), release = deferred();
-  const model = await startModelStandIn("fixture-key", JSON.stringify({ title: "Alpha", body: "Use the launch checklist.", cited: ["S1"] }), { beforeReply: async body => {
+  let workbenchAnswer: { name: string; input: unknown } | undefined;
+  const model = await startModelStandIn("fixture-key", JSON.stringify({ title: "Alpha", body: "Use the launch checklist.", cited: ["S1"] }), { tool: () => workbenchAnswer, beforeReply: async body => {
     if (body.includes(marker)) { entered.resolve(); await release.promise; }
   } });
   t.after(async () => { release.resolve(); await model.close(); });
   const env = await serveHomeRuntime(t, { sessions: { homeRoot: repo, env: {} } });
   const alpha = await env.project("Alpha"), beta = await env.project("Beta");
-  const api = async (path: string, body?: unknown) => {
+  const api = async <T = ReturnType<typeof readContextJourney>>(path: string, body?: unknown) => {
     const result = await env.request(path, body === undefined ? {} : { method: "POST", body });
     assert.ok(result.ok, `${path}: ${result.status} ${await result.clone().text()}`);
-    return result.json();
+    return await result.json() as T;
   };
   const dirs = `/projects/${alpha.project_id}/api/project-settings/directories`;
-  await api(dirs, { change: "add", input: { workspace_path: repo, expected_revision: (await api(dirs)).revision } });
+  await api(dirs, { change: "add", input: { workspace_path: repo, expected_revision: (await api<{ revision: number }>(dirs)).revision } });
   await api("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
   await env.host.sessions!.service.waitForDiscoveryIdle();
   await api("/api/settings/models/b35", { display_name: "B35 fixture", base_url: model.baseUrl, api_format: "openai-chat-completions", prompt_cache: "off",
@@ -519,7 +726,7 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   assert.equal(refused.summary, null);
   assert.equal(refused.drafts, undefined);
   const [kept] = refused.sources.find(source => source.kind === "sessions")!.references!;
-  const original = await api(`${prefix}/${id}/text/${kept!.text.sha256}`);
+  const original = await api<{ text: string }>(`${prefix}/${id}/text/${kept!.text.sha256}`);
   assert.match(original.text, /B35 real fixture conversation/);
   assert.equal((await api(`${prefix}/${betaId}`)).phase, "selecting");
   const calls = model.requests.length;
@@ -527,6 +734,54 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   await api(`${prefix}/${id}/start`, {});
   assert.equal((await waitContextJourney(env.home, id)).phase, "failed");
   assert.equal(model.requests.length, calls, "the retry cannot send cached raw history while permission is off");
+
+  // SRB-20/21: same real owner and provider, now using the workbench HTTP contract. A resumed draft is a new publication.
+  await api(permit, { allowed: true });
+  workbenchAnswer = { name: "submit_answer", input: { title: "Alpha", items: [{ ...decision, quote: marker }] } };
+  const query = "?project=" + alpha.project_id;
+  const config = () => api<{ resume: { id: string } | null; saved: { id: string } | null;
+    ai_available: boolean; mailboxes?: unknown; document_takers: { plugin_id: string }[] }>(prefix + query + "&sessions=1");
+  const key = kept!.session_key!;
+  const begin = async (project_id = alpha.project_id) => {
+    const round = randomUUID();
+    await api(prefix, { id: round, project_id });
+    await api(`${prefix}/${round}/selection`, selection(key));
+    await api(`${prefix}/${round}/start`, {});
+    return waitContextJourney(env.home, round);
+  };
+  await api(`/projects/${beta.project_id}/api/sessions/project-ai-read`, { allowed: true });
+  const foreign = await begin(beta.project_id);
+  assert.equal(foreign.failure?.code, "sessions.not_found");
+  assert.equal(model.requests.length, calls);
+  const review = await begin();
+  assert.equal(review.phase, "review", review.error ?? "");
+  assert.equal(review.summary?.items?.[0]?.quote, marker);
+  const route = prefix + "/" + review.id;
+  const info = await config();
+  assert.deepEqual(info.resume, { id: review.id });
+  assert.equal(info.saved, null);
+  assert.equal(info.ai_available, true);
+  assert.equal(info.mailboxes, undefined);
+  assert.equal((await api<{ resume: { id: string } }>(prefix + query)).resume.id, id, "ordinary onboarding resumes its own incomplete round");
+  assert.equal((await env.request(route + "?project=" + beta.project_id)).status, 400);
+  const edit = { title: "Checked", body: "", items: [{ text: "Final wording", keep: true }], documents_taker: info.document_takers[0].plugin_id };
+  const draft = await api(route + "/draft", edit);
+  assert.equal(draft.documents_taker, edit.documents_taker);
+  assert.equal((await api(route + query)).summary?.items?.[0]?.text, edit.items[0]!.text);
+  await api(permit, { allowed: false });
+  await api(permit, { allowed: true });
+  assert.equal((await api(route + query)).summary, null);
+  const rejected = await api(route + "/adopt", edit);
+  assert.equal(rejected.phase, "failed");
+  assert.equal(rejected.failure?.code, "sessions.scope_changed");
+  assert.equal(rejected.summary, null);
+  assert.equal((await config()).saved, null);
+  const current = await begin(), currentPath = prefix + "/" + current.id;
+  const saved = await api(currentPath + "/adopt", edit);
+  assert.equal(saved.phase, "complete", saved.error ?? "");
+  await api(permit, { allowed: false });
+  assert.deepEqual((await config()).saved, { id: current.id });
+  assert.deepEqual((await api(currentPath + query)).summary_open, saved.summary_open);
 });
 
 test("M3: read all filed sessions through short pages, retaining the full user message and stopping on revocation", async () => {

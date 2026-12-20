@@ -226,6 +226,16 @@ Coding、个人助理及原生外部工具的领域数据仍归原主人。Sessi
 | 项目与目录关系、删除清理 | `ProjectsQueryApi.listWorkspaceDirectory()`（含 `person_project_ids`）、`modules/private-work-context` 只读绑定、`ProjectDataDeclaration`（`project-deleted-owners.ts`） | 不另建 Sessions 专属项目目录表或删除钩子 |
 | 界面控件与布局 | `@molis-ai/molis-work-design-system` 的 Sheet、Tabs、Switch、Badge、Button 与第 22 批已入组件板的 `.mw- transcript`／`.mw-setting`／`.mw-who` | 不手写平行按钮、弹窗或硬编码色值 |
 
+<a id="sessions-workbench-implementation"></a>
+
+### 7.2 工作台内整理开工检查（2026-12-20）
+
+- **范围与顺序**　以 §4.1 六处已定场景为准。34、35-1、91B-1 已在 `1728b68ac2`。先复用引导的项目资料通路，再接入页面，整条路径一起验。一个负责人按 Mode L 顺序集成。原型仅作设计依据，不进入运行时。
+- **分工**　工作台目录与阅读、整理弹层、宿主读取与采用各有独立目录与用例，可按下列固定接口分别准备。页面只从 `apps/workbench/src/browser/sessions` 的入口接线，平台词典、整体样式和集成测试由主负责人统一维护。留意 #3524、#3525 的宿主整理文件，合入前按实际差异复核。无需改 SDK、插件权限、服务端、发布或先做全平台合同。
+- **输入与输出**　复用 `/api/onboarding/context` 的项目轮次。工作台在 `selection` 同时传 `sources: [{kind:"sessions",selected:true}]` 与顶层 `session_keys`，缺省保留引导语义，空数组拒绝。按已选键授权、读取和生成，返回 `summary.items` 作为逐项草稿。每条保留分类、可改文字、勾选和原文依据。编辑、采用都沿用原有 `draft` 和 `adopt`，在宿主核对所选项与来源。保存后从项目回读。普通引导与工作台轮次各自恢复，资料去重沿用同一身份。
+- **安全与可靠性**　项目 AI 许可、会话归属和范围由 Sessions 复核，未授权、过期、撤权后重开和取消的结果不得进入模型或采用。保留敏感材料检查、失败稿和请求去重。模型使用已登记英文指令和结构化输出，外部原文只作材料，不解释为操作授权。本人改写按原文保留。目录、引用、键盘和小窗行为复用工作台，词句归平台三语词典。
+- **核验**　按[131 的定向测试和走查](../post-anticorruption-roadmap/reference/batches/131.md)验证读取范围、输入、来源、授权竞争、持久化、重开和资料去重，补工作台浏览器路径并跑 T1。隔离样例与真实模型、工具及本人验收分别记录。
+
 ## 8. 决策记录
 
 | 日期 | 决定 | 理由 | 否掉的 |

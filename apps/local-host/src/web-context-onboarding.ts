@@ -4,7 +4,10 @@ import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { sendLocalWebJson as json, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
-import { withContextJourneys } from "./context-onboarding-store.js";
+import { presentContextJourney, withContextJourneys } from "./context-onboarding-store.js";
+import { contextFailure } from "./context-onboarding-errors.js";
+import { verifySessionReview } from "./context-onboarding-read.js";
+import { sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { codeRoot } from "./context-onboarding-sources.js";
 import { draftPartition } from "./context-onboarding-adopt.js";
 import { contextReferenceText, readContextJourney, type ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -33,9 +36,31 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
     });
     const prefix = "/api/onboarding/context";
     if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return false;
+    const publish = async (journey: ContextJourney) => {
+      if (!journey.session_keys || !journey.session_revision || journey.phase === "complete") return journey;
+      try {
+        await verifySessionReview(home, journey, ports, undefined, accountCurrent);
+        const latest = withContextJourneys(home, store => store.get(journey.id));
+        if (latest.epoch === journey.epoch) return journey;
+        throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
+      } catch (error) {
+        // Revoked drafts and staged originals must not leak through readback or an idempotent command replay.
+        return presentContextJourney({ id: journey.id, project_id: journey.project_id, existing: true, session_keys: journey.session_keys,
+          updated_at: journey.updated_at, model: null, error: null, summary: null, sources: [], phase: "failed",
+          failure: sessionReadRefusal(error, true) ?? contextFailure(error) });
+      }
+    };
     try {
       if (req.method === "GET" && url.pathname === prefix) {
         const model = await onboardingTextModel(home, ports.model);
+        if (url.searchParams.get("sessions") === "1") {
+          const projectId = url.searchParams.get("project");
+          if (!projectId) throw new ActionError("actions.input_invalid", "Session review requires a project", { text_key: "workbench.sessions.error.project-required" });
+          await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+          json(res, 200, { ...withContextJourneys(home, store => store.sessionJourneys(projectId)),
+            document_takers: named(ports, "documents"), ai_available: Boolean(model.completeText) });
+          return true;
+        }
         const mailboxes = await Promise.all((await homeIntegrationRegistry(home)).mailboxes().map(async driver => ({
           service_id: driver.service_id,
           title: driver.title,
@@ -56,7 +81,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       }
       if (req.method === "POST" && url.pathname === prefix) {
         const input = await readNativePluginJsonBody(req);
-        json(res, 201, await door.invoke(as(), actions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) })); return true;
+        json(res, 201, await publish(await door.invoke(as(), actions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) }))); return true;
       }
       const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|adopt|draft|reopen|files|secret|words)|\/text\/([0-9a-f]{64}))?$/u);
       if (!match) { sendLocalWebRefusal(res, new ActionError("actions.missing", "Unknown onboarding endpoint", { text_key: "common.error.endpoint-not-found" })); return true; }
@@ -73,15 +98,15 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         const journey = readScopedJourney(home, id, url.searchParams.get("project"));
         // A round for an existing project shows that project's name; the page cannot read the catalog itself.
         const project = journey.existing ? await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(journey.project_id).display_name).catch(() => null) : null;
-        json(res, 200, { ...journey, ...(journey.existing ? { project_title: project } : {}), takers: codeRoot(journey) ? named(ports, "code_root") : [] });
+        json(res, 200, { ...await publish(journey), ...(journey.existing ? { project_title: project } : {}), takers: codeRoot(journey) ? named(ports, "code_root") : [] });
       }
       // The drafting plugin's words for the drafts this round shows (surface-composition §14.6): asked once the drafts are there, not on each poll.
       else if (req.method === "GET" && match[2] === "words") json(res, 200, { surface_text: draftWords(home, readScopedJourney(home, id, url.searchParams.get("project")), host) });
       else if (req.method === "POST" && match[2] === "reopen") json(res, 200, await door.invoke(as(), actions.reopen.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "selection") json(res, 200, await door.invoke(as(), actions.select.definition, { journey: id, body: await readNativePluginJsonBody(req, 72_000_000) }));
-      else if (req.method === "POST" && match[2] === "start") json(res, 202, await door.invoke(as(), actions.start.definition, { journey: id }));
-      else if (req.method === "POST" && match[2] === "draft") json(res, 200, await door.invoke(as(), actions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
-      else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
+      else if (req.method === "POST" && match[2] === "start") json(res, 202, await publish(await door.invoke(as(), actions.start.definition, { journey: id })));
+      else if (req.method === "POST" && match[2] === "draft") json(res, 200, await publish(await door.invoke(as(), actions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
+      else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await publish(await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else writeLocalJson(res, 405, { error: "Method not allowed" });
     } catch (error) {

@@ -22,11 +22,14 @@ export async function importAdoptedMaterialsAndSummary(options: {
   readonly id: string;
   readonly journey: ContextJourney;
   readonly actions: BoundActionClient & { forOriginal(path: string): Promise<BoundActionClient> };
+  /** Recheck the selected sessions at the actual write, including on a retry of an interrupted adoption. */
+  readonly beforeEffect?: () => Promise<void>;
   /** The `documents` taker's action, and the person's client bound to it alone. */
   readonly documents: { readonly client: BoundActionClient; readonly action: OnboardingTaker<"documents">["take"] };
 }): Promise<{ version: ArtifactReference; title: string }[]> {
   const { home, id, journey, actions } = options;
-  const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input);
+  const control = options.beforeEffect ? { beforeEffect: options.beforeEffect } : undefined;
+  const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input, control);
   const handed: { version: ArtifactReference; title: string }[] = [];
   const refs = journey.adoption!.blank
     ? []
@@ -47,7 +50,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
             title: ref.title,
             source_id: sourceId,
             content: body,
-          })
+          }, control)
         : await (await actions.forOriginal(await stagedFilePath(home, id, ref.original.sha256))).invoke(artifactsActions.importFile, {
             source: "file",
             filename: "material.md",
@@ -56,7 +59,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
             // Keep long headings in the material's text as well when the original stores them outside its body.
             content: ref.title.length > 200 && !body.includes(ref.title) ? `${ref.title}\n\n${body}` : body,
             original_file: { filename: ref.original.filename, mime: ref.original.mime },
-          });
+          }, control);
       ref.artifact = { version_uuid: registered.version_uuid };
       journey.artifact_references.push(ref.artifact);
       withContextJourneys(home, store => store.save(journey));
@@ -110,7 +113,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
       title: summaryTitle,
       source_id: "onboarding:" + summaryRequest,
       content: text,
-    });
+    }, control);
     journey.artifact_references.push({ version_uuid: artifact.version_uuid });
     handed.push({ version: { version_uuid: artifact.version_uuid }, title: summaryTitle });
   }

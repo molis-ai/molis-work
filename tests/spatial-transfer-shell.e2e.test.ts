@@ -43,7 +43,10 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
   // The page's own script reaches the frames' documents on some platforms (macOS) and not on others (Linux CI): set it there too
   // where it has not been, or the frame's design system rests and its catch is never drawn.
-  await pluginFrameInitScript(t, browser, `if (navigator.webdriver) Object.defineProperty(navigator, "webdriver", { get: () => false });`);
+  await pluginFrameInitScript(t, browser, `if (navigator.webdriver) Object.defineProperty(navigator, "webdriver", { get: () => false });
+    window.molisWorkbenchPluginFactories = new Proxy({}, {
+      set(target, key, value) { target[key] = key === "system.shelf" ? host => { window.shelfHost = host; return value(host); } : value; return true; }
+    });`);
   browser.observePageClient(PLUGIN, "window.pageHost = host;");
   await setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
@@ -240,5 +243,102 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   assert.equal(flowed.title, "Feed", "under the name of the plugin it left");
   assert.match((await under(flowed.to)) ?? "", new RegExp(OTHER), `into the plugin it reached (${await under(flowed.to)})`);
   assert.match((await under(flowed.from)) ?? "", new RegExp(PLUGIN), `from the one it came from (${await under(flowed.from)})`);
+  await evaluate("window.__land()");
+
+  // P2-5a① (T-26): an Element source with an explicit snapshot preserves snapshot.title.
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: {
+    from: document.querySelector("[data-bar-you]"), to: { kind: "background-tasks" }, snapshot: { title: "后台委派任务" } } }))`);
+  await waitFor("window.__flights.length === 1");
+  const delegated = await last();
+  assert.equal(delegated.title, "后台委派任务", "Element source preserves explicit snapshot.title");
+  assert.match((await under(delegated.to)) ?? "", /data-work-state/, "lands on background-tasks status");
+  await evaluate("window.__land()");
+
+  // P2-5a④: pure-platform `artifacts` surface (no data-plugin-owner) is recognized (T-13),
+  // and lazy/unmounted tabs (no [data-work-surface] in DOM yet) fall back to `.tab-item .tab-item-name` for transfer_hint labels (T-25).
+  const LAZY_PLUGIN = "00000000-0000-4000-8000-000000000099";
+  await evaluate(`(() => {
+    const ear = document.createElement("div");
+    ear.className = "tab-item";
+    ear.dataset.tabId = "probe-lazy-tab";
+    ear.dataset.plugin = ${JSON.stringify(LAZY_PLUGIN)};
+    ear.dataset.tabKind = "plugin";
+    ear.style.cssText = "position:fixed;left:420px;top:8px;width:96px;height:28px";
+    ear.innerHTML = '<span class="tab-item-name">懒加载风险</span>';
+    document.body.append(ear);
+  })()`);
+  moved(LAZY_PLUGIN, OTHER);
+  await waitFor("window.__flights.length === 1");
+  const lazyFlow = await last();
+  assert.equal(lazyFlow.title, "懒加载风险", "unmounted tab falls back to .tab-item-name label (T-25)");
+  await evaluate(`window.__land(); document.querySelector('[data-tab-id="probe-lazy-tab"]')?.remove()`);
+
+  // P1-6 (S-30) & P2-5a⑥: an open modal <dialog> refuses plugin-initiated host.transfer.send while Feed is visible,
+  // and `.mw-transfer-stage:popover-open` does not trip `:popover-open:not(.mw-transfer-stage)` guards.
+  await evaluate(`(() => {
+    const dialog = document.createElement("dialog"); dialog.id = "probe-guard-dialog"; document.body.append(dialog); dialog.showModal();
+  })()`);
+  await frame.evaluate(`window.pageHost.transfer.send({ from: document.getElementById("probe-card"), to: { kind: "shelf" } })`);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(await evaluate("window.__flights.length"), 0, "plugin host.transfer.send is refused while an unrelated dialog[open] is active (S-30)");
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { from: document.getElementById("probe-guard-dialog"), to: { kind: "project-switcher" }, snapshot: { title: "确认" } } }))`);
+  await waitFor("window.__flights.length === 1");
+  assert.equal(await evaluate(`document.querySelector("body > .mw-transfer-stage").matches(":popover-open")`), true);
+  assert.equal(await evaluate(`document.querySelector(":popover-open:not(.mw-transfer-stage)")`), null, "lifted transfer stage does not match :popover-open:not(.mw-transfer-stage)");
+  await evaluate(`window.__land(); document.getElementById("probe-guard-dialog").close(); document.getElementById("probe-guard-dialog").remove()`);
+
+  // P2-5a④ (T-13): pure-platform `artifacts` surface (no data-plugin-owner) is recognized when visible.
+  await evaluate(`(() => {
+    const art = document.querySelector('[data-work-surface="artifacts"]');
+    if (!art) throw new Error("missing artifacts surface");
+    window.__artParent = art.parentElement;
+    art.hidden = false;
+    art.style.cssText = "position:fixed;left:80px;top:80px;width:320px;height:240px;z-index:2";
+    document.body.append(art);
+    document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: {
+      from: document.querySelector("[data-bar-you]"), to: { kind: "plugin", plugin_id: "artifacts" } } }));
+  })()`);
+  await waitFor("window.__flights.length === 1");
+  const pinnedArt = await last();
+  assert.ok(pinnedArt.to.x >= 80 && pinnedArt.to.x <= 400 && pinnedArt.to.y >= 80 && pinnedArt.to.y <= 320, `artifacts pure-platform surface is resolved directly (${JSON.stringify(pinnedArt.to)})`);
+  await evaluate(`(() => { window.__land(); const art = document.querySelector('[data-work-surface="artifacts"]'); if (art) { art.hidden = true; art.style.cssText = ""; window.__artParent?.append(art); } })()`);
+
+  // P1-7: side-panel plugin (`slot: "side"`, Shelf) spatial transfer bridges through <iframe data-side-frame> with double offset.
+  await click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
+  await waitFor(`!!document.querySelector('[data-side-body="plugin:system.shelf/side"] > iframe[data-side-frame]')?.getClientRects().length`);
+  const shelfFrame = await pluginFrameBrowser(t, browser, "system.shelf", '[data-side-body="plugin:system.shelf/side"] > iframe[data-side-frame]');
+  await shelfFrame.clientReady();
+  await shelfFrame.waitFor("typeof window.shelfHost?.transfer?.send === 'function'");
+  const readShelfBox = () => evaluate<{ x: number; y: number; width: number; height: number }>(`(() => {
+    const outer = document.querySelector('[data-side-body="plugin:system.shelf/side"] > iframe[data-side-frame]');
+    const inner = outer.contentDocument.querySelector('iframe[data-plugin-frame="system.shelf"]');
+    const ob = outer.getBoundingClientRect(), ib = inner.getBoundingClientRect();
+    return { x: ob.left + outer.clientLeft + ib.left + inner.clientLeft, y: ob.top + outer.clientTop + ib.top + inner.clientTop, width: inner.clientWidth, height: inner.clientHeight };
+  })()`);
+  await shelfFrame.evaluate(`(() => {
+    const card = document.createElement("article");
+    card.id = "shelf-probe-card";
+    card.setAttribute("data-mw-transfer-source", "");
+    card.style.cssText = "position:fixed;left:16px;top:40px;width:180px;height:72px;background:#fff;z-index:9";
+    card.innerHTML = "<strong>置物架卡片</strong>";
+    document.body.append(card);
+  })()`);
+  await shelfFrame.evaluate(`window.shelfHost.transfer.send({ from: document.getElementById("shelf-probe-card"), to: { kind: "assistant-composer" } })`);
+  await waitFor("window.__flights.length === 1");
+  const shelfBox = await readShelfBox();
+  const shelfSent = await last();
+  assert.equal(shelfSent.title, "置物架卡片");
+  assert.ok(Math.abs(shelfSent.from.x - (shelfBox.x + 16 + 90)) < 4 && Math.abs(shelfSent.from.y - (shelfBox.y + 40 + 36)) < 6, `side-panel plugin flight offset by outer+inner frames: ${JSON.stringify(shelfSent.from)} in ${JSON.stringify(shelfBox)}`);
+  assert.match((await under(shelfSent.to)) ?? "", /data-assistant-composer/, "side-panel plugin flight lands on assistant composer");
+  await evaluate("window.__land()");
+
+  // Pressing a card inside the side-panel plugin records it as pressedSource() for platform-confirmed moves (T-04/T-09).
+  await shelfFrame.click("#shelf-probe-card");
+  const settledShelfBox = await readShelfBox();
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { to: { kind: "assistant-composer" } } }))`);
+  await waitFor("window.__flights.length === 1");
+  const shelfPressed = await last();
+  assert.equal(shelfPressed.title, "置物架卡片", "pressedSource() reads the card pressed inside the side-panel plugin");
+  assert.ok(Math.abs(shelfPressed.from.x - (settledShelfBox.x + 16 + 90)) < 4 && Math.abs(shelfPressed.from.y - (settledShelfBox.y + 40 + 36)) < 6, `pressedSource() offset from side panel (${JSON.stringify(shelfPressed.from)} vs ${JSON.stringify(settledShelfBox)})`);
   await evaluate("window.__land()");
 });

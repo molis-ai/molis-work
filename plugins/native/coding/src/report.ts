@@ -121,7 +121,7 @@ export function createCodingExecutionReport(input: {
   // Model reasoning is not evidence of anything done, so the report's activity lists only operations.
   const activity = run.activity.filter(item => item.name !== "reasoning").map(item => item.name === "subagent"
     ? `${codingText("coding.field.subtask")} · ${item.target} · ${childStepLabel(item)}`
-    : `${item.name} · ${item.target} · ${
+    : `${item.name} · ${item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target} · ${
     codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
   const changedFiles = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];

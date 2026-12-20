@@ -92,6 +92,8 @@ export interface ActivityView {
   readonly state: string;
   readonly sequence?: number;
   readonly output?: string;
+  /** With `name: "compaction"`: structured facts the timeline words from `common.agent.compaction.*`. */
+  readonly compaction?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["compaction"];
   readonly at?: string | null;
 }
 

@@ -89,8 +89,10 @@ mod tests {
     use std::io::Write;
 
     fn home() -> PathBuf {
+        static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "molis-host-log-{}-{}",
+            "molis-host-log-{}-{}-{id}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

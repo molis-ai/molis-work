@@ -167,7 +167,6 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
   }
   const project = objectLink ? null : otherProjectHome(url, prefix);
   if (project) {
-    if (!consumeGesture(message.credential)) return;
     openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held")));
     return;
   }
@@ -180,7 +179,6 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
       shell.location.assign(ownPage.pathname + ownPage.search + ownPage.hash);
       return;
     }
-    if (!consumeGesture(message.credential)) return;
     openSettings(url);
     return;
   }

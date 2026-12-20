@@ -122,13 +122,14 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     document.addEventListener("click", event => {
       const target = event.target instanceof Element ? event.target : null;
       const link = target?.closest<HTMLAnchorElement>("a[href]");
-      if (!link || event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
+      if (!link || event.defaultPrevented || event.button !== 0) return;
       const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
       event.preventDefault();
       let parsed: URL;
       try { parsed = new URL(href, config.origin); } catch { return; }
       const download = link.hasAttribute("download");
-      const credential = credentials.take();
+      if ((download || parsed.origin !== config.origin) && !event.isTrusted) return;
+      const credential = event.isTrusted ? credentials.take() : undefined;
       send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
     });
     send({ type: "ready" });
@@ -406,13 +407,14 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       return;
     }
     const link = target?.closest<HTMLAnchorElement>("a[href]");
-    if (!link || event.defaultPrevented || event.button !== 0 || !event.isTrusted) return;
+    if (!link || event.defaultPrevented || event.button !== 0) return;
     const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
     event.preventDefault();
     let parsed: URL;
     try { parsed = new URL(href, config.origin); } catch { return; }
     const download = link.hasAttribute("download");
-    const credential = credentials.take();
+    if ((download || parsed.origin !== config.origin) && !event.isTrusted) return;
+    const credential = event.isTrusted ? credentials.take() : undefined;
     send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
   });
   if (!config.module) await new Promise<void>((resolve, reject) => {

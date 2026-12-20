@@ -90,7 +90,7 @@ fn path_starts_with(path: &Path, prefix: &Path) -> bool {
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        return path_starts_with_case_insensitive(path, prefix);
+        path_starts_with_case_insensitive(path, prefix)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     false

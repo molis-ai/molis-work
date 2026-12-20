@@ -1,8 +1,6 @@
 use crate::loopback_http;
 use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
-use crate::sensitive_path::{
-    is_blocked_home_path, is_credential_path, sensitive_path_reason, SensitivePathReason,
-};
+use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
 use crate::web_identity::control_token;
 use serde::Deserialize;
 use std::fs;
@@ -1531,10 +1529,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "molis-pr26-gnupg-{}-{nanos}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("molis-pr26-gnupg-{}-{nanos}", std::process::id()));
         let gnupg = dir.join("backup").join(".gnupg");
         std::fs::create_dir_all(&gnupg).expect("create .gnupg");
         std::fs::write(gnupg.join("secring.gpg"), b"secret-ring").expect("write secring.gpg");
@@ -1544,6 +1540,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (entries, has_sensitive) = result.expect("folder_entries succeeds");
         assert_eq!(entries.len(), 2);
-        assert!(has_sensitive, "nested .gnupg folder must flag has_sensitive");
+        assert!(
+            has_sensitive,
+            "nested .gnupg folder must flag has_sensitive"
+        );
     }
 }

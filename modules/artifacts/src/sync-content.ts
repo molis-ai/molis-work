@@ -189,7 +189,7 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
       const decoded={...value,artifact:{...artifact,...ARTIFACT_INLINE_ENCODING,versions:restored}};
       if(arriving.length){
         // The whole line is checked before anything is kept, so a line refused afterwards leaves nothing behind; then the originals and the
-        // bodies, before their rows. A receive refused between two of them lets go of what it put, unless authority was revoked (C-09).
+        // bodies, before their rows. A receive refused between two of them lets go of the uncommitted assets it just staged.
         const authorize=()=>{store!.authorize();};
         validateFixedVersionBundle(decoded.artifact,{spaceId,projectId:String(artifact.projectId),authorize},true);
         // Every arriving asset is of this one line (its object); a local import of the line takes the same turn (`withLibraryLine`).
@@ -204,11 +204,7 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
             }
             authorize();
           }catch(error){
-            if(put.length){
-              let allowed=false;
-              try{authorize();allowed=true;}catch{/* C-09: never release/delete after revocation or cancellation */}
-              if(allowed)store!.bodies!.release(put);
-            }
+            if(put.length)store!.bodies!.release(put);
             throw error;
           }
         });

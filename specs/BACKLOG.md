@@ -58,7 +58,7 @@
 
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
 
-第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（Characters「谁能修改」单角色编辑权后端查询/授权/撤权动作）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（侧栏文件截断二进制原件宿主受控下载/系统打开动作）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 与页面改版一起接通工作台内选择、核对、保存和重开整理稿）。
+第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（Characters「谁能修改」单角色编辑权后端查询/授权/撤权动作）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（侧栏文件截断二进制原件宿主受控下载/系统打开动作）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 已实现工作台内选择、核对、保存和重开整理稿，待实物验收）。
 
 第 111 批 111-3b（成果库的版本一律是引用）合入时登记的三项：[BL-library-orphan-bodies](backlog/BL-library-orphan-bodies.md)（成果库自存的正文没有行指向时由谁放掉）、[BL-work-assets-large-export](backlog/BL-work-assets-large-export.md)（接近 256 MiB 的资产包导出可能超时）、[BL-studio-sandbox-fixed-versions](backlog/BL-studio-sandbox-fixed-versions.md)（Studio 沙箱里试不了固定版本和发布）。
 

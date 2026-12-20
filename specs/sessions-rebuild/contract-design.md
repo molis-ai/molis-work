@@ -1149,6 +1149,7 @@ C-2、C-3 只有定义，宿主还没登记，所以不动 `tooling/gates/action
 | --- | --- |
 | 第 20 批 | 就绪判断同时看读取范围和项目许可，缺哪样去处不同（第 6.5 节） |
 | 第 35 批 | Onboarding 让本人打开默认关闭的项目 AI 读取许可（SRB-09）。`sessions.history.authorize@1` 复核当前项目、许可版本、工具范围和指定会话的归属，无需再打开正文。引导在派发和接收整理结果时比较版本 |
+| [131-1](spec.md#sessions-workbench) | 工作台选择会话时向 `sessions.history.authorize@1` 传可选 `expected: { scope_revision, permit_revision, attribution_revisions }`。归属版本数组与本次传入的 `session_keys` 一一对应，分段核对也按同样顺序。版本失效或长度不符即拒绝，使用原有不透明返回版本继续复核，历史正文不随授权结果返回。普通引导沿用原调用 |
 | 第 60 批 | 恢复、发送、停止、交接的动作，持续跟进 |
 | 团队批 | `sessions.project_ai_read.set@1` 对共享项目拒绝，加拒绝测试（第 7.4 节） |
 

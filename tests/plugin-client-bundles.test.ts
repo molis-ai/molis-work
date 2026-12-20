@@ -155,7 +155,7 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/lingguang",
     script: readFileSync("plugins/native/lingguang/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "molis:placement-result", "molis:placement-request", "molis-work:select-item", "onOpenRecord", "lingguang.revert", "lingguang.save.saved"],
+    marks: ["data-assistant-context", "molis:placement-result", "molis:placement-convert", "molis-work:select-item", "onOpenRecord", "lingguang.revert", "lingguang.save.saved"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch|1664eed4-14e6-4a1d-816d-0583cff24bab/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,

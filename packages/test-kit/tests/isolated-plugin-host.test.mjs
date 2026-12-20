@@ -229,3 +229,196 @@ test("3C #49 isolated plugin harness enforces availability, audiences, permissio
     { code: "actions.forbidden" },
   );
 });
+
+test("P2-6 isolated plugin harness enforces query_only, allowed_effects, allowed_actions, signal.aborted, and narrows plugin caller permissions", async () => {
+  let handlerCalls = 0;
+  const harness = createIsolatedPluginHarness({
+    plugins: [
+      {
+        id: "plugin-a",
+        actions: [
+          {
+            ...makeView("alpha.read", 1, "plugin-a"),
+            action: { ...makeView("alpha.read", 1, "plugin-a").action, audiences: ["user", "plugin"], output_schema: { type: "object" } },
+          },
+          {
+            ...makeView("alpha.metered", 1, "plugin-a"),
+            action: {
+              ...makeView("alpha.metered", 1, "plugin-a").action,
+              audiences: ["user", "plugin"],
+              execution: { cost: "metered" },
+              output_schema: { type: "object" },
+            },
+          },
+          {
+            ...makeView("alpha.write", 1, "plugin-a"),
+            operation: "command",
+            action: {
+              ...makeView("alpha.write", 1, "plugin-a").action,
+              kind: "operation",
+              effect: "local_write",
+              audiences: ["user", "plugin"],
+              output_schema: { type: "object" },
+            },
+          },
+          {
+            ...makeView("shared.read", 1, "plugin-a"),
+            action: { ...makeView("shared.read", 1, "plugin-a").action, audiences: ["user", "plugin"], output_schema: { type: "object" } },
+          },
+          {
+            ...makeView("alpha.call-admin-stub", 1, "plugin-a"),
+            action: { ...makeView("alpha.call-admin-stub", 1, "plugin-a").action, permissions: ["secret:admin"], output_schema: { type: "object" } },
+          },
+        ],
+        invoke: async (ref, _input, _caller, runtime) => {
+          handlerCalls += 1;
+          if (ref.capability_id === "alpha.call-admin-stub") {
+            return await runtime.actions.invoke({ capability_id: "stub.admin-only", provider_id: "system.admin" }, {});
+          }
+          return { capability_id: ref.capability_id };
+        },
+      },
+      {
+        id: "plugin-b",
+        permissions: ["plugin:granted"],
+        actions: [
+          {
+            ...makeView("beta.call-granted", 1, "plugin-b"),
+            action: { ...makeView("beta.call-granted", 1, "plugin-b").action, output_schema: { type: "object" } },
+          },
+          {
+            ...makeView("beta.call-admin", 1, "plugin-b"),
+            action: { ...makeView("beta.call-admin", 1, "plugin-b").action, permissions: ["secret:admin"], output_schema: { type: "object" } },
+          },
+        ],
+        invoke: async (ref, _input, _caller, runtime) => {
+          if (ref.capability_id === "beta.call-granted") {
+            return await runtime.actions.invoke({ capability_id: "stub.plugin-granted", provider_id: "system.admin" }, {});
+          }
+          return await runtime.actions.invoke({ capability_id: "stub.admin-only", provider_id: "system.admin" }, {});
+        },
+      },
+    ],
+    stubs: [
+      {
+        view: {
+          ...makeView("shared.read", 1, "system.shared"),
+          provider: { provider_id: "system.shared", title: "System", kind: "system" },
+          action: { ...makeView("shared.read", 1, "system.shared").action, audiences: ["user"], output_schema: { type: "object" } },
+        },
+        invoke: () => ({ source: "system" }),
+      },
+      {
+        view: {
+          ...makeView("stub.admin-only", 1, "system.admin"),
+          provider: { provider_id: "system.admin", title: "Admin", kind: "system" },
+          action: {
+            ...makeView("stub.admin-only", 1, "system.admin").action,
+            audiences: ["plugin"],
+            permissions: ["secret:admin"],
+            output_schema: { type: "object" },
+          },
+        },
+        invoke: () => ({ leaked: true }),
+      },
+      {
+        view: {
+          ...makeView("stub.plugin-granted", 1, "system.admin"),
+          provider: { provider_id: "system.admin", title: "Admin", kind: "system" },
+          action: {
+            ...makeView("stub.plugin-granted", 1, "system.admin").action,
+            audiences: ["plugin"],
+            permissions: ["plugin:granted"],
+            output_schema: { type: "object" },
+          },
+        },
+        invoke: (_input, caller) => ({ permissions: [...caller.permissions] }),
+      },
+    ],
+  });
+
+  const user = {
+    actor_id: "owner-person",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "isolated-test-project",
+    audience: "user",
+    permissions: ["secret:admin"],
+  };
+
+  // 1. query_only refuses commands, non-read actions, and metered queries while allowing plain read queries.
+  assert.deepEqual(
+    await harness.actions.invoke({ ...user, query_only: true }, { capability_id: "alpha.read" }, {}),
+    { capability_id: "alpha.read" },
+  );
+  await assert.rejects(
+    () => harness.actions.invoke({ ...user, query_only: true }, { capability_id: "alpha.write" }, {}),
+    { code: "actions.forbidden" },
+  );
+  await assert.rejects(
+    () => harness.actions.invoke({ ...user, query_only: true }, { capability_id: "alpha.metered" }, {}),
+    { code: "actions.forbidden" },
+  );
+
+  // 2. allowed_effects refuses disallowed effects and metered queries under read-only effect lists.
+  assert.deepEqual(
+    await harness.actions.invoke({ ...user, allowed_effects: ["read"] }, { capability_id: "alpha.read" }, {}),
+    { capability_id: "alpha.read" },
+  );
+  await assert.rejects(
+    () => harness.actions.invoke({ ...user, allowed_effects: ["read"] }, { capability_id: "alpha.write" }, {}),
+    { code: "actions.forbidden" },
+  );
+  await assert.rejects(
+    () => harness.actions.invoke({ ...user, allowed_effects: ["read"] }, { capability_id: "alpha.metered" }, {}),
+    { code: "actions.forbidden" },
+  );
+
+  // 3. allowed_actions filters discover & invoke, and an un-scoped entry matches system providers only (never plugin providers).
+  const onlyAlphaRead = { ...user, allowed_actions: [{ capability_id: "alpha.read", provider_id: "plugin-a" }] };
+  assert.deepEqual(
+    (await harness.actions.discover(onlyAlphaRead)).map(v => `${v.provider.provider_id}:${v.capability_id}`),
+    ["plugin-a:alpha.read"],
+  );
+  assert.deepEqual(await harness.actions.invoke(onlyAlphaRead, { capability_id: "alpha.read", provider_id: "plugin-a" }, {}), { capability_id: "alpha.read" });
+  await assert.rejects(
+    () => harness.actions.invoke(onlyAlphaRead, { capability_id: "alpha.write", provider_id: "plugin-a" }, {}),
+    { code: "actions.forbidden" },
+  );
+  const systemSharedOnly = { ...user, allowed_actions: [{ capability_id: "shared.read" }] };
+  assert.deepEqual(
+    (await harness.actions.discover(systemSharedOnly)).map(v => `${v.provider.provider_id}:${v.capability_id}`),
+    ["system.shared:shared.read"],
+  );
+  assert.deepEqual(
+    await harness.actions.invoke(systemSharedOnly, { capability_id: "shared.read", provider_id: "system.shared" }, {}),
+    { source: "system" },
+  );
+  await assert.rejects(
+    () => harness.actions.invoke(systemSharedOnly, { capability_id: "shared.read", provider_id: "plugin-a" }, {}),
+    { code: "actions.forbidden" },
+  );
+
+  // 4. signal?.aborted rejects before entering the handler.
+  const callsBeforeAbort = handlerCalls;
+  const aborted = new AbortController();
+  aborted.abort(new Error("already cancelled"));
+  await assert.rejects(
+    () => harness.actions.invoke({ ...user, signal: aborted.signal }, { capability_id: "alpha.read" }, {}),
+    { message: "already cancelled" },
+  );
+  assert.equal(handlerCalls, callsBeforeAbort, "aborted invoke must not enter plugin handler");
+
+  // 5. derivePluginCaller strips human caller permissions instead of inheriting them; explicit plugin permissions work.
+  await assert.rejects(
+    () => harness.actions.invoke(user, { capability_id: "alpha.call-admin-stub" }, {}),
+    { code: "actions.forbidden" },
+  );
+  assert.deepEqual(
+    await harness.actions.invoke(user, { capability_id: "beta.call-granted" }, {}),
+    { permissions: ["plugin:granted"] },
+  );
+  await assert.rejects(
+    () => harness.actions.invoke(user, { capability_id: "beta.call-admin" }, {}),
+    { code: "actions.forbidden" },
+  );
+});

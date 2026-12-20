@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -47,7 +47,7 @@ export function memoryEditBinding(assertEdit: (id: string, effect: MemoryEditEff
 }
 
 export function isMemoryPerson(context: ActionCallContext): boolean {
-  return context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && isDirectHuman(context);
+  return isDirectLocalPerson(context);
 }
 
 export function memoryCaller(context: ActionCallContext, work?: { work_id: string; title: string } | null): MemoryCaller {

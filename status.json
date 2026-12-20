@@ -1,6 +1,6 @@
 {
   "revision": "262c9539d6c9fa80775059bc73e87022c735f10d",
-  "generatedAt": "2026-12-20T18:53:48Z",
+  "generatedAt": "2026-12-20T18:54:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10158,6 +10158,10 @@
     {
       "number": 3590,
       "title": "fix(security): gate cross-project iframe links and mask nested/shadow foreign frames"
+    },
+    {
+      "number": 3591,
+      "title": "fix(gates,scripts): wire check-spec-coverage --strict-refs into CI/t1, fix prod IP guard & static gate bypasses"
     }
   ]
 }

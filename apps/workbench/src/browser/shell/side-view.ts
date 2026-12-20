@@ -28,6 +28,7 @@ export function mountSideView(mountPluginClient: FrameHost["mountPluginClient"],
           route: (path) => config.routePrefix + path,
           side: true,
           page: sidePlace.current,
+          showToast: (message, options) => window.molisToast?.(message, options),
           status: (status) => parent.postMessage({ type: "molis:side-status", status }, location.origin),
           openItem: (plugin, itemId, title) =>
             parent.postMessage({ type: "molis:side-main-open", plugin, itemId, title, from: config.surfaceClient.id }, location.origin),

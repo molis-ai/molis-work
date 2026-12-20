@@ -75,7 +75,7 @@ export { hostSupplement, supplementMaterial } from "./supplement-context.js";
 export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment } from "./judgment.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { reviewText } from "./review-presentation.js";
-export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
+export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 import { WORK_POLICIES } from "./work-policies.js";

@@ -1,6 +1,6 @@
 {
   "revision": "216ab6eb25c3e44f8443aa12b0f7a47cb7e80e97",
-  "generatedAt": "2026-12-20T07:54:29Z",
+  "generatedAt": "2026-12-20T07:58:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9984,6 +9984,14 @@
     {
       "number": 3531,
       "title": "fix(goals): clear header action menu when switching from active goal to trashed goal"
+    },
+    {
+      "number": 3532,
+      "title": "fix(risk): migrate private rk-toasts queue to host.showToast"
+    },
+    {
+      "number": 3533,
+      "title": "fix(assistant): map composer material failure_kind instead of common.error.internal"
     }
   ]
 }

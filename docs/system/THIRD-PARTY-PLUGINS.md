@@ -6,7 +6,7 @@ Background: this started as a proposal for people installing plugins themselves.
 
 ## In plain words
 
-Authors produce a distribution package with `plugin-cli`, or Plugin Studio produces a code package of the same shape. The person confirms the first install and any content replacement from the plugin settings, the CLI or the workbench install sheet. Official built-in plugins, plugins created by you, Studio output and external code packages all run in the same `ExtensionHost` extension process (`execution: "sandbox"`) and are bound by the Unified Permission Service (`home/home.db`).
+Authors produce a distribution package with `plugin-cli`, or Plugin Studio produces a code package of the same shape. The person confirms the first install and any content replacement from the plugin settings, the CLI or the workbench install sheet. Official built-in plugins, plugins created by you, Studio output and external code packages all run in the tiered `ExtensionHost` extension processes (up to 4 processes per Home by `local_access`, A9; `execution: "sandbox"`) and are bound by the Unified Permission Service (`home/home.db`).
 
 ## 1. What is implemented today and what is still planned
 

@@ -13653,7 +13653,7 @@
     "workbench.plugin-context.page": "The page you are on",
     "workbench.plugin-context.selection": "Text you selected",
     "workbench.plugin-context.object": "What is open and where your cursor is",
-    "workbench.plugin-context.work": "The work the AI is doing",
+    "workbench.plugin-context.work": "The name of the work being done",
     "workbench.plugin-context.role": "The role used this turn",
     "workbench.plugin-context.workspace": "The working folder",
     "workbench.plugin-context.plan": "The plan and what it is accepted against",

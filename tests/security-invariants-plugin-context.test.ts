@@ -10,11 +10,12 @@ import test, { type TestContext } from "node:test";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionService, newCallId } from "@molis-ai/molis-work-kernel";
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextReader, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { actionPermission, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, assistantRoundActions, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginContextProvider } from "../apps/local-host/dist/plugin-context-provider.js";
 import { readPluginContextSettings, switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
@@ -246,4 +247,38 @@ test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its b
   // A permission whose name only begins alike still ends every call the plugin has open (C-09).
   probe.behavior.beforeStart = async () => { await setServiceSwitch(host.permissions!.service, probe.id, project.project_id, "context-ledger:write", false); };
   await assert.rejects(run("third"), { code: "plugin.grant_denied" });
+});
+
+test("S-plugin-context PCX-11 an Assistant round joins what the Agent host and the Assistant each know; a call for no turn carries nothing", async () => {
+  const seen: (PluginContextReader | undefined)[] = [], none = undefined, read = { capability_id: "notes.read", provider_id: "notes" };
+  const view = { ...read, operation: "query", provider: { provider_id: "notes", title: "Notes", kind: "plugin" }, availability: { available: true },
+    action: { title: "Read", description: "Read", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } } as unknown as ActionView;
+  const host = { permissions: { service: { check: () => ({ verdict: "allow" }) } }, inspectActions: async () => [view], inspectActionMetadata: () => [view],
+    actionClient: () => ({ discover: async () => [view], discoverOne: async () => view, invoke: async (caller: ActionCallContext) => { seen.push(caller.context_reader); return {}; } }) } as unknown as Parameters<typeof assistantRoundActions>[0];
+  const work = { work_id: "w1", title: "整理周报", scope: { kind: "project", project_id: "p1" }, project_ref: { kind: "project", project_id: "p1" } } as unknown as Parameters<typeof assistantRoundActions>[1];
+  const weekly = { source: { kind: "plugin" as const, plugin_id: "p" }, skill_id: "weekly", install_id: "i" }, monthly = { ...weekly, skill_id: "monthly" };
+  const actionsOf = (turn: PluginContextReader | undefined) => assistantRoundActions(host, work, () => new Set(), none, none, none, none, none, none, none, turn, none, [weekly]).actions!;
+
+  const round: PluginContextReader = { message: () => ({ text: "帮我改成周报", occurred_at: "2026-12-20T08:00:00.000Z" }), skills: () => ({ skills: [] }), work: () => ({ title: "会话", subject: null }) };
+  const client = await actionsOf({ page: context_reader.page!, work: () => ({ title: "整理周报", subject: null }) })("prologue", { context: round });
+  await client.invoke(read, {});
+  const joined = seen.pop()!;
+  assert.deepEqual([(await joined.message!({}, "p"))?.text, (await joined.page!({}, "p"))?.title, (await joined.work!({}, "p"))?.title], ["帮我改成周报", "周报", "整理周报"]);
+  const named = async () => (await joined.skills!({}, "p"))?.skills.map(skill => skill.skill_id);
+  assert.deepEqual(await named(), ["weekly"], "the Skills the Assistant itself was told of");
+  client.includeSkills!([monthly], []);
+  assert.deepEqual(await named(), ["weekly", "monthly"], "and the ones a supplement names");
+
+  await (await actionsOf(undefined)("prologue")).invoke(read, {});
+  assert.equal(seen.pop(), undefined, "a job looked up, a report read");
+});
+
+test("S-plugin-context PCX-12 a subtask started in a turn works on that turn's context", async () => {
+  const context: PluginContextReader = { ...context_reader }, given: unknown[] = [];
+  const authority = { manifest: { roles: [{ role_id: "lead", execution: "operate" }], subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "helper", execution: "read-only" }] } },
+    actions: async (_runtime: string, round: { context?: unknown }) => { given.push(round.context); return { discover: async () => [], invoke: async () => ({}) }; } } as unknown as Parameters<typeof subagentExecution>[0];
+  const parent = { role_id: "lead", execution: "operate" as const, host_tools: [] }, helper = { role_id: "helper", execution: "read-only" as const, host_tools: [] };
+  const session = { session_id: "child", runtime_id: "prologue" };
+  for (const turn of [context, undefined]) await subagentExecution(authority, "prologue", parent, { actor_id: "person", project_id: "p1" }, turn).subagentGateway!(helper as never, session);
+  assert.deepEqual(given.map(one => one === context), [true, false], "one taken up again later belongs to no turn of the person's");
 });

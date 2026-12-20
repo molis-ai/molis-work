@@ -12,10 +12,11 @@ const MATERIAL_PAGE = 20;
 
 /**
  * What the Assistant alone knows of a turn (`plugin-context.ts`): the work, and what its page and the person sent with it. The Agent host
- * answers for the rest. An imported session's own text stays out, as it does everywhere else (`assistant-external-sessions.ts`).
+ * answers for the rest. What the page added by itself (an unsaved draft of the open object) is not something the person brought in. An imported
+ * session's own text stays out, as it does everywhere else (`assistant-external-sessions.ts`).
  */
 export function assistantTurnContext(work: StoredWork, { materials, context }: SentWithTurn): PluginContextReader {
-  const seen = currentRoundPageContext(context) ?? null, brought = materials.filter(item => !isExternalSessionMaterial(item));
+  const seen = currentRoundPageContext(context) ?? null, brought = materials.filter(item => item.explicit && !isExternalSessionMaterial(item));
   const isFile = ({ kind }: AssistantMaterial) => kind === "file" || kind === "image";
   // A Skill, a role or a capability the person named is how the turn works, not something to read.
   const isMaterial = ({ kind }: AssistantMaterial) => kind === "object" || kind === "text" || kind === "selection";
@@ -36,6 +37,6 @@ export function assistantTurnContext(work: StoredWork, { materials, context }: S
     },
     files: (page, reader) => pageInOrder(brought.filter(isFile).map(item => ({ ...broughtIn(item), media_type: item.image?.media_type ?? null })), page, MATERIAL_PAGE, reader, ["context.files", work.work_id]),
     materials: (page, reader) => pageInOrder(brought.filter(isMaterial).map(item => ({ ...broughtIn(item), subject: item.object ? { kind: item.object.kind, id: item.object.id } : null })), page, MATERIAL_PAGE, reader, ["context.materials", work.work_id]),
-    ...(work.delegated_by ? { plan: () => ({ title: work.delegated_by!.title, acceptance: work.delegated_by!.acceptance, steps: [] }) } : {}),
+    ...(work.delegated_by ? { plan: () => ({ title: null, acceptance: work.delegated_by!.acceptance, steps: [] }) } : {}),
   };
 }

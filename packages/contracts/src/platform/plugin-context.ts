@@ -36,7 +36,7 @@ export const PLUGIN_CONTEXT_ITEMS = {
   object: item("Read the open object", { key: "workbench.plugin-context.object" }, "Read which object the person has open and where the cursor is in it.",
     object({ kind: text, id: text, title: nullableText, unsaved: { type: "boolean" },
       cursor: nullable(object({ position: { enum: ["cursor", "selection", "end", "object"] }, heading_path: { type: "array", items: text }, before: text, after: text })) })),
-  work: item("Read the work being done", { key: "workbench.plugin-context.work" }, "Read which piece of work this turn is for.",
+  work: item("Read the work being done", { key: "workbench.plugin-context.work" }, "Read the name of the work this turn is for, as the workbench shows it: the person's first words until it is named.",
     object({ title: text, subject: nullable(object({ provider_id: text, kind: text, id: text })) })),
   role: item("Read the turn's role", { key: "workbench.plugin-context.role" }, "Read the role the AI works as in this turn.",
     object({ title: text, instructions: text })),

@@ -12616,7 +12616,7 @@
     "workbench.plugin-context.page": "表示中のページ",
     "workbench.plugin-context.selection": "選択したテキスト",
     "workbench.plugin-context.object": "開いている内容とカーソルの位置",
-    "workbench.plugin-context.work": "AI が進めている作業",
+    "workbench.plugin-context.work": "進行中の作業の名前",
     "workbench.plugin-context.role": "このターンのロール",
     "workbench.plugin-context.workspace": "作業フォルダー",
     "workbench.plugin-context.plan": "計画と受け入れ条件",

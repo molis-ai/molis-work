@@ -12766,7 +12766,7 @@
     "workbench.plugin-context.page": "正在看的页面",
     "workbench.plugin-context.selection": "你选中的文字",
     "workbench.plugin-context.object": "正打开的内容和光标位置",
-    "workbench.plugin-context.work": "AI 正在替你办的事",
+    "workbench.plugin-context.work": "正在办的事的名称",
     "workbench.plugin-context.role": "这轮用的角色",
     "workbench.plugin-context.workspace": "这轮的工作文件夹",
     "workbench.plugin-context.plan": "这轮的计划和验收要求",

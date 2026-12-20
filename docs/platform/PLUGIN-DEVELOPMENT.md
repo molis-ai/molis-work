@@ -588,7 +588,7 @@ const selected = await readPluginContext(context.services.actions, "selection")
 | `files`, `materials` | Files attached to the turn; notes and other objects brought into it. In pages. `truncated` says when the text is only a part, or `null` because this turn does not hold it |
 | `skills`, `role`, `plan`, `workspace` | The Skills the person named, the role, the confirmed plan and its acceptance, the folder the turn works in |
 | `page`, `selection`, `object` | The page they are on, the text they selected, the object they have open and where the cursor is in it |
-| `work` | Which piece of work the turn is for |
+| `work` | The work the turn is for, by the name the workbench shows (the person's first words until it is named) |
 
 `pluginTurnAction` (`context.turn.read`) answers the turn's model, reply language and time zone.
 

@@ -1,17 +1,14 @@
 // What a turn tells plugins (62-4B-2c): the Agent host's part from what the round was started with, and the Assistant's from its page and the person.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/materials";
-import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { AGENT_PICK_TEXT_CHARS, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
-import { pickedTextMaterial, subagentExecution, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { pickedTextMaterial, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createIsolatedPluginHarness, type IsolatedPluginRuntime } from "@molis-ai/molis-work-test-kit";
 import { turnContext } from "../horizontal/agent-host/dist/turn-context.js";
-import { acceptanceSubjectOf } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { assistantTurnContext } from "../apps/local-host/dist/assistant/assistant-turn-context.js";
 import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
 
@@ -79,11 +76,13 @@ test("PCX-T04 the Assistant adds its page, the selection, the open object with t
   assert.deepEqual((await context.files!({}, "p"))!.items.map(item => [item.title, item.text]), [["报告.pdf", "报告正文"]]);
   assert.deepEqual((await context.materials!({}, "p"))!.items.map(item => [item.title, item.subject]), [["笔记", { kind: "note", id: "n1" }]], "a named method is not a material");
   const kept = assistantTurnContext(work, { context: null, materials: [brought("报告.pdf", "file"), brought("截图", "image", { image: { attachment: {} as never, media_type: "image/png", byte_length: 1 } })] });
+  const draft = assistantTurnContext(work, { context: snapshot, materials: [brought("草稿", "object", { explicit: false, draft: true, text: "没保存的正文", object: { kind: "page", id: "d1" } })] });
+  assert.deepEqual((await draft.materials!({}, "p"))!.items, [], "the page added the open object's draft, the person did not");
   assert.deepEqual((await kept.files!({}, "p"))!.items.map(item => [item.text, item.truncated]), [[null, true], [null, false]], "a turn read back later keeps a file's name, not its text");
   assert.equal((await context.work!({}, "p"))!.title, "整理周报");
   assert.equal(context.plan, undefined, "a work nobody handed on has no acceptance of its own, so the round's plan stays");
   const handed = assistantTurnContext({ ...work, delegated_by: { taskboard_id: "t", node_id: "n", title: "收集进展", acceptance: "三条" } }, { context: null, materials: [] });
-  assert.deepEqual(await handed.plan!({}, "p"), { title: "收集进展", acceptance: "三条", steps: [] });
+  assert.deepEqual(await handed.plan!({}, "p"), { title: null, acceptance: "三条", steps: [] }, "the title kept there is the parent work's");
   assert.equal(await handed.page!({}, "p"), null);
 });
 
@@ -94,39 +93,7 @@ test("PCX-T05 an imported session's own text is not handed to plugins", async ()
   assert.deepEqual((await context.materials!({}, "p"))!.items, []);
 });
 
-test("PCX-T06 an Assistant round joins what the Agent host and the Assistant each know; a call for no turn carries nothing", async () => {
-  const seen: (PluginContextReader | undefined)[] = [];
-  const view = { capability_id: "notes.read", operation: "query", provider: { provider_id: "notes", title: "Notes", kind: "plugin" }, availability: { available: true },
-    action: { title: "Read", description: "Read", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } } as unknown as ActionView;
-  const host = { permissions: { service: { check: () => ({ verdict: "allow" }) } }, inspectActions: async () => [view], inspectActionMetadata: () => [view],
-    actionClient: () => ({ discover: async () => [view], discoverOne: async () => view, invoke: async (caller: ActionCallContext) => { seen.push(caller.context_reader); return {}; } }) } as unknown as Parameters<typeof assistantRoundActions>[0];
-  const weekly = { source: { kind: "plugin" as const, plugin_id: "p" }, skill_id: "weekly", install_id: "i" }, none = undefined;
-  const actionsOf = (turn: PluginContextReader | undefined) => assistantRoundActions(host, work, () => new Set(), none, none, none, none, none, none, none, turn, none, [weekly]).actions!;
-  const read = { capability_id: "notes.read", provider_id: "notes" };
-
-  const round = started([["上一句", "回答"]], { original_input: { input_id: "i", text: "帮我改成周报", written_by: "person", occurred_at: "2026-12-20T08:00:00.000Z" } });
-  await (await actionsOf(assistantTurnContext(work, { context: snapshot, materials: [] }))("prologue", { context: round })).invoke(read, {});
-  const joined = seen.pop()!;
-  assert.equal((await joined.message!({}, "p"))!.text, "帮我改成周报");
-  assert.equal((await joined.page!({}, "p"))!.title, "周报 · Pages");
-  assert.deepEqual(await joined.skills!({}, "p"), { skills: [{ plugin_uuid: "p", skill_id: "weekly" }] }, "the Skills the Assistant itself was told of");
-  assert.equal((await joined.work!({}, "p"))!.subject?.kind, acceptanceSubjectOf(work).subject.kind);
-
-  await (await actionsOf(undefined)("prologue")).invoke(read, {});
-  assert.equal(seen.pop(), undefined, "a job looked up, a report read");
-});
-
-test("PCX-T07 a subtask started in a turn works on that turn's context", async () => {
-  const context = started([]), given: unknown[] = [];
-  const authority = { manifest: { roles: [{ role_id: "lead", execution: "operate" }], subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "helper", execution: "read-only" }] } },
-    actions: async (_runtime: string, round: { context?: unknown }) => { given.push(round.context); return { discover: async () => [], invoke: async () => ({}) }; } } as unknown as Parameters<typeof subagentExecution>[0];
-  const parent = { role_id: "lead", execution: "operate" as const, host_tools: [] }, helper = { role_id: "helper", execution: "read-only" as const, host_tools: [] };
-  const session = { session_id: "child", runtime_id: "prologue" };
-  for (const turn of [context, undefined]) await subagentExecution(authority, "prologue", parent, { actor_id: "person", project_id: "p1" }, turn).subagentGateway!(helper as never, session);
-  assert.deepEqual(given.map(one => one === context), [true, false], "one taken up again later belongs to no turn of the person's");
-});
-
-test("PCX-T08 the author's test harness answers for the items it is given: there, not there, or turned off", async () => {
+test("PCX-T06 the author's test harness answers for the items it is given: there, not there, or turned off", async () => {
   const look = { capability_id: "reader.look", operation: "query", availability: { available: true }, action: { title: "Look", description: "Look", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "array" } } } as unknown as ActionView;
   const plugins = [{ id: "reader", actions: [look], invoke: async (_ref: unknown, _input: unknown, _caller: unknown, { actions }: IsolatedPluginRuntime) =>

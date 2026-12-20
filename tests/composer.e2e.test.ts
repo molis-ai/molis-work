@@ -803,12 +803,20 @@ test("62-4B-1a: a page's own `@` row is taken by the page; its label goes in the
   await page.wait("document.querySelector('.mw-composer__input').value === '看 src/a.ts '");
   assert.deepEqual((await state()).files, ["src/a.ts"]);
   assert.equal(await page.evaluate("document.querySelector('.mw-compose__menu:not([hidden])')"), null, "the menu closes once taken");
+  // Mentioning the same file a second time inserts its label in the text again without attaching a duplicate chip.
+  await type("和 ");
+  await type("@");
+  await type("a");
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 3");
+  await page.click('[data-composer-mention="0"]');
+  await page.wait("document.querySelector('.mw-composer__input').value === '看 src/a.ts 和 src/a.ts '");
+  assert.deepEqual((await state()).files, ["src/a.ts"], "identical mention ref is not attached twice");
   await type("就这些");
   await page.click("[data-composer-send]");
   await page.wait("globalThis.mentionSent.length === 1");
   const sent = await page.evaluate<{ text: string; materials: unknown[] }>("globalThis.mentionSent[0]");
-  assert.deepEqual([sent.text, sent.materials], ["看 src/a.ts 就这些", [{ kind: "mention", ref, title: "src/a.ts" }]],
-    "the words go as written, never read back; the page gets its own reference back with the send");
+  assert.deepEqual([sent.text, sent.materials], ["看 src/a.ts 和 src/a.ts 就这些", [{ kind: "mention", ref, title: "src/a.ts" }]],
+    "the words go as written, never read back; the page gets its own reference back once with the send");
   // A take still on its way when the person types on: what comes back puts nothing in, and the typed words stay as they are.
   await page.evaluate("globalThis.slowTake = Promise.withResolvers()");
   await page.wait("document.querySelector('.mw-composer__input').value === '' && !document.querySelector('.mw-composer__files .mw-upload')");

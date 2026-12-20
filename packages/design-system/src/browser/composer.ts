@@ -1,5 +1,6 @@
 import { composerComposition } from "../composer-composition.js";
 import type { ComposerHandle } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -34,6 +35,7 @@ import { clearRequirement, firstScreen, paint, watchComposerWidth } from "./comp
 
 const instances = new WeakMap<HTMLElement, () => void>();
 let count = 0;
+const mentionRefKey = (ref: MaterialRef) => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
 
 interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender }
 
@@ -202,8 +204,11 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
       // as plain text, never read back, and its reference onto the strip, handed back to the page with the send.
       if (menus.takeMention(Number(data.composerMention), (pick, at) => {
         field.setRangeText(`${pick.label} `, at, at, "end"); window.molisFit?.(field);
-        c.items = [...c.items, { key: itemKey(), title: pick.title, state: "attached", ...(pick.hint ? { from: pick.hint } : {}),
-          material: { kind: "mention", ref: pick.ref, title: pick.title } }];
+        const key = mentionRefKey(pick.ref);
+        if (!c.items.some(item => item.state === "attached" && item.material?.kind === "mention" && mentionRefKey(item.material.ref) === key)) {
+          c.items = [...c.items, { key: itemKey(), title: pick.title, state: "attached", ...(pick.hint ? { from: pick.hint } : {}),
+            material: { kind: "mention", ref: pick.ref, title: pick.title } }];
+        }
         c.requestId = ""; drafts.save(); field.focus(); c.paint();
       })) return;
       const hit = menus.mentioned(Number(data.composerMention));

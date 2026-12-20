@@ -1,6 +1,6 @@
 {
   "revision": "262c9539d6c9fa80775059bc73e87022c735f10d",
-  "generatedAt": "2026-12-20T18:39:22Z",
+  "generatedAt": "2026-12-20T18:47:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10134,6 +10134,14 @@
     {
       "number": 3584,
       "title": "fix(pages): toggle batch move menu closed and clean up mount listeners"
+    },
+    {
+      "number": 3585,
+      "title": "docs(sync): fix #3495 anchors, live doc links, retired facts, and 2 contract additions"
+    },
+    {
+      "number": 3586,
+      "title": "fix(contracts,account,server): consolidate sensitive-key guard with depth cap & plural tokens, fix schemaFits"
     }
   ]
 }

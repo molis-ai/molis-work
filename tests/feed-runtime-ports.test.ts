@@ -233,14 +233,6 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   assert.equal(w.count(FEED_ITEMS), 1);
   assert.equal(notices.length, 3, "neither the rolled-back nor the refused transaction published");
 
-  const missed = { run_id: "pull:source:missed", source_id: "source", title: "missed", due_at: AT, missed_at: AT };
-  await commit(() => w.app.sources.missed.record(missed));
-  await commit(() => w.app.sources.missed.record(missed));
-  await commit(() => w.app.sources.missed.decide(missed.run_id, "skip", AT));
-  await commit(() => w.app.sources.missed.decide(missed.run_id, "skip", AT));
-  const target = { topics: ["overview"], subjects: [{ kind: "source", id: "source" }] };
-  assert.deepEqual(notices.slice(3), [target, target], "only the new missed pull and its first decision change the overview");
-
   const controller = new AbortController();
   // The call is cancelled once its write is in: the commit stands and no notice goes out. The check is not asked again after the commit.
   const late = await writer.commitAs({ signal: controller.signal, beforeEffect: async () => controller.signal.throwIfAborted() }, ACTOR, () => {
@@ -249,7 +241,7 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
     return written;
   });
   assert.equal(w.app.getFeedItem(PROJECT, late.item.item_id).external_id, "already-committed");
-  assert.equal(notices.length, 5, "cancellation after commit suppresses delivery while preserving the committed receipt");
+  assert.equal(notices.length, 3, "cancellation after commit suppresses delivery while preserving the committed receipt");
 
   // Access ends after the commit: the Host refuses the notice (it checks the caller again), and the committed write is still the call's result.
   const refusing = createFeedWriter(database, w.ports, { invalidate() { throw new Error("the caller's access has ended"); } });

@@ -24,7 +24,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedSourceScheduler } from "./fixtures/feed-library.js";
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
-import { decideMissedPull, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import { feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
 
 test("public Feed sources register offline, replay terminal sync, and roll back failed commits", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-source-"));
@@ -456,10 +456,8 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       assert.equal(catchup.due, 1);
       assert.equal(catchup.skipped, 1);
       assert.equal(dispatches, 1, "sleep recovery makes no pull of its own, for none of the missed slots");
-      assert.deepEqual(service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"), []);
       const afterCatchup = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.equal(afterCatchup.schedule.mode === "interval" ? afterCatchup.schedule.next_pull_at : null, "2026-08-30T10:30:00.000Z");
-      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: `pull:${source.source_id}:2026-08-30T09:30:00.000Z`, decision: "run_now" }, now), { state: "gone" });
       await scheduler.tick(now);
       assert.equal(dispatches, 1, "still no pull before the next scheduled slot");
     } finally {

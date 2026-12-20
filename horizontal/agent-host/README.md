@@ -23,7 +23,7 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 - **The whole session tree stops writes for reconciliation (`C-08`)**: when any sub-task has an external write side effect with an unknown result (`reconcile-required`), all non-read-only writes and new dispatches in the same session tree pause at once (reads continue). The root session's reconciliation card asks the person to rule "it happened / it did not happen", and then work resumes.
 - **A role-less sub-task inherits by default**: dispatching a sub-task without naming a role is allowed. It then acts as an assistant stand-in that inherits the person's memory, preferences and facts automatically, and its tools and permissions strictly do not exceed its parent's (the trimming of a child role's tools is decided in one place, [src/child-role-tools.ts](src/child-role-tools.ts)).
 
-### Model-address key migration, same-origin reuse and the A2 `U-03` guard (`C-02`)
+### Model-address key rebinding, same-origin reuse and the A2 `U-03` guard (`C-02`)
 
 - Only when the person edits the address of an exclusive model configuration by hand on the settings page does that configuration's original key migrate to the new address (a key shared in several places refuses to migrate).
 - When the runtime switches to a fallback model that has no key of its own, the start key is reused only if the fallback endpoint is strictly the same origin as the start endpoint (protocol + host + port); across origins the key is never carried.

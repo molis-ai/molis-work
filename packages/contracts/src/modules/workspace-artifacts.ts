@@ -291,7 +291,7 @@ export interface FilesCollection {
  * Change sets
  * ------------------------------------------------------------------ */
 
-export const DIFF_CHANGESET_TYPE = "diff.changeset.v1";
+export const DIFF_CHANGESET_TYPE = "workspace.changeset.v1";
 export const DIFF_CHANGESET_SCHEMA_VERSION = 1;
 
 export type ChangeSetSource =
@@ -384,7 +384,7 @@ function parseChangeSetSource(value: unknown): ChangeSetSource {
  * A Run's change set
  * ------------------------------------------------------------------ */
 
-export const CODING_CHANGESET_TYPE = "coding.changeset.v1";
+export const CODING_CHANGESET_TYPE = "workspace.run-changeset.v1";
 
 /**
  * Which facts a Run's change set describes: what this run proposed, frozen.

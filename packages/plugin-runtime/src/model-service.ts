@@ -48,7 +48,7 @@ export interface PluginModelDispatch extends MaterialNotices {
   readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
   readonly timeout_ms?: number;
-  /** As the plugin gave it; absent, the Host sizes the reply from the selected model's context window. */
+  /** As the plugin gave it; absent, the Host uses the selected model's configured `max_output_tokens` (or leaves it unset for the provider/protocol default). */
   readonly max_output_tokens?: number;
 }
 

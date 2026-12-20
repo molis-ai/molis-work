@@ -1,4 +1,4 @@
-import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type {
   ModelApiFormat,
   ModelProviderRecord,
@@ -73,7 +73,7 @@ export function prologueModelConfiguration(
   if (selection === null) return null;
   return {
     protocol: prologueProtocolFor(selection.provider.api_format),
-    endpoint: modelRequestShape(selection.provider, "").url,
+    endpoint: modelEndpointUrl(selection.provider),
     model: selection.model.model_id,
     credential_ref: selection.provider.credential_ref,
     ...(selection.model.context_tokens ? { context_tokens: selection.model.context_tokens } : {}),

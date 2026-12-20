@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { decideMissedPull, feedRunsOverview, missedPullRunId } from "@molis-ai/molis-work-plugin-feed";
+import { feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
 import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createLocalFeedSourceScheduler, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 
@@ -38,8 +38,6 @@ function harness(t: TestContext, outcome?: "failed" | "reconciliation_required" 
     },
     next(sourceId: string) { const schedule = current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId).schedule; return schedule.mode === "interval" ? schedule.next_pull_at : null; },
     tick: () => current.scheduler.tick(clock.now),
-    missed: () => current.service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"),
-    decide: (run_id: string, decision: "run_now" | "skip") => decideMissedPull(current.service.feed, DEMO_PROJECT_ID, { run_id, decision }, clock.now),
     overview: () => feedRunsOverview(current.service.feed, DEMO_PROJECT_ID,
       { now: clock.now.toISOString(), upcoming_until: new Date(clock.now.getTime() + 2 * 86_400_000).toISOString(), expired_after: null }),
     restart() { store.close(); store = new LocalProjectDatabase(databasePath); current = open(); },
@@ -53,14 +51,11 @@ test("User 12-06 §5.3 missed Feed pulls past grace are skipped and advance to t
   const skipped = await h.tick();
   assert.deepEqual(skipped, { due: 1, completed: 0, failed: 0, skipped: 1 });
   assert.deepEqual(h.pulls, []);
-  assert.deepEqual(h.missed(), []);
   assert.equal(h.next(sourceId), "2026-11-10T10:15:00.000Z");
   const view = h.overview();
   assert.deepEqual(view.missed, []);
   assert.equal(view.expired, 0);
   assert.deepEqual(view.upcoming.map(run => run.due_at), ["2026-11-10T10:15:00.000Z"]);
-  assert.deepEqual(h.decide(missedPullRunId(sourceId, "2026-11-10T09:15:00.000Z"), "run_now"), { state: "gone" });
-  assert.deepEqual(h.decide(missedPullRunId(sourceId, "2026-11-10T09:15:00.000Z"), "skip"), { state: "gone" });
 
   // On-time tick within grace at 10:15 still pulls normally across restart.
   h.restart();

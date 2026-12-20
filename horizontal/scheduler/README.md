@@ -58,7 +58,7 @@ The due list pages stably by time, install, partition, entry key and source. The
 
 - [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 - [Scheduler service notes](../../docs/horizontal/scheduler.md)
-- [Schedule plugin requirements](../../specs/archive/schedule-plugin/spec.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
 - SSOT: `docs/SSOT-MATRIX.md`
 - Contract: `@molis-ai/molis-work-contracts/services/scheduler`

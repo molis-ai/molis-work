@@ -1,8 +1,8 @@
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  ActionError, assertRunsWindow, bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction, withinRunsWindow,
-  type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
+  ActionError, assertRunsWindow, bindActionHandler, defineRunsOverviewAction, withinRunsWindow,
+  type ActionExecutionContext, type ActionHandlerBinding, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedApplication } from "./application.js";
@@ -12,7 +12,6 @@ export const missedPullRunId = (sourceId: string, plannedAt: string) => `pull:${
 
 export const feedRunsActions = {
   overview: defineRunsOverviewAction("feed.runs.overview", "Feed 来源的拉取概况", ["feed:read"], "project"),
-  decide: defineRunDecisionAction("feed.runs.decide", "处理错过的拉取", ["feed:read", "feed:write"], "project"),
 };
 
 export function feedRunsOverview(feed: FeedApplication, projectId: string, window: RunsWindow): RunsOverview {
@@ -33,20 +32,12 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
   return { source: { surface: FEED_PLUGIN_ID, title }, upcoming, missed, expired };
 }
 
-/**
- * User 12-06 §5.3 ("错过的定时任务不补"): missed pulls are never queued for catch-up, so any decision request reports `gone`.
- */
-export function decideMissedPull(_feed: FeedApplication, _projectId: string, _input: RunDecision, _now: Date): RunDecided {
-  return { state: "gone" };
-}
-
-export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedApplication; now?(): Date }): ActionHandlerBinding[] {
+export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedApplication }): ActionHandlerBinding[] {
   const here = (caller: ActionExecutionContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Missed pull belongs to another project", { text_key: "common.error.forbidden" });
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Scheduled pull belongs to another project", { text_key: "common.error.forbidden" });
   };
   return [
     bindActionHandler(feedRunsActions.overview, (input, caller) => { here(caller); return feedRunsOverview(ports.feed(), projectId, input); }),
-    bindActionHandler(feedRunsActions.decide, (input, caller) => { here(caller); return decideMissedPull(ports.feed(), projectId, input, ports.now?.() ?? new Date()); }),
   ];
 }
 

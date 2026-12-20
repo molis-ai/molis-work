@@ -1332,7 +1332,7 @@ QEA-172 将仅依赖 Goals 的六个原旅程放进同样种了 Goal 数据的�
 
 #### QF-90 / P2 共用注意力流使助理组件板漏掉样本提醒
 
-组件板模拟 Host 同时拥有样本数据和注意力通知，只有其独立前缀下的地址会收到样本流。正常页面复用 Home 流后，组件板也去请求它拒绝的根路径，原铃铛测试在远端及本机均失败。共享客户端接受由页面 owner 注入的通知地址，组件板继续读自己的样本，真实工作台沿第 100 批批准的 Home 流。负例之后，组件板、四窗外观写入和注意力范围隔离 3 文件 9 项均通过。模拟 Host（已移除路径 `apps/workbench/src/browser/board/assistant-frame.ts#L126`） · 组件板装配（已移除路径 `apps/workbench/src/assistant-board-frame.ts#L97`） · [通知客户端](../../apps/workbench/src/scripts/client/attention.ts#L23)
+组件板模拟 Host 同时拥有样本数据和注意力通知，只有其独立前缀下的地址会收到样本流。正常页面复用 Home 流后，组件板也去请求它拒绝的根路径，原铃铛测试在远端及本机均失败。共享客户端接受由页面 owner 注入的通知地址，组件板继续读自己的样本，真实工作台沿第 100 批批准的 Home 流。负例之后，组件板、四窗外观写入和注意力范围隔离 3 文件 9 项均通过。模拟 Host（已移除路径 `apps/workbench/src/browser/board/assistant-frame.ts#L126`） · 组件板装配（已移除路径 `apps/workbench/src/assistant-board-frame.ts#L97`） · [通知客户端](../../apps/workbench/src/browser/shell/attention.ts#L23)
 
 QF-65 的窄窗回归在 780 × 493 的内容区复现。待审面在打开设置时仍保存 301 px 占位，返回时滚动已经恢复到 146 px。真实审查读取在途时，父页随后发布空容器的 0 px，滚动被截回 0，原拒绝按钮下移到工作面外。工作台按实际绘制内容或确定为空的结果回报尺寸，重复尺寸不再发送。Coding 目录切换的第二轮则经 Sessions 的当前行回到会话，继续实际操作可见控件。整合候选的四项 QEA-174 通过。四次切换各读回原目录编辑。等待真实 Host 回答时仍在原位置，返回后直接拒绝同一请求，HEAD 保持，重试及后来批准只清理对应草稿快照。两笔获批提交均只写一次。[审查槽](../../apps/workbench/src/browser/plugin-frame/reviews.ts#L107) · Git 和 Coding 实操（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L119`）
 
@@ -1413,7 +1413,7 @@ main `43a3c3fa2f` 与候选独立构建并实测了 67 个静态资源和十组�
 
 ### QF-92 / P2 打开旧回复时，先前滚轮会让页面又跟随尾部
 
-助理跳到引用的旧回复前调用 `release`，子任务重开通过 `restore` 复原读点，Coding 历史也调用共享滚动组件。原实现通过 700 ms 输入窗口归属滚动，页面接管时仍留着上一个人的滚轮时间。晚到的页面滚动可让跟随恢复，用户刚选中的阅读位置再次交给自动跟尾。QEA-181 固定滚轮、恢复或放开与页面滚动的顺序，旧实现两个结果都是 `following`。独立主干原测试偶发通过与该竞态相符。[助理跳转](../../apps/workbench/src/scripts/client/assistant-strip.ts#L27) · [子任务读点](../../packages/plugin-sdk/src/browser/subtask-dom.ts#L126) · [Coding 历史](../../plugins/native/coding/src/browser/main/read.ts#L143) · 反证（已移除路径 `tests/scroll-follow.e2e.test.ts#L138`）
+助理跳到引用的旧回复前调用 `release`，子任务重开通过 `restore` 复原读点，Coding 历史也调用共享滚动组件。原实现通过 700 ms 输入窗口归属滚动，页面接管时仍留着上一个人的滚轮时间。晚到的页面滚动可让跟随恢复，用户刚选中的阅读位置再次交给自动跟尾。QEA-181 固定滚轮、恢复或放开与页面滚动的顺序，旧实现两个结果都是 `following`。独立主干原测试偶发通过与该竞态相符。助理跳转（原路径 `../../apps/workbench/src/scripts/client/assistant-strip.ts#L27`，已移除或迁移） · [子任务读点](../../packages/plugin-sdk/src/browser/subtask-dom.ts#L126) · [Coding 历史](../../plugins/native/coding/src/browser/main/read.ts#L143) · 反证（已移除路径 `tests/scroll-follow.e2e.test.ts#L138`）
 
 共享滚动组件在恢复页面位置时清除上一手势，在放开跟随时沿原离开尾部的转换截停未结束的自动回尾。新一笔真实手势继续经原监听器识别。处理在取得归属的同一个组件内，所有已接入界面共同受益，无存储迁移。旧反证日志 `quality-audit-b110-scroll-before.log`。[滚动转换](../../packages/design-system/src/browser/scroll-follow.ts#L99)
 
@@ -1451,13 +1451,13 @@ Full 按集成分支完成 48 片。38 片通过，10 片失败。第 10、13、
 
 ### QF-93 / P2 助理的参考内容标题在资料到达后被旧称覆盖
 
-首绘给同一个材料组写 `workbench.assistant-dock.context`，收到资料后填标题的代码另取 `workbench.assistant-side-context.context`。更新后从「参考内容」回到「上下文」。独立主干和候选在 VUX-39 同一位置失败。首绘和更新统一用已批准的「参考内容」与 “Reference”，另一组词条经全仓入口核对只有此处使用，予以移除。材料读写、已用与待发送判定、原点击反馈继续由已有组件处理。[初绘](../../apps/workbench/src/assistant-dock.ts#L58) · [更新](../../apps/workbench/src/scripts/client/assistant-side-context.ts#L77)
+首绘给同一个材料组写 `workbench.assistant-dock.context`，收到资料后填标题的代码另取 `workbench.assistant-side-context.context`。更新后从「参考内容」回到「上下文」。独立主干和候选在 VUX-39 同一位置失败。首绘和更新统一用已批准的「参考内容」与 “Reference”，另一组词条经全仓入口核对只有此处使用，予以移除。材料读写、已用与待发送判定、原点击反馈继续由已有组件处理。[初绘](../../apps/workbench/src/assistant-dock.ts#L58) · 更新（原路径 `../../apps/workbench/src/scripts/client/assistant-side-context.ts#L77`，已移除或迁移）
 
 独立工作树方式先运行原组件板与实际助理资料路径。会话工作视图、历史引用、材料状态、中英文标题和组件板任务通知均通过，待整合头复验。日志 `quality-audit-b112-main-board.log`、`quality-audit-b113-repro-fixed.log`。实际资料组（已移除路径 `tests/assistant-side-groups.e2e.test.ts#L137`） · VUX-39（已移除路径 `tests/board-assistant.e2e.test.ts#L15`）
 
 ### QF-94 / P3 原件关系卡的目标类型名未随中文界面切换（PF-16）
 
-灵光转目标后，Workbench 的确认回执显示「已转为目标」，Placement 读回的关系卡显示「已建成 Goal」。实际关系来自同一转化，关系类型名则由公开 `placement_relation.target.noun` 的当前 Goals 声明提供。Full 第 24 片已收到指向项目内 Pages 与目标的两条关系。QEA-184 保留两处原状的严格文字断言，增加通过公开读取核对实际目标与原件的完整链。[回执](../../apps/workbench/src/scripts/client/placement.ts#L194) · [关系描述](../../horizontal/placement/src/index.ts#L418) · [提供方声明](../../plugins/native/goals/src/contract/goal-action-definition.ts#L18) · [第 24 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904428)
+灵光转目标后，Workbench 的确认回执显示「已转为目标」，Placement 读回的关系卡显示「已建成 Goal」。实际关系来自同一转化，关系类型名则由公开 `placement_relation.target.noun` 的当前 Goals 声明提供。Full 第 24 片已收到指向项目内 Pages 与目标的两条关系。QEA-184 保留两处原状的严格文字断言，增加通过公开读取核对实际目标与原件的完整链。[回执](../../apps/workbench/src/browser/shell/placement.ts#L194) · [关系描述](../../horizontal/placement/src/index.ts#L418) · [提供方声明](../../plugins/native/goals/src/contract/goal-action-definition.ts#L18) · [第 24 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904428)
 
 PF-16 的现行消费者是 Placement 描述、灵光和其他关联原件的界面，目前一个实际提供方声明该目标类。编号、关系和公开读取继续由原服务维护。后续给提供方的类型名复用 TextRef，并由平台按显示语言取词，再一起迁移所有实际读取端。公开合同和外部提供方需要同批验证，当前按显示影响列后续。
 
@@ -1513,7 +1513,7 @@ QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现
 
 上一提交的 Full 完成 48 片，47 片通过。核对唯一失败后，将草稿和集成分支推至同一 `9c4087e1e9`，启动完整 48 片。期间最新主干 `72ee7666e4` 是 iframe 任务焦点独立修复，四个文件与本轮差异无重叠，Git 合并检查无冲突。当前验收固定在已有实际测量的 `651432a3ba`。 [上一轮 Full](https://github.com/molis-ai/molis-work/actions/runs/44309173320) · [当前 Full](https://github.com/molis-ai/molis-work/actions/runs/44317467475)
 
-当前 Full 的第 31 片已通过，含上一轮超时的三种布局引导返回。第 13 片的 QEA-189 已通过，同片的讨论用例在实际点击 Pages 原件后等待目标标签页超时。正常速度本机复跑 1 次通过。另在四倍 CPU 限速下分别重建隔离 Home，记录三次真实按下、松开、点击、同一消息位置的打开请求及浏览器最后标签。每次正好一条打开请求，HTTP 200，真实 Pages 标签页均打开。远端未打开的具体阶段仍待同提交复跑确认。源码和等待上限维持现行用例。日志 `quality-audit-b116-discussion-{probe,stress}.log`。 [讨论发起](../../apps/workbench/src/browser/project-position-discussion.ts#L51) · [Host 读取](../../apps/local-host/src/im-discussion-surfaces.ts#L125) · [工作台导航](../../apps/workbench/src/scripts/client/tab-workspace-plugins.ts#L396) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280233) · [第 31 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280331)
+当前 Full 的第 31 片已通过，含上一轮超时的三种布局引导返回。第 13 片的 QEA-189 已通过，同片的讨论用例在实际点击 Pages 原件后等待目标标签页超时。正常速度本机复跑 1 次通过。另在四倍 CPU 限速下分别重建隔离 Home，记录三次真实按下、松开、点击、同一消息位置的打开请求及浏览器最后标签。每次正好一条打开请求，HTTP 200，真实 Pages 标签页均打开。远端未打开的具体阶段仍待同提交复跑确认。源码和等待上限维持现行用例。日志 `quality-audit-b116-discussion-{probe,stress}.log`。 [讨论发起](../../apps/workbench/src/browser/project-position-discussion.ts#L51) · [Host 读取](../../apps/local-host/src/im-discussion-surfaces.ts#L125) · [工作台导航](../../apps/workbench/src/browser/shell/tab-workspace-plugins.ts#L396) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280233) · [第 31 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280331)
 
 第 47 片的 QEA-124 在点 Home 助理的草稿回执后得到浏览器调试连接的「目标已导航或关闭」。同一构建本机三个现行场景全过，实际进入对应编辑器、读回原 ID、正文及同一 SQLite 记录。临时诊断在真实文档请求暂停期间遇到旧页面读取超时，释放同一真实请求后可进入目标编辑器并保持零新增写入。该诊断展示导航期间的读取时序。远端首轮的具体调用需要结合复跑判断。日志 `quality-audit-b116-draft-receipt{,-stress,-release}.log`。 实际路径（已移除路径 `tests/assistant-chooser-open-result.e2e.test.ts#L92`） · [第 47 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847286582)
 
@@ -1581,7 +1581,7 @@ Verify 首轮的产品子集第 1 片 66 份通过。Goals 刷新文件触及 24
 
 ### QF-96 / P2 相同文字的新回执会被当作已经收起
 
-主干工作线把上一条收起的回复正文和其指纹作为身份。浏览器重开后，第二条不同 ID 的回复即便是一次新工作，只要文字相同也不会显示在输入栏上方。用浏览器复现，原回复收起及重开断言通过，接着加入不同 ID、相同文字的回复等待显示超时。处置归工作台，以回复已有的工作、轮次与消息 ID 投影到同一 DOM 节点。窗口只保存当前收起的回复 ID，连续写入这条回复保持收起，另一条回复即使同字仍会出现。正文由原助理和原渲染器维护。按 QEA-198 复验两次真实发送、显示和持久化。 [回复身份](../../apps/workbench/src/scripts/client/assistant-conversation.ts#L233) · [窗口回执](../../apps/workbench/src/browser/work-tasks.ts#L83) · 真实入口与读回（已移除路径 `tests/work-line-done-card.e2e.test.ts`）
+主干工作线把上一条收起的回复正文和其指纹作为身份。浏览器重开后，第二条不同 ID 的回复即便是一次新工作，只要文字相同也不会显示在输入栏上方。用浏览器复现，原回复收起及重开断言通过，接着加入不同 ID、相同文字的回复等待显示超时。处置归工作台，以回复已有的工作、轮次与消息 ID 投影到同一 DOM 节点。窗口只保存当前收起的回复 ID，连续写入这条回复保持收起，另一条回复即使同字仍会出现。正文由原助理和原渲染器维护。按 QEA-198 复验两次真实发送、显示和持久化。 回复身份（原路径 `../../apps/workbench/src/scripts/client/assistant-conversation.ts#L233`，已移除或迁移） · [窗口回执](../../apps/workbench/src/browser/work-tasks.ts#L83) · 真实入口与读回（已移除路径 `tests/work-line-done-card.e2e.test.ts`）
 
 隔离 Home 用本地录制模型走两次正常发送。第一条回执经设置盖层收起，第二条同字但不同 ID 正常展示，Host 的原工作读取返回两个真实轮次及各自的回复 ID。现行 Markdown 渲染、原件名称、设置覆盖及窗口重开用例保持。工作线及 Coding 的六组浏览器用例共 86 项通过，另两个页面录制用例沿原模式跳过。Coding 材料服务十项中一项本机连接重置，同源码定向复跑通过，保留后台失败恢复、轮次固定版本和溢出项读回。完整构建、本机健康、包边界、111 份 API、44 个库结构、版本和动作快照一致。日志 `quality-audit-b118-{browser,coding-quick,coding-materials-retry,reply-build,health,contracts}.log`。
 
@@ -1607,7 +1607,7 @@ QEA-199 原 15 个场景仍由产品子集执行器运行。三个组内复用�
 
 ### 第 120 批 QF-98 / P2 连续写入放大被动通知读取
 
-正常 Inbox 的每条判断写入唤醒 Host 的注意力流，Workbench 重读等你，再按该次游标读位置角标。已有的 500 ms 合并只覆盖在途通知，前次回答刚回到页面时，新的自动通知会立刻发第二次请求。相同诊断在主干 `afaeabdd4a` 和候选 `65a24fb547` 实测，每批分别出现 1 次与 15～16 次等你读取、1 次与 14～15 次位置角标读取。主干的健康请求等到第 20 条返回，候选第 3～4 条已返回。准确五轮正常入口的中位数为主干 5,509 ms、候选 8,243 ms。原候选的 QEA-201 反证在第一轮得到九次回答到再发请求的间隔均小于 200 ms，最短 2 ms。日志 `quality-audit-b119-{main,candidate}-timing.log`、`quality-audit-b119-{main,exact}-inbox.log`、`quality-audit-b120-attention-before.log`。 [原通知读取](../../apps/workbench/src/scripts/client/attention.ts#L119) · [原位置角标](../../apps/workbench/src/scripts/client/assistant-notices.ts#L149) · [每笔变更的 Host 入口](../../apps/local-host/src/attention-changes.ts#L32)
+正常 Inbox 的每条判断写入唤醒 Host 的注意力流，Workbench 重读等你，再按该次游标读位置角标。已有的 500 ms 合并只覆盖在途通知，前次回答刚回到页面时，新的自动通知会立刻发第二次请求。相同诊断在主干 `afaeabdd4a` 和候选 `65a24fb547` 实测，每批分别出现 1 次与 15～16 次等你读取、1 次与 14～15 次位置角标读取。主干的健康请求等到第 20 条返回，候选第 3～4 条已返回。准确五轮正常入口的中位数为主干 5,509 ms、候选 8,243 ms。原候选的 QEA-201 反证在第一轮得到九次回答到再发请求的间隔均小于 200 ms，最短 2 ms。日志 `quality-audit-b119-{main,candidate}-timing.log`、`quality-audit-b119-{main,exact}-inbox.log`、`quality-audit-b120-attention-before.log`。 [原通知读取](../../apps/workbench/src/browser/shell/attention.ts#L119) · 原位置角标（原路径 `../../apps/workbench/src/scripts/client/assistant-notices.ts#L149`，已移除或迁移） · [每笔变更的 Host 入口](../../apps/local-host/src/attention-changes.ts#L32)
 
 Workbench 在每次同地址读取完成后的半秒归并被动提示。期间的最后一个提示仍触发后续读取。切换项目或界面走新地址，本人刷新可越过合并等待。业务写入、位置权限、Home 跨窗口与错误反馈由现有服务提供。迁移成本低，集中在正常页面的读取协调。新构建五轮的等你和角标请求每轮各 2 次，间隔 502～504 ms；第 3～4 条判断时可读健康，最大事件循环延迟 346～379 ms。二十条建议先显示，每轮 Inbox 只重读一次，中位完成 2,438 ms。原动作回归保存第一条已提交判断，取消后重试仅补写剩余项。此数据来自固定规则，用于确认界面与 Host 本身的等待。日志 `quality-audit-b120-attention-{after,server}.log`。 真实按钮与时间（已移除路径 `tests/inbox-evaluate-reads.e2e.test.ts#L119`） · [取消和重试写入](../../tests/inbox-action-scenes.test.ts#L19)
 

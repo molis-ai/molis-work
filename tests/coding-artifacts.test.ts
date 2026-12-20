@@ -100,7 +100,7 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
   assert.equal(changeset.scope, "run-frozen");
   // 路径是工作区相对的，不暴露授权根以外的事实
   assert.equal(changeset.files[0]!.path.startsWith("/"), false);
-  assert.equal(CODING_CHANGESET_TYPE, "coding.changeset.v1");
+  assert.equal(CODING_CHANGESET_TYPE, "workspace.run-changeset.v1");
   assert.deepEqual(parseCodingChangeSet(changeset), changeset);
   assert.throws(() => parseCodingChangeSet({ ...changeset, scope: "workspace-current" }), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /frozen change set/ }, "没有写入方的取值被拒绝");
   const { review: _review, ...withoutReview } = changeset.files[0]!;

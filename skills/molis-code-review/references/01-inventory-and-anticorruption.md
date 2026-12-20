@@ -19,7 +19,7 @@
    - 工作区之外的目录、没有包登记的代码、长期没有改动的文件都必须查清去向。
 3. **全覆盖范围与冷门路径**：
    - 纳入所有项目自有手写生产代码、测试和执行工具：`apps/`、`packages/`、`modules/`、`horizontal/`、`plugins/`、`server/`、`tooling/`、`scripts/`、`tests/`、`examples/`，以及目录外的原生实现、SQL 与基线、Worker、可执行示例、启动脚本、生成器、CI 工作流（`.github/workflows/`）、打包和发布逻辑。
-   - 会改变运行行为的 Manifest、工作流、模型提示词、Skill（`skills/`、`packages/system-skills/`）、多语言目录、皮肤/字体令牌（`packages/design-system/resources/`）、Biome/Grit 规则（`tooling/gates/lint/`）及门禁配置（`tooling/gates/*.json`）一并通读。
+   - 会改变运行行为的 Manifest、工作流、模型提示词、Skill（`skills/`、`plugins/content/`）、多语言目录、皮肤/字体令牌（`packages/design-system/resources/`）、Biome/Grit 规则（`tooling/gates/lint/`）及门禁配置（`tooling/gates/*.json`）一并通读。
    - **特别检查冷门分支**：只有安装后、只有某个平台（如仅 macOS 或仅 Linux）、只有失败回滚或进程退出时才运行的代码。
 4. **生成物与受控外部依赖边界**：
    - 对构建产物（如 `preinstalled.json`、`bundled-drafts`）核对生成器、输入、产物及实际消费者。

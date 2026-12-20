@@ -105,7 +105,7 @@ Discoverable, callable and sensibly chosen are separate acceptance points. Autom
 
 ## 6. Each plugin: completeness and combined use
 
-All plugins (official, self-made, generated in Plugin Studio, externally installed) run the same logic: one SDK, an independent partition database (`WAL`, `synchronous=NORMAL`, opened lazily), the single extension process, a lazily loaded `srcdoc` iframe. Only the presentation layer may carry an optional official label. Flag any runtime branch on source or official status, any plugin signature, publisher trust tier or plugin version number. Verify plugin identity by UUID and package digest: changed content goes through human replacement confirmation showing old/new author labels, inherited data/grants/connections, and an uninstall-first option; Skills are identified by UUID with edits governed by `UnifiedPermissionService` (`asset:edit:skill:<id>`).
+All plugins (official, self-made, generated in Plugin Studio, externally installed) run the same logic: one SDK, an independent partition database (`WAL`, `synchronous=NORMAL`, opened lazily), the tiered `ExtensionHost` (up to 4 processes per Home by `local_access`, A9; macOS Seatbelt / Linux `bwrap`), a lazily loaded `srcdoc` iframe. Only the presentation layer may carry an optional official label. Flag any runtime branch on source or official status, any plugin signature, publisher trust tier or plugin version number. Verify plugin identity by UUID and package digest: changed content goes through human replacement confirmation showing old/new author labels, inherited data/grants/connections, and an uninstall-first option; Skills are identified by UUID with edits governed by `UnifiedPermissionService` (`asset:edit:skill:<id>`).
 
 For each plugin check:
 

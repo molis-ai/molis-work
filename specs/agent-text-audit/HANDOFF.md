@@ -1,6 +1,6 @@
 # Agent text audit — handoff (2026-12-08)
 
-The audit checks the developer text that agents read (AGENTS.md, the three Skills, docs/system, specs). It replaces what code, types, lints and tests can carry, then measures what the remaining text is worth. The plan is the doc "开发文档精简与可执行化方案" (https://claude.ai/artifact/6eqr1n8aYBs1Xj4ZncGHiH, §1–§9). The ledger summary is in [README.md](README.md).
+The audit checks the developer text that agents read (AGENTS.md, the three Skills, docs/system, specs). It replaces what code, types, lints and tests can carry, then measures what the remaining text is worth. The plan is the doc "开发文档精简与可执行化方案" (<redacted-private-artifact>, §1–§9). The ledger summary is in [README.md](README.md).
 
 Phases: P0 review → P1 ledger → P4a baseline → P2 checks → P3 trimming → P4b comparison.
 

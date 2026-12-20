@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-storage",
   "version": "0.0.0",
   "private": true,
-  "description": "SQLite, filesystem, Blob, transaction, migration, and backup technical ports.",
+  "description": "SQLite, filesystem, Blob, transaction, and backup technical ports.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {

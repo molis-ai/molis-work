@@ -240,9 +240,9 @@ function addProjectFeedItem(
     const feedDb = feedDatabaseOf(store.db, project.project_id);
     feedDb.prepare(`
       INSERT INTO feed_sources (
-        source_id, kind, name, description, status, enabled, item_count,
+        source_id, kind, name, description, status, enabled,
         origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
-      ) VALUES (?2, ?3, ?4, '测试来源', 'active', 1, 1,
+      ) VALUES (?2, ?3, ?4, '测试来源', 'active', 1,
         'molis_work', ?5, 'completed', NULL, ?5, ?5)
     `).run(project.project_id, inbox ? "source-test-inbox" : "source-test", inbox ? "github" : "rss", inbox ? "GitHub" : "测试 RSS", now);
     feedDb.prepare(`

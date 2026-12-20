@@ -1,6 +1,6 @@
 # Prompt registry
 
-Every piece of text the platform writes for a model is registered, overridden, looked up and counted here: the platform's own, the ones plugins declare, and the ones the person writes. A prompt is identified by its owner (`owner_id`) and its id (`prompt_id`). It has one body (English for the platform and official plugins) and no version number; the sha-256 of the body says which copy was used.
+Every piece of text the platform writes for a model is registered, overridden, looked up and counted here: the platform's own, the ones plugins declare, and the ones the person writes. A prompt is identified by its owner (`owner_id`) and its id (`prompt_id`). It has one body (English for the platform and preinstalled plugins) and no version number; the sha-256 of the body says which copy was used.
 
 Package name: `@molis-ai/molis-work-service-prompts`. It is an internal workspace package, assembled by the Host in `apps/local-host/src/agent-definitions`.
 

@@ -19,7 +19,7 @@
 
 | 文件与行 | 当前诊断 |
 | --- | --- |
-| scripts/memory-evaluation/environment.mts:89 | TS2554：要求2个参数，调用只给1个。 |
+| scripts/memory-evaluation/environment.mts:89 | 已随 `3C #8`（决定 107）归档至 `docs/archive/memory-evaluation/`，无需再修。 |
 | tests/assistant-attention.test.ts:188 | TS2554：要求1个参数，调用未给。 |
 | tests/blueprint-adoption-service.test.ts:422,427 | 两条TS2322：string/null写入string字段。 |
 | tests/context-onboarding-todo.test.ts:10 | TS6133：ONBOARDING_DRAFT_PART_CHARS导入未用。 |

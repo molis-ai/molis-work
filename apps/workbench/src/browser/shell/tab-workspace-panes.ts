@@ -271,14 +271,6 @@ export function createPanes(
     workspace.panesEl.append(section);
     return section;
   };
-  const returningBody = (paneId: string) => {
-    // Without a state-preserving DOM move a section is tied to one live tab. A returning
-    // side-panel tab must not share it with the page that will be parked on the next apply.
-    const section = canMove
-      ? workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + paneId + '"]')
-      : createSection(paneId);
-    return section?.querySelector<HTMLElement>("[data-tab-pane-body]");
-  };
   // Reconcile live tabs before closing a pane or pruning its former tabs. A copy gets a new
   // place key, so only a move can take an existing plugin page and its unsaved edits.
   const arrangeSections = () => {
@@ -655,7 +647,7 @@ export function createPanes(
   return {
     paneById,
     paneFrameKey,
-    returningBody,
+    canMove,
     apply,
     persist,
     readView,

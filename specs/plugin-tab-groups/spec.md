@@ -44,6 +44,8 @@
 - **PTG-12** 目录里的记录、集合、能在主区显示的插件入口可直接拖。四边在新栏打开，中心在目标栏打开或激活同一对象。保留原记录与原有视图，集合仍按插件视图打开。目录浮在主区上且窗口仍可分屏时，拖出目录暂时让出正文，取消后目录回到原位。取宿主渲染的目录信息，不接收外部拖入的文本作导航。发布、重试、多选、滚动、普通点击和键盘打开方式不变。
 - **PTG-13** 标签跟随指针，落点用中性半透明纸面、轻阴影和方向提示，不用蓝色。悬停不切换页面、不写布局。同一落点不重播动画。预览与提交按同一操作和实际尺寸计算，能继续拆分已分屏的任一栏。窄窗沿用单栏，放不下的新分屏不预告、不提交。Esc、放在工作区外、失焦、失捕获或对象消失取消，清除预览并保持原布局。确实放下后才更新焦点、布局和本地存储，刷新可恢复。
 
+主区内部拖动始终保留已挂载页。已有的「移到右侧」和「移回主区」需要跨容器。在支持 `moveBefore` 时移动原页。缺少该接口时，直接搬运 iframe 会触发导航保护，改为按原标签位置和条目重新打开一次，草稿和滚动位置由插件恢复。右侧常驻工具不受影响。验收时核对右栏和移回主区再切页后的实际正文。
+
 验收用 `pnpm --filter @molis-ai/molis-work-app-workbench run build`，运行 `node --import tsx --test tests/tab-split-drop.test.ts tests/tab-workspace-ops.test.ts tests/tab-reorder.test.ts` 和 `node scripts/machine-slot.mjs run browser --label tab-drop -- node --import tsx --test tests/tab-split-drop.e2e.test.ts`。用隔离 Home 核对深浅主题、不同宽度、重复拖动、取消与恢复，原生 macOS 及本人审美验收分别记录。
 
 ## 视觉

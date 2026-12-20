@@ -296,19 +296,28 @@ test("PTG-11 switching tabs after returning from the side panel keeps the main p
   if (!start) return;
   const { b, id } = start;
   const record = `[data-tab-id="${id}"] .tab-item-trigger`;
+  const checkPage = async (container: string) => {
+    const selector = `${container} [data-pane-tab="${id}"] > iframe[data-plugin-frame="${pages}"]`;
+    await b.wait(selector);
+    const frame = await pluginFrameBrowser(t, b, pages, undefined, selector);
+    await frame.waitFor("document.querySelector('.ProseMirror')?.textContent.includes('Programme for our next meeting.')");
+  };
+  await checkPage(focused);
   await moveTabToSide(b, id);
   const back = "[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]";
   await b.wait(back);
+  await checkPage("#side-panel");
   await b.wait(focused + ` [data-work-surface="${pages}"] > iframe`);
   await b.settle();
   await b.click(back);
   await b.wait(record);
+  await checkPage(focused);
   await b.click(tab(pages));
   await b.settle();
   assert.equal(await b.count(focused), 1);
   await b.wait(focused + ` [data-work-surface="${pages}"] > iframe`);
   await b.click(record);
-  await b.wait(focused + ` [data-pane-tab="${id}"] > iframe`);
+  await checkPage(focused);
 });
 
 test("PTG-11 a slot after the last member of a manual group stays inside the group", sandboxTimeout, async t => {

@@ -219,7 +219,11 @@ export function createOpenings(
     if (!template) return;
     const plugin = workspace.clones.ownerOf(template);
     if (plugin) {
-      const selected = workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane-body] > [data-pane-tab="' + CSS.escape(tab.id) + '"]')!;
+      // An ordinary DOM move reloads the iframe and invalidates its document grant. In that
+      // case open the same place as on restore, and let the old container dispose its page.
+      const selected = workspace.panes.canMove
+        ? workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane-body] > [data-pane-tab="' + CSS.escape(tab.id) + '"]') ?? undefined
+        : undefined;
       const object = workspace.clones.mountObject(
         body,
         { plugin, surface, itemId: tab.item, view: tab.view, placeKey: tab.id, reason: "initial" },
@@ -259,9 +263,11 @@ export function createOpenings(
   const moveToMain = (tabId?: string) => {
     const tab = workspace.ops.moveToMain(workspace.state, tabId!);
     if (!tab) return;
-    const node = tab.id === tabId && sideRoot(tabId);
-    const body = node && workspace.clones.mountedObjects.has(node) && workspace.panes.returningBody(workspace.state.focusedPaneId);
-    if (node && body) {
+    const node = workspace.panes.canMove && tab.id === tabId && sideRoot(tabId);
+    const body = node && workspace.panesEl.querySelector<HTMLElement>(
+      '[data-tab-pane="' + workspace.state.focusedPaneId + '"] [data-tab-pane-body]',
+    );
+    if (node && body && workspace.clones.mountedObjects.has(node)) {
       delete node.dataset.surfaceHost;
       workspace.clones.mountObject(
         body,

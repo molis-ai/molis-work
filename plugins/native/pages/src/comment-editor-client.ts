@@ -14,7 +14,7 @@ interface CommentEditorState {
   workbench: HTMLElement; persistCurrent(): Promise<unknown>; showFailure(error: unknown): void; translate(value: string): string;
 }
 interface CommentCommand {
-  context?: UiSideContext; command?: {request_id: string; kind: string; mark_id: string; blockId: string; index: number; version: number; note: string};
+  context?: UiSideContext; command?: {request_id: string; kind: string; mark_id: string; blockId: string; index: number; version: number; note: string; draftBlocks?: string[]};
 }
 interface CommentAnswer {
   type: "molis:side-context-result"; object_id: string; request_id: string; text?: string; version?: number; found?: boolean; opened?: boolean; saved?: boolean; error?: string;
@@ -47,9 +47,11 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
         answer.version = state.selected.version;
       } else if (command.kind === 'notes') {
         const notes: NonNullable<CommentAnswer["notes"]> = [];
+        const drafts = new Set(command.draftBlocks);
         state.editor.view.state.doc.forEach((node, _pos, index) => {
-          if (String(node.attrs.note || '').trim()) notes.push({
-            blockId: node.attrs.id, index, text: firstCharacters(node.textContent, 100), note: String(node.attrs.note),
+          const note = String(node.attrs.note || '');
+          if (note.trim() || drafts.has(node.attrs.id)) notes.push({
+            blockId: node.attrs.id, index, text: firstCharacters(node.textContent, 100), note,
           });
         });
         answer.notes = notes; answer.version = state.selected.version;

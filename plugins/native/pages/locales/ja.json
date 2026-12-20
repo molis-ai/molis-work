@@ -109,6 +109,7 @@
     "pages.comments.send-ask": "送信してアシスタントに依頼",
     "pages.comments.send-hint": "⌘ / Ctrl + Enter",
     "pages.comments.threads": "スレッド一覧",
+    "pages.comments.unsent": "未送信",
     "pages.comments.waiting-save": "本文の保存待ち",
     "pages.comments.whole-doc": "ドキュメント全体",
     "pages.comments.write": "コメントを書く",

@@ -22,13 +22,14 @@ export function mountComments(host: CommentSideHost): void {
   let context: UiSideContext|null=null, threads: readonly PagesCommentThread[]=[], handed=false, opening: CommentOpening|null=null;
   let epoch=0,active='',mode='comments',busy=false,loadSeq=0,notesSeq=0,lastOpening: string|null=null,loaded: string|null=null;
   // Only unsent top-level comments are resumable by target. Replies always belong to a posted thread.
-  type Selection = { active: string; pending: Record<string, string | null> };
+  type Selection = { pending: Record<string, string | null>; notes: string[] };
+  const activePages = (saved.__active ||= {}) as Record<string, string>;
   const selections = (saved.__selections ||= {}) as Record<string, Selection>;
   const savedDraft = (key: string) => saved[key] as CommentDraft | undefined;
   const selectionKey = (id: string) => `pages-comment-selection:${id}`;
   const commentKey = (id: string) => `form-draft:pages-comment:${id}`;
   const remember = (id: string) => {
-    if (teamDrafts) void teamDrafts.write(selectionKey(id), JSON.stringify(selections[id])).catch(draftFailed);
+    if (teamDrafts) void teamDrafts.write(selectionKey(id), JSON.stringify({ active: activePages[id], ...selections[id] })).catch(draftFailed);
     else persist();
   };
   let posting: string | null = null, choice = 0;
@@ -63,9 +64,12 @@ export function mountComments(host: CommentSideHost): void {
     if (pending) return pending;
     const read = async () => {
       const raw = await teamDrafts?.read(selectionKey(id));
-      const selection: Selection = raw ? JSON.parse(raw) : { active: '', pending: {} };
-      if (selection.active) await restoreComment(id + ':' + selection.active);
-      selections[id] = selection;
+      const { active, pending, notes }: Selection & { active?: string } = raw ? JSON.parse(raw) : { pending: {}, notes: [] };
+      if (active) {
+        await restoreComment(id + ':' + active);
+        activePages[id] = active;
+      }
+      selections[id] = { pending, notes };
     };
     const work = read().finally(() => restoring.delete(id));
     restoring.set(id, work);
@@ -145,14 +149,25 @@ export function mountComments(host: CommentSideHost): void {
     const ready = !!context && loaded === context.object_ref.id;
     const quote = thread ? thread.anchor.kind === 'text' && thread.anchor.excerpt : d.anchor?.kind === 'text' && d.excerpt;
     q('start').hidden = !ready;
-    q('start').setAttribute('data-empty', String(!threads.length && !quote));
-    q('picker').hidden = !threads.length;
-    q('count').textContent = String(threads.length);
+    // A failed send can leave more than one unsent comment for the same target.
+    const id = context?.object_ref.id;
+    const pending = id && selections[id]?.pending;
+    const others = pending ? Object.keys(pending).filter(key => key !== active && pending[key] === pending[active]) : [];
+    const count = threads.length + others.length;
+    q('start').setAttribute('data-empty', String(!count && !quote));
+    q('picker').hidden = !count;
+    q('count').textContent = String(count);
     q('threads').replaceChildren();
     for (const item of threads) {
       const source = item.anchor.kind === 'text' ? item.anchor.excerpt : item.messages.find(message => message.author === 'user')?.body;
       const row = button(source || uiText.text('pages.comments.whole-doc'), () => choose(item.thread_id));
       row.setAttribute('aria-current', String(item === thread));
+      row.title = row.textContent!;
+      q('threads').append(row);
+    }
+    for (const [index, key] of others.entries()) {
+      const body = savedDraft(id + ':' + key)?.body;
+      const row = button(uiText.text('pages.comments.unsent') + ' · ' + (body || index + 1), () => void choose(key, true));
       row.title = row.textContent!;
       q('threads').append(row);
     }
@@ -189,11 +204,11 @@ export function mountComments(host: CommentSideHost): void {
     paintRun();
   };
   const activate = (id: string, threadId: string, focusDraft: boolean) => {
-    const selection = selections[id]!;
+    const fromPicker = q('picker').open;
     active = threadId;
     handed = false;
-    if (selection.active !== active) {
-      selection.active = active;
+    if (activePages[id] !== active) {
+      activePages[id] = active;
       remember(id);
     }
     q('picker').open = false;
@@ -201,7 +216,7 @@ export function mountComments(host: CommentSideHost): void {
     q('discussion').scrollTop = 0;
     if (mode !== 'comments') return;
     if (focusDraft) q('draft').focus();
-    else q('picker').querySelector('summary')?.focus();
+    else if (fromPicker) q('picker').querySelector('summary')?.focus();
   };
   const choose = async (threadId: string, focusDraft = false) => {
     if (!context) return;
@@ -253,7 +268,7 @@ export function mountComments(host: CommentSideHost): void {
       threads = items;
       loaded = id;
       for (const thread of items) delete selection.pending[thread.thread_id];
-      if (!active) active = selection.active;
+      if (!active) active = activePages[id] || '';
       if (active) paint();
       else if (items.length) await choose(items[0]!.thread_id);
       else fresh(null, undefined, false);
@@ -339,7 +354,10 @@ export function mountComments(host: CommentSideHost): void {
     if (!id) return;
     const current = () => !signal?.aborted && seq === notesSeq && context?.object_ref.id === id && mode === 'notes';
     try {
-      const data = await command({ kind: 'notes' });
+      await restoreSelection(id);
+      if (!current()) return;
+      const selection = selections[id]!;
+      const data = await command({ kind: 'notes', draftBlocks: selection.notes });
       if (!current()) return;
       // A save advances the version of the entire document. Other drafts belong to their own top-level blocks.
       const noteKeys = data.notes.map(note => `note:${id}:${note.blockId}`);
@@ -350,7 +368,8 @@ export function mountComments(host: CommentSideHost): void {
       const editing = focused instanceof HTMLTextAreaElement ? focused : null;
       const top = container.scrollTop;
       container.replaceChildren();
-      if (!data.notes.length) {
+      const values = data.notes.map((note, index) => (saved[noteKeys[index]!] as string | undefined) ?? stored[index] ?? note.note);
+      if (!data.notes.some((note, index) => note.note || values[index])) {
         const empty = make('div', 'pages-comment-empty');
         empty.innerHTML = icon('note');
         const title = document.createElement('strong'), hint = document.createElement('p');
@@ -360,6 +379,7 @@ export function mountComments(host: CommentSideHost): void {
         container.append(empty);
       }
       for (const [index, note] of data.notes.entries()) {
+        if (!note.note && !values[index]) continue;
         const row = document.createElement('article'), label = document.createElement('label');
         const title = document.createElement('span'), area = make('textarea', 'mw-input');
         title.textContent = note.text || uiText.text('pages.comments.blank-block');
@@ -367,7 +387,14 @@ export function mountComments(host: CommentSideHost): void {
         const noteKey = noteKeys[index]!;
         area.dataset.fit = '';
         area.dataset.blockId = note.blockId;
-        area.value = (saved[noteKey] as string | undefined) ?? stored[index] ?? note.note;
+        area.value = values[index]!;
+        // Clearing a note can finish while the person is already writing its replacement.
+        const trackDraft = (keep: boolean) => {
+          if (selection.notes.includes(note.blockId) === keep) return;
+          if (keep) selection.notes.push(note.blockId);
+          else selection.notes = selection.notes.filter(blockId => blockId !== note.blockId);
+          remember(id);
+        };
         const target = { index: note.index, blockId: note.blockId, version: data.version };
         const discuss = button(uiText.text('pages.comments.discuss'), () => {
           void command({ kind: 'discuss-note', ...target })
@@ -378,19 +405,18 @@ export function mountComments(host: CommentSideHost): void {
           const submitted = area.value;
           error('');
           savingNotes.add(noteKey);
-          // An empty note removes the row. Keep other edits possible while a nonempty save is pending.
-          area.readOnly = !submitted.trim();
           try {
             const result = await command({ kind: 'save-note', ...target, note: submitted });
             if (!result.saved) throw new Error(uiText.text('pages.comments.doc-changed'));
             if (saved[noteKey] === submitted) delete saved[noteKey];
             if (teamDrafts) await teamDrafts.compareAndSwap(noteKey, submitted, null);
             else persist();
+            // The old field still compares against the pre-save value until its replacement is painted.
+            if (context?.object_ref.id === id && mode === 'notes') await notes();
+            if (saved[noteKey] === undefined) trackDraft(false);
           } finally {
-            area.readOnly = false;
             savingNotes.delete(noteKey);
           }
-          if (context?.object_ref.id === id && mode === 'notes') await notes();
         };
         const save = button(uiText.text('pages.comments.save-note'), () => {
           const work = window.molisBusy ? window.molisBusy(save, saveNote) : saveNote();
@@ -405,6 +431,7 @@ export function mountComments(host: CommentSideHost): void {
           const keep = changed || savingNotes.has(noteKey);
           if (keep) saved[noteKey] = area.value;
           else delete saved[noteKey];
+          trackDraft(keep);
           if (!teamDrafts) { persist(); return; }
           const value = area.value;
           keepDraft([area], false);

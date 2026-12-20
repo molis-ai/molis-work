@@ -109,6 +109,7 @@
     "pages.comments.send-ask": "Send and ask Assistant",
     "pages.comments.send-hint": "⌘ / Ctrl + Enter",
     "pages.comments.threads": "All threads",
+    "pages.comments.unsent": "Unsent",
     "pages.comments.waiting-save": "Waiting for document save",
     "pages.comments.whole-doc": "Whole document",
     "pages.comments.write": "Write a comment",

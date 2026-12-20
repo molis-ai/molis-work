@@ -109,6 +109,7 @@
     "pages.comments.send-ask": "发送并请助理回复",
     "pages.comments.send-hint": "⌘ / Ctrl + Enter",
     "pages.comments.threads": "全部讨论",
+    "pages.comments.unsent": "未发送",
     "pages.comments.waiting-save": "等待正文保存",
     "pages.comments.whole-doc": "整篇文档",
     "pages.comments.write": "写评论",

@@ -16,9 +16,9 @@ const chrome = sharedGoalChrome();
 /** Nothing waits to be stored: the save line says so for a moment, then falls silent. */
 const stored = "[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)";
 
-/** Hold the real write while the person keeps editing, then let the original request finish. */
+/** Hold the real write while the person keeps editing, then complete or interrupt the original request. */
 async function duringPagePost(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, urlPattern: string,
-  submit: () => Promise<void>, edit: () => Promise<void>) {
+  submit: () => Promise<void>, edit: () => Promise<void>, offline = false) {
   const paused = Promise.withResolvers<string>();
   const { sessionId, command } = browser;
   const off = browser.on("Fetch.requestPaused", (event, session) => {
@@ -32,7 +32,10 @@ async function duringPagePost(browser: NonNullable<Awaited<ReturnType<typeof ope
     await submit();
     const requestId = await paused.promise;
     try { await edit(); }
-    finally { await command("Fetch.continueRequest", { requestId }, sessionId); }
+    finally {
+      if (offline) await command("Fetch.failRequest", { requestId, errorReason: "ConnectionFailed" }, sessionId);
+      else await command("Fetch.continueRequest", { requestId }, sessionId);
+    }
   } finally {
     off();
     await command("Fetch.disable", {}, sessionId);
@@ -274,6 +277,16 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await side.click(noteSave);
   await editor.waitFor(`document.querySelector('.ProseMirror [data-pages-note]')?.dataset.pagesNote === ${JSON.stringify(updated)} && ${stored}`);
   await side.waitFor(`document.querySelector('${noteSave}:disabled:not([aria-busy])')`);
+  await side.click(field);
+  await side.evaluate(`document.querySelector('${field}').select()`);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, sessionId);
+  }
+  await duringPagePost(browser, `*/pages/${a.id}?*`, () => side.click(noteSave), () => replaceNote(updated));
+  await editor.waitFor(`!document.querySelector('.ProseMirror p:first-child[data-pages-note]') && ${stored}`);
+  await side.waitFor(`document.querySelector('${noteSave}:enabled:not([aria-busy])') && document.querySelector('${field}').value === ${JSON.stringify(updated)}`);
+  await side.click(noteSave);
+  await side.waitFor(`document.querySelector('${noteSave}:disabled:not([aria-busy])')`);
   await side.click("[data-comment-mode=comments]");
   assert.equal(await side.evaluate(draft + ".value"), pending);
   await browser.setViewport(1024, 672);
@@ -330,6 +343,23 @@ test("Pages comments: opening another whole-document draft during a send creates
     assert.equal(threads.length, 2);
     assert.deepEqual(threads.map(thread => thread.messages.map(message => message.body)).sort(), [[first], [next]].sort());
   } finally { after.close(); }
+  const interrupted = "请补上作者署名。", later = "第二版何时发布？";
+  await side.click("[data-comment-new]");
+  await command("Input.insertText", { text: interrupted }, sessionId);
+  await side.waitFor("document.querySelector('[data-comment-send]:enabled:not([aria-busy])')");
+  await duringPagePost(browser, "*/pages/*/comments*", () => side.click("[data-comment-send]"), async () => {
+    await side.click("[data-comment-new]");
+    await command("Input.insertText", { text: later }, sessionId);
+  }, true);
+  await side.click('[data-comment-error] [data-molis-failure-step="check_result"]');
+  await side.waitFor(`${draft}.value === ${JSON.stringify(later)} && document.querySelector('[data-comment-error]').hidden`);
+  await side.click("[data-comment-picker] summary");
+  await side.click("[data-comment-threads] button:last-child");
+  await side.waitFor(`${draft}.value === ${JSON.stringify(interrupted)}`);
+  await side.click("[data-comment-send]");
+  await side.waitFor(`document.querySelector('[data-comment-messages] article p')?.textContent === ${JSON.stringify(interrupted)}`);
+  await side.click("[data-comment-new]");
+  assert.equal(await side.evaluate(draft + ".value"), later);
 });
 
 // SYS-15-V1: selection, return to list and reopening keep the isolated document in sync with its shell.

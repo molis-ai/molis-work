@@ -3686,6 +3686,7 @@
     "workbench.agent-review.steer": "给子任务补充要求",
     "workbench.agent-review.step-next": "接着做：{title}",
     "workbench.agent-review.step-finished": "刚完成：{title}",
+    "workbench.agent-review.step-continue-hint": "同意后，这一轮会从这里继续后续步骤，直到有新的步骤完成才会再问你。",
     "workbench.agent-review.timeout": "超时",
     "workbench.agent-review.timeout-ms": "{milliseconds} 毫秒",
     "workbench.agent-review.tool": "工具操作",

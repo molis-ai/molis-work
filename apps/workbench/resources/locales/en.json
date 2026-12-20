@@ -3808,6 +3808,7 @@
     "workbench.agent-review.steer": "Send instructions to sub-task",
     "workbench.agent-review.step-next": "Next: {title}",
     "workbench.agent-review.step-finished": "Just finished: {title}",
+    "workbench.agent-review.step-continue-hint": "Approving lets this turn continue subsequent steps from here; it will ask again once another step finishes.",
     "workbench.agent-review.timeout": "Timeout",
     "workbench.agent-review.timeout-ms": "{milliseconds} ms",
     "workbench.agent-review.tool": "Tool operation",

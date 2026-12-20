@@ -355,3 +355,192 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     Object.assign(globalThis, saved);
   }
 });
+
+test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row clicks with choose/unchoose, and shows save error on cancelled discard", async t => {
+  const packs = chinesePagePacks("form");
+  t.after(installPageClientText("zh", packs));
+  const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const formC = { id: "f3", project_id: "p", title: "表单 C", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const lifetime = new AbortController();
+  const bench = element();
+  const parts = new Map<string, Node>();
+  const attrsByPart = new Map<Node, Map<string, string>>();
+  const trackedElement = () => {
+    const node = element();
+    const map = new Map<string, string>();
+    attrsByPart.set(node, map);
+    node.setAttribute = (name?: string, value?: string) => { map.set(String(name), String(value ?? "")); };
+    node.getAttribute = (name?: string) => map.get(String(name)) ?? null;
+    node.removeAttribute = (name?: string) => { map.delete(String(name)); };
+    return node;
+  };
+  bench.querySelector = (selector?: string) => {
+    const key = selector ?? "";
+    let found = parts.get(key);
+    if (!found) { found = trackedElement(); parts.set(key, found); }
+    return found;
+  };
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const settleMicro = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const saved = {
+    document: globalThis.document,
+    window: (globalThis as { window?: unknown }).window,
+    molisWorkRequest: (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest,
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  let autosaveDisposed = 0;
+  const readsA: Array<{ resolve: (value: unknown) => void; signal?: AbortSignal }> = [];
+  const readsC: Array<{ resolve: (value: unknown) => void; signal?: AbortSignal }> = [];
+  let failSave = false;
+  let confirmAnswer = false;
+  let confirmCount = 0;
+  const posts: string[] = [];
+  class FakeHTMLElement {
+    dataset: Record<string, string> = {};
+  }
+  try {
+    Object.assign(globalThis, {
+      HTMLElement: FakeHTMLElement,
+      requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
+      setTimeout: ((fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; }) as unknown as typeof setTimeout,
+      clearTimeout: ((id: number) => { timers.delete(id); }) as unknown as typeof clearTimeout,
+      document: {
+        querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
+        createElement: () => trackedElement(),
+        createTextNode: (text: string) => ({ textContent: text }),
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      window: {
+        addEventListener() {},
+        dispatchEvent() {},
+        molisAutosave: (_line: unknown, _save: () => Promise<unknown>) => ({
+          markDirty() {},
+          flush: async () => {},
+          dispose() { autosaveDisposed += 1; },
+        }),
+      },
+      molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; signal?: AbortSignal; body?: Record<string, unknown> }) => {
+        const method = init?.method ?? "GET";
+        const pathname = new URL(url, "http://localhost").pathname;
+        if (method === "POST") {
+          posts.push(url);
+          if (pathname === "/forms") return { form: { ...formC, id: "f-new", title: "新建表单" } };
+          if (failSave) throw Object.assign(new Error(pageTextForPacks("zh", packs)("common.error.too-large")), { status: 413, code: "http.too_large", callId: "leave-save-err" });
+          return { form: { ...formB, title: String(init?.body?.title ?? formB.title), version: formB.version + 1 } };
+        }
+        if (pathname === "/forms/f1") {
+          return await new Promise(resolve => { readsA.push({ resolve, signal: init?.signal }); });
+        }
+        if (pathname === "/forms/f2") return { form: formB };
+        if (pathname === "/forms/f3") {
+          return await new Promise(resolve => { readsC.push({ resolve, signal: init?.signal }); });
+        }
+        return { items: [formA, formB, formC], next_cursor: null, ai_available: false };
+      }, pageRequest({
+        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
+        readText: pageTextForPacks("zh", packs),
+      }, trackedElement)),
+    });
+    const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
+    factory({
+      root: bench,
+      scope: {
+        get alive() { return !lifetime.signal.aborted; },
+        signal: lifetime.signal,
+        own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn, { once: true }),
+      },
+      onRefresh: () => () => {},
+      translate: pageTextForPacks("zh", packs),
+      projectId: () => "p",
+      pluginId: "320281a5-951e-4d88-8059-982a0578e75e",
+      route: (path: string) => path,
+      pluginRoute: (path: string) => path,
+      confirmBox: async () => {
+        confirmCount += 1;
+        return confirmAnswer;
+      },
+    });
+    await settleMicro();
+
+    const clickRow = (id: string) => {
+      const row = trackedElement();
+      row.dataset.formId = id;
+      row.closest = (selector?: string) => selector === "button" || selector === "[data-form-id]" ? row : null;
+      return bench.listeners.click?.({ target: row, preventDefault() {}, stopPropagation() {} });
+    };
+
+    // 1. Fast A -> B row clicks supersede slow A immediately via work.choose.
+    void clickRow("f1");
+    await settleMicro();
+    assert.equal(readsA.length, 1, "slow GET /forms/f1 is in flight");
+    const holdReadA = readsA[0]!;
+    assert.equal(holdReadA.signal?.aborted, false);
+
+    await clickRow("f2");
+    await settleMicro();
+    assert.equal(holdReadA.signal?.aborted, true, "clicking B aborts slow A read via choose()");
+    assert.equal(parts.get("[data-form-title]")!.value, "表单 B", "B opened without waiting for A");
+    // Even if slow A resolves late, it must not overwrite B.
+    holdReadA.resolve({ form: formA });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-title]")!.value, "表单 B");
+
+    // 2. Cancelled discard in leaveEditing when save fails displays the visible save failure note.
+    const title = parts.get("[data-form-title]")!;
+    title.closest = (selector?: string) => selector?.includes("data-form-title") ? title : null;
+    failSave = true;
+    confirmAnswer = false;
+    title.value = "离开时保存失败的标题";
+    bench.listeners.input?.({ target: title });
+    const note = parts.get("[data-form-note]")!;
+    note.hidden = true;
+    note.textContent = "";
+    const backBtn = trackedElement();
+    backBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-back]" ? backBtn : null;
+    await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.equal(confirmCount, 1, "asked whether to discard unsaved edits");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, false, "cancelling discard keeps editor open");
+    assert.equal(note.hidden, false, "save failure note stays visible after cancelling discard");
+    assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
+    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "leave-save-err"));
+
+    // 3. Clicking back/create while a slow row click is in flight cancels the pending choose via unchoose().
+    failSave = false;
+    confirmAnswer = true;
+    await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    void clickRow("f3");
+    await settleMicro();
+    assert.equal(readsC.length, 1);
+    const holdReadC = readsC[0]!;
+    assert.equal(holdReadC.signal?.aborted, false);
+    const newBtn = trackedElement();
+    newBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-new]" ? newBtn : null;
+    await bench.listeners.click?.({ target: newBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.equal(holdReadC.signal?.aborted, true, "create calls unchoose() and cancels pending row read");
+    assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+    holdReadC.resolve({ form: formC });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+
+    // 4. Unmount aborts lifetime -> clears queued saveTimer and disposes autosave controller.
+    const disposedBefore = autosaveDisposed;
+    const postsBeforeAbort = posts.length;
+    title.value = "卸载前排队草稿";
+    bench.listeners.input?.({ target: title });
+    assert.ok(timers.size > 0, "edit queued a saveTimer");
+    lifetime.abort();
+    assert.equal(timers.size, 0, "abort clears pending saveTimer");
+    assert.equal(autosaveDisposed, disposedBefore + 1, "abort disposes active autosave controller");
+    assert.equal(posts.length, postsBeforeAbort, "no save POST fired after abort");
+  } finally {
+    lifetime.abort();
+    Object.assign(globalThis, saved);
+  }
+});

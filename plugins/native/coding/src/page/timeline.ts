@@ -431,7 +431,7 @@ export function createCodingTimeline(
     const row = drawRow(item, run, ended, waiting, items), fold = Boolean(row.text);
     let node = known.get(item.call_id);
     if (!node || (node.tagName === "DETAILS") !== fold) {
-      const fresh = document.createElement(fold ? "details" : "div"); fresh.className = "coding-tool"; dataOf(fresh).tool = item.call_id; if (fold) remember(fresh, "tool:" + item.call_id);
+      const fresh = document.createElement(fold ? "details" : "div"); fresh.className = "coding-tool"; dataOf(fresh).tool = item.call_id; dataOf(fresh).mwStep = ""; if (fold) remember(fresh, "tool:" + item.call_id);
       fresh.innerHTML = fold ? '<summary></summary><div class="coding-tool-body"><p class="coding-tool-hint" hidden></p><pre class="coding-tool-output"></pre></div>' : '<div class="coding-tool-head"></div><pre class="coding-tool-tail" hidden></pre>';
       node?.replaceWith?.(fresh); known.set(item.call_id, node = fresh);
     }

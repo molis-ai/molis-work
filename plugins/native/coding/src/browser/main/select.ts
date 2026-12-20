@@ -27,6 +27,9 @@ export function leaveSession(page: Page, flush = true) {
   for (const name of s.choiceDialogs) q<HTMLDialogElement>("[data-coding-" + name + "-dialog]").close();
   closeReport(page);
   page.refs.citations.leave();
+  page.refs.historyFolds.reset();
+  s.freshRuns.clear();
+  s.freshSentText.clear();
   // Only a session that was drawn has a place of its own to keep: chosen and left again before its first read drew, the
   // conversation still stands where the one before it was, and the place this session was left at last time is kept.
   if (s.current && s.drawn === s.current) {

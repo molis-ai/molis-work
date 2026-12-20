@@ -74,8 +74,9 @@ export function glanceHtml(state: Exclude<ConversationBoardState, { kind: "loadi
 }
 
 /**
- * Draws a board in place: a line that says the same stays the node it is, so its mark keeps turning and the keyboard stays on it. The
- * first time the board has lines, the one under way is brought into view.
+ * Draws a board in place: each row and its inner mark stay the same DOM nodes across ticks, so its spinner keeps turning,
+ * held pointer presses stay intact, and keyboard focus never drops. The first time the board has lines, the one under way
+ * is brought into view.
  */
 export function paintBoard(place: HTMLElement, html: string): void {
   if (place.dataset.drawn === html) return;
@@ -83,17 +84,50 @@ export function paintBoard(place: HTMLElement, html: string): void {
   const template = place.ownerDocument.createElement("template");
   template.innerHTML = html;
   const next = template.content.firstElementChild, drawn = place.firstElementChild, lined = (board: Element | null) => board?.querySelector(":scope > [data-task]");
-  if (!next || !drawn || !lined(next) || !lined(drawn) || drawn.getAttribute("data-offline") !== next.getAttribute("data-offline")) {
+  if (!next || !drawn || !lined(next) || !lined(drawn)) {
     place.replaceChildren(...next ? [next] : []);
     if (next) (place.querySelector('[data-state=waiting]') ?? place.querySelector('[data-state=running]:not([data-stage])'))?.scrollIntoView({ block: "nearest" });
     return;
   }
-  const focused = (place.ownerDocument.activeElement as HTMLElement | null)?.dataset?.task, held = new Map([...drawn.children].map(row => [row.getAttribute("data-task"), row]));
+  const sync = (node: Element, source: Element) => {
+    for (const attr of node.getAttributeNames()) if (!source.hasAttribute(attr)) node.removeAttribute(attr);
+    for (const attr of source.attributes) if (node.getAttribute(attr.name) !== attr.value) node.setAttribute(attr.name, attr.value);
+  };
+  sync(drawn, next);
+  const focused = (place.ownerDocument.activeElement as HTMLElement | null)?.dataset?.task;
+  const held = new Map([...drawn.children].map(row => [row.getAttribute("data-task"), row]));
   let at = drawn.firstElementChild;
   for (const row of [...next.children]) {
-    const old = held.get(row.getAttribute("data-task")), node = old?.isEqualNode(row) ? old : row;
-    held.delete(row.getAttribute("data-task"));
-    if (old && old !== node) { if (at === old) at = old.nextElementSibling; old.remove(); }
+    const id = row.getAttribute("data-task"), old = held.get(id);
+    let node = row;
+    if (old?.tagName === row.tagName) {
+      held.delete(id);
+      node = old;
+      if (!old.isEqualNode(row)) {
+        sync(old, row);
+        if (!id) old.textContent = row.textContent;
+        else {
+          const children = new Map([...old.children].map(child => [child.className, child]));
+          let childAt = old.firstElementChild;
+          for (const element of [...row.children]) {
+            const kept = children.get(element.className);
+            if (kept) children.delete(element.className);
+            if (kept && !kept.isEqualNode(element)) {
+              sync(kept, element);
+              if (kept.innerHTML !== element.innerHTML) kept.replaceChildren(...element.childNodes);
+            }
+            const live = kept ?? element;
+            if (live !== childAt) old.insertBefore(live, childAt);
+            childAt = live.nextElementSibling;
+          }
+          for (const stale of children.values()) stale.remove();
+        }
+      }
+    } else if (old) {
+      held.delete(id);
+      if (at === old) at = old.nextElementSibling;
+      old.remove();
+    }
     if (node === at) at = node.nextElementSibling; else drawn.insertBefore(node, at);
   }
   for (const gone of held.values()) gone.remove();

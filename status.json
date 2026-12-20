@@ -1,6 +1,6 @@
 {
   "revision": "bb96c5bf2490ddc299368a1bdab402445188bea5",
-  "generatedAt": "2026-12-20T13:46:49Z",
+  "generatedAt": "2026-12-20T13:57:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9998,6 +9998,10 @@
     {
       "number": 3563,
       "title": "docs(roadmap): 第 131 批 IM 项目讨论纳入 1.0 前本地验收"
+    },
+    {
+      "number": 3564,
+      "title": "fix(local-host): keep UI/locale imports out of 256MB material workers"
     }
   ]
 }

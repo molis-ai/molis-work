@@ -348,6 +348,7 @@ test("P2-24 disabled character rows keep their remaining menu actions (remove fo
   const catalog: CharacterRoleCatalog = {
     defaults: { personal: null, project: null },
     effective: { kind: "assistant", source: "assistant" },
+    in_project: false,
     originals: [{
       ref: { kind: "personal", character_id: "orig-1" },
       title: "Orig Role",

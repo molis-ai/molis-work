@@ -200,10 +200,10 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
     blueprint: { locales: [], future_field: true },
   }));
   assert.equal(parsedBlueprint.plugin_uuid, UUID);
-  const parsed = parsePluginManifest(baseManifest({
+  // SMP-03 / SMP-07 keeps state_machines closed to unknown fields (restored in 33b0aa1eb8).
+  assert.throws(() => parsePluginManifest(baseManifest({
     state_machines: [{ machine_id: `${UUID}.flow`, version: 1, states: { idle: "idle" }, initial: "idle", terminal: [], extra: 1 }],
-  }));
-  assert.equal(parsed.plugin_uuid, UUID);
+  })), { code: "state_machines.declaration_invalid" });
 
   // nullableSchema accepted by assertJsonSchema + assertJsonMatches
   const schema = nullableSchema({ type: "string" as const });
@@ -214,18 +214,19 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
   assert.throws(() => assertJsonMatches(schema, 123, fail), /does not match any allowed schema branch/u);
 
   // Negative limit in directoryList
-  assert.deepEqual(directoryList([{ id: "s", title: "S", rows: [{ id: "1", title: "One" }, { id: "2", title: "Two" }] }], -1), { sections: [], more: 2 });
+  assert.deepEqual(directoryList([{ title: "S", rows: [{ id: "1", title: "One" }, { id: "2", title: "Two" }] }], -1), { sections: [], more: 2 });
 
-  // Concurrent chunkedJsonRoute uploads for same actor with distinct UUIDs
+  // QEA-34 / L5-16: keep one active chunked upload per actor (restored in 33b0aa1eb8); reject concurrent upload for same actor, allow distinct actor.
   const route: PluginRouteBinding = { route_id: "upload", handle: async req => ({ status: 200, body: req.body }) };
   const idA = randomUUID(), idB = randomUUID();
-  const makeReq = (id: string, text: string, offset: number, final: boolean) => ({
-    method: "POST" as const, pathname: "/upload", query: {}, headers: {}, actor_id: "actor-1",
+  const makeReq = (actor_id: string, id: string, text: string, offset: number, final: boolean) => ({
+    method: "POST" as const, pathname: "/upload", query: {}, headers: {}, actor_id,
     body: { chunked_json: { id, offset, text, final } },
   });
-  assert.equal((await dispatchChunkedJsonRoute(route, makeReq(idA, '{"a":', 0, false))).status, 200);
-  assert.equal((await dispatchChunkedJsonRoute(route, makeReq(idB, '{"b":2}', 0, true))).status, 200);
-  assert.deepEqual((await dispatchChunkedJsonRoute(route, makeReq(idA, "1}", 5, true))).body, { a: 1 });
+  assert.equal((await dispatchChunkedJsonRoute(route, makeReq("actor-1", idA, '{"a":', 0, false) as never)).status, 200);
+  await assert.rejects(() => dispatchChunkedJsonRoute(route, makeReq("actor-1", idB, '{"b":2}', 0, true) as never), { code: "actions.conflict" });
+  assert.deepEqual((await dispatchChunkedJsonRoute(route, makeReq("actor-2", idB, '{"b":2}', 0, true) as never)).body, { b: 2 });
+  assert.deepEqual((await dispatchChunkedJsonRoute(route, makeReq("actor-1", idA, "1}", 5, true) as never)).body, { a: 1 });
 
   // bindOwnerPluginAction exposes availability even with zero dependencies
   const ownerCtx = { actor_id: "owner", provider_id: "p", install_id: "i" } as unknown as PluginStartContext;
@@ -233,7 +234,7 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
     capability_id: "p.read", operation: "query",
     action: { title: "Read", description: "Read", kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }, () => null, []);
-  assert.equal(binding.availability?.({ actor_id: "other", audience: "user", principal: { kind: "person" }, project_id: null, permissions: [] })?.available, false);
+  assert.equal(binding.availability?.({ actor_id: "other", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] })?.available, false);
 
   // linkProblems validates URL structure
   assert.throws(
@@ -300,7 +301,7 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
     drafts: { read: async () => null, write: async () => undefined, remove: async () => undefined } as never,
     labels: {} as never,
     text: key => key,
-    read: async () => ({
+    read: (async () => ({
       parent: { id: "p", title: "Parent" },
       conversation: {
         phase: "pausing" as never,
@@ -309,9 +310,9 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
         approvals: [],
         child: { subagent_id: "c", role_id: "r", state: "running", task: "Do work", result: null, workspace_path: "/tmp" },
       },
-    }),
-    command: async () => ({ state: "applied" }),
-    check: async () => ({ state: "applied" }),
+    })) as never,
+    command: (async () => ({ state: "applied" })) as never,
+    check: (async () => ({ state: "applied" })) as never,
   });
   const viewed = await subtask.read("c", new AbortController().signal);
   assert.equal(viewed.state, "available");
@@ -351,7 +352,7 @@ test("3C #26: action declarations refuse contradictory command + read while real
     const problems = inspectActionDeclarations([
       { capability_id: `probe.${kind}`, operation: "command", action: { ...baseAction, kind, effect: "read" } },
     ], []);
-    assert.ok(problems.some(problem => problem.includes('effect: "read"')), `must reject command/${kind} with effect: "read"`);
+    assert.ok(problems.some(problem => problem.includes('effect "read"')), `must reject command/${kind} with effect: "read"`);
   }
   assert.deepEqual([pagesActions.ai.operation, pagesActions.ai.action.kind, pagesActions.ai.action.effect], ["query", "query", "read"]);
   assert.deepEqual([issuesActions.suggestName.operation, issuesActions.suggestName.action.kind, issuesActions.suggestName.action.effect], ["query", "query", "read"]);

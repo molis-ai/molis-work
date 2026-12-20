@@ -2,7 +2,6 @@
 // and P1-43 (side-enable accountRegistration barrier, project-home custom block release_text).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -122,8 +121,8 @@ class FakeElement {
   get offsetWidth() { return 240; }
   get offsetHeight() { return 160; }
   get firstElementChild() { return this.children[0] ?? null; }
-  get lastElementChild() { return this.children.at(-1) ?? null; }
-  get nextElementSibling() {
+  get lastElementChild(): FakeElement | null { return this.children.at(-1) ?? null; }
+  get nextElementSibling(): FakeElement | null {
     if (!this.parentElement) return null;
     const idx = this.parentElement.children.indexOf(this);
     return idx >= 0 ? (this.parentElement.children[idx + 1] ?? null) : null;

@@ -31,7 +31,7 @@ test("Decision 102 built-in plugins and host framed surfaces declare no manifest
 });
 
 test("Decision 102 the directory projection omits plugin hue", () => {
-  const entry = { plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", ui: { views: [{ view_id: "main", slot: "navigator" as const, title: "Ext", hue: "pink" }] } } as Parameters<typeof sanitizePluginDirectory>[0][number];
+  const entry = { plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", ui: { views: [{ view_id: "main", slot: "navigator" as const, title: "Ext", hue: "pink" }] } } as unknown as Parameters<typeof sanitizePluginDirectory>[0][number];
   const projected = clientPluginDirectory(sanitizePluginDirectory([entry]));
   const ext = projected.find(item => item.id === entry.plugin_id);
   assert.ok(ext);

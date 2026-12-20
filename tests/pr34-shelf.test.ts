@@ -94,10 +94,6 @@ function makeDataTransfer() {
   };
 }
 
-function attrToDataKey(attr: string): string {
-  return attr.slice(5).replace(/-([a-z])/gu, (_, ch: string) => ch.toUpperCase());
-}
-
 function dataKeyToAttr(key: string): string {
   return "data-" + key.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
 }

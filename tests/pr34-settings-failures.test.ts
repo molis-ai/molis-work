@@ -266,7 +266,7 @@ class FakeElement {
   }
 
   get firstElementChild() { return this.children[0] ?? null; }
-  get nextElementSibling() {
+  get nextElementSibling(): FakeElement | null {
     if (!this.parentElement) return null;
     const idx = this.parentElement.children.indexOf(this);
     return idx >= 0 ? (this.parentElement.children[idx + 1] ?? null) : null;
@@ -654,28 +654,28 @@ test("surroundings shows loading/error blocks instead of hiding them, preserves 
   let mode: "fail" | "ok" = "fail";
   const surroundings = createSurroundings({
     signal: new AbortController().signal,
-    el: (tag, cls, text) => {
+    el: ((tag: string, cls?: string, text?: string) => {
       const node = doc.createElement(tag);
       if (cls) node.className = cls;
       if (text !== undefined) node.textContent = text;
       return node as unknown as HTMLElement;
-    },
-    card: ({ title, sub }) => {
+    }) as never,
+    card: (({ title, sub }: { title: string; sub?: string }) => {
       const node = doc.createElement("div");
       node.textContent = `${title}:${sub ?? ""}`;
       return node as unknown as HTMLElement;
-    },
-    group: (label, ...children) => {
+    }) as never,
+    group: ((label: string, ...children: Node[]) => {
       const box = doc.createElement("div");
       box.textContent = label;
       box.append(...(children as unknown as FakeElement[]));
       return box as unknown as HTMLElement;
-    },
-    stack: (cards) => {
+    }) as never,
+    stack: ((cards: Node[]) => {
       const box = doc.createElement("div");
       box.append(...(cards as unknown as FakeElement[]));
       return box as unknown as HTMLElement;
-    },
+    }) as never,
     paintBlock: (node, title, _icon, content) => {
       const target = node as unknown as FakeElement;
       target.hidden = !content;
@@ -687,10 +687,10 @@ test("surroundings shows loading/error blocks instead of hiding them, preserves 
       }
     },
     keepFocus: (_node, build) => build(),
-    api: async () => {
+    api: (async () => {
       if (mode === "fail") throw makeError("surroundings offline", { callId: "call-sur-1" });
       return SAMPLE_SURROUNDINGS;
-    },
+    }) as never,
     environmentBlock: () => envBlock as unknown as HTMLElement,
     toolsBlock: () => toolsBlock as unknown as HTMLElement,
   });

@@ -720,7 +720,7 @@ test("every screen of the journey lays out cleanly at every width, in light and 
 test("in English every screen of the journey lays out cleanly too: longer words, the same room", { timeout: 300_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
-  const { view, go, evaluate, waitFor, click, command, sessionId, origin } = journey;
+  const { view, go, evaluate, waitFor, command, sessionId, origin } = journey;
   await markWideWindowNative(command, sessionId);
   await command("Network.enable", {}, sessionId);
   await command("Network.setCookie", { name: "molis_work_locale", value: "en", url: origin }, sessionId);

@@ -782,7 +782,7 @@ test("openSent skips anchor.focus() when closing a popover whose anchor is inert
     }),
   };
   const { realm, win } = publishingRealm({
-    document: doc,
+    document: doc as unknown as Record<string, unknown>,
     Event,
     AbortController,
     molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
@@ -836,7 +836,7 @@ test("P1-36 mountPublishWindow renders alert and retry without throwing when ite
   const doc = Object.assign(new EventTarget(), { activeElement: null, querySelector: () => null });
   const storage = new Map<string, string>();
   const { realm } = publishingRealm({
-    document: doc,
+    document: doc as unknown as Record<string, unknown>,
     Event,
     CustomEvent,
     AbortController,
@@ -919,7 +919,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
       ],
     ]);
     const { realm } = publishingRealm({
-      document: doc,
+      document: doc as unknown as Record<string, unknown>,
       Event,
       CustomEvent,
       AbortController,
@@ -991,7 +991,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
     });
     const timers: Array<() => void> = [];
     const { realm } = publishingRealm({
-      document: doc,
+      document: doc as unknown as Record<string, unknown>,
       Event,
       CustomEvent,
       AbortController,
@@ -1051,7 +1051,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
       }),
     };
     const { realm, win } = publishingRealm({
-      document: doc,
+      document: doc as unknown as Record<string, unknown>,
       Event,
       AbortController,
       CSS: { escape: (value: string) => value },
@@ -1115,7 +1115,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
     const doc = Object.assign(new EventTarget(), { activeElement: null, querySelector: () => null });
     const storage = new Map<string, string>();
     const { realm } = publishingRealm({
-      document: doc,
+      document: doc as unknown as Record<string, unknown>,
       Event,
       CustomEvent,
       AbortController,

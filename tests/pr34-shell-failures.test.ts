@@ -254,13 +254,14 @@ function matchesSelector(el: FakeElement, selector: string): boolean {
     let current: FakeElement | null = el;
     if (!matchesSimple(current, steps[steps.length - 1]!.part)) return false;
     for (let i = steps.length - 1; i > 0; i -= 1) {
+      if (!current) return false;
       const comb = steps[i]!.combinator;
       const needed = steps[i - 1]!.part;
       if (comb === ">") {
         current = current.parentElement;
         if (!current || !matchesSimple(current, needed)) return false;
       } else {
-        let anc = current.parentElement;
+        let anc: FakeElement | null = current.parentElement;
         while (anc && !matchesSimple(anc, needed)) anc = anc.parentElement;
         if (!anc) return false;
         current = anc;

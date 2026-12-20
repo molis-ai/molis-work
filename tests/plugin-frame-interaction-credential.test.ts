@@ -18,8 +18,6 @@ import { frameContext, pageCharacterRun, type ContextDown, type ContextUp } from
 import { childContext } from "../apps/workbench/src/browser/plugin-frame/context-child.js";
 import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/project-review.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/open-record.js";
-import { pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/project-review.js";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 

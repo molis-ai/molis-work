@@ -225,18 +225,18 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     assert.equal(trashDialogOpen, false);
     assert.equal(trashSubmit.disabled, false);
     assert.equal(trashCancel.disabled, false);
-    assert.deepEqual(restored, ["G-1"]);
-    assert.deepEqual(refreshed, [true, true]);
-    assert.deepEqual(navigated, []);
+    assert.deepEqual([...restored], ["G-1"]);
+    assert.deepEqual([...refreshed], [true, true]);
+    assert.deepEqual([...navigated], []);
 
     // 3. Lifecycle archive refreshes in place, notifies restored, and re-enables button.
     const archiveButton = makeButton({ goalArchive: "true", goalId: "G-2" });
     const lifecycle = lifecycleClient({
       route: path => "/projects/p1" + path,
       showError() {},
-      navigate: url => { navigated.push(url); },
-      refreshBoard: force => { refreshed.push(force); },
-      restored: id => { restored.push(id); },
+      navigate: (url: string) => { (navigated as string[]).push(url); },
+      refreshBoard: (force?: boolean) => { (refreshed as Array<boolean | undefined>).push(force); },
+      restored: (id: string) => { restored.push(id); },
     });
     await lifecycle.handleGoalLifecycleClick({
       closest: (selector: string) => selector === "[data-goal-archive]" ? archiveButton : null,

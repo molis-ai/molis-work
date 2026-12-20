@@ -1,5 +1,4 @@
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";

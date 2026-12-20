@@ -129,7 +129,7 @@ test("P1-47 / 3C #16: binding_scope enum is unified on workspace_default and rej
       destroyed: false,
       headersSent: false,
       writeHead(code: number) { statusCode = code; this.headersSent = true; return this; },
-      end(chunk?: string | Buffer) {
+      end(this: EventEmitter, chunk?: string | Buffer) {
         if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         this.emit("finish");
         return this;
@@ -181,7 +181,7 @@ test("P2-27: context_host_missing directs users to Settings -> External AI Tools
   );
   for (const lang of ["en", "zh", "ja"] as const) {
     const file = path.resolve(`apps/workbench/resources/locales/${lang}.json`);
-    const dict = JSON.parse(readFileSync(file, "utf8")) as { messages?: Record<string, string> };
+    const dict = JSON.parse(readFileSync(file, "utf8")) as { messages?: Record<string, string> } & Record<string, string>;
     const value = (dict.messages ?? dict)["workbench.mcp-access.error.context-host-missing"];
     assert.ok(typeof value === "string" && value.length > 10, `${lang} missing context-host-missing copy`);
   }

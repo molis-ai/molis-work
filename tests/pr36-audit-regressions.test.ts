@@ -68,6 +68,7 @@ test("PR-36 M-P1-03: projectGuidance, portableProject, partitionEnablement and c
   guidance.add("p1", "person", { kind: "constraint", content: "Preserve originals", source_refs: [], reason: "rule", confirmation_summary: "ok", idempotency_key: "k1" });
   const first = sender.next()!;
   const incoming = structuredClone(first.value) as Record<string, unknown> & {
+    future_envelope?: { flag?: boolean };
     entries: Record<string, unknown>[];
     revisions: Record<string, unknown>[];
   };
@@ -157,6 +158,7 @@ test("PR-36 M-P1-04: ContinuityService does not arm a 20s wall-clock abort timer
     caller: { actor_id: memberId, project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: memberId }, permissions: ["artifacts:read"], validate_authority: validate, signal },
     client: {
       discover: async () => [],
+      discoverOne: async () => undefined,
       invoke: async () => ({ selected: null }),
     },
   }));
@@ -179,6 +181,8 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
       panel_keys: { hide: { code: "Escape", meta: false, ctrl: false, alt: false, shift: false }, paste: { code: "KeyV", meta: true, ctrl: false, alt: false, shift: false }, copy: { code: "KeyC", meta: true, ctrl: false, alt: false, shift: false }, delete: { code: "Backspace", meta: false, ctrl: false, alt: false, shift: false } },
       shortcuts: [],
       action_order: [],
+      drop_wheel_enabled: true,
+      hidden_actions: [],
       model_selection: null,
     },
     action_bar_revision: "r1",
@@ -220,8 +224,8 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
   };
   const snapHandler = handlers.find(h => h.capability_id === shelfActions.snapshot.capability_id)!;
   const clipSearchHandler = handlers.find(h => h.capability_id === shelfActions.clipboardSearchEntries.capability_id)!;
-  await assert.rejects(() => snapHandler.handle(enclosedCaller, {}), { code: "shelf.forbidden", details: { floor: "C-03" } });
-  await assert.rejects(() => clipSearchHandler.handle(enclosedCaller, {}), { code: "shelf.forbidden", details: { floor: "C-03" } });
+  await assert.rejects(async () => snapHandler.handle(enclosedCaller, {}), { code: "shelf.forbidden", details: { floor: "C-03" } });
+  await assert.rejects(async () => clipSearchHandler.handle(enclosedCaller, {}), { code: "shelf.forbidden", details: { floor: "C-03" } });
 
   const humanCaller: ActionExecutionContext = {
     actor_id: "person", project_id: "p1", audience: "user",
@@ -234,7 +238,7 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
   };
   const admitFolderHandler = handlers.find(h => h.capability_id === shelfActions.admitFolder.capability_id)!;
   await assert.rejects(
-    () => admitFolderHandler.handle(humanCaller, { name: "dir", entries: [{ relative: "a.txt", bytes_base64: Buffer.from("x").toString("base64") }] }),
+    async () => admitFolderHandler.handle(humanCaller, { name: "dir", entries: [{ relative: "a.txt", bytes_base64: Buffer.from("x").toString("base64") }] }),
     { code: "shelf.cancelled" },
   );
   assert.ok(admitFolderControl && typeof admitFolderControl === "object" && "assertCurrent" in admitFolderControl);
@@ -357,7 +361,7 @@ test("PR-36 P2-30: guidance decide() rolls back cleanly, artifact base64 reports
   accReplica.receive({
     key: accKey,
     operationId: "op1",
-    base: null,
+    base: 0,
     revision: 1,
     value: {
       space_id: "space-1", project_id: "p1", created_at: AT,

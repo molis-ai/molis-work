@@ -27,7 +27,7 @@ function installLocale(locale: "en" | "zh" | "ja"): LocaleTable {
     return template.replace(/\{([^}]+)\}/g, (_, name: string) => {
       const value = params?.[name];
       if (value && typeof value === "object" && "kind" in value && (value as { kind: string }).kind === "number") {
-        const spec = value as { number: number; style?: "decimal" | "compact" | "percent" };
+        const spec = value as unknown as { number: number; style?: "decimal" | "compact" | "percent" };
         return new Intl.NumberFormat(locale, spec.style === "compact" ? { notation: "compact" } : spec.style === "percent" ? { style: "percent" } : undefined).format(spec.number);
       }
       return String(value ?? "");

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createPermissions } from "../apps/workbench/src/browser/assistant/permissions.js";
 import { createHead } from "../apps/workbench/src/browser/assistant/head.js";
 import { createNotices } from "../apps/workbench/src/browser/assistant/notices.js";
@@ -243,7 +242,7 @@ test("P1-40 S3-3-P1-07: assistant plugin notices open current project plugins pa
         heading: { drawHead: () => {} } as never,
         paintList: () => {},
         panel: new FakeEl("div") as never,
-        api: async () => ({}),
+        api: (async () => ({})) as never,
         host: { route: (p: string) => p } as never,
         island: island as unknown as HTMLElement,
         session: {

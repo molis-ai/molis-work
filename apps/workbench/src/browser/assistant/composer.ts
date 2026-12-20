@@ -301,12 +301,13 @@ export function createComposer({
     if (display.discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
     heading.drawHead(); paintAim(false);
     refreshComposerWords = assistantInputName; refreshComposerWords();
-    editorState.mountedEditor = mountedFor = composerKey();
+    const mountedKey = composerKey();
+    editorState.mountedEditor = mountedFor = mountedKey;
     editorState.draftRestoredMount = null;
     if (display.discussionMode && globalThis.molisWorkDiscussion) {
       // Re-entering this topic while Send is pending must rejoin the same composer revision.
-      if (!drafts.draftAdapters.has(mountedFor)) drafts.draftAdapters.set(mountedFor, globalThis.molisWorkDiscussion.draftAdapter(display.discussionThreadId));
-      draftHere = drafts.draftAdapters.get(mountedFor)!;
+      if (!drafts.draftAdapters.has(mountedKey)) drafts.draftAdapters.set(mountedKey, globalThis.molisWorkDiscussion.draftAdapter(display.discussionThreadId));
+      draftHere = drafts.draftAdapters.get(mountedKey)!;
     } else draftHere = drafts.draftFor(session.curId);
     let upload = attachments.get(draftHere);
     if (!upload) attachments.set(draftHere, upload = createAttachments({ readText, api }));

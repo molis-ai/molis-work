@@ -650,3 +650,115 @@ test("91B-2 Feed: a saved message that is ignored and then undone from the toast
   await view.waitFor(`document.activeElement?.matches('${row}') && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
   assert.equal(disposition(), "saved", "back where it was");
 });
+
+test("P1-9 Feed runs native reportValidity before locking source forms inert on Save Settings and Add Source", { timeout: 120_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "initial-query", name: "Valid source" });
+  await page(b, t, 1440, 900);
+  const view = child(b);
+
+  // 1. Save Source Settings: clearing required name and clicking Save validates while non-inert and focuses the invalid input.
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${source.source_id}"]`);
+  await view.waitFor(`document.querySelector('[data-feed-workbench]')?.dataset.selectedSource === ${JSON.stringify(source.source_id)}`);
+  await view.click('button[data-feed-view="settings"]');
+  const configPanel = `[data-feed-task-config="${source.source_id}"]:not([hidden])`;
+  const nameField = `${configPanel} [data-source-config-field="name"]`;
+  const saveButton = `${configPanel} [data-source-config-save]`;
+  await view.waitFor(`document.querySelector('${nameField}')?.checkVisibility()`);
+  await view.evaluate(`(() => {
+    const dialog = document.querySelector('[data-feed-sources-dialog]');
+    const panel = document.querySelector('${configPanel}');
+    const settings = panel.querySelector('[data-source-settings]');
+    const input = document.querySelector('${nameField}');
+    window.__p19Settings = { invalid: [], inertMutations: 0 };
+    input.addEventListener('invalid', () => {
+      window.__p19Settings.invalid.push({
+        inert: Boolean(input.closest('[inert]')),
+        busy: dialog.hasAttribute('aria-busy'),
+      });
+    });
+    const observer = new MutationObserver(() => { window.__p19Settings.inertMutations += 1; });
+    for (const node of [dialog, panel, settings]) observer.observe(node, { attributes: true, attributeFilter: ['inert', 'aria-busy'] });
+    window.__p19StopSettings = () => observer.disconnect();
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await view.waitFor(`document.querySelector('${saveButton}')?.disabled === false`);
+  await view.click(saveButton);
+  await view.waitFor("window.__p19Settings.invalid.length === 1");
+  const settingsResult = await view.evaluate<{ invalid: Array<{ inert: boolean; busy: boolean }>; inertMutations: number; valid: boolean; focused: boolean; stillInert: boolean }>(`(() => {
+    window.__p19StopSettings();
+    const input = document.querySelector('${nameField}');
+    const invalid = [...window.__p19Settings.invalid];
+    return {
+      invalid,
+      inertMutations: window.__p19Settings.inertMutations,
+      valid: input.checkValidity(),
+      focused: document.activeElement === input,
+      stillInert: Boolean(input.closest('[inert]')),
+    };
+  })()`);
+  assert.deepEqual(settingsResult.invalid, [{ inert: false, busy: false }], "reportValidity must fire before inert/aria-busy");
+  assert.equal(settingsResult.inertMutations, 0, "invalid Save Settings click must not toggle inert or aria-busy");
+  assert.equal(settingsResult.valid, false);
+  assert.equal(settingsResult.focused, true, "Chromium must focus the invalid required field");
+  assert.equal(settingsResult.stillInert, false);
+
+  // 2. Add Source: both clicking Add Source and dispatching submit validate while non-inert and focus the required URL input.
+  await view.click("[data-feed-sources-close]");
+  await view.waitFor("document.querySelector('[data-feed-sources-dialog]')?.hidden === true");
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(railAdd);
+  await view.waitFor("document.querySelector('[data-feed-choose-kind=\"source:custom-rss\"]')?.checkVisibility()");
+  await view.click('[data-feed-choose-kind="source:custom-rss"]');
+  const urlField = '[data-feed-add-form] [data-feed-setup-kind="source:custom-rss"] [data-feed-field="feed_url"]';
+  await view.waitFor(`document.querySelector('${urlField}')?.checkVisibility()`);
+  await view.evaluate(`(() => {
+    const dialog = document.querySelector('[data-feed-sources-dialog]');
+    const form = document.querySelector('[data-feed-add-form]');
+    const input = document.querySelector('${urlField}');
+    window.__p19Add = { invalid: [], inertMutations: 0 };
+    input.addEventListener('invalid', () => {
+      window.__p19Add.invalid.push({
+        inert: Boolean(input.closest('[inert]')),
+        busy: dialog.hasAttribute('aria-busy'),
+      });
+    });
+    const observer = new MutationObserver(() => { window.__p19Add.inertMutations += 1; });
+    for (const node of [dialog, form]) observer.observe(node, { attributes: true, attributeFilter: ['inert', 'aria-busy'] });
+    window.__p19StopAdd = () => observer.disconnect();
+  })()`);
+  await view.click("[data-feed-source-register]");
+  await view.waitFor("window.__p19Add.invalid.length === 1");
+  assert.equal(await view.evaluate(`document.activeElement === document.querySelector('${urlField}')`), true);
+
+  // Direct submit event exercises the submit handler's own reportValidity() path before beginSourceOperation.
+  await view.evaluate(`(() => {
+    document.querySelector('[data-feed-source-register]').focus();
+    document.querySelector('[data-feed-add-form]').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await view.waitFor("window.__p19Add.invalid.length === 2");
+  const addResult = await view.evaluate<{ invalid: Array<{ inert: boolean; busy: boolean }>; inertMutations: number; valid: boolean; focused: boolean; stillInert: boolean }>(`(() => {
+    window.__p19StopAdd();
+    const input = document.querySelector('${urlField}');
+    const invalid = [...window.__p19Add.invalid];
+    return {
+      invalid,
+      inertMutations: window.__p19Add.inertMutations,
+      valid: input.checkValidity(),
+      focused: document.activeElement === input,
+      stillInert: Boolean(input.closest('[inert]')),
+    };
+  })()`);
+  assert.deepEqual(addResult.invalid, [{ inert: false, busy: false }, { inert: false, busy: false }]);
+  assert.equal(addResult.inertMutations, 0, "invalid Add Source submission must not toggle inert or aria-busy");
+  assert.equal(addResult.valid, false);
+  assert.equal(addResult.focused, true, "submit handler must focus the invalid required URL input");
+  assert.equal(addResult.stillInert, false);
+
+  // Confirm no server-side mutation occurred from either invalid submission.
+  const rows = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT source_id, name FROM feed_sources").all() as Array<{ source_id: string; name: string }>;
+  assert.deepEqual(rows, [{ source_id: source.source_id, name: "Valid source" }]);
+});

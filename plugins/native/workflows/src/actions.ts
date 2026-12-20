@@ -5,7 +5,7 @@ import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, createInFlightCoalescer, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, isActionErrorKind, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
@@ -15,7 +15,7 @@ import {
 import { continueInput, createInput, id, text, updateInput } from "./action-schema.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
-import { refusalReason, workflowsErrors } from "./error.js";
+import { asCodedError, refusalReason, workflowsErrors } from "./error.js";
 import { listArg, t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -32,12 +32,13 @@ import { labelOf, readStep, reachFor, resolveStation, runActionStep, workflowAct
  * show as unavailable there; an error with no kind (a host that stopped answering, an internal failure) keeps none of its wording.
  */
 function undoErrorText(error: unknown): OwnedTextRef {
-  if (error instanceof ActionError) {
-    const shared = error.text_key?.startsWith("common.")
-      ? tryOwnedTextRef({ key: error.text_key, ...(error.text_args ? { args: textArgs(error.text_args) } : {}) }, WORKBENCH_TEXT_OWNER)
+  const coded = asCodedError(error);
+  if (coded) {
+    const shared = typeof coded.text_key === "string" && coded.text_key.startsWith("common.")
+      ? tryOwnedTextRef({ key: coded.text_key, ...(coded.text_args ? { args: textArgs(coded.text_args) } : {}) }, WORKBENCH_TEXT_OWNER)
       : null;
     if (shared) return shared;
-    const kind = error.kind ?? platformErrorKind(error.code);
+    const kind = isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code);
     if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] };
   }
   return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
@@ -191,7 +192,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     stations: await Promise.all(chainValue.stations.map(async station => {
       try { await resolveStation(reach, content, station); return { ...station, availability: { available: true } }; }
       catch (error) {
-        const reason = refusalReason(error instanceof ActionError ? error : undefined, "workflows.content-client.station-unavailable");
+        const reason = refusalReason(asCodedError(error), "workflows.content-client.station-unavailable");
         return { ...station, availability: { available: false, reason } };
       }
     })),
@@ -222,18 +223,19 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const isWaiterAuthorityError = (error: unknown, signal?: AbortSignal): boolean => {
     if (signal?.aborted) return true;
     if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return true;
-    if (error instanceof ActionError) {
-      if (error.code.startsWith("workflows.")) return false;
-      const kind = error.kind ?? platformErrorKind(error.code);
+    const coded = asCodedError(error);
+    if (coded) {
+      if (coded.code.startsWith("workflows.")) return false;
+      const kind = isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code);
       return kind === "cancelled" || kind === "forbidden"
-        || error.code === "actions.cancelled"
-        || error.code === "actions.forbidden"
-        || error.code === "actions.expired"
-        || error.code === "actions.plugin_permission"
-        || error.code === "actions.provider_stopped"
-        || error.code === "actions.authority_revoked"
-        || error.code === "mcp.action_revoked"
-        || error.code === "assistant.action_revoked";
+        || coded.code === "actions.cancelled"
+        || coded.code === "actions.forbidden"
+        || coded.code === "actions.expired"
+        || coded.code === "actions.plugin_permission"
+        || coded.code === "actions.provider_stopped"
+        || coded.code === "actions.authority_revoked"
+        || coded.code === "mcp.action_revoked"
+        || coded.code === "assistant.action_revoked";
     }
     return false;
   };
@@ -569,7 +571,7 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
 }
 
 function workflowTitle(store: WorkflowsStore, current: WorkflowInstance): string {
-  try { return store.get(current.workflow_id).title; } catch { return "已删除的流程"; }
+  try { return store.get(current.workflow_id).title; } catch { return uiText.text("workflows.flow.deleted"); }
 }
 
 /** The undo a step can take now: refused when there is none, when it is done, or when one was sent and its outcome is not known yet. */

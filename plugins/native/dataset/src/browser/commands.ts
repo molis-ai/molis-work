@@ -2,8 +2,6 @@ import * as record from "./record-commands.js";
 import * as grid from "./table-commands.js";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
 
-const uiText = globalThis.t;
-
 /**
  * One thing a click can mean: how to find its control, and what to do. A command that writes or opens something runs in turn
  * (`page.work`); a `here` one only changes what is on the page and runs at once, and a `beside` one waits for a model and holds nothing
@@ -50,9 +48,9 @@ function showCommandFailure(page: DatasetPage, error: unknown): void {
   const details = failure.code === "dataset.invalid" ? failure.body?.details : undefined;
   const truncated = details?.truncated === true;
   const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-  if (truncated) page.showNote(uiText.text("common.model.answer-truncated"), true, reply);
-  // Whether the write was done is not known: reading the table again shows it.
-  else page.showFailure(error, undefined, { check_result: () => {
+  // Whether the write was done is not known: reading the table again shows it. Truncated AI replies already carry
+  // common.error.model-output-truncated and diagnostic call_id, so route them through showFailure as well.
+  page.showFailure(error, undefined, truncated ? undefined : { check_result: () => {
     // The person looks now: whatever the table shows, the next ask is a new one.
     s.columnAsks.clear();
     void page.work.inTurn(() => s.selected ? record.reload(page) : page.loadList()).catch((next: unknown) => page.showFailure(next));

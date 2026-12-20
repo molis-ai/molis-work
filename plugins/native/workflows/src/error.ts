@@ -1,4 +1,4 @@
-import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginMayNameTextKey, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -26,9 +26,16 @@ export const workflowsErrors = defineErrorCodes("workflows", {
   invalid_result: "invalid",
 }, { uncertain: "check_result" });
 
+/** Read an ActionError-shaped failure across realms/bundles without relying on `instanceof`. */
+export function asCodedError(error: unknown): (Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly message: string }) | undefined {
+  return isCodedFailure(error)
+    ? error as Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly message: string }
+    : undefined;
+}
+
 /** Stations, pickers and previews carry display strings. Never put a diagnostic or another plugin's private words there. */
 export function refusalReason(error: Pick<ActionError, "text_key" | "text_args"> | undefined, fallback: string): string {
-  if (error?.text_key && pluginMayNameTextKey(error.text_key, "workflows")) {
+  if (typeof error?.text_key === "string" && pluginMayNameTextKey(error.text_key, "workflows")) {
     const words = tryUiText(error.text_key, error.text_args);
     if (words) return words;
   }

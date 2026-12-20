@@ -8,7 +8,7 @@ const uiText = globalThis.t;
 type Control = "connect" | "disconnect" | "cancel" | "remove";
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type CodingSettingsHost = Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "pluginRoute" | "scope"> & {
+export type CodingSettingsHost = Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "pluginRoute" | "scope" | "confirm"> & {
   readonly root: Element;
 };
 
@@ -160,6 +160,17 @@ async function refresh(state: Mcp) {
 /** Asks the Host to connect, disconnect, cancel or remove a server. */
 async function control(state: Mcp, server: McpServer, action: Control) {
   if (state.pending.has(server.id) && action !== "cancel") return;
+  if (action === "remove") {
+    // 3C #30: deleting an MCP server always requires explicit confirmation, regardless of secrets or active sessions.
+    const confirmed = await state.host.confirm({
+      title: uiText.text("coding.mcp-config.remove-confirm-title", { name: server.label }),
+      body: uiText.text("coding.mcp-config.remove-confirm-body"),
+      confirmLabel: uiText.text("coding.mcp-config.remove"),
+      cancelLabel: uiText.text("coding.common.cancel"),
+      tone: "danger",
+    });
+    if (!confirmed || !state.root.isConnected || state.host.scope.signal.aborted || state.pending.has(server.id)) return;
+  }
   if (action !== "cancel") state.pending.set(server.id, action);
   render(state);
   const doing = { connect: uiText.text("coding.mcp-config.doing.connect"), disconnect: uiText.text("coding.mcp-config.doing.disconnect"), cancel: uiText.text("coding.mcp-config.doing.cancel"), remove: uiText.text("coding.mcp-config.doing.remove") };

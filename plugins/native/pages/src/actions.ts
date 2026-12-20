@@ -437,7 +437,7 @@ function written<T extends PagesCreate | PagesUpdate>(input: T, caller: ActionCa
   if (markdown !== undefined) {
     if (rest.body !== undefined) throw pagesErrors.invalid("Received both markdown and body", { key: "pages.error.body-sources" });
     checkMarkdownSize(markdown);
-    const converted = convertImportContent({ name: rest.title ?? "", format: "markdown", content: markdown });
+    const converted = convertImportContent({ name: rest.title ?? "", format: "markdown", content: markdown }, { mode: "document" });
     // Only a new document takes its title from the Markdown; rewriting a body must not rename what the person titled.
     return { ...rest, ...(rest.title !== undefined || !creating ? {} : { title: converted.title }), body: converted.body };
   }

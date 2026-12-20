@@ -43,6 +43,7 @@ export class PublicSourceSync {
     const operationId = stableId("feed-operation", `${source.source_id}\u0000${input.idempotencyKey}`);
     const pull = this.ports.sourcePull;
     if (!pull) throw new ActionError("actions.dependency_missing", "Feed lacks source pull access", { text_key: "feed.error.source-permission" });
+    // R8 single web-query pull page count.
     const query = source.kind === "web_query" ? { kind: "web_query" as const, operation_id: operationId, source_name: source.name,
       query: String(source.config.query), read_pages: 3 } : undefined;
     const config = configurationOf(source);
@@ -272,6 +273,7 @@ type Item = Omit<Parameters<FeedApplication["ingestItem"]>[0], "source"> & { ver
 function* itemsOf(source: FeedSourceRecord, result: PullResult): Generator<Item> {
   for (const material of result.materials) {
     yield { externalId: source.source_id + ":" + material.candidate_id, title: material.title,
+      // R8 list snippet only; full preview stays stored on `material.preview`.
       summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320), body: null,
       url: material.canonical_url, kind: "update", priority: "medium", tags: [source.kind], author: material.source_name,
       occurredAt: material.captured_at, material: {

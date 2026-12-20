@@ -4,7 +4,9 @@ import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 import { createFormActionHandlers, FORM_ACTION_PERMISSIONS, FORM_DATABASE, FORM_PLUGIN_ID, formActions, formManifest, FormStore, ownFormStores } from "@molis-ai/molis-work-plugin-form";
 import { FORM_ARTIFACT_TYPE_ID, formContent } from "@molis-ai/molis-work-plugin-form/contract";
 
@@ -159,4 +161,64 @@ test("Form promote keeps empty title in fixed version when form is untitled", as
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   await service.invoke(caller, formActions.promote, { id: created.id });
   assert.equal(fixedTitle, "", "untitled form promotes with empty title rather than localized fallback text");
+});
+
+test("Form allows preview, compare, and continue on a fixed untitled form", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack(new URL("../plugins/native/form/locales/en.json", import.meta.url))] }));
+  const db = openTestSqlite(":memory:");
+  t.after(() => { db.close(); });
+  db.exec(FORM_DATABASE.schema);
+  const store = new FormStore({
+    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+    run: (sql, params = []) => db.prepare(sql).run(...params),
+  }, "project", run => db.transaction(run).immediate());
+  const created = store.update(store.create({ title: "" }).id, {
+    questions: [{ type: "text", title: "Note", required: false }],
+  });
+  const versionUuid = randomUUID();
+  const pinned: Array<{ title: string; content: unknown }> = [];
+  const service = new ActionService();
+  const defs = [formActions.promote, formActions.artifactPreview, formActions.artifactCompare, formActions.artifactContinue];
+  const handlers = createFormActionHandlers({
+    ...ownFormStores(run => run(store)),
+    modelAvailability: () => ({ available: true }),
+    ui: { invalidate() {} },
+    fixed: {
+      readJson: async () => pinned.at(-1)!.content,
+      latest: () => new Map(),
+      fix: async input => {
+        pinned.push({ title: input.title, content: "json" in input.content ? input.content.json : null });
+        return { version: { version_uuid: versionUuid, ordinal: 1 }, created: true } as never;
+      },
+    },
+  });
+  service.registerProvider({
+    provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
+    definitions: defs,
+    handlers: handlers.filter(h => defs.some(d => d.capability_id === h.capability_id)),
+  });
+  const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
+  const promoted = await service.invoke(caller, formActions.promote, { id: created.id }) as { artifact: { version_uuid: string } };
+  assert.equal(pinned[0]!.title, "");
+  const artifact = {
+    version_uuid: promoted.artifact.version_uuid,
+    artifact_type_id: FORM_ARTIFACT_TYPE_ID,
+    availability: "available" as const,
+    content_kind: "reference" as const,
+    content_ref: promoted.artifact.version_uuid,
+    title: "",
+    origin: { kind: "pinned" as const, subject: { kind: "form", id: created.id } },
+  };
+  const preview = await service.invoke(caller, formActions.artifactPreview, { artifact }) as { data: string };
+  assert.equal(preview.data, "# Untitled form\n\n1. Note\n");
+  assert.deepEqual(await service.invoke(caller, formActions.artifactCompare, { artifact }), { state: "same" });
+  store.update(created.id, { description: "Edited" });
+  assert.deepEqual(await service.invoke(caller, formActions.artifactCompare, { artifact }), { state: "changed" });
+  const copied = await service.invoke(caller, formActions.artifactContinue, { request_id: "untitled-copy", artifact }) as { open: { id: string; title: string } };
+  const copy = store.get(copied.open.id);
+  assert.equal(copy.title, "");
+  assert.deepEqual(copy.questions.map(q => q.title), ["Note"]);
+  assert.equal(copied.open.title, "Untitled form", "continue returns fallback display title");
 });

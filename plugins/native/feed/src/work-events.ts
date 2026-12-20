@@ -2,10 +2,12 @@ import { FEED_PLUGIN_ID } from "./identity.js";
 import { feedDisplayTitle } from "./display-title.js";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, type WorkEvent, bindActionHandler, type ActionCallContext, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { categoryForSource, type ServiceCategoryMap } from "./integration-key.js";
 import type { FeedApplication } from "./application.js";
 import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
+import { throwIfCallRefused } from "./out-rules.js";
 
 export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"], ["item-arrived"]);
 export type SourceCategories = () => Promise<ServiceCategoryMap>;
@@ -35,12 +37,19 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") } });
     }
     for (const original of feed.reads.items(board)) {
+      caller.signal?.throwIfAborted();
       const occurred = original.source_created_at ?? original.source_updated_at ?? original.imported_at;
       if (inboxed.has(original.item_id) || !withinWorkEventWindow(occurred, window)) continue;
       const item = await hydrate(feed.getFeedItem(board, original.item_id));
       let goalLabel = item.linked_goal_id ? uiText.text("feed.work-event.goal-id", { id: item.linked_goal_id }) : "Feed";
       if (item.linked_goal_id && readSubject) {
-        try { goalLabel = (await readSubject({ kind: "goal", id: item.linked_goal_id }, caller)).title; } catch { /* Keep the owned association ID when Goal content is unavailable. */ }
+        try { goalLabel = (await readSubject({ kind: "goal", id: item.linked_goal_id }, caller)).title; }
+        catch (error) {
+          caller.signal?.throwIfAborted();
+          throwIfCallRefused(error);
+          if (actionErrorKind(error) !== "not_found") throw error;
+          /* Keep the owned association ID when Goal content is unavailable. */
+        }
         if (feed.getFeedItem(board, item.item_id).revision !== item.revision) continue;
       }
       events.push({ event_kind: "item-arrived", event_id: "feed:" + item.item_id, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,

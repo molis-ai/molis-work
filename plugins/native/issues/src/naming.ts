@@ -13,9 +13,6 @@ export type IssueNaming =
   | { status: "named"; title: string; type: IssueType | null }
   | { status: "needs_input"; question: string };
 
-// Within the page's own wait, so the action answers before the page gives up on it.
-const TIMEOUT_MS = 90_000, OUTPUT_TOKENS = 4_000;
-
 const bytes = (image: IssueImage, index: number): PluginModelImage => {
   const binary = atob(image.data_url.slice(image.data_url.indexOf(",") + 1));
   return { bytes: Uint8Array.from(binary, char => char.charCodeAt(0)), label: `Screenshot ${index + 1}` };
@@ -49,9 +46,9 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
   const { materials, text_materials } = planPromptMaterials(evidence, "Issue report", AGENT_TEXT_MATERIAL_CHARS);
   const result = await model.complete({ prompt_id: "issues.name", data: "", materials }, {
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
-    ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS,
+    ...(images.length ? { images } : {}), ...(signal ? { signal } : {}),
   });
-  if (!result.json_invalid) {
+  if (!result.truncated && !result.json_invalid) {
     const reply = result.value as NamingReply;
     const words = (reply.status === "named" ? reply.title : reply.question).trim();
     if (words) {
@@ -60,8 +57,8 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
       return { naming, validate: () => result.validateResult() };
     }
   }
-  // A reply cut short at the output limit says so in the platform's shared words; both pages read the flag for their note (104-1b).
+  // A reply cut short at the output limit is never saved even if its JSON closed; both pages read the flag for their note (104-1b).
   throw issueNamingErrors.model_reply_invalid(result.truncated ? "The issue naming reply reached the output limit." : "The model returned an invalid issue naming reply.",
     { key: result.truncated ? "common.error.model-output-truncated" : "issues.naming.incomplete-answer" },
-    { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) });
+    { json_invalid: !result.truncated || Boolean(result.json_invalid), text: result.text, ...(result.truncated ? { truncated: true } : {}) });
 }

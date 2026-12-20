@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSourceInput } from "./contract.js";
@@ -342,7 +341,7 @@ export class TodoOrganizer {
   }
 
   private sourceFor(material: StoredMaterial, excerpt: string, candidate: TodoCandidate, origin: TodoBatch["origin"]): TodoSourceInput {
-    return { ...todoSourceRef(origin === "onboarding" ? "todo.source.onboarding" : "todo.source.material"), title: material.title, excerpt, reason: cutCharacters(candidate.why, 500),
+    return { ...todoSourceRef(origin === "onboarding" ? "todo.source.onboarding" : "todo.source.material"), title: material.title, excerpt, reason: candidate.why,
       subject: material.subject, open: material.open };
   }
 }
@@ -409,6 +408,7 @@ function carriedBatch(record: PlacementRecord): BatchRow {
     || !Number.isSafeInteger(row.revision) || row.revision < 1 || (row.request_id !== null && typeof row.request_id !== "string") || typeof row.body_json !== "string") throw invalid();
   let body: BatchBody;
   try { body = JSON.parse(row.body_json) as BatchBody; } catch { throw invalid(); }
+  // R8 single-batch placement transfer safety bound.
   if (!body || !Array.isArray(body.materials) || !Array.isArray(body.candidates) || !Array.isArray(body.notes) || body.candidates.length > 2000) throw invalid();
   if (body.candidates.some(candidate => candidate?.decision?.item_id)) throw todoErrors.conflict("Cannot transfer a batch with adopted candidates", { key: "todo.error.batch-already-used" });
   const candidates = body.candidates.map(candidate => candidate.existing ? { ...candidate, existing: null, selected: preselected(candidate) } : candidate);

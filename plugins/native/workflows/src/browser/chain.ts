@@ -5,7 +5,6 @@ import type { ActionRef, Chain } from "./types.js";
 
 /** The chain rules the page edits with. New links default to direct pass-through (PF-A13) so no template syntax is needed. */
 export const handLink = (): WorkflowLink => ({ kind: "function", title_template: "", body_template: DEFAULT_BODY_TOKEN, instructions: "" });
-export const tint = (plugin: string) => `var(--plugin-${plugin}, var(--muted))`;
 export const ruleKey = (ref: ActionRef | null | undefined) => ref ? `${ref.capability_id}@${ref.provider_id}` : "";
 
 export function insertStn(chain: Chain, gap: number, plugin: string, id?: string): Chain {

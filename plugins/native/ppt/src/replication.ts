@@ -18,7 +18,8 @@ export const pptAggregates:readonly SyncAggregateDefinition[]=[{
     const slides:unknown=JSON.parse(String(r.slides_json));check(Array.isArray(slides)&&slides.length>0);
     const ids=new Set<string>();
     slides.forEach((s,i)=>{
-      check(s&&typeof s==='object'&&!Array.isArray(s)&&['bullets','id','notes','order','title'].every(k=>k in s)&&Object.keys(s).every(k=>['bullets','id','notes','order','title','added_at_version','changed_at_version','copy_of'].includes(k)));
+      // Decision 105: keep unknown extra fields on synced slide objects so newer versions' slide properties survive round-trip.
+      check(s&&typeof s==='object'&&!Array.isArray(s)&&['bullets','id','notes','order','title'].every(k=>Object.hasOwn(s,k)));
       // The merge stamps (packages/plugin-sdk item-merge) and the mark on a copy kept from a save both sides changed.
       for(const k of ['added_at_version','changed_at_version'])check(s[k]===undefined||(Number.isSafeInteger(s[k])&&s[k]>=0));
       check(s.copy_of===undefined||(typeof s.copy_of==='string'&&s.copy_of.length>0));

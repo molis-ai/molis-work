@@ -1,5 +1,5 @@
 import type { ArchiveGoalInput, TrashGoalInput } from "../action-schema.js";
-import { goalErrors, relationGraphError } from "./errors.js";
+import { goalErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 
 import type {
@@ -257,7 +257,10 @@ export class GoalArchiveCommands {
       const original = this.context.repository.getRelation(projectId, relationId)!;
       if (["part_of", "depends_on"].includes(original.type)) {
         const issue = this.hooks.validateRelationGraph?.(projectId, { ...original, state: "active" });
-        if (issue) throw relationGraphError(issue);
+        if (issue) {
+          pendingRelationIds.push(relationId);
+          continue;
+        }
       }
       this.context.repository.db
         .prepare("UPDATE goal_relations SET state = 'active', deactivated_at = NULL WHERE relation_id = ?")

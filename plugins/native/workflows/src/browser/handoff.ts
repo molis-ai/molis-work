@@ -19,9 +19,19 @@ function handoffNote(handoff?: WorkflowHandoff | null) {
   return note ? `<p class="wf-result-note">${esc(note)}</p>` : "";
 }
 
+export function safeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function dataHtml(data: WorkflowPayload, handoff?: WorkflowHandoff | null) {
+  const href = data.url ? safeHttpUrl(data.url) : null;
   return `<div class="wf-payload"><strong>${esc(data.title)}</strong><pre>${esc(data.body)}</pre>` + handoffNote(handoff)
-    + (data.url ? `<a href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">${esc(data.url)}</a>` : "") + "</div>";
+    + (data.url ? (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(data.url)}</a>` : `<span translate="no">${esc(data.url)}</span>`) : "") + "</div>";
 }
 
 function verdictHtml(verdict: WorkflowVerdict) {

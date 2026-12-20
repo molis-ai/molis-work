@@ -11,6 +11,7 @@ import { codingContinuation } from "./continuation.js";
 import { nextHistoryMode } from "./history-digest.js";
 import { savedMaterials } from "./materials.js";
 import { type CodingActivation, selected, savedBudget, priorityOf } from "./route-activation.js";
+import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf, savedActions, savedSkills, mcpSelection, mcpSources } from "./route-selections.js";
 import { filled, nextConfiguration, text } from "./run-inputs.js";
@@ -116,7 +117,7 @@ const subagentGroups = async (a: CodingActivation, beforeWrite: CodingBeforeWrit
         const saved = context.services!.storage!.get(`subagent-verdict:${sessionId}:${run.ref.run_id}:${child.subagent_id}`);
         return { ...child, integration_available: run.frozen.role_id === "writers" && Boolean(run.frozen.subagent_workspaces?.some(workspace => workspace.directory.canonical_path === child.workspace_path)), verdict: typeof saved === "string" ? JSON.parse(saved) : null };
       }) });
-    } catch (error) { groups.push({ run_id: run.ref.run_id, children: [], error: codingRefusalText(error, "coding.server.subtasks-unreadable") }); }
+    } catch (error) { rethrowIfCancelledOrDenied(error); groups.push({ run_id: run.ref.run_id, children: [], error: codingRefusalText(error, "coding.server.subtasks-unreadable") }); }
   }
   return groups;
 };
@@ -171,7 +172,7 @@ const ROUTES: RouteMaker[] = [
       const skills = savedSkills(context, record.session_id);
       const question_drafts=savedInputs.question_drafts;
       const budget = savedBudget(a, record.session_id);
-      const wait = await a.waits.openWaitOf(record).catch(() => undefined), queuedView = wait ? a.waits.waitView(wait) : null, priority = priorityOf(a, record.session_id);
+      const wait = await a.waits.openWaitOf(record).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }), queuedView = wait ? a.waits.waitView(wait) : null, priority = priorityOf(a, record.session_id);
       // Looked at before the rounds are: one that has just begun is then either among them or still named here.
       const submitting = a.busy.has(record.session_id) ? { submitting: true as const } : {};
       if (!record.runtime_session_id) return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, ...submitting, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };
@@ -183,11 +184,22 @@ const ROUTES: RouteMaker[] = [
         const size = request.query?.window === undefined ? undefined : Number(request.query.window);
         if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 50)) throw codingErrors.invalid("Invalid round page size", { key: "common.error.invalid" });
         const offset = size === undefined ? 0 : Math.max(0, snapshot.runs.length - size);
-        const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
+        const caller = codingInFlightCaller(beforeWrite);
+        const runs = await a.writeChecks.attach(
+          session.session_id,
+          await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite),
+          (runId, ids, signal) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids], signal ? { signal, beforeEffect: beforeWrite, assert_authority_current: beforeWrite.assert_current } : undefined),
+          caller,
+        );
         // A round the page already holds unchanged travels as its fingerprint alone.
         const known = new Set(String(request.query?.known ?? "").split(",").filter(Boolean));
         const shown = size === undefined ? runs : runs.map(run => { const display = codingRunForDisplay(run, execution.locale); return known.has(display.fingerprint) ? { ref: display.ref, fingerprint: display.fingerprint, unchanged: true } : display; });
-        const earlier = offset ? await summaries.read(session.session_id, snapshot.runs.slice(0, offset), ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))) : [];
+        const earlier = offset ? await summaries.read(
+          session.session_id,
+          snapshot.runs.slice(0, offset),
+          (ref, signal) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref], { signal, beforeEffect: beforeWrite, assert_authority_current: beforeWrite.assert_current }).then(view => withRound(a.context, view)),
+          caller,
+        ) : [];
         const earlierFingerprint = summariesFingerprint(earlier);
         const last = runs.at(-1);
         const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
@@ -200,6 +212,10 @@ const ROUTES: RouteMaker[] = [
           next_history: nextHistoryMode(last, compactRequested), compact_requested: compactRequested,
           ...(snapshot.recovery ? { recovery_required: true, error: snapshot.recovery.reason } : {}) };
       } catch (error) {
+        rethrowIfCancelledOrDenied(error);
+        if (isInvalidInputError(error)) throw error;
+        beforeWrite.signal?.throwIfAborted();
+        beforeWrite.assert_current();
         // Never replace a lost runtime reference with a new session: that would
         // silently lose history and could repeat effects after a restart.
         const session = { ...record, state: "reconcile-required" as const };
@@ -233,7 +249,12 @@ const ROUTES: RouteMaker[] = [
       const before = Number(request.query?.before ?? snapshot.runs.length), limit = Number(request.query?.limit ?? SESSION_PAGE);
       if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       const offset = Math.max(0, before - limit);
-      const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
+      const runs = await a.writeChecks.attach(
+        session.session_id,
+        await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite),
+        (runId, ids, signal) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids], signal ? { signal, beforeEffect: beforeWrite, assert_authority_current: beforeWrite.assert_current } : undefined),
+        codingInFlightCaller(beforeWrite),
+      );
       return { runs: runs.map(run => codingRunForDisplay(run, execution.locale)), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs) };
     });
   },

@@ -137,11 +137,12 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       if (!ports.complete) throw new ActionError("actions.model_required", "AI column naming requires a text model", { text_key: "common.error.model-required" });
       const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
-      // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
+      // The answer is paid for: one outside the structure or cut short at the output limit adds no column, and the person is shown what the model wrote, whole.
       // A name cut short at the output limit says so in the platform's shared words, not as an invalid reply (104-1b).
-      if (reply.json_invalid) throw datasetErrors.invalid(reply.truncated ? "The column name reached the model output limit." : "The model returned an invalid column name.",
+      if (reply.json_invalid || reply.truncated) throw datasetErrors.invalid(
+        reply.truncated ? "The column name reached the model output limit." : "The model returned an invalid column name.",
         { key: reply.truncated ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply" },
-        { json_invalid: true, text: reply.text, ...(reply.truncated && { truncated: true }) });
+        { ...(reply.json_invalid ? { json_invalid: true } : {}), ...(reply.truncated ? { truncated: true } : {}), text: reply.text });
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("The model returned an empty column name", { key: "dataset.ai.invalid-reply" });
       await caller.beforeEffect();

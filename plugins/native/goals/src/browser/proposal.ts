@@ -1,5 +1,6 @@
 import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-actions.js";
+import { responseFailure } from "./dom.js";
 
 export interface ProposalHost {
   readonly projectReview?: UiProjectReviewPort;
@@ -29,9 +30,8 @@ export function proposalClient(host: ProposalHost) {
   if (document.readyState === "complete") queueMicrotask(openProposalAnchor);
   else addEventListener("load", openProposalAnchor, { once: true });
 
-  const submitMatchedProposal = async (goalTreeDecisionForm: HTMLFormElement, event: SubmitEvent) => {
-    event.preventDefault();
-    const submitter = event.submitter instanceof HTMLButtonElement ? event.submitter : null, decision = submitter?.value;
+  const submitDecision = async (goalTreeDecisionForm: HTMLFormElement, submitter: HTMLButtonElement | null, decision: string | undefined) => {
+    if (goalTreeDecisionForm.getAttribute("aria-busy") === "true") return;
     const buttons = [...goalTreeDecisionForm.querySelectorAll<HTMLButtonElement>('button[type="submit"]')];
     const errorBox = goalTreeDecisionForm.querySelector<HTMLElement>("[data-decision-error]");
     if (!errorBox) return;
@@ -47,6 +47,7 @@ export function proposalClient(host: ProposalHost) {
     }
     const submitLabel = submitter?.textContent ?? null;
     const buttonStates = buttons.map((button) => button.disabled);
+    goalTreeDecisionForm.setAttribute("aria-busy", "true");
     buttons.forEach((button) => { button.disabled = true; });
     if (submitter) submitter.textContent = globalThis.t.text("goals.proposal-client.saving");
     errorBox.hidden = true;
@@ -62,8 +63,7 @@ export function proposalClient(host: ProposalHost) {
       if (kept?.encoded !== encoded) {
         const res = await projectReview.request({ action: GOALS_DECISION_ACTIONS.treeDecide, request_id: key, draft });
         if (!res.ok) {
-          const msg = res.body && typeof res.body === "object" && "error" in res.body ? String((res.body as { error?: unknown }).error || "") : "";
-          throw new Error(msg || globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision"));
+          throw responseFailure(res.body, res.status, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision"));
         }
         const token = res.body && typeof res.body === "object" && "reference_token" in res.body
           ? (res.body as { reference_token: unknown }).reference_token
@@ -75,8 +75,7 @@ export function proposalClient(host: ProposalHost) {
       }
       const decided = await projectReview.decide({ reference_token: kept.reference, choice_id: "apply", request_key: key });
       if (!decided.ok) {
-        const msg = decided.body && typeof decided.body === "object" && "error" in decided.body ? String((decided.body as { error?: unknown }).error || "") : "";
-        throw new Error(msg || globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision"));
+        throw responseFailure(decided.body, decided.status, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision"));
       }
       const body = decided.body && typeof decided.body === "object" ? decided.body as { result?: { conflict_item_ids?: readonly string[] } } : undefined;
       const result = body?.result;
@@ -89,11 +88,20 @@ export function proposalClient(host: ProposalHost) {
       );
       delete goalTreeDecisionForm.dataset.idempotencyKey;
     } catch (error) {
-      molisWorkRequest.show(errorBox, error, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision-try-again"));
+      molisWorkRequest.show(errorBox, error, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision-try-again"), {
+        retry: () => { if (goalTreeDecisionForm.isConnected) void submitDecision(goalTreeDecisionForm, submitter, decision); },
+      });
       errorBox.hidden = false;
       buttons.forEach((button, index) => { button.disabled = buttonStates[index]; });
       if (submitter) submitter.textContent = submitLabel;
+    } finally {
+      goalTreeDecisionForm.removeAttribute("aria-busy");
     }
+  };
+  const submitMatchedProposal = (goalTreeDecisionForm: HTMLFormElement, event: SubmitEvent) => {
+    event.preventDefault();
+    const submitter = event.submitter instanceof HTMLButtonElement ? event.submitter : null;
+    return submitDecision(goalTreeDecisionForm, submitter, submitter?.value);
   };
   const handleGoalProposalSubmit = (submittedForm: EventTarget | null, event: SubmitEvent) => {
     const form = submittedForm instanceof Element ? submittedForm.closest<HTMLFormElement>("[data-goal-tree-decision-form]") : null;

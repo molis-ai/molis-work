@@ -118,7 +118,7 @@ function renderFeedStageToolbar(model: FeedUiModel, count: number): string {
   const sourceLabels = [...new Set((model.facets?.map(row => row.label) ?? model.entries.map((entry) => entry.source_label)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
   const sourceOptions: readonly (readonly [string, string])[] = [["all", uiText.text("feed.ui.all-sources")], ...sourceLabels.map((label) => [label, label] as const)];
-  const typeOptions = [["all", uiText.text("feed.ui.all-types")], ["github", "GitHub"], ["gmail", "Gmail"], ["subscription", uiText.text("feed.source.artifact")], ["other", uiText.text("feed.ui.other-types")]] as const;
+  const typeOptions = [["all", uiText.text("feed.ui.all-types")], ["github", "GitHub"], ["gmail", "Gmail"], ["connector", uiText.text("feed.add-source.other-account")], ["subscription", uiText.text("feed.source.artifact")], ["other", uiText.text("feed.ui.other-types")]] as const;
   const timeOptions = [["all", uiText.text("feed.ui.any-time")], ["day", uiText.text("feed.ui.last-24-hours")], ["week", uiText.text("feed.ui.last-7-days")], ["month", uiText.text("feed.ui.last-30-days")]] as const;
   const statusOptions = [["active", uiText.text("feed.ui.not-ignored")], ["all", uiText.text("feed.ui.all-states")], ["feed", uiText.text("feed.ui.feed-only")], ["saved", uiText.text("feed.ui.saved")], ["promoted", uiText.text("feed.ui.promoted")], ["archived", uiText.text("feed.ui.ignored")]] as const;
   const sortOptions = [["newest", uiText.text("feed.ui.newest-first")], ["oldest", uiText.text("feed.ui.oldest-first")], ["source", uiText.text("feed.ui.source-2")], ["title", uiText.text("feed.ui.title")]] as const;

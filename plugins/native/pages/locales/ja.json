@@ -273,6 +273,8 @@
     "pages.editor.underline": "下線",
     "pages.editor.upload": "アップロード",
     "pages.editor.what-you-had-selected-has-changed-select-it-again": "選択した箇所が変わりました。もう一度選び直してお試しください。",
+    "pages.editor.proofread-no-text": "このドキュメントには校正できる本文テキストがありません。",
+    "pages.editor.proofread-structure-mismatch": "校正結果の段落数が原文と一致しないため、書式や画像を守るため上書きしませんでした。区切りを戻してから確定するか、必要な箇所を手動でコピーしてください。",
     "pages.editor.working": "処理しています",
     "pages.editor.write": "執筆",
     "pages.editor.yellow": "黄",

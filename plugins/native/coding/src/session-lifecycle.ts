@@ -1,4 +1,5 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionState, type CodingSessionState } from "./projection.js";
 import type { CodingActivation } from "./route-activation.js";
@@ -60,9 +61,9 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     return current();
   } catch (error) {
     // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.
-    if (error instanceof ActionError && ["actions.cancelled", "actions.forbidden", "actions.plugin_permission"].includes(error.code)) throw error;
+    rethrowIfCancelledOrDenied(error);
     const business = execution.sessions.get(projectId, record.session_id).archived;
-    const sdk = session ? await api.invoke(agent.readSessionLifecycle, [session]).catch(() => null) : null;
+    const sdk = session ? await api.invoke(agent.readSessionLifecycle, [session]).catch(readError => { rethrowIfCancelledOrDenied(readError); return null; }) : null;
     if (session && (sdk === null || business !== (sdk.state === "archived"))) {
       throw errors.lifecycle_incomplete("Session lifecycle change is incomplete",
         { key: archived ? "coding.session.archive-incomplete" : "coding.session.restore-incomplete" },

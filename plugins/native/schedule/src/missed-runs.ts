@@ -9,7 +9,7 @@ import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, Sch
 import { OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
-import { getScheduledOperation, saveScheduledOperation, scheduledOperationForJob } from "./operations.js";
+import { getScheduledOperation, listScheduledOperationOccurrences, saveScheduledOperation, saveScheduledOperationOccurrence, scheduledOperationForJob } from "./operations.js";
 import { getScheduleReminder, markScheduleReminderSkipped } from "./reminders.js";
 import { getScheduleConversationTask, setScheduleConversationTaskEnabled, type ScheduleTaskDatabase } from "./tasks.js";
 import { nextDailyLocalDue } from "./calendar.js";
@@ -45,27 +45,62 @@ function target(db: ScheduleTaskDatabase, kind: MissedKind, jobId: string, objec
   return run?.state === "enabled" ? { ref: run.id, title: `${run.pluginTitle}：${run.operationTitle}`, jobId: run.jobId } : null;
 }
 
+function operationOccurrenceAt(db: ScheduleTaskDatabase, operationId: string, dueAt: string) {
+  const dueMs = Date.parse(dueAt);
+  return listScheduledOperationOccurrences(db, operationId)
+    .find(item => item.dueAt === dueAt || (Number.isFinite(dueMs) && Date.parse(item.dueAt) === dueMs));
+}
+
+/** Explicit human retry ("再跑一次") of an unknown outcome must run even past the missed grace window. */
+function isRetryChosenOperation(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt: string): boolean {
+  if (kind !== "operation") return false;
+  const occurrence = operationOccurrenceAt(db, ref, dueAt);
+  return occurrence?.state === "pending" && occurrence.detail?.code === "retry_chosen";
+}
+
+/**
+ * Settles a non-retry expired `pending` operation occurrence as `missed_skipped` so `reconcileScheduledOperations`
+ * does not pull `next_due_at` back to the historical due time in a hot loop.
+ */
+function settleMissedOperationOccurrence(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt: string, at: string): void {
+  if (kind !== "operation") return;
+  const occurrence = operationOccurrenceAt(db, ref, dueAt);
+  if (occurrence?.state === "pending" && occurrence.detail?.code !== "retry_chosen") {
+    saveScheduledOperationOccurrence(db, {
+      ...occurrence,
+      state: "skipped",
+      detail: { code: "missed_skipped" },
+      finishedAt: at,
+    });
+  }
+}
+
 /**
  * Before a wakeup runs: a due time more than the grace ago, for a job that is still on, is missed and skipped immediately (no catch-up,
- * User 12-06 §5.3). The occurrence is recorded once as skipped, any one-time item behind it is ended immediately, and the wakeup answers
- * without running so the Scheduler moves a repeating job on to its next time.
+ * User 12-06 §5.3). Explicit `retry_chosen` operation occurrences are exempt so a person's retry runs past the grace window. Otherwise
+ * the occurrence is recorded once as skipped (and any non-retry pending operation occurrence is settled so reconciliation will not roll
+ * `next_due_at` back), any one-time item behind it is ended immediately, and the wakeup answers without running so the Scheduler moves
+ * a repeating job on to its next time.
  */
 export async function noteMissedWakeup(db: ScheduleTaskDatabase, input: ScheduleWakeupInput, now: number,
   write: (operation: () => void) => Promise<void>): Promise<ScheduleWakeupReply | null> {
   const kind = KIND_BY_CAPABILITY[input.capability_id];
   if (!kind || !runIsMissed(input.due_at, now)) return null;
   const current = target(db, kind, input.job_id, input.object_ref);
-  if (!current) return null;
+  if (!current || isRetryChosenOperation(db, kind, current.ref, input.due_at)) return null;
   const runId = missedRunId(kind, current.ref, input.due_at);
+  let exempted = false;
   await write(() => {
+    if (isRetryChosenOperation(db, kind, current.ref, input.due_at)) { exempted = true; return; }
     const at = new Date(now).toISOString();
     const cutoff = new Date(now - ENDED_KEPT_MS).toISOString();
     db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
     db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
       ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, input.due_at, at, at);
+    settleMissedOperationOccurrence(db, kind, current.ref, input.due_at, at);
     endOnce(db, kind, current.ref, input.due_at, now);
   });
-  return { detail: "missed" };
+  return exempted ? null : { detail: "missed" };
 }
 
 /**
@@ -118,10 +153,12 @@ export function settleMissedScheduleJobs(db: ScheduleTaskDatabase, schedule: Pic
     if (!kind || !runIsMissed(job.next_due_at, nowMs)) continue;
     const current = target(db, kind, job.job_id, job.object_ref);
     if (current) {
+      if (isRetryChosenOperation(db, kind, current.ref, job.next_due_at)) continue;
       const runId = missedRunId(kind, current.ref, job.next_due_at);
       db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
       db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
         ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, job.next_due_at, atIso, atIso);
+      settleMissedOperationOccurrence(db, kind, current.ref, job.next_due_at, atIso);
       endOnce(db, kind, current.ref, job.next_due_at, nowMs);
     }
     schedule.advanceAfterWake(job.job_id, job.next_due_at, at);

@@ -1,3 +1,4 @@
+import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { TODO_PLUGIN_ID, TODO_STATUSES } from "./contract.js";
@@ -68,6 +69,16 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       validate(value, id, context.spaceId);
       return value;
     },
+    readReceived(key, value) {
+      const { item, changes, requests, extras } = validate(value, decode(key), context.spaceId);
+      return withExtras({ format: 1, spaceId: context.spaceId, item, changes, requests }, extras);
+    },
+    extractExtras(key, value) {
+      return validate(value, decode(key), context.spaceId).extras as Record<string, unknown> | undefined;
+    },
+    mergeExtras(_key, value, extras) {
+      return withExtras(value as { format: number; spaceId: string; item: Record<string, unknown>; changes: Record<string, unknown>[]; requests: Record<string, unknown>[] }, extras as TodoExtras);
+    },
     apply(key, value) {
       const id = decode(key);
       if (value === null) {
@@ -98,12 +109,54 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
  };
 }
 
+type TodoExtras = {
+  envelope?: Record<string, unknown>;
+  item?: Record<string, unknown>;
+  changes?: Record<string, Record<string, unknown>>;
+  requests?: Record<string, Record<string, unknown>>;
+};
+function put(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
+  if (!extras) return known;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(extras)) put(out, key, value);
+  for (const [key, value] of Object.entries(known)) put(out, key, value);
+  return out;
+}
+function withExtras(
+  value: { format: number; spaceId: string; item: Record<string, unknown>; changes: Record<string, unknown>[]; requests: Record<string, unknown>[] },
+  extras: TodoExtras | undefined,
+) {
+  if (!extras) return value;
+  const changes = value.changes.map(row => {
+    const id = String(row.change_id);
+    return mergeOwn(extras.changes && Object.hasOwn(extras.changes, id) ? extras.changes[id] : undefined, row);
+  });
+  const requests = value.requests.map(row => {
+    const id = String(row.request_id);
+    return mergeOwn(extras.requests && Object.hasOwn(extras.requests, id) ? extras.requests[id] : undefined, row);
+  });
+  return mergeOwn(extras.envelope, {
+    format: value.format,
+    spaceId: value.spaceId,
+    item: mergeOwn(extras.item, value.item),
+    changes,
+    requests,
+  });
+}
+function requiredSplit<F extends string>(value: unknown, columns: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
+  const split = splitFields(value, columns, () => invalid());
+  for (const column of columns) if (!Object.hasOwn(split.fields, column)) invalid();
+  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+}
 function validate(value: unknown, id: string, spaceId: string) {
-  const wire = object(value);
-  exact(wire, ["format", "spaceId", "item", "changes", "requests"]);
+  const wireSplit = requiredSplit(value, ["format", "spaceId", "item", "changes", "requests"]);
+  const wire = wireSplit.fields;
   if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("todo.error.sync_space_mismatch", "scope");
-  const item = object(wire.item) as Row;
-  exact(item, itemColumns);
+  const itemSplit = requiredSplit(wire.item, itemColumns);
+  const item = itemSplit.fields as Row;
   if (item.id !== id || typeof item.title !== "string" || !item.title.trim() ||
     typeof item.notes !== "string" || !TODO_STATUSES.includes(item.status as typeof TODO_STATUSES[number]) ||
     ![0, 1].includes(item.important as number) || !Number.isSafeInteger(item.revision) ||
@@ -116,11 +169,11 @@ function validate(value: unknown, id: string, spaceId: string) {
   if (item.due_time && !item.due_date) invalid();
   const decoded = incomingTodo(item as ItemRow, invalid);
   if (!Array.isArray(wire.changes) || !Array.isArray(wire.requests)) invalid();
-  const changes = wire.changes.map(row => object(row) as Row);
-  const requests = wire.requests.map(row => object(row) as Row);
   const seenChanges = new Set<string>(), seenRequests = new Set<string>();
-  for (const change of changes) {
-    exact(change, changeColumns);
+  const changeExtras: Record<string, Record<string, unknown>> = {};
+  const changes = wire.changes.map(entry => {
+    const split = requiredSplit(entry, changeColumns);
+    const change = split.fields as Row;
     if (typeof change.change_id !== "string" || !change.change_id || change.change_id.length > 100 ||
       seenChanges.has(change.change_id) || change.item_id !== id ||
       !["create", "update", "status", "archive", "unarchive", "link", "source", "revert"].includes(String(change.kind)) ||
@@ -132,15 +185,26 @@ function validate(value: unknown, id: string, spaceId: string) {
       (change.before_json !== null && !validTodoPatch(parse(change.before_json))) ||
       !validTodoPatch(parse(change.after_json))) invalid();
     seenChanges.add(change.change_id);
-  }
-  for (const request of requests) {
-    exact(request, requestColumns);
+    if (Object.keys(split.rest).length) put(changeExtras, change.change_id, split.rest);
+    return change;
+  });
+  const requestExtras: Record<string, Record<string, unknown>> = {};
+  const requests = wire.requests.map(entry => {
+    const split = requiredSplit(entry, requestColumns);
+    const request = split.fields as Row;
     if (typeof request.request_id !== "string" || !request.request_id ||
       seenRequests.has(request.request_id) ||
       request.item_id !== id || !stamp(request.created_at)) invalid();
     seenRequests.add(request.request_id);
-  }
-  return { item, decoded, changes, requests };
+    if (Object.keys(split.rest).length) put(requestExtras, request.request_id, split.rest);
+    return request;
+  });
+  const extras: TodoExtras = {};
+  if (Object.keys(wireSplit.rest).length) extras.envelope = wireSplit.rest;
+  if (Object.keys(itemSplit.rest).length) extras.item = itemSplit.rest;
+  if (Object.keys(changeExtras).length) extras.changes = changeExtras;
+  if (Object.keys(requestExtras).length) extras.requests = requestExtras;
+  return { item, decoded, changes, requests, extras: Object.keys(extras).length ? extras : undefined };
 }
 
 function insert(db: PluginSyncBusinessDatabase, table: string, columns: readonly string[], row: Row): void {
@@ -151,16 +215,6 @@ function upsert(db: PluginSyncBusinessDatabase, table: string, columns: readonly
   db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" + columns.map(() => "?").join(",") +
     ") ON CONFLICT(" + identity + ") DO UPDATE SET " + columns.filter(column => column !== identity).map(column => column + "=excluded." + column).join(","))
     .run(...columns.map(column => row[column] as string | number | null));
-}
-function object(value: unknown): Record<string, unknown> {
-  if (!plain(value)) invalid();
-  return value as Record<string, unknown>;
-}
-function plain(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-function exact(row: Record<string, unknown>, columns: readonly string[]): void {
-  if (Object.keys(row).length !== columns.length || columns.some(column => !Object.hasOwn(row, column))) invalid();
 }
 function parse(value: unknown): unknown {
   if (typeof value !== "string") invalid();

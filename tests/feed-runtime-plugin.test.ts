@@ -19,11 +19,11 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
-import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginBindingScope, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createConnectionWatch, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedRunsActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, missedPullRunId, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedRuleHandlers, createFeedRuntimePorts, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, assembleFeedApplication, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedRunsActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, missedPullRunId, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
 const FEED_WAKE_OBJECT = "sources";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -34,7 +34,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
@@ -776,6 +776,7 @@ test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: ano
   await assert.rejects(f.client.invoke(other, wake, input), { code: "actions.forbidden" }, "another plugin cannot wake Feed");
   await assert.rejects(f.client.invoke({ ...caller(CONFIGURE).context, audience: "plugin" }, wake, input), { code: "actions.forbidden" }, "nor the person, through the plugin audience");
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), before, "a refused wake pulls nothing");
+  assert.equal(wake.action.execution?.timeout_ms, undefined, "P1-92: feed.sources.wake has no wall-clock timeout_ms kill");
 });
 
 test("BL-feed-precise-wakeup recomputes the exact earliest wake job across source create, schedule, update, pause, resume, disable, delete, and manual mode", async t => {
@@ -2471,4 +2472,230 @@ test("F-pm3-10 account reconciliation never resurrects a source retired while co
   assert.equal(persisted.status, "disconnected");
   assert.equal(persisted.enabled, false);
   assert.ok((persisted.config._molis_work_lifecycle as { deleted_at?: string } | undefined)?.deleted_at);
+});
+
+test("P1-64: C-09 refusals propagate from completeFailure and work-events while missing Goal keeps fallback label", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-p164-refusals-"));
+  const file = join(directory, "project.db");
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  // (a) completeFailure must rethrow cancellations and forbidden refusals instead of swallowing them.
+  let attentionError: unknown;
+  const captureFeed = assembleFeedApplication({
+    sql: fromProjectConnection(store.db),
+    ledger: standIn<Parameters<typeof assembleFeedApplication>[0]["ledger"]>({}),
+    attention: () => standIn<ReturnType<Parameters<typeof assembleFeedApplication>[0]["attention"]>>({
+      query: { findForSubject: () => { throw attentionError; } },
+      commands: {},
+    }),
+    deferCapture: () => {},
+    appendEvent: () => {},
+    subscribeInboxCreated: () => {},
+  });
+  for (const error of [
+    new ActionError("actions.cancelled", "cancelled", { text_key: "common.error.cancelled" }),
+    new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" }),
+  ]) {
+    attentionError = error;
+    assert.throws(() => captureFeed.capture.completeFailure({ project_id: DEMO_PROJECT_ID, item_id: "item-1" } as never), { code: error.code });
+  }
+
+  // (b) work-events checks caller.signal before iterating and only swallows not_found when reading Goal titles.
+  const feed = createLocalFeedApplication(store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: "src-work-events", kind: "manual", definition_id: null, sync_kind: "manual",
+    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  const { item } = feed.ingestItem({ source, externalId: "we-1", title: "Linked item", summary: "s", occurredAt: now, attention: false });
+  feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "goal-missing", "promoted");
+  installHostUiText();
+  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
+  const baseCaller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
+
+  let readCalls = 0;
+  const eventsFor = (readSubject: NonNullable<Parameters<typeof createFeedContentHandlers>[3]>) =>
+    createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => current, readSubject)[0]!;
+
+  const preAborted = new AbortController();
+  preAborted.abort();
+  await assert.rejects(
+    async () => eventsFor(async () => { readCalls += 1; return { title: "Goal" } as never; }).handle({ ...baseCaller, signal: preAborted.signal }, window),
+    { name: "AbortError" },
+  );
+  assert.equal(readCalls, 0);
+
+  await assert.rejects(
+    async () => eventsFor(async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" }); }).handle(baseCaller, window),
+    { code: "actions.forbidden" },
+  );
+
+  const abortMidCall = new AbortController();
+  await assert.rejects(
+    async () => eventsFor(async () => { abortMidCall.abort(); throw new Error("interrupted"); }).handle({ ...baseCaller, signal: abortMidCall.signal }, window),
+    { name: "AbortError" },
+  );
+
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  const missingResult = await runWithLocale("zh", () => runWithRegisteredText(words, () => eventsFor(async () => {
+    throw new ActionError("actions.subject_unavailable", "missing goal", { text_key: "common.error.not-found" });
+  }).handle(baseCaller, window))) as { events: Array<{ facts: Array<[string, string]> }> };
+  assert.equal(missingResult.events.length, 1);
+  assert.ok(missingResult.events[0]!.facts.some(([, value]) => value.includes("goal-missing")));
+});
+
+test("P1-64: rolled-back transaction suppresses deferred judgments scheduled inside writing()", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-p164-tx-gate-"));
+  const file = join(directory, "project.db");
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
+  const ports = createFeedRuntimePorts({
+    projectId: DEMO_PROJECT_ID,
+    database: standIn<PluginDatabase>({
+      get: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).get(...params) as never,
+      all: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).all(...params) as never,
+      run: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).run(...params) as never,
+    } as never),
+    attention: standIn<Parameters<typeof createFeedRuntimePorts>[0]["attention"]>({
+      list: () => ({ items: [], next_cursor: null }),
+      findForSubject: () => [],
+    }),
+    contextLedger: standIn<Parameters<typeof createFeedRuntimePorts>[0]["contextLedger"]>({
+      get: () => null,
+      list: () => [],
+    }),
+  });
+  let captureCalls = 0;
+  let homeCalls = 0;
+  const feed = assembleFeedApplication({
+    sql: ports.sql,
+    ledger: ports.ledger,
+    attention: ports.attention,
+    deferCapture: ports.deferCapture,
+    appendEvent: ports.appendEvent,
+    subscribeInboxCreated: ports.subscribeInboxCreated,
+    outRules: new FeedOutRuleStore(ports.sql),
+    captureJudgment: async () => { captureCalls += 1; },
+    homeJudgment: async () => { homeCalls += 1; },
+  });
+  const now = new Date().toISOString();
+  const tx = standIn<PluginDatabaseTransaction>({
+    get: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).get(...params) as never,
+    all: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).all(...params) as never,
+    run: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).run(...params) as never,
+    journal: { appendEvent: () => {} },
+  } as never);
+  const source = ports.within(tx, OWNER, () => feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: "src-tx-gate", kind: "manual", definition_id: null, sync_kind: "manual",
+    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  }));
+  const { item } = ports.within(tx, OWNER, () => feed.ingestItem({ source, externalId: "tx-1", title: "Evaluate me", summary: "s", occurredAt: now, attention: false }));
+  ports.within(tx, OWNER, () => feed.outRules.create(DEMO_PROJECT_ID, {
+    name: "judge", match: { source_id: source.source_id }, judgment: { capability_id: "fixture.judge", provider_id: "fixture" },
+  }));
+
+  let failCommit = true;
+  const database = standIn<PluginDatabase>({
+    transaction: async <T>(before: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T) => {
+      await before();
+      const result = write(tx);
+      if (failCommit) throw new Error("simulated rollback");
+      return result;
+    },
+  });
+  const evaluateBinding = createFeedRuleHandlers(feed, DEMO_PROJECT_ID, async current => current)
+    .find(binding => binding.capability_id === feedRuleActions.evaluate.capability_id)!;
+  const [wrapped] = createFeedWriter(database, ports).writing([feedRuleActions.evaluate], [evaluateBinding]);
+  const execCaller = standIn<ActionExecutionContext>({
+    actor_id: OWNER, audit_actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: feedRuleActions.evaluate.action.permissions,
+    current_action: { capability_id: feedRuleActions.evaluate.capability_id, provider_id: FEED_PLUGIN_ID },
+    beforeEffect: async () => {},
+  });
+
+  await assert.rejects(async () => wrapped!.handle(execCaller, { item_ids: [item.item_id] }), /simulated rollback/u);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(captureCalls, 0, "rolled-back transaction must not fire orphan captureJudgment");
+  assert.equal(homeCalls, 0, "rolled-back transaction must not fire orphan homeJudgment");
+
+  failCommit = false;
+  await wrapped!.handle(execCaller, { item_ids: [item.item_id] });
+  assert.equal(captureCalls, 1);
+  assert.equal(homeCalls, 1);
+});
+
+test("P1-64: runtime connector sync holding single-process lease takes over stale DB lease left by a cancelled pull", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-p164-lease-"));
+  const file = join(directory, "project.db");
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const { createRuntimeConnectorSync } = await import("../plugins/native/feed/dist/runtime-connector.js");
+  const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
+  const sql = fromProjectConnection(feedDb);
+  const feed = createLocalFeedApplication(store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: "src-lease-takeover", kind: "github", definition_id: "github", sync_kind: "github",
+    name: "GitHub", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  let firstAttempt = true;
+  const controller = new AbortController();
+  const sync = createRuntimeConnectorSync({
+    feed,
+    projectId: DEMO_PROJECT_ID,
+    sql,
+    signals: new SignalsModule(sql).commands,
+    commit: async operation => operation(),
+    acquireSync: createFeedSourceSyncLease(),
+    appendEvent: () => {},
+    services: {
+      connections: {
+        describe: async () => ({ bound: true, state: "connected", display_name: "octocat", origin: "oauth" }),
+      } as never,
+      connector: {
+        open: async () => ({ adapter: { plugin_id: "github", schema_version: 1 } }),
+        pull: async () => {
+          if (firstAttempt) {
+            firstAttempt = false;
+            controller.abort();
+            throw new DOMException("aborted", "AbortError");
+          }
+          return {
+            receipt_id: "r-2", connection_id: "c-1", driver_id: "github",
+            started_at: now, completed_at: now,
+            result: { ok: true, mode: "live", events: [], cursor_after: { ok: true } },
+          };
+        },
+        adapt: async () => { throw new Error("unused"); },
+      } as never,
+    },
+  });
+
+  await assert.rejects(
+    sync.sync(source.source_id, { idempotencyKey: "pull-1", signal: controller.signal }),
+    { name: "AbortError" },
+  );
+  const stale = feedDb.prepare("SELECT lease_owner, lease_expires_at FROM listener_instances WHERE source_id = ?").get(source.source_id) as { lease_owner: string | null; lease_expires_at: string | null };
+  assert.ok(stale.lease_owner, "runtime cancel leaves DB lease row rather than writing after cancel");
+  assert.ok(Date.parse(stale.lease_expires_at!) > Date.now(), "DB lease has not expired yet");
+
+  const retried = await sync.sync(source.source_id, { idempotencyKey: "pull-2" });
+  assert.equal(retried.run.phase, "terminal");
+  assert.equal(retried.run.outcome, "completed");
+  const cleared = feedDb.prepare("SELECT lease_owner FROM listener_instances WHERE source_id = ?").get(source.source_id) as { lease_owner: string | null };
+  assert.equal(cleared.lease_owner, null);
 });

@@ -4,7 +4,7 @@ import type { GoalHistoryReadResult } from "../history-query.js";
 import { renderGoalHistory } from "../event-history-body.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-actions.js";
-import { elementOf } from "./dom.js";
+import { elementOf, responseFailure } from "./dom.js";
 import { mountConcernReferences } from "./event-references.js";
 import { eventDeliverables } from "./event-deliverables.js";
 import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
@@ -39,6 +39,8 @@ interface Reading { goal: string; item: string; filter: string; reader: string; 
 interface FormReply {
   readonly code?: string;
   readonly error?: string;
+  readonly call_id?: string;
+  readonly recovery?: string;
   readonly event_id?: string;
   readonly details?: { readonly field_id?: string };
   readonly completion_applied?: boolean;
@@ -321,10 +323,13 @@ export function eventDocumentClient(host: EventDocumentHost) {
     return true;
   };
   /** A 409: a protected decision version conflict keeps the input and shows the current versions; any other refusal reads the document back. */
-  const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
+  const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, statusCode: number, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
     const versionConflict = kind === "decision" && body.code === "actions.conflict";
     if (!versionConflict) {
-      showStatusText(status, body.error || globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back"));
+      if (status) {
+        status.hidden = false;
+        molisWorkRequest.show(status, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back")));
+      }
       try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError, restore.form); }
       return;
     }
@@ -332,9 +337,13 @@ export function eventDocumentClient(host: EventDocumentHost) {
     if (goalId() !== currentGoal || !form.isConnected) return;
     if (conflict) {
       conflict.hidden = false;
-      conflict.innerHTML = "<p>" + escapeHtml(body.error || globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")) + "</p>"
+      conflict.innerHTML = "<p data-conflict-message></p>"
         + conflictLines(current)
         + '<button type="button" class="mw-btn mw-btn--secondary" data-conflict-retry>' + escapeHtml(globalThis.t.text("goals.event-document-client.review-against-current-version-then-submit")) + "</button>";
+      const summary = conflict.querySelector<HTMLElement>("[data-conflict-message]");
+      if (summary) {
+        molisWorkRequest.show(summary, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")));
+      }
     }
     form.setAttribute("data-live-dirty", "true");
   };
@@ -415,12 +424,20 @@ export function eventDocumentClient(host: EventDocumentHost) {
       const body: FormReply = kind === "decision" && response.ok ? reply.result ?? { event_id: reply.record?.decision_id } : reply;
       if (goalId() !== currentGoal) return;
       if (response.status === 409) {
-        await answerConflict(form, kind, body, currentGoal, restore, status, conflict);
+        await answerConflict(form, kind, body, response.status, currentGoal, restore, status, conflict);
         return;
       }
       if (!response.ok) {
-        fieldError(form, body.details?.field_id, body.error || globalThis.t.text("goals.event-document-client.could-not-save"));
-        showStatusText(status, body.error || globalThis.t.text("goals.event-document-client.could-not-save"));
+        const fallback = globalThis.t.text("goals.event-document-client.could-not-save");
+        const failure = responseFailure(body, response.status, fallback);
+        fieldError(form, body.details?.field_id, failure.message);
+        if (status) {
+          status.hidden = false;
+          molisWorkRequest.show(status, failure, fallback, {
+            retry: () => { if (form.isConnected && goalId() === currentGoal) void submitForm(form); },
+            check_result: () => { if (form.isConnected && goalId() === currentGoal) void reread(currentGoal, restore).catch((readError) => readBreak(status, readError, restore.form)); },
+          });
+        }
         return;
       }
       await afterSaved(form, kind, body, currentGoal, restore, status);

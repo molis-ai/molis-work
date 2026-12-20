@@ -18,7 +18,7 @@ const ids = { type: "array", minItems: 1, uniqueItems: true, items: id } as cons
 const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text }, ["id", "project_id", "title", "body", "source_kind", "status", "created_at", "updated_at"]);
 const sparkSummary = object({ id, project_id: id, title: text, summary: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text }, ["id", "project_id", "title", "summary", "source_kind", "status", "created_at", "updated_at"]);
 const conversation = object({ id, project_id: id, spark_ids: { type: "array", items: id }, created_at: text, updated_at: text });
-const messageFields = { id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text };
+const messageFields = { id, conversation_id: id, role: { enum: ["user", "assistant"] }, body: text, created_at: text };
 const message = object({ ...messageFields, truncated: { const: true } }, Object.keys(messageFields));
 const conversationFields = { conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } };
 const conversationState = object(conversationFields);
@@ -206,6 +206,6 @@ function conversationMaterials(state: LingguangConversationState) {
   return planPromptMaterials({
     source: "lingguang-conversation",
     sparks: state.sparks.map(({ title, body }) => ({ title, body })),
-    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })),
+    history: state.messages.map(({ role, body }) => ({ role, body })),
   }, "Selected sparks and conversation", AGENT_TEXT_MATERIAL_CHARS);
 }

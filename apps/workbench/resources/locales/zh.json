@@ -7345,7 +7345,6 @@
     "workbench.plugin-runtime.error.notification-reinstalled": "插件已重新安装，无法继续处理上次安装时收到的通知。",
     "workbench.plugin-runtime.error.notification-unsubscribed": "这个插件已不再接收这类通知。",
     "workbench.plugin-runtime.error.original-not-offered": "这次操作没有收到原文件。请重新选择文件。",
-    "workbench.plugin-runtime.error.output-changed": "当前选用的版本已变化。请刷新后重新选择。",
     "common.error.output-type-mismatch": "无法在这里使用这类成果。请选择类型相符的固定版本。",
     "workbench.plugin-runtime.error.own-version": "请选择这个插件里仍可使用的固定版本。",
     "common.error.owner-only": "这项操作会用到本人的数据，只能由本人执行。",

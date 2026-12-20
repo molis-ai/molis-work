@@ -15,7 +15,7 @@ export function installOutline(page: PptPage): void {
   const { el, s } = page;
   const box = el.outBox;
   const q = <T extends Element>(selector: string): T | null => box?.querySelector<T>(selector) ?? null;
-  // A reason the server gave is a sentence it wrote; the common translator knows it by its Chinese original.
+  // Already localized by the server (`ppt.list`) or from `ActionAvailability.text_key` (`model-ready`); fall back to the generic prompt.
   const noModel = () => (s.aiUnavailableReason || uiText.text("ppt.outline.no-model"));
 
   const endOutline = () => {

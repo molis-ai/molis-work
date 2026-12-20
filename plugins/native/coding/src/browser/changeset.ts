@@ -60,7 +60,6 @@ interface Reader {
 }
 
 const LAYOUT_KEY = "molis-coding-diff-layout";
-const MAX_REMARKS = 30;
 
 const numberOf = (row: Element, side: string) => row.querySelector(":scope > .mw-diff-" + side)?.textContent?.trim() || "";
 const key = (r: Reader) => "molis-coding-feedback:" + r.ports.root.dataset.codingPrefix + ":" + r.ports.current() + ":" + r.runId;
@@ -387,10 +386,6 @@ async function setOutput(r: Reader, target: HTMLButtonElement) {
 /** Adds a remark on the line the person pressed. */
 function addRemark(r: Reader, target: HTMLElement) {
   const { q } = r.ports;
-  if (r.comments.length >= MAX_REMARKS) {
-    r.message.textContent = uiText.text("coding.change.too-many");
-    return;
-  }
   const side = target.dataset.lineSide ?? "after", indices = r.netIndices;
   const at = r.net && indices ? (side === "after" ? indices.at(-1) ?? r.index : indices[0] ?? r.index) : r.index;
   r.comments.push({ change_index: at, side, line: Number(target.dataset.line), comment: "" });

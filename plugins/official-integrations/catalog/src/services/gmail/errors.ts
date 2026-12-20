@@ -1,5 +1,6 @@
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { catalogAction } from "../../fallback-text.js";
+import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogAction, catalogFallback } from "../../fallback-text.js";
 import { gmailSays } from "./words.js";
 import type { IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -14,7 +15,7 @@ export type GmailForbiddenDisposition =
 export function liveFailure(
   failure: ConnectorSyncFailure["failure"],
   message: string,
-  opts?: { action?: string; httpStatus?: number },
+  opts?: { action?: string; httpStatus?: number; retryAfterAt?: string },
 ): ConnectorSyncFailure {
   return {
     ok: false,
@@ -23,6 +24,7 @@ export function liveFailure(
     message,
     action: opts?.action,
     httpStatus: opts?.httpStatus,
+    ...(opts?.retryAfterAt ? { retryAfterAt: opts.retryAfterAt } : {}),
   };
 }
 
@@ -88,11 +90,32 @@ export function classifyGmailForbiddenPayload(payload: unknown): GmailForbiddenD
   return "provider";
 }
 
+function rateLimitedFailure(stage: GmailFailureStage, response: Response, now: number): ConnectorSyncFailure {
+  const retryMs = parseRetryAfter(response.headers.get("retry-after"), now);
+  const retryAfterAt = retryMs === undefined ? undefined : new Date(retryMs).toISOString();
+  const label = stage === "profile"
+    ? "Gmail profile HTTP 429"
+    : stage === "history"
+      ? "Gmail history HTTP 429"
+      : stage === "detail"
+        ? "Gmail message detail HTTP 429"
+        : "Gmail list HTTP 429";
+  return liveFailure("rate_limited", label, {
+    action: retryAfterAt
+      ? catalogFallback("catalog.error.retry-at", { at: dateArg(retryAfterAt, "datetime-with-seconds") }, activeUiLocale())
+      : catalogAction("catalog.error.rate-limited"),
+    httpStatus: 429,
+    retryAfterAt,
+  });
+}
+
 export async function classifyGmailHttpBoundaryFailure(
   response: Response,
   stage: GmailFailureStage,
+  now = Date.now(),
 ): Promise<ConnectorSyncFailure | null> {
   if (response.status === 401) return authFailure(stage, response.status);
+  if (response.status === 429) return rateLimitedFailure(stage, response, now);
   if (response.status !== 403) return null;
   let payload: unknown = null;
   try {

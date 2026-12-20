@@ -114,20 +114,20 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   const row = make("div", "form-question");
   row.dataset.formQuestion = "true";
   row.dataset.questionId = question.id;
-  row.innerHTML = '<input class="mw-input" data-question-title autocomplete="off" aria-label="' + uiText.text("form.question.title-placeholder") + '">'
-    + '<select class="mw-select" data-question-type aria-label="' + uiText.text("form.question.type") + '">'
-    + '<option value="text">' + uiText.text("form.type.text") + '</option>'
-    + '<option value="singleChoice">' + uiText.text("form.type.single") + '</option>'
-    + '<option value="multiChoice">' + uiText.text("form.type.multi") + '</option>'
-    + '<option value="dropdown">' + uiText.text("form.type.dropdown") + '</option>'
-    + '<option value="rating">' + uiText.text("form.type.rating") + '</option>'
-    + '<option value="date">' + uiText.text("form.type.date") + '</option>'
+  row.innerHTML = '<input class="mw-input" data-question-title autocomplete="off" aria-label="' + uiText("form.question.title-placeholder") + '">'
+    + '<select class="mw-select" data-question-type aria-label="' + uiText("form.question.type") + '">'
+    + '<option value="text">' + uiText("form.type.text") + '</option>'
+    + '<option value="singleChoice">' + uiText("form.type.single") + '</option>'
+    + '<option value="multiChoice">' + uiText("form.type.multi") + '</option>'
+    + '<option value="dropdown">' + uiText("form.type.dropdown") + '</option>'
+    + '<option value="rating">' + uiText("form.type.rating") + '</option>'
+    + '<option value="date">' + uiText("form.type.date") + '</option>'
     + '</select>'
-    + '<label class="mw-check-row"><input class="mw-check" type="checkbox" data-question-required><span>' + uiText.text("form.question.required") + '</span></label>'
+    + '<label class="mw-check-row"><input class="mw-check" type="checkbox" data-question-required><span>' + uiText("form.question.required") + '</span></label>'
     + '<span class="form-question-move">'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="-1" aria-label="' + uiText.text("form.question.up") + '" title="' + uiText.text("form.question.up") + '">' + icon("icon-chevron-up") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="1" aria-label="' + uiText.text("form.question.down") + '" title="' + uiText.text("form.question.down") + '">' + icon("icon-chevron-down") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText.text("form.question.remove") + '" title="' + uiText.text("form.question.remove") + '">' + icon("icon-x") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="-1" aria-label="' + uiText("form.question.up") + '" title="' + uiText("form.question.up") + '">' + icon("icon-chevron-up") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="1" aria-label="' + uiText("form.question.down") + '" title="' + uiText("form.question.down") + '">' + icon("icon-chevron-down") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText("form.question.remove") + '" title="' + uiText("form.question.remove") + '">' + icon("icon-x") + '</button>'
     + '</span>'
     + '<div class="form-question-options" data-question-options></div>';
   const title = row.querySelector<HTMLInputElement>("[data-question-title]")!;

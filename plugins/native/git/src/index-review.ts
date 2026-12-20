@@ -8,7 +8,7 @@ import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import { gitText } from "./review-text.js";
 import type { GitIndexInput } from "./action-schema.js";
 import type { GitFileMode } from "./types.js";
-import { folder, optionalGit, runGit, type GitReadContext } from "./vcs.js";
+import { folder, gitRunFailed, optionalGit, runGit, type GitReadContext } from "./vcs.js";
 
 export type GitIndexIntent = Omit<GitIndexInput, "operation_id">;
 export interface GitIndexFile {
@@ -41,7 +41,10 @@ async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string
   if (!match || raw.split("\0").filter(Boolean).length !== 1) throw gitRefusal("Index review requires a single regular file without conflicts", { key: "git.error.index.not-text" });
   const size = Number(await runGit(vcs, where, ["cat-file", "-s", "--end-of-options", match[2]!]));
   if (size > 256 * 1024) throw gitRefusal("Index entry exceeds the review size limit", { key: "git.error.index.too-large" });
-  const text = await runGit(vcs, where, ["cat-file", "blob", "--end-of-options", match[2]!]);
+  const blob = await vcs.run({ program: "git", directory: where, args: ["cat-file", "blob", "--end-of-options", match[2]!] });
+  if (blob.exit_code !== 0) throw gitRunFailed(blob);
+  if (blob.stdout_utf8_invalid) throw gitRefusal("Index entry is not valid UTF-8", { key: "git.error.diff.not-utf8" });
+  const text = blob.stdout;
   if (text.includes("\0")) throw gitRefusal("Index review cannot display binary content", { key: "git.error.index.binary" });
   return { text, mode: match[1] as GitFileMode };
 }

@@ -225,7 +225,7 @@
     "todo.review.apply-merge": "{count} 件を統合",
     "todo.review.apply-reopen": "{count} 件を再開",
     "todo.review.apply-update": "{count} 件を更新",
-    "todo.review.collapse": "すべて折りたたむ",
+    "todo.review.collapse": "折りたたむ",
     "todo.review.done-added": "追加済み",
     "todo.review.done-ignored": "無視済み",
     "todo.review.done-merged": "統合済み",

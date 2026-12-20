@@ -43,14 +43,15 @@ export default definePlugin({
       if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
       return { version_uuid, version: result.ordinal, payload: await fixed.readJson(version_uuid, RESULT_TYPE) };
     }
-    async function publishResult() {
+    async function publishResult(caller) {
       const count = savedCount();
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
       const sequence = count + 1, payload = { title: "Local sample result", sequence };
       // The platform keeps the bytes first and the record second; the same content fixed again answers the version it already has.
       const { version } = await fixedVersions().fix({ ...COUNTER, artifact_type_id: RESULT_TYPE, schema_version: 1, title: payload.title,
         content: { json: payload }, source_revision: String(sequence) });
-      // Fix first: if interrupted before this write, fixing the same content again answers the same version.
+      // Recheck cancel/revocation before updating the private counter after the async fix() call.
+      await caller.beforeEffect();
       storage.set("saved-count", String(sequence));
       return { version_uuid: version.version_uuid, version: version.ordinal, payload };
     }
@@ -89,7 +90,7 @@ export default definePlugin({
           const count = savedCount(), latest = count ? fixedVersions().latest(COUNTER.object_kind, [COUNTER.object_id]).get(COUNTER.object_id) : undefined;
           return { count, latest: latest ? await resultAt(latest.version_uuid) : null };
         }),
-        bindOwnerPluginAction(context, publishAction, () => publishResult()),
+        bindOwnerPluginAction(context, publishAction, (_input, _beforeWrite, caller) => publishResult(caller)),
         // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text, read from the version it keeps.
         bindArtifactPreview(previewAction, RESULT_TYPE, (_artifact, result) => ({
           media_type: "text/markdown", text: "# " + result.title + "\n\nResult " + result.sequence + "\n",
@@ -156,7 +157,7 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     if (!note) throw noteErrors.not_found("Sample note not found", { key: "notes.error.note-missing" });
     return note;
   };
-  const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: note.bindings.length ? "attached" : "blank",
+  const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: t.text(note.bindings.length ? "notes.status.attached" : "notes.status.blank"),
     open: { surface: pluginId, id: note.id } });
   const attachedTo = (state, key) => ({ targets: state.notes.filter(note => note.bindings.some(binding => binding.key === key)).map(note => ({ kind: NOTE, id: note.id })) });
   const setting = layer => storage.get("setting:greeting:" + layer);
@@ -216,14 +217,14 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       const after = attachedTo(read(), key).targets.filter(target => target.id !== note.id);
       return { targets: [{ kind: NOTE, id: note.id }, ...after] };
     },
-    "resume.summary": (_context, input) => {
-      const all = read().notes, focused = input.focus?.kind === NOTE ? all.find(note => note.id === input.focus.id) : undefined, first = focused ?? all[0];
-      return { title: "Sample notes", focus: first ? item(first) : null, next: all.filter(note => note !== first).slice(0, 5).map(item) };
+    "resume.summary": () => {
+      const all = read().notes, first = all[0];
+      return { title: t.text("notes.main.title"), focus: first ? item(first) : null, next: all.slice(1, 6).map(item) };
     },
     // What the person confirms before a clear: every note it removes, at the revision they saw. The platform holds the decision.
     "notes.clear.review": () => {
       const state = read();
-      return { request: { summary: "Clear " + state.notes.length + " sample notes", requirements: [], approver: { kind: "person" }, expires_at: null,
+      return { request: { summary: t.text("notes.clear.summary", { count: state.notes.length }), requirements: [], approver: { kind: "person" }, expires_at: null,
         choices: [{ id: "clear", label: { key: "notes.clear.choice" }, availability: { available: true }, accepts: [], returns: [] }] },
         target: { subject: { kind: NOTE, id: "all" }, version: String(state.revision) }, commands: { clear: {} } };
     },
@@ -235,7 +236,14 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       });
       return { cleared };
     },
-    "settings.read": () => values(),
+    "settings.read": (_caller, input) => {
+      const requested = input?.keys;
+      if (requested === undefined) return values();
+      if (requested.some(key => key !== "greeting")) throw noteErrors.setting_invalid("Read of undeclared sample setting", { key: "common.error.invalid" });
+      if (requested.length === 0) return { values: [] };
+      const [entry] = values().values;
+      return { values: requested.map(() => entry) };
+    },
     "settings.write": async (context, input) => {
       if (input.key !== "greeting") throw noteErrors.setting_invalid("Unknown sample setting", { key: "common.error.invalid" });
       if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > GREETING_LIMIT)) {

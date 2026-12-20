@@ -1,3 +1,4 @@
+import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { readReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { currentResult, selectResult } from "./result-selection.js";
@@ -182,7 +183,10 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
       body => request<{ review_id: string }>(page, "/operations", "POST", body));
   } catch (error) {
-    if (!dispatched || (error as { code?: string } | null)?.code === "projects.directory_read_only") forgetUnsentOperation(page, form, operationId);
+    const httpStatus = statusOf(error);
+    const code = (error as { code?: string } | null)?.code;
+    const preReview4xx = httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500 && httpStatus !== 499 && !isAbort(error) && code !== "reviews.conflict";
+    if (!dispatched || code === "projects.directory_read_only" || preReview4xx) forgetUnsentOperation(page, form, operationId);
     if (stillShowing()) {
       await loadSource(page);
       if (stillShowing() && operation.action === "resolve" && typeof operation.path === "string") selection = await openConflict(page, operation.path);

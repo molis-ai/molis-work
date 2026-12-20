@@ -15,7 +15,6 @@
     "onedrive.connection.summary": "個人ファイルと共有ファイル。",
     "onedrive.connection.token-label": "Microsoft Graph アクセストークン（Files.Read）",
     "onedrive.guide.cli-link": "Microsoft Graph PowerShell を見る",
-    "onedrive.guide.cli-note": "Connect-MgGraph でログインして Graph を呼び出せますが、Molis Work は PowerShell セッションを読み取りません。",
     "onedrive.guide.mcp-link": "Microsoft Work IQ MCP",
     "onedrive.guide.mcp-note": "テナント管理者が Work IQ プレビュー、Copilot ライセンス、Entra アプリ権限を有効にする必要があります。",
     "onedrive.guide.oauth-link": "Microsoft Entra アプリを登録",

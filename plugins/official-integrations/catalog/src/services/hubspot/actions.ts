@@ -42,7 +42,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   const prefix = "hubspot." + object;
   // The source uses v3 for its GET list. Its path must remain separate from the reserved create endpoint.
   const path = "/crm/objects/2026-09/" + plural;
-  const account = { service_id: "hubspot", methods: ["oauth"] } as const;
+  const account = { service_id: "hubspot", methods: ["oauth", "token"] } as const;
   const scope = "crm.objects." + plural;
   const read = { ...account, scopes: [scope + ".read"] };
   const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["query", "after"], cursor_parameter: "after" };

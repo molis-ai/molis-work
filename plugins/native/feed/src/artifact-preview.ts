@@ -9,6 +9,14 @@ export const feedArtifactPreviewHandler = (kept: KeptVersionReader) => bindArtif
   if (typeof payload.summary === "string" && payload.summary.trim()) lines.push("", payload.summary.trim());
   const source = typeof payload.source?.source_label === "string" ? payload.source.source_label : "";
   if (source) lines.push("", `来源：${source}`);
-  if (typeof payload.url === "string" && /^https?:\/\//u.test(payload.url)) lines.push("", `[打开原文](${payload.url})`);
+  if (typeof payload.url === "string") {
+    try {
+      const parsed = new URL(payload.url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        const safeHref = parsed.href.replaceAll("(", "%28").replaceAll(")", "%29").replaceAll("<", "%3C").replaceAll(">", "%3E");
+        lines.push("", `[打开原文](${safeHref})`);
+      }
+    } catch { /* Malformed external URLs are omitted from preview links. */ }
+  }
   return { media_type: "text/markdown", text: lines.join("\n") + "\n" };
 }, kept);

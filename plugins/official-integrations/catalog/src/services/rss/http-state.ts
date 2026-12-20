@@ -190,14 +190,11 @@ function atomLink(xml: string, rel: string): string | undefined {
   return undefined;
 }
 
+const XML_ENTITIES: Readonly<Record<string, string>> = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'", "&#39;": "'", "&amp;": "&" };
 function decodeXmlText(value: string | undefined): string | undefined {
   return value
     ?.replace(/<[^>]+>/gu, " ")
-    .replace(/&lt;/gu, "<")
-    .replace(/&gt;/gu, ">")
-    .replace(/&quot;/gu, '"')
-    .replace(/&apos;|&#39;/gu, "'")
-    .replace(/&amp;/gu, "&")
+    .replace(/&(?:lt|gt|quot|apos|#39|amp);/gu, entity => XML_ENTITIES[entity] ?? entity)
     .replace(/\s+/gu, " ")
     .trim();
 }

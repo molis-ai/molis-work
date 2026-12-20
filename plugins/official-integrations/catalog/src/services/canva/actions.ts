@@ -1,8 +1,8 @@
 import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
-const account = { service_id: "canva", methods: ["oauth"], scopes: ["design:meta:read"] } as const;
+const account = { service_id: "canva", methods: ["oauth", "token"], scopes: ["design:meta:read"] } as const;
 const design = objectSchema({ id: str, title: { type: "string" }, created_at: { type: "integer" },
   updated_at: { type: "integer" }, page_count: { type: "integer" } }, ["id", "created_at", "updated_at"]);
 const results = objectSchema({ items: arraySchema(design), continuation: str }, ["items"]);
@@ -27,7 +27,7 @@ const search = serviceAction("canva.design.search", {
 const read = serviceAction("canva.design.read", {
   title: "Read Canva design details", description: "Read the title, timestamps and available page count for a Canva design.",
   title_text: { key: "canva.design.read" }, description_text: { key: "canva.design.read.description" },
-  account, effect: "read", input: objectSchema({ design_id: str }), output: design,
+  account, effect: "read", input: objectSchema({ design_id: segment }), output: design,
 }, async ({ design_id }, { request }) => {
   const { data } = await request(`/rest/v1/designs/${encodeURIComponent(design_id)}`, { response: objectSchema({ design }) });
   return metadata(data.design);
@@ -41,7 +41,7 @@ const comment = serviceAction("canva.comment.create", {
   title: "Comment on a Canva design", description: "Start a comment thread with a plain text message on the selected Canva design.",
   title_text: { key: "canva.comment.create" }, description_text: { key: "canva.comment.create.help" },
   account: { service_id: "canva", methods: ["oauth", "token"], scopes, send }, effect: "external_send",
-  input: objectSchema({ design_id: str, message_plaintext: str }), output: receipt,
+  input: objectSchema({ design_id: segment, message_plaintext: str }), output: receipt,
 }, async ({ message_plaintext }, { request }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
     body: JSON.stringify({ message_plaintext }), response: objectSchema({ thread: receipt }) });

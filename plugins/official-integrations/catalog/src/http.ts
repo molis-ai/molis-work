@@ -105,7 +105,8 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
               ? request.body
               : JSON.stringify(request.body),
         });
-      } catch {
+      } catch (error) {
+        if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
         throw new CatalogLiveError("network", undefined, "Catalog request failed");
       }
       if (response.status === 401 || response.status === 403) {

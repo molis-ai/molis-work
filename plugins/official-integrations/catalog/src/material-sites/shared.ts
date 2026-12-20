@@ -21,7 +21,7 @@ export function domain(host: string, base: string): boolean { return host === ba
 export function safeReferer(value: string): string { const url = new URL(value); url.search = ""; url.hash = ""; return url.href; }
 
 export function pageHtml(response: SiteResponse): string {
-  if (!/text\/html|application\/xhtml\+xml/iu.test(response.type)) throw materialSourceErrors.unsupported("Source did not return HTML", { key: "workbench.material.error.page-unreadable" });
+  if (!/text\/html|application\/xhtml\+xml/iu.test(response.type)) throw materialSourceErrors.unsupported("Source did not return HTML", { key: "rss.material.error.page-unreadable" });
   return new TextDecoder().decode(response.data);
 }
 /** Balanced JSON extraction with literal-only undefined handling. Never executes source JavaScript. */

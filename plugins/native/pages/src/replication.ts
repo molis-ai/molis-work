@@ -16,7 +16,8 @@ export const pagesTracking: PluginSyncCollectionDefinition["tracking"] = [
 export function pagesCollection(projectId: string): PluginSyncCollectionDefinition {
  return {statusScope: "library", tracking:pagesTracking,create(db,caller) {
   const decode=(key:string):['folder'|'document',string]=>{
-    const parts=JSON.parse(key);
+    let parts:unknown;
+    try{parts=JSON.parse(key);}catch{throw syncError("invalid",'pages.error.sync_key_invalid');}
     if(!Array.isArray(parts)||parts.length!==3||!parts.every(p=>typeof p==='string'&&p.length>0&&p.length<=80)||!['folder','document'].includes(parts[1]))throw syncError("invalid",'pages.error.sync_key_invalid');
     if(parts[0]!==projectId)throw syncError('scope','pages.error.sync_key_scope');
     return [parts[1],parts[2]] as ['folder'|'document',string];
@@ -48,7 +49,10 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       if(hasActiveRunningGeneration(db))throw syncError('busy','pages.error.sync_generation_busy');
       if(value===null){
         if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','pages.error.sync_folder_documents_pending');
-        if(kind==='document')db.prepare('DELETE FROM page_creations WHERE page_id=?').run(id);
+        if(kind==='document'){
+          db.prepare('DELETE FROM page_changes WHERE page_id=?').run(id);
+          db.prepare('DELETE FROM page_creations WHERE page_id=?').run(id);
+        }
         db.prepare('DELETE FROM '+table+' WHERE id=?').run(id);
         return;
       }

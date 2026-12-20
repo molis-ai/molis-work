@@ -3,7 +3,7 @@ import { bindActionHandler, type ActionCallContext, type ActionHandlerBinding, t
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE, parseCodingChangeSet, type TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { chooseSnapshots, compareSnapshots, compareChangeSet, compareRunChangeSet, emptyDiff, type DiffInputGroup, type DiffSource, type DiffView } from "./comparison.js";
-import { objectSchema as object, compareTexts, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, compareTexts, createActionDefinition, isActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { diffErrors } from "./errors.js";
 
@@ -86,6 +86,10 @@ async function contentOf(context: PluginStartContext, record: FixedVersionRecord
 }
 
 async function readState(context: PluginStartContext, input: InferActionInput<typeof stateInput>): Promise<DiffView> {
+  const rethrowCoded = (error: unknown): void => {
+    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    if (isActionError(error) && error.kind && error.kind !== "invalid") throw error;
+  };
   if (input.reference) {
     try {
       const record = context.services?.artifacts?.read(input.reference);
@@ -95,7 +99,7 @@ async function readState(context: PluginStartContext, input: InferActionInput<ty
       if (record.artifact_type_id === CODING_CHANGESET_TYPE) return compareRunChangeSet({ content: parseCodingChangeSet(content),
         source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
       return compareChangeSet({ content, source_plugin_id: record.producer_plugin_id, content_version: record.version });
-    } catch { throw diffErrors.invalid("Cannot read the pinned diff", { key: "diff.error.choose-change" }); }
+    } catch (error) { rethrowCoded(error); throw diffErrors.invalid("Cannot read the pinned diff", { key: "diff.error.choose-change" }); }
   }
   const inputs = context.services?.inputs, selected = inputs?.selectedGroup(), group = input.group ?? selected;
   if (!inputs || !group) return chooseSnapshots();
@@ -105,14 +109,14 @@ async function readState(context: PluginStartContext, input: InferActionInput<ty
       const record = read("changeset");
       if (!shows(group, record)) return emptyDiff("change-set");
       return compareRunChangeSet({ content: parseCodingChangeSet(await contentOf(context, record)), source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
-    } catch { throw diffErrors.invalid("Cannot read the pinned run changes", { key: "diff.error.keep-conversation" }); }
+    } catch (error) { rethrowCoded(error); throw diffErrors.invalid("Cannot read the pinned run changes", { key: "diff.error.keep-conversation" }); }
   }
   if (group === "git-change-set") {
     try {
       const record = read("git-changeset");
       if (!shows(group, record)) return emptyDiff("git-change-set");
       return compareChangeSet({ content: await contentOf(context, record), source_plugin_id: record.producer_plugin_id, content_version: record.version });
-    } catch { throw diffErrors.invalid("Cannot read the pinned Git changes", { key: "diff.error.choose-change" }); }
+    } catch (error) { rethrowCoded(error); throw diffErrors.invalid("Cannot read the pinned Git changes", { key: "diff.error.choose-change" }); }
   }
   if (group !== "snapshots") return chooseSnapshots();
   const records = [read("before"), read("after")].filter(record => record?.availability === "available");

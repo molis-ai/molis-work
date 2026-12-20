@@ -1,4 +1,4 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateOf, monthDay, STATUS_RINGS, todayOf, weekday } from "./detail-head.js";
 import { isoDay, make, pad } from "./dom.js";
 import type { ListPayload, TodoPage } from "./types.js";
@@ -317,8 +317,10 @@ export function installPops(page: TodoPage): void {
     page.$("[data-todo-link-list]").replaceChildren();
     loadChoices();
   }, listenerOptions);
+  const popIme = createImeGuard();
+  popIme.bind(host, signal);
   host.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !open) return;
+    if (event.key !== "Escape" || !open || popIme.isActive(event)) return;
     event.stopPropagation();
     page.closePop(true);
   }, listenerOptions);

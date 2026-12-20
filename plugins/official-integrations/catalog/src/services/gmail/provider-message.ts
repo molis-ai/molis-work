@@ -1,5 +1,6 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { gmailSays } from "./words.js";
 type ConnectorIngestItem = IntegrationProviderItem;
 
 /**
@@ -46,7 +47,7 @@ export function mapMessageDetailToItem(
 ): ConnectorIngestItem | null {
   const headers = getHeaders(msgJson);
   if (!headers) return null;
-  const subject = pickHeader(headers, "subject") ?? "(no subject)";
+  const subject = pickHeader(headers, "subject") || gmailSays("gmail.mail.no-subject");
   const from = pickHeader(headers, "from");
   const to = pickHeader(headers, "to");
   const cc = pickHeader(headers, "cc");

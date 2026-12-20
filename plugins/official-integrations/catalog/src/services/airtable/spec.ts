@@ -1,3 +1,4 @@
+import { catalogFallback } from "../../fallback-text.js";
 import { asRecord, bearer, text } from "../../http.js";
 import { item, mapList, get, spec } from "../../catalog-entry.js";
 
@@ -12,9 +13,9 @@ export default spec("airtable", "Airtable", "work", { key: "airtable.connection.
   },
   feed: {
     request: (ctx) => get("https://api.airtable.com/v0/meta/bases", bearer(ctx)),
-    read: (json) => mapList(asRecord(json)?.bases, "airtable", (row) => item({
+    read: (json, ctx) => mapList(asRecord(json)?.bases, "airtable", (row) => item({
       externalId: `airtable-${text(row.id)}`,
-      title: text(row.name) || "Airtable Base",
+      title: text(row.name) || catalogFallback("catalog.fallback.airtable-base", undefined, ctx.locale),
       summary: text(row.permissionLevel),
     })),
   },

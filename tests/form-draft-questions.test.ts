@@ -205,7 +205,7 @@ test("LOGIC-05 questions the form cannot store leave the answers in place, so th
   assert.equal(done.form.questions.length, 3);
 });
 
-for (const reason of ["save error", "cancellation", "changed answer", "expired"] as const)
+for (const reason of ["save error", "cancellation", "changed answer", "evicted"] as const)
 test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async t => {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
@@ -214,6 +214,7 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
   let failWrite = true;
   const events: string[] = [];
   const controller = new AbortController();
+  let evicting = false;
   const stores = ownFormStores(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     write: async (caller, run) => {
@@ -224,7 +225,7 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
       }
       return stores.write(caller, run);
     },
-    complete: async (_, request) => ({ ...answer(replies.shift()), ...(request.retain_for_retry ? { retry: {
+    complete: async (_, request) => ({ ...answer(evicting ? ASK : replies.shift()), ...(request.retain_for_retry ? { retry: {
       async recheck() { events.push("rechecked"); }, release() { events.push("released"); },
     } } : {}) }) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
@@ -232,15 +233,17 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
   const form = forms.create({ title: "试用反馈" });
   const call = (input: Record<string, unknown>, signal?: AbortSignal) => draft.handle({ ...caller, signal,
     beforeEffect: async () => signal?.throwIfAborted() }, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted>;
-  if (reason === "expired") t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { interaction } = await call({});
   const values = { q0: ["0"], q1: ["0"] };
   await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }, controller.signal),
     reason === "cancellation" ? { name: "AbortError" } : /落库失败/);
   assert.deepEqual(forms.get(form.id).questions, []);
   assert.deepEqual(events, []);
-  if (reason === "expired") {
-    t.mock.timers.tick(24 * 60 * 60 * 1000 + 1);
+  if (reason === "evicted") {
+    // B7 replaced the 24h wall-clock TTL with an LRU cap (MAX_KEPT_DRAFTS = 200).
+    evicting = true;
+    for (let i = 0; i < 200; i += 1) await call({});
+    evicting = false;
     await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }), { code: "form.invalid" });
     assert.deepEqual(events, ["released"]);
     assert.deepEqual(forms.get(form.id).questions, []);

@@ -52,8 +52,28 @@ for (const fault of ["DROP TABLE mw_members", "CREATE TABLE unexpected (id TEXT)
 }
 test("RAC-2380 a preexisting empty server file initializes the complete current baseline", () => {
   const directory = mkdtempSync(join(tmpdir(), "server-existing-empty-")), file = join(directory, "server.sqlite");
-  try { writeFileSync(file, ""); openServerDatabase(directory).close(); openServerDatabase(directory).close(); }
-  finally { rmSync(directory, { recursive: true, force: true }); }
+  try {
+    writeFileSync(file, "");
+    const first = openServerDatabase(directory);
+    let identityBefore = "";
+    try {
+      assert.equal((first.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SERVER_DATABASE_BASELINE.version);
+      const expected = new DatabaseSync(":memory:");
+      expected.exec(SERVER_DATABASE_BASELINE.schema);
+      try { assert.deepEqual(describeSqliteSchema(first.db as never), describeSqliteSchema(expected)); } finally { expected.close(); }
+      const rows = first.db.prepare("SELECT cookie_suffix FROM mw_server_identity").all() as Array<{ cookie_suffix: string }>;
+      assert.equal(rows.length, 1);
+      assert.ok(rows[0]?.cookie_suffix);
+      identityBefore = rows[0]!.cookie_suffix;
+    } finally { first.close(); }
+    const second = openServerDatabase(directory);
+    try {
+      assert.equal((second.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SERVER_DATABASE_BASELINE.version);
+      const rows = second.db.prepare("SELECT cookie_suffix FROM mw_server_identity").all() as Array<{ cookie_suffix: string }>;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.cookie_suffix, identityBefore);
+    } finally { second.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("RAC-2717 SLIM-05: a WAL server database reopens idempotently preserving WAL events and user_version", () => {

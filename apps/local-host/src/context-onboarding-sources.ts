@@ -194,7 +194,8 @@ export async function readOnboardingMail(home: string, source: ContextSource, ou
         const path = contextFilePath(file.path);
         if (typeof file.text === "string") return { path, bytes: Buffer.from(file.text) };
         if (typeof file.reason !== "string") throw invalidInput("Invalid staged file content", { key: "workbench.context-onboarding.error.select-again" });
-        return { path, failure: { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.couldn-t-read-file" } };
+        const reason = file.reason.trim();
+        return { path, ...(reason ? { reason } : {}), failure: { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.couldn-t-read-file" } };
       });
       current();
       return { name: `${box.title} · ${selected.account_label ?? selected.display_name}`, locator: "upload", files, current };

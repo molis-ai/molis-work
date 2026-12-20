@@ -39,7 +39,7 @@ export type ConnectorMethodSupport = "in_app" | "paste" | "external";
 export interface IntegrationConnectionGuide {
   readonly kind: ConnectorMethodKind;
   readonly support: ConnectorMethodSupport;
-  readonly note: PluginConnectionWord;
+  readonly note?: PluginConnectionWord;
   readonly connected_note?: PluginConnectionWord;
   readonly links: readonly PluginConnectionLink[];
 }

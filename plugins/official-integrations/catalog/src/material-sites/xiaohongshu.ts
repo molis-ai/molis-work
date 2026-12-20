@@ -1,7 +1,9 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SiteReader, SiteReadPorts } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors, type MaterialSourceContent } from "@molis-ai/molis-work-contracts/services/materials";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { array, desktopHeaders, publicHttps, domain, firstString, materialSourceEmbeddedJSON, object, pageHtml, safeReferer, siteErrors } from "./shared.js";
+import { rssMaterialText } from "./words.js";
 
 // R8: integration catalog data. Limits for reading this site's embedded state, note and gallery (E3).
 const notePolicy = { depth: 16, nodes: 50_000, bodyChars: 200_000, tagChars: 100, images: 20, imageBytes: 25 * 1024 * 1024 };
@@ -26,7 +28,7 @@ function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload
   const root = materialSourceEmbeddedJSON(html, "__INITIAL_STATE__");
   // Xiaohongshu sometimes returns only a login/challenge page. Both outcomes refuse extraction.
   // R8: classify third-party login/challenge text only when no structured state was returned.
-  if (!root) throw (/登录|login|captcha|验证/iu.test(html) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("No readable public note data", { key: "workbench.material.error.page-unreadable" });
+  if (!root) throw (/登录|login|captcha|验证/iu.test(html) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("No readable public note data", { key: "rss.material.error.page-unreadable" });
   const rootObject = object(root); let chosen: Record<string, unknown> | undefined;
   for (const container of [object(rootObject.note).noteDetailMap, rootObject.noteDetailMap]) {
     const entry = object(object(container)[expectedID]); if (Object.keys(entry).length === 0) continue;
@@ -34,7 +36,7 @@ function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload
     const embeddedID = firstString(note, ["noteId", "noteID", "note_id"]); if (!embeddedID || embeddedID === expectedID) { chosen = note; break; }
   }
   chosen ??= walk(root, value => firstString(value, ["noteId", "noteID", "note_id"]) === expectedID ? value : undefined) as Record<string, unknown> | undefined;
-  if (!chosen) throw siteErrors.note_mismatch("Requested note missing from page data", { key: "workbench.material.error.note-mismatch" });
+  if (!chosen) throw siteErrors.note_mismatch("Requested note missing from page data", { key: "rss.material.error.note-mismatch" });
   const title = firstString(chosen, ["title", "displayTitle"])?.trim();
   const body = firstString(chosen, ["desc", "description"])?.trim().slice(0, notePolicy.bodyChars);
   const tags = [...new Set(array(chosen.tagList ?? chosen.tags).map(value => typeof value === "string" ? value : firstString(object(value), ["name", "title"])).filter((value): value is string => !!value).map(value => value.trim().slice(0, notePolicy.tagChars)))];
@@ -57,13 +59,16 @@ function extensionFor(type: string): string {
   // R8: third-party MIME types and the JPEG fallback for an untyped gallery response.
   const types: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/gif": "gif" };
   if (types[mime]) return types[mime]!;
-  if (mime && mime !== "application/octet-stream" && !mime.startsWith("image/")) throw siteErrors.invalid_media("Gallery response is not an image", { key: "workbench.material.extract-failed" });
+  if (mime && mime !== "application/octet-stream" && !mime.startsWith("image/")) throw siteErrors.invalid_media("Gallery response is not an image", { key: "rss.material.extract-failed" });
   return "jpg";
 }
 /** A public image the page shows, read for its text. Audio and video are not transcribed on this machine (batch 112). */
 async function remoteImage(url: string, referer: string, ports: SiteReadPorts, maxBytes: number) {
   const response = await ports.fetch(url, { maxBytes, headers: { ...desktopHeaders, accept: "image/*,application/octet-stream", referer: safeReferer(referer) } });
-  const extraction = await ports.extract({ file_name: `来源素材.${extensionFor(response.type)}`, bytes: response.data });
+  const extraction = await ports.extract({
+    file_name: rssMaterialText(ports.locale, "rss.material.image-file", { ext: extensionFor(response.type) }),
+    bytes: response.data,
+  });
   return { extraction, bytes: response.data.length };
 }
 export const xiaohongshu: SiteReader = {
@@ -71,8 +76,9 @@ export const xiaohongshu: SiteReader = {
     const expected = noteId(new URL(source));
     if (!expected) return null;
     const html = pageHtml(response);
-    if (noteId(new URL(response.final_url)) !== expected) throw siteErrors.note_mismatch("Redirect changed the requested note ID", { key: "workbench.material.error.note-mismatch" });
-    const payload = parseNote(html, expected); const parts = [payload.title, payload.body, payload.tags.length ? `话题：${payload.tags.map(tag => `#${tag}`).join(" ")}` : undefined].filter((text): text is string => !!text);
+    if (noteId(new URL(response.final_url)) !== expected) throw siteErrors.note_mismatch("Redirect changed the requested note ID", { key: "rss.material.error.note-mismatch" });
+    const payload = parseNote(html, expected);
+    const parts = [payload.title, payload.body, payload.tags.length ? rssMaterialText(ports.locale, "rss.material.topics", { tags: payload.tags.map(tag => `#${tag}`).join(" ") }) : undefined].filter((text): text is string => !!text);
     const issues: string[] = []; const pages: NonNullable<MaterialSourceContent["pages"]> = []; let acquired = 0; let bytes = 0; let hasMaterial = !!payload.body;
     if (payload.kind === "video") issues.push(ports.text("workbench.material.video-note-text"));
     else {
@@ -89,15 +95,17 @@ export const xiaohongshu: SiteReader = {
           acquired++;
           if (result.extraction.text.trim()) {
             hasMaterial = true;
-            parts.push(`[图片 ${index + 1}]\n${result.extraction.text}`);
+            parts.push(`${rssMaterialText(ports.locale, "rss.material.image-heading", { index: index + 1 })}\n${result.extraction.text}`);
           }
           pages.push(...result.extraction.pages.map(page => ({ ...page, number: index + 1 })));
           issues.push(...result.extraction.coverage.issues);
         } catch (error) {
           ports.signal.throwIfAborted();
           if (error instanceof ActionError && !error.code.startsWith("material.")) throw error;
-          // The fetch and extraction ports already localize their own failures.
-          const reason = error instanceof ActionError && !error.text_key ? error.message : ports.text("workbench.material.extract-failed");
+          // The fetch and extraction ports localize their own failures; never show raw developer error messages.
+          const reason = error instanceof ActionError && error.text_key && isPlatformTextKey(error.text_key)
+            ? ports.text(error.text_key, error.text_args ? textArgs(error.text_args) : undefined)
+            : ports.text("workbench.material.extract-failed");
           issues.push(ports.text("workbench.material.gallery-image-failed", [
             { name: "index", kind: "number", number: index + 1 },
             { name: "reason", kind: "text", text: reason },
@@ -108,7 +116,7 @@ export const xiaohongshu: SiteReader = {
       if (payload.images.length) issues.push(ports.text("workbench.material.images-text-only"));
     }
     const text = parts.filter(Boolean).join("\n\n");
-    if (!text || !hasMaterial) throw siteErrors.insufficient("Note has no readable body or image text", { key: "workbench.material.error.note-empty" });
+    if (!text || !hasMaterial) throw siteErrors.insufficient("Note has no readable body or image text", { key: "rss.material.error.note-empty" });
     return { text, title: payload.title, source_url: source, status: response.status, provider: "xiaohongshu", extractor: "xiaohongshu-public-page", coverage: { status: issues.length ? "partial" : "sufficient", issues: [...new Set(issues)], processed_pages: acquired, total_pages: payload.kind === "video" ? 1 : payload.images.length }, pages };
   },
 };

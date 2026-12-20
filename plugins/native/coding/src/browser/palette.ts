@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "./session-title.js";
 import { el } from "./dom.js";
@@ -121,8 +122,10 @@ export function commandPalette(ports: PalettePorts, run: Palette["run"]): Palett
     palette.selected = 0;
     draw(palette);
   });
+  const ime = createImeGuard();
+  ime.bind(field, lifetime.signal);
   lifetime.listen(field, "keydown", event => {
-    if (!(event instanceof KeyboardEvent) || event.isComposing || event.keyCode === 229) return;
+    if (!(event instanceof KeyboardEvent) || ime.isActive(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (palette.entries.length) {

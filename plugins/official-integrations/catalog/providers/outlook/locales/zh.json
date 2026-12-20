@@ -23,7 +23,6 @@
     "outlook.connection.summary": "邮件与日历。",
     "outlook.connection.token-label": "Microsoft Graph 访问令牌（Mail.Read）",
     "outlook.guide.cli-link": "查看 Microsoft Graph PowerShell",
-    "outlook.guide.cli-note": "可用 Connect-MgGraph 登录并调用 Graph；Molis Work 不读取 PowerShell 会话。",
     "outlook.guide.mcp-link": "Microsoft Work IQ MCP",
     "outlook.guide.mcp-note": "需要租户管理员启用 Work IQ 预览、Copilot 许可和 Entra 应用权限。",
     "outlook.guide.oauth-link": "注册 Microsoft Entra 应用",

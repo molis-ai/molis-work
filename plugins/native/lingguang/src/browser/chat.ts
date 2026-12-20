@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required, textCard } from "./dom.js";
 import type { ConversationPayload, LingguangPage, Message, Spark } from "./types.js";
@@ -205,8 +206,10 @@ export function installChat(page: LingguangPage): void {
     }
   });
   // Enter sends and Shift+Enter starts a new line; the Enter that ends an input-method composition never sends.
+  const ime = createImeGuard();
+  ime.bind(el.chatInput, page.life.signal);
   el.chatForm.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.target !== el.chatInput || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || event.target !== el.chatInput || event.shiftKey || event.altKey || ime.isActive(event)) return;
     event.preventDefault();
     el.chatForm.requestSubmit();
   });

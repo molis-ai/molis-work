@@ -8,11 +8,10 @@ import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contrac
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 
-/** What a custom RSS address is refused for: not a public https feed, or a feed that has its own official source. */
+/** What a custom RSS address is refused for: not a public https feed, or a feed that has its own source setup. */
 export const rssErrors = defineErrorCodes("rss", {
   custom_url_invalid: "invalid",
   use_youtube_channel: "invalid",
-  use_official_reddit: "invalid",
 });
 export const CUSTOM_RSS_MAX_URL_LENGTH = 2048;
 
@@ -52,9 +51,6 @@ export function normalizeCustomRssFeedUrl(value: string | undefined): string {
   if (isYouTubeHost(host)) {
     throw rssErrors.use_youtube_channel("YouTube feed requires a public channel source", { key: "rss.error.use-channel" });
   }
-  if (isRedditHost(host)) {
-    throw rssErrors.use_official_reddit("Reddit is not supported as a custom RSS feed", { key: "rss.error.reddit-unsupported" });
-  }
   url.hostname = host;
   return url.toString();
 }
@@ -74,10 +70,6 @@ function isPublicDnsHostname(hostname: string): boolean {
 
 function isYouTubeHost(hostname: string): boolean {
   return hostIsOrUnder(hostname, "youtube.com") || hostIsOrUnder(hostname, "youtu.be");
-}
-
-function isRedditHost(hostname: string): boolean {
-  return hostIsOrUnder(hostname, "reddit.com");
 }
 
 function hostIsOrUnder(hostname: string, root: string): boolean {

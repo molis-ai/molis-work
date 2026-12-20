@@ -19,7 +19,6 @@
     "x.guide.cli-link": "X xurl",
     "x.guide.mcp-link": "X 公式 MCP",
     "x.guide.oauth-link": "X OAuth 2.0 PKCE を見る",
-    "x.guide.oauth-note": "ユーザーコンテキストと tweet.read・users.read 権限が必要です。Molis Work ではまだ認証コールバックに対応していません。",
     "x.guide.token-note": "OAuth ユーザーアクセストークンを使ってください。App-only Bearer トークンでは現在のアカウント確認エンドポイントにアクセスできません。",
     "x.setup.open-x-developer-portal": "X Developer Portal を開く",
     "x.permission.network.reason": "X の投稿を検索・閲覧し、確認を得て投稿や返信を行います",

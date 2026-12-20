@@ -3,7 +3,12 @@
   "owner": "bbf17499-9103-410e-a91d-7f34b49bffb7",
   "locale": "zh",
   "messages": {
+    "catalog.account.readonly-scope": "{provider} · 来源同步只调用只读接口",
+    "catalog.fallback.airtable-base": "Airtable 数据库",
     "catalog.fallback.asana-task": "Asana 任务",
+    "catalog.fallback.cloudflare-zone": "Cloudflare 域名",
+    "catalog.fallback.sentry-issue": "Sentry 报错",
+    "catalog.fallback.slack-channel": "频道",
     "catalog.error.reconnect": "请到外部连接里重新连接账号。",
     "catalog.error.connect": "还没连接账号。请到「设置 › 外部连接」添加账号。",
     "catalog.error.no-feed": "{service} 暂不支持订阅。你仍可以检查账号连接或使用已连接的工具。",

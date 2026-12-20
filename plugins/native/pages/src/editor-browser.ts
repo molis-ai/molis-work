@@ -21,7 +21,7 @@ import { nodesToMarkdown } from "./to-markdown.js";
 import { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { pagesFocusPlugin } from "./focus.js";
 import type { Translate, PagesEditorMountOptions, PagesEditorHandle } from "./editor-types.js";
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, firstDayOfWeek, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { t, overlayRoot, keepFocus } from "./editor-view-ui.js";
 import { codeHighlightPlugin } from "./editor-node-media.js";
 import { hoverHandlePlugin } from "./editor-block-plugin.js";
@@ -108,7 +108,9 @@ function renderCalendar(host: HTMLElement, doc: Node): void {
     if (date.getFullYear() !== year || date.getMonth() !== month) return;
     events.push({ title: String(node.attrs.title || ""), at, day: date.getDate() });
   });
-  const first = new Date(year, month, 1).getDay();
+  const weekStart = firstDayOfWeek(activeUiIntlLocale()); // 1 = Monday .. 7 = Sunday
+  const jsWeekStart = weekStart % 7; // 0 = Sunday .. 6 = Saturday
+  const first = (new Date(year, month, 1).getDay() - jsWeekStart + 7) % 7;
   const days = new Date(year, month + 1, 0).getDate();
   const today = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : 0;
   const marks = new Set(events.map((item) => item.day));
@@ -118,7 +120,7 @@ function renderCalendar(host: HTMLElement, doc: Node): void {
   for (let i = 0; i < 7; i += 1) {
     const day = document.createElement("span");
     day.className = "is-weekday";
-    day.innerHTML = format.date(`2024-01-${String(7 + i).padStart(2, "0")}`, "weekday-narrow");
+    day.innerHTML = format.date(`2024-01-${String(7 + ((jsWeekStart + i) % 7)).padStart(2, "0")}`, "weekday-narrow");
     grid.append(day);
   }
   for (let i = 0; i < first; i += 1) grid.append(document.createElement("span"));

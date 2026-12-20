@@ -13,7 +13,9 @@ const t = globalThis.t;
 export function installReview(page: IssuesPage): void {
   const { state, scope, $ } = page;
   page.stopReview = async () => {
+    const job = state.review;
     state.review = null;
+    job?.controller.abort();
     $<HTMLButtonElement>("redo").disabled = false;
   };
   page.reviewIssue = async () => {
@@ -21,7 +23,8 @@ export function installReview(page: IssuesPage): void {
     const data = page.values();
     if (!data.description.trim() && !data.images.length) { page.flag(t.text("issues.composer.need-words")); return; }
     const record = state.current;
-    const job: ReviewJob = { target: record, data };
+    const controller = new AbortController();
+    const job: ReviewJob = { target: record, data, controller };
     const reported = record && "context" in record ? record.context.page : null;
     state.review = job;
     $<HTMLButtonElement>("redo").disabled = true;
@@ -29,7 +32,8 @@ export function installReview(page: IssuesPage): void {
     const active = () => state.review === job && state.current === job.target && state.editing && scope.alive;
     let result: NamedResult | QuestionResult;
     try {
-      result = await page.api<NamedResult | QuestionResult>("suggest-name", { description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) });
+      const signal = typeof AbortSignal.any === "function" ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal;
+      result = await page.api<NamedResult | QuestionResult>("suggest-name", { description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) }, signal);
     } catch (error) {
       if (isAbort(error) || !active()) return;
       await page.stopReview();

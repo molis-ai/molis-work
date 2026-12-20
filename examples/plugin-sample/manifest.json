@@ -16,12 +16,31 @@
       "entrypoint": "./index.mjs"
     }
   ],
-  "connection_services": [{
-    "service_id": "sample-notes", "title": "Notes", "group_id": "work", "summary": "Local notes",
-    "auth_kind": "none", "auth": { "methods": [] },
-    "capabilities": [{ "label": "Read saved notes", "fulfillment": "live" }]
-  }],
-  "integrations": [{ "integration_id": "sample-results", "kind": "source", "service_id": "sample-notes" }],
+  "connection_services": [
+    {
+      "service_id": "sample-notes",
+      "title": "Notes",
+      "group_id": "work",
+      "summary": "Local notes",
+      "auth_kind": "none",
+      "auth": {
+        "methods": []
+      },
+      "capabilities": [
+        {
+          "label": "Read saved notes",
+          "fulfillment": "live"
+        }
+      ]
+    }
+  ],
+  "integrations": [
+    {
+      "integration_id": "sample-results",
+      "kind": "source",
+      "service_id": "sample-notes"
+    }
+  ],
   "permissions": [
     {
       "permission": "storage:private",
@@ -52,12 +71,32 @@
       }
     }
   ],
-  "prompts": [{
-    "prompt_id": "notes-helper", "kind": "agent", "class": "editable", "reply_language": "follow", "title": { "key": "notes.helper.title" }
-  }],
+  "prompts": [
+    {
+      "prompt_id": "notes-helper",
+      "kind": "agent",
+      "class": "editable",
+      "reply_language": "follow",
+      "title": {
+        "key": "notes.helper.title"
+      }
+    }
+  ],
   "agent": {
-    "roles": [{ "role_id": "helper", "name": "Note helper", "prompts": ["notes-helper"], "execution": "read-only", "host_tools": [] }],
-    "conversation_board": { "goal_verifier_action": "com.example.notes.helper.check" }
+    "roles": [
+      {
+        "role_id": "helper",
+        "name": "Note helper",
+        "prompts": [
+          "notes-helper"
+        ],
+        "execution": "read-only",
+        "host_tools": []
+      }
+    ],
+    "conversation_board": {
+      "goal_verifier_action": "com.example.notes.helper.check"
+    }
   },
   "state_machines": [
     {
@@ -96,23 +135,51 @@
     "contributions": [
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
     ],
-    "record_row": { "selector": "input[data-note-id]", "id_dataset": "noteId" },
+    "record_row": {
+      "selector": "input[data-note-id]",
+      "id_dataset": "noteId"
+    },
     "views": [
       {
-        "view_id": "workbench", "slot": "navigator", "icon": "note",
-        "stage_data": { "action": "com.example.notes.notes.list", "read_input": ["cursor"] },
-        "title": "Local Plugin Sample", "title_text": { "key": "notes.main.title" }
+        "view_id": "workbench",
+        "slot": "navigator",
+        "icon": "note",
+        "stage_data": {
+          "action": "com.example.notes.notes.list",
+          "read_input": [
+            "cursor"
+          ]
+        },
+        "title": "Local Plugin Sample",
+        "title_text": {
+          "key": "notes.main.title"
+        }
       },
       {
-        "view_id": "checklist", "slot": "side", "icon": "list", "order": 70,
+        "view_id": "checklist",
+        "slot": "side",
+        "icon": "list",
+        "order": 70,
         "contribution_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench",
-        "title": "Note checklist", "title_text": { "key": "notes.checklist.title" }
+        "title": "Note checklist",
+        "title_text": {
+          "key": "notes.checklist.title"
+        }
       },
       {
-        "view_id": "detail", "slot": "side", "icon": "note", "order": 71,
+        "view_id": "detail",
+        "slot": "side",
+        "icon": "note",
+        "order": 71,
         "contribution_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench",
-        "title": "Current note", "title_text": { "key": "notes.detail.title" },
-        "context_binding": "focused-object", "objects": ["sample_note"]
+        "title": "Current note",
+        "title_text": {
+          "key": "notes.detail.title"
+        },
+        "context_binding": "focused-object",
+        "objects": [
+          "sample_note"
+        ]
       }
     ],
     "locales": {
@@ -132,9 +199,6 @@
       "action": {
         "title": "Sample health",
         "description": "Read the sample connector's health without accessing private results.",
-        "kind": "query",
-        "effect": "read",
-        "scope": "project",
         "audiences": [
           "user",
           "workflow",
@@ -144,7 +208,8 @@
         "subject_kinds": [],
         "input_schema": {
           "type": "object",
-          "properties": {}
+          "properties": {},
+          "required": []
         },
         "output_schema": {
           "type": "object",
@@ -166,6 +231,15 @@
             "status",
             "message"
           ]
+        },
+        "scope": "project",
+        "kind": "query",
+        "effect": "read",
+        "title_text": {
+          "key": "notes.action.health.title"
+        },
+        "description_text": {
+          "key": "notes.action.health.description"
         }
       }
     },
@@ -176,9 +250,6 @@
         "owner_only": true,
         "title": "Read my sample results",
         "description": "Read the startup owner's private count and latest personal Artifact.",
-        "kind": "query",
-        "effect": "read",
-        "scope": "project",
         "audiences": [
           "user"
         ],
@@ -189,7 +260,8 @@
         "subject_kinds": [],
         "input_schema": {
           "type": "object",
-          "properties": {}
+          "properties": {},
+          "required": []
         },
         "output_schema": {
           "type": "object",
@@ -244,6 +316,15 @@
             "count",
             "latest"
           ]
+        },
+        "scope": "project",
+        "kind": "query",
+        "effect": "read",
+        "title_text": {
+          "key": "notes.action.results-read.title"
+        },
+        "description_text": {
+          "key": "notes.action.results-read.description"
         }
       }
     },
@@ -255,9 +336,6 @@
         "scheduling": "concurrent",
         "title": "Save my sample result",
         "description": "Publish the next personal Artifact version and update the original private counter.",
-        "kind": "operation",
-        "effect": "local_write",
-        "scope": "project",
         "audiences": [
           "user",
           "plugin"
@@ -270,7 +348,8 @@
         "subject_kinds": [],
         "input_schema": {
           "type": "object",
-          "properties": {}
+          "properties": {},
+          "required": []
         },
         "output_schema": {
           "type": "object",
@@ -309,6 +388,15 @@
         "result_view": {
           "summary": "Sample result saved",
           "title_pointer": "/payload/title"
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.results-publish.title"
+        },
+        "description_text": {
+          "key": "notes.action.results-publish.description"
         }
       }
     },
@@ -326,7 +414,6 @@
           "user",
           "workflow"
         ],
-        "plugin": false,
         "permissions": [
           "artifact:read"
         ],
@@ -368,18 +455,15 @@
             },
             "revision": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 200
+              "minLength": 1
             },
             "title": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 1000
+              "minLength": 1
             },
             "media_type": {
               "type": "string",
               "minLength": 3,
-              "maxLength": 200,
               "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$"
             },
             "encoding": {
@@ -389,8 +473,7 @@
               ]
             },
             "data": {
-              "type": "string",
-              "maxLength": 11184815
+              "type": "string"
             },
             "truncated": {
               "type": "boolean"
@@ -405,6 +488,13 @@
             "data",
             "truncated"
           ]
+        },
+        "plugin": false,
+        "title_text": {
+          "key": "notes.action.results-preview.title"
+        },
+        "description_text": {
+          "key": "notes.action.results-preview.description"
         }
       }
     },
@@ -413,28 +503,79 @@
       "operation": "query",
       "action": {
         "title": "List sample notes",
-        "title_text": { "key": "notes.action.list.title" },
         "description": "Read the IDs and titles of sample notes in this project.",
-        "description_text": { "key": "notes.action.list.description" },
-        "kind": "query", "effect": "read", "scope": "project",
-        "audiences": ["user"], "permissions": ["storage:private"], "subject_kinds": [],
+        "audiences": [
+          "user"
+        ],
+        "permissions": [
+          "storage:private"
+        ],
+        "subject_kinds": [],
         "input_schema": {
-          "type": "object", "properties": {
-            "cursor": { "type": ["string", "null"] },
-            "page_size": { "type": "integer", "minimum": 1 }
-          }
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "page_size": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": []
         },
         "output_schema": {
-          "type": "object", "properties": {
+          "type": "object",
+          "properties": {
             "items": {
-              "type": "array", "items": {
-                "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } },
-                "required": ["id", "title"]
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
               }
             },
-            "next_cursor": { "type": ["string", "null"] }
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           },
-          "required": ["items", "next_cursor"]
+          "required": [
+            "items",
+            "next_cursor"
+          ]
+        },
+        "scope": "project",
+        "kind": "query",
+        "effect": "read",
+        "title_text": {
+          "key": "notes.action.list.title"
+        },
+        "description_text": {
+          "key": "notes.action.list.description"
         }
       }
     },
@@ -547,12 +688,14 @@
                                 "date",
                                 "time",
                                 "datetime",
+                                "datetime-numeric",
                                 "time-with-seconds",
                                 "datetime-with-seconds",
                                 "relative",
                                 "weekday",
                                 "weekday-narrow",
                                 "month-day",
+                                "month-day-time",
                                 "weekday-month-day",
                                 "year-month"
                               ]
@@ -579,6 +722,10 @@
                         },
                         "title": {
                           "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "minLength": 1
                         },
                         "opens": {
                           "enum": [
@@ -621,13 +768,7 @@
       "operation": "query",
       "action": {
         "title": "Read a sample note",
-        "title_text": {
-          "key": "notes.action.read-note.title"
-        },
         "description": "Read the current text, revision, and links of a sample note.",
-        "description_text": {
-          "key": "notes.action.read-note.description"
-        },
         "kind": "query",
         "effect": "read",
         "scope": "project",
@@ -654,15 +795,15 @@
               "type": "string",
               "minLength": 1
             },
-            "page_size": {
-              "type": "integer",
-              "minimum": 1
-            },
             "cursor": {
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "page_size": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "required": [
@@ -702,6 +843,12 @@
             "truncated": {
               "type": "boolean"
             },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "attached_to": {
               "type": "array",
               "items": {
@@ -721,6 +868,10 @@
                   "id"
                 ]
               }
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 1
             },
             "open": {
               "type": "object",
@@ -746,12 +897,6 @@
                 "null"
               ],
               "maxLength": 120
-            },
-            "next_cursor": {
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -762,6 +907,12 @@
             "truncated",
             "next_cursor"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.read-note.title"
+        },
+        "description_text": {
+          "key": "notes.action.read-note.description"
         }
       }
     },
@@ -770,10 +921,11 @@
       "operation": "command",
       "action": {
         "title": "New sample note",
-        "title_text": { "key": "notes.start.title" },
         "description": "Makes a blank sample note.",
-        "description_text": { "key": "notes.start.hint" },
-        "invalidates": ["view:workbench", "view:checklist"],
+        "invalidates": [
+          "view:workbench",
+          "view:checklist"
+        ],
         "audiences": [
           "user"
         ],
@@ -785,7 +937,8 @@
         ],
         "input_schema": {
           "type": "object",
-          "properties": {}
+          "properties": {},
+          "required": []
         },
         "output_schema": {
           "type": "object",
@@ -834,7 +987,13 @@
         },
         "scope": "project",
         "kind": "operation",
-        "effect": "local_write"
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.start.title"
+        },
+        "description_text": {
+          "key": "notes.start.hint"
+        }
       }
     },
     {
@@ -842,11 +1001,11 @@
       "operation": "command",
       "action": {
         "title": "Attach to a sample note",
-        "description": "把一个对象挂到一条样例笔记上；不复制、不移动原对象，重复挂接不另加一条。",
+        "description": "Attach an object to a sample note without copying or moving it; attaching again adds no duplicate.",
         "kind": "operation",
-        "effect": "local_write",
         "scope": "project",
         "scheduling": "concurrent",
+        "effect": "local_write",
         "audiences": [
           "user"
         ],
@@ -929,13 +1088,11 @@
                   "properties": {
                     "kind": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200
+                      "minLength": 1
                     },
                     "id": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 16584
+                      "minLength": 1
                     }
                   },
                   "required": [
@@ -953,8 +1110,7 @@
                         },
                         "read_revision": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 1000
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -971,19 +1127,13 @@
                         "version": {
                           "type": "object",
                           "properties": {
-                            "artifact_id": {
+                            "version_uuid": {
                               "type": "string",
-                              "minLength": 1,
-                              "maxLength": 200
-                            },
-                            "version": {
-                              "type": "integer",
-                              "minimum": 1
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                             }
                           },
                           "required": [
-                            "artifact_id",
-                            "version"
+                            "version_uuid"
                           ]
                         }
                       },
@@ -1001,19 +1151,13 @@
                         "version": {
                           "type": "object",
                           "properties": {
-                            "artifact_id": {
+                            "version_uuid": {
                               "type": "string",
-                              "minLength": 1,
-                              "maxLength": 200
-                            },
-                            "version": {
-                              "type": "integer",
-                              "minimum": 1
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                             }
                           },
                           "required": [
-                            "artifact_id",
-                            "version"
+                            "version_uuid"
                           ]
                         }
                       },
@@ -1029,8 +1173,7 @@
                   "properties": {
                     "anchor": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200
+                      "minLength": 1
                     },
                     "line": {
                       "type": "integer",
@@ -1086,6 +1229,12 @@
           "required": [
             "targets"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.attach-bind.title"
+        },
+        "description_text": {
+          "key": "notes.action.attach-bind.description"
         }
       }
     },
@@ -1094,11 +1243,11 @@
       "operation": "query",
       "action": {
         "title": "Read what a thing is attached to",
-        "description": "读取一个对象此刻挂在哪些样例笔记上；只读。",
+        "description": "Read which sample notes an object is currently attached to. Read only.",
         "kind": "query",
-        "effect": "read",
         "scope": "project",
         "scheduling": "concurrent",
+        "effect": "read",
         "audiences": [
           "user"
         ],
@@ -1171,6 +1320,12 @@
           "required": [
             "targets"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.attach-list.title"
+        },
+        "description_text": {
+          "key": "notes.action.attach-list.description"
         }
       }
     },
@@ -1179,11 +1334,11 @@
       "operation": "command",
       "action": {
         "title": "Take an attachment off",
-        "description": "把一个对象从一条样例笔记上取下；原对象不变。",
+        "description": "Detach an object from a sample note without changing the original object.",
         "kind": "operation",
-        "effect": "local_write",
         "scope": "project",
         "scheduling": "concurrent",
+        "effect": "local_write",
         "audiences": [
           "user"
         ],
@@ -1267,6 +1422,12 @@
           "required": [
             "targets"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.attach-release.title"
+        },
+        "description_text": {
+          "key": "notes.action.attach-release.description"
         }
       }
     },
@@ -1275,11 +1436,11 @@
       "operation": "query",
       "action": {
         "title": "List sample notes to attach to",
-        "description": "列出这里可以挂上去的样例笔记，已挂上的在前；只读。",
+        "description": "List sample notes available to attach to, with already attached notes first. Read only.",
         "kind": "query",
-        "effect": "read",
         "scope": "project",
         "scheduling": "concurrent",
+        "effect": "read",
         "audiences": [
           "user"
         ],
@@ -1374,6 +1535,12 @@
             "items",
             "next_cursor"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.attach-candidates.title"
+        },
+        "description_text": {
+          "key": "notes.action.attach-candidates.description"
         }
       }
     },
@@ -1382,11 +1549,11 @@
       "operation": "command",
       "action": {
         "title": "Make a sample note to attach to",
-        "description": "新建一条样例笔记并把这个对象挂上去。",
+        "description": "Create a new sample note and attach the object to it.",
         "kind": "operation",
-        "effect": "local_write",
         "scope": "project",
         "scheduling": "concurrent",
+        "effect": "local_write",
         "audiences": [
           "user"
         ],
@@ -1479,6 +1646,12 @@
           "required": [
             "targets"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.attach-create.title"
+        },
+        "description_text": {
+          "key": "notes.action.attach-create.description"
         }
       }
     },
@@ -1487,7 +1660,7 @@
       "operation": "query",
       "action": {
         "title": "Sample notes: where things stand",
-        "description": "读取本插件里的工作停在哪里、接着先看哪一项，给外部 Agent 接续会话用；只读，不推断新的状态。",
+        "description": "Read the recorded stopping point and the first item to revisit when another agent continues the session. Do not infer a new state or change data.",
         "kind": "query",
         "effect": "read",
         "scope": "project",
@@ -1723,6 +1896,12 @@
             "focus",
             "next"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.resume-summary.title"
+        },
+        "description_text": {
+          "key": "notes.action.resume-summary.description"
         }
       }
     },
@@ -1732,6 +1911,7 @@
       "action": {
         "title": "Read the notes to clear",
         "description": "Reads the notes a clear would remove, for the person to confirm.",
+        "scheduling": "concurrent",
         "audiences": [
           "user"
         ],
@@ -1755,15 +1935,24 @@
           ]
         },
         "output_schema": {
-          "type": [
-            "object",
-            "null"
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "scope": "project",
-        "scheduling": "concurrent",
         "kind": "query",
-        "effect": "read"
+        "effect": "read",
+        "title_text": {
+          "key": "notes.action.notes-clear-review.title"
+        },
+        "description_text": {
+          "key": "notes.action.notes-clear-review.description"
+        }
       }
     },
     {
@@ -1772,6 +1961,7 @@
       "action": {
         "title": "Clear sample notes",
         "description": "Removes every sample note and its attachments; the person confirms it in the platform's decision.",
+        "scheduling": "concurrent",
         "audiences": [
           "user"
         ],
@@ -1787,7 +1977,8 @@
         },
         "input_schema": {
           "type": "object",
-          "properties": {}
+          "properties": {},
+          "required": []
         },
         "output_schema": {
           "type": "object",
@@ -1802,9 +1993,14 @@
           ]
         },
         "scope": "project",
-        "scheduling": "concurrent",
         "kind": "operation",
-        "effect": "destructive"
+        "effect": "destructive",
+        "title_text": {
+          "key": "notes.action.notes-clear.title"
+        },
+        "description_text": {
+          "key": "notes.action.notes-clear.description"
+        }
       }
     },
     {
@@ -1812,16 +2008,7 @@
       "operation": "command",
       "action": {
         "title": "Ask the note helper",
-        "title_text": {
-          "key": "notes.action.helper-run.title"
-        },
         "description": "Have the sample's helper write a note from what you ask for.",
-        "description_text": {
-          "key": "notes.action.helper-run.description"
-        },
-        "kind": "operation",
-        "effect": "local_write",
-        "scope": "project",
         "scheduling": "concurrent",
         "audiences": [
           "user"
@@ -1859,6 +2046,15 @@
             "session",
             "phase"
           ]
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.helper-run.title"
+        },
+        "description_text": {
+          "key": "notes.action.helper-run.description"
         }
       }
     },
@@ -1867,16 +2063,7 @@
       "operation": "command",
       "action": {
         "title": "Write a note",
-        "title_text": {
-          "key": "notes.action.helper-write.title"
-        },
         "description": "Write one sample note with the given title.",
-        "description_text": {
-          "key": "notes.action.helper-write.description"
-        },
-        "kind": "operation",
-        "effect": "local_write",
-        "scope": "project",
         "invalidates": [
           "view:workbench",
           "view:checklist"
@@ -1924,6 +2111,15 @@
           "required": [
             "note"
           ]
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.helper-write.title"
+        },
+        "description_text": {
+          "key": "notes.action.helper-write.description"
         }
       }
     },
@@ -2064,7 +2260,6 @@
       "operation": "query",
       "action": {
         "kind": "query",
-        "effect": "read",
         "audiences": [
           "user",
           "plugin",
@@ -2087,6 +2282,7 @@
           ]
         },
         "scope": "project",
+        "effect": "read",
         "title": "Read sample settings",
         "description": "Reads the sample's settings.",
         "permissions": [
@@ -2262,6 +2458,12 @@
           "required": [
             "values"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.settings-read.title"
+        },
+        "description_text": {
+          "key": "notes.action.settings-read.description"
         }
       }
     },
@@ -2270,7 +2472,6 @@
       "operation": "command",
       "action": {
         "kind": "operation",
-        "effect": "local_write",
         "audiences": [
           "user"
         ],
@@ -2396,6 +2597,7 @@
           ]
         },
         "scope": "project",
+        "effect": "local_write",
         "title": "Change a sample setting",
         "description": "Changes one of the sample's settings.",
         "permissions": [
@@ -2571,6 +2773,12 @@
           "required": [
             "values"
           ]
+        },
+        "title_text": {
+          "key": "notes.action.settings-write.title"
+        },
+        "description_text": {
+          "key": "notes.action.settings-write.description"
         }
       }
     }

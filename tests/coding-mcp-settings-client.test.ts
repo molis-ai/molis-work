@@ -124,6 +124,11 @@ function codingSrcdocFixture(
   });
   const requests: RequestLog[] = [];
   const confirmCalls: unknown[] = [];
+  const rawFetch = async (input: string, init: { method: string; body?: BodyInit | null }) => {
+    const url = new URL(input, "http://127.0.0.1:1").pathname, found = answers(url, init.method);
+    requests.push({ url, method: init.method, ...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}) });
+    return new Response(JSON.stringify(found.body), { status: found.status });
+  };
   let intervalStarts = 0;
   const controller = new AbortController();
   let refreshHandler: (() => Promise<void> | void) | null = null;
@@ -134,7 +139,10 @@ function codingSrcdocFixture(
     document,
     HTMLElement: FakeElement,
     URL,
-    molisWorkRequest: pageRequest(answers, requests),
+    molisWorkRequest: pageRequestWithView({
+      fetch: rawFetch,
+      origin: "http://127.0.0.1:1", token: () => "token", newKey: () => "key", readText: pageText(locale, "coding"),
+    }, () => new FakeElement()),
     setInterval: () => { intervalStarts++; return intervalStarts; },
     clearInterval: () => {},
   };
@@ -150,7 +158,13 @@ function codingSrcdocFixture(
       confirmCalls.push(input);
       return options.confirm ? options.confirm(input) : false;
     },
-    scope: { signal: controller.signal, own: () => {} },
+    scope: {
+      alive: true,
+      signal: controller.signal,
+      own: () => {},
+      fetch: rawFetch,
+      assertCurrent: () => { if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError"); },
+    },
   });
   const status = mcpRoot.part("[data-mcp-status]");
   const serverList = mcpRoot.part("[data-mcp-servers]");

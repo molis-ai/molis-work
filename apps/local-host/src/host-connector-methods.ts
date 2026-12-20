@@ -61,10 +61,10 @@ function projectMethods(service: RegisteredConnectionService,
     if (kind === "oauth" && oauth) return oauthOption(oauth, links);
     if (kind === "cli" && cli) return cliOption(links);
     if (kind === "mcp" && mcp) return mcpOption(id, links, guide.connected_note !== undefined ? word(guide.connected_note)
-      : support === "in_app" ? word(guide.note) : "", mcp, owner);
+      : support === "in_app" && guide.note !== undefined ? word(guide.note) : "", mcp, owner);
     // A guide can describe an external method. Only a declared credential path can accept credentials.
     const canPaste = kind === "token" && (declaration.request_credential?.token !== undefined || declaration.auth.methods.some(method => method.kind === "token"));
-    return { kind, support: canPaste && support === "paste" ? "paste" : "external", links, note: word(guide.note) };
+    return { kind, support: canPaste && support === "paste" ? "paste" : "external", links, note: guide.note === undefined ? "" : word(guide.note) };
   });
   const note = declaration.auth_help === undefined ? "" : word(declaration.auth_help);
   const links = connectorLinks(declaration.setup_links ?? [], word);

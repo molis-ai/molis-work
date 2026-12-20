@@ -123,13 +123,13 @@ test('S-136 PCSYNC-01/25 project instances keep identical local keys separate th
 
 // PCSYNC-25: the same author source runs with only packed public packages, outside the workspace resolver.
 test('an independently packed SDK sample installs in clean developer folders and keeps real Home activations separate',{timeout:90000},async t=>{
- const {execFileSync}=await import('node:child_process'),{copyFileSync,mkdirSync,readFileSync}=await import('node:fs'),{pathToFileURL,fileURLToPath}=await import('node:url');
+ const {execFileSync}=await import('node:child_process'),{cpSync,mkdirSync,readFileSync}=await import('node:fs'),{pathToFileURL,fileURLToPath}=await import('node:url');
  const root=mkdtempSync(join(tmpdir(),'sync-public-distribution-')),activeHosts:MolisWorkLocalHost[]=[];t.after(async()=>{try{for(const host of activeHosts)await host.close();}finally{rmSync(root,{recursive:true,force:true});}});const source=fileURLToPath(new URL('../',import.meta.url)),project=join(root,'author');mkdirSync(project);
- for(const file of ['plugin.ts','build.mjs','package.json','README.md'])copyFileSync(join(source,'examples/personal-sync-plugin',file),join(project,file));
+ for(const file of ['plugin.ts','build.mjs','package.json','README.md','locales'])cpSync(join(source,'examples/personal-sync-plugin',file),join(project,file),{recursive:true});
  for(const name of ['contracts','plugin-sdk'])execFileSync('pnpm',['--dir',join(source,'packages',name),'pack','--pack-destination',root,'--json'],{stdio:'pipe'});
  execFileSync('npm',['install','--offline','--ignore-scripts','--no-audit','--no-fund','--cache',join(root,'cache'),join(root,'molis-ai-molis-work-contracts-0.0.0.tgz'),join(root,'molis-ai-molis-work-plugin-sdk-0.0.0.tgz')],{cwd:project,stdio:'pipe'});
  execFileSync(process.execPath,['build.mjs'],{cwd:project,stdio:'pipe'});const packed=JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json','--pack-destination',root],{cwd:project,encoding:'utf8'}));
- assert.deepEqual(packed[0].files.map((file:{path:string})=>file.path).sort(),['README.md','manifest.json','package.json','plugin.js']);
+ assert.deepEqual(packed[0].files.map((file:{path:string})=>file.path).sort(),['README.md','locales/en.json','locales/ja.json','locales/zh.json','manifest.json','package.json','plugin.js']);
  const module=await import(pathToFileURL(join(project,'plugin.js')).href),definition=module.default as PluginDefinition;
  assert.deepEqual(JSON.parse(readFileSync(join(project,'manifest.json'),'utf8')),definition.manifest);assert.doesNotMatch(readFileSync(join(project,'plugin.js'),'utf8'),/from ['"](?:@molis-ai\/molis-work-(?:storage|app|service|plugin-runtime)|@prologue)/);
  const space=personalStorageSpace('https://auth.example.test','work','distribution-user'),homes=['a','b'].map(name=>join(root,name));homes.forEach(home=>ensureStorageSpace(home,space));

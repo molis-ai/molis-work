@@ -38,6 +38,7 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
       return row;
     }));
   }
+  // `UiPageActions.invokeAction` binds cancellation to `host.scope.signal`.
   const load = async () => side
     ? host.invokeAction<Notes>({ capability_id: "probe.notes.list" }, {})
     : (await view.readData({ signal: scope.signal })).data as Notes;
@@ -56,5 +57,16 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
     }
   };
   read.addEventListener("click", () => void refresh(), { signal: scope.signal });
-  draw(side ? await load() : view.initial.data as Notes);
+  if (!side) {
+    draw(view.initial.data as Notes);
+    return;
+  }
+  try {
+    const initial = await load();
+    if (scope.alive) draw(initial);
+  } catch (error) {
+    if (!scope.alive || (error as { name?: string } | null)?.name === "AbortError") return;
+    note.hidden = false;
+    molisWorkRequest.show(note, error, undefined, { retry: () => void refresh() });
+  }
 }

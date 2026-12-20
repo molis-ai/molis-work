@@ -1,5 +1,5 @@
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionError, type ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
 import { Parser } from "htmlparser2";
 import { marked } from "marked";
@@ -67,7 +67,7 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     document.check();
     return { title, body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
   } catch (error) {
-    if (error instanceof ActionError) throw error;
+    if (isActionError(error)) throw error;
     throw pagesErrors.invalid("Cannot convert document to an editable body", { key: "pages.error.import-structure", args: { name } });
   }
 }

@@ -238,4 +238,3 @@ test("P1-09 notifications.send awaits caller.beforeEffect before writing or flus
   assert.deepEqual(events, ["beforeEffect"], "send() must await beforeEffect()");
   assert.deepEqual(f.queued(), [], "refused beforeEffect() writes zero notifications");
 });
-});

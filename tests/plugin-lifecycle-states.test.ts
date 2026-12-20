@@ -1289,4 +1289,3 @@ test("P1-10 upgrade allows shrinking undeclared permissions without grants, reje
   assert.deepEqual([...(grantsDuringStart ?? [])].sort(), ["alpha:read", "beta:write", "gamma:use"]);
   await runtime.stop(id);
 });
-});

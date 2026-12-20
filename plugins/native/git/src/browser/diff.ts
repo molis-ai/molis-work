@@ -1,12 +1,12 @@
-import { clearResultSelection, currentResult, placeOf, selectResult, type DiffResult, type ShowOptions } from "./result-selection.js";
+import { clearResultSelection, currentResult, placeOf, selectResult, stillOpen, type DiffResult, type ShowOptions } from "./result-selection.js";
 import { drawComparison, patchOf } from "./comparison.js";
-import { bindDiffFolds, codeOf, revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindDiffFolds, codeOf, isAbort, revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { changeId, sideOf } from "../changes.js";
 import { begin, diffState, note, noteFailure, request, reviewAsked, sayRefusal, wasRefused, wide } from "./page.js";
 import type { GitPage } from "./page.js";
 import { home, markOpenRow, nextItem, rowElement } from "./list.js";
 import { indexTitle } from "./history.js";
-import { openReview, paintSource, remember } from "./source.js";
+import { openReview, paintSource, remember, sayAtFoot } from "./source.js";
 import type { DiffAnswer, Selected } from "./types.js";
 import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 
@@ -124,7 +124,7 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
   const operationId = page.indexAttempt?.asked === asked ? page.indexAttempt.operationId : crypto.randomUUID();
   page.indexAttempt = { asked, operationId };
   // Who has gone on to another file is not called back: what waits stays at the foot of the list.
-  const here = () => page.workspace === workspace && page.lifetime.alive && page.lifetime.visible && page.resultSelection === selection;
+  const here = () => page.workspace === workspace && page.lifetime.alive && page.lifetime.visible && stillOpen(page, selection);
   const end = begin(page), back = placeOf(page);
   page.busy = true;
   paintSource(page);
@@ -146,7 +146,10 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
     else {
     // The platform holds another proposal under this name: what was asked has changed since, so the next try is a new operation.
     if (codeOf(error) === "reviews.conflict") page.indexAttempt = null;
-    if (here()) {
+    if (!here()) {
+      // Whoever has moved on still hears that it did not happen.
+      if (page.workspace === workspace && page.lifetime.alive && !isAbort(error)) sayAtFoot(page, error);
+    } else {
       if (item) {
         // The file moved since it was opened: nothing was staged, and the way on is to look at it as it is now.
         if (codeOf(error) === "git.changed") note(page, uiText.text("git.diff.moved"), true);

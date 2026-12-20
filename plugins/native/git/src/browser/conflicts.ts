@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentResult, selectResult, type ResultSelection, type ShowOptions } from "./result-selection.js";
-import { chosenLines, compose, conflictKey, conflictValue, isPlace, partsOf, type Choice, type ConflictDraft } from "./editing.js";
+import { chosenLines, compose, conflictKey, conflictValue, endingsLike, isPlace, partsOf, type Choice, type ConflictDraft } from "./editing.js";
 import { conflictBlocks } from "../conflict-blocks.js";
 import { begin, fit, inFolder, noteFailure, request } from "./page.js";
 import type { GitPage } from "./page.js";
@@ -180,7 +180,11 @@ export function installConflicts(page: GitPage): void {
       const field = own();
       if (field) { fit(field); field.focus({ preventScroll: true }); }
     } else if (at(event, "[data-git-own-cancel]")) { state.writing = null; paintConflict(page); }
-    else if (at(event, "[data-git-own-use]")) choose(page, placeAt(event), { own: own()?.value ?? "" });
+    else if (at(event, "[data-git-own-use]")) {
+      // The last line takes the file's ending too: the lines after it are joined on as they are.
+      const written = own()?.value ?? "", disk = page.conflictDraft?.disk ?? "";
+      choose(page, placeAt(event), { own: written && endingsLike(written + "\n", disk).slice(0, -1) });
+    }
   });
   lifetime.listen(places, "input", event => {
     const field = at(event, "[data-git-own]") as HTMLTextAreaElement | null;
@@ -204,7 +208,7 @@ export function installConflicts(page: GitPage): void {
   lifetime.listen(conflictText, "input", () => {
     const current = page.conflictDraft;
     if (!current) return;
-    const text = conflictText.value;
+    const text = endingsLike(conflictText.value, current.disk);
     if (stateOf(page).whole) fit(conflictText);
     page.drafts!.edit(current.entry.key, { base: conflictValue(current).base, from: text, picks: [], text });
     paintConflict(page);

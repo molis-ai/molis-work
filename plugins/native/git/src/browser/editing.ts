@@ -43,6 +43,8 @@ export function partsOf(text: string): Part[] {
 /** The lines a choice leaves in the file. */
 export const chosenLines = (place: Extract<Part, { ours: readonly string[] }>, pick: Choice): readonly string[] =>
   pick === "ours" ? place.ours : pick === "theirs" ? place.theirs : pick === "both" ? [...place.ours, ...place.theirs] : pick.own === "" ? [] : pick.own.split("\n");
+/** A text box hands back every line with a plain ending. Text typed into a file whose lines all end in CRLF keeps the file's ending. */
+export const endingsLike = (typed: string, file: string): string => /\r\n/.test(file) && !/(?:^|[^\r])\n/.test(file) ? typed.replace(/\r?\n/g, "\r\n") : typed;
 /** The file the choices add up to; a place without one keeps its markers. */
 export function compose(from: string, picks: readonly (Choice | null)[]): string {
   let index = 0;

@@ -42,6 +42,16 @@ iframe{position:absolute;inset:52px 10px 88px;width:calc(100% - 20px);height:cal
 .rings{position:absolute;bottom:29px;right:calc(50% + min(340px,50% - 216px) + 12px);display:flex;gap:8px}
 .rings i,.cap i:first-child{width:38px;height:38px;border-radius:50%;background:var(--paper);box-shadow:var(--lift-1)}
 .tools{position:absolute;bottom:30px;right:8px;display:flex}.tools i{width:35px}
+/* 全局目录：工作台画的，所有插件共用一份 */
+.dir{position:absolute;inset:52px auto 88px 0;width:240px;padding:8px 16px 0 22px;overflow:auto;display:none;font-size:13px;color:var(--ink-soft)}
+.app.open .dir{display:block}
+.dir a{position:relative;display:block;padding:3px 0;color:var(--muted);line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-decoration:none}
+.dir a:hover{color:var(--ink)}.dir a[aria-current]{color:var(--ink)}.dir a[aria-current]::before{content:"";position:absolute;left:2px;top:11px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.dir h3{display:flex;align-items:center;gap:8px;margin:22px 0 4px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}.dir h3 svg{width:14px;height:14px}
+.dir h4{margin:10px 0 2px;font-size:11px;font-weight:500;color:var(--faint)}
+.app.open:not(.phone) .sheet{left:250px}.app.open:not(.phone) iframe{left:250px;width:calc(100% - 260px)}
+.app.open.phone .dir{inset:48px 0 124px;width:auto;z-index:5;background:color-mix(in srgb,var(--page) 94%,transparent)}
+.app.open .strip>i:first-child{border-radius:9px;background:var(--nav-active)}
 .phone .strip{height:48px;padding:0 4px}.phone .strip .home,.phone .strip .sp+i{display:none}
 .phone .sheet{inset:48px 8px 0}.phone iframe{inset:48px 8px 124px;width:calc(100% - 16px);height:calc(100% - 172px)}
 .phone .bar{height:124px}.phone .cap{width:calc(100% - 22px);bottom:10px}.phone .rings{right:auto;left:15px;bottom:76px}.phone .rings i{width:44px;height:44px}
@@ -49,26 +59,28 @@ iframe{position:absolute;inset:52px 10px 88px;width:calc(100% - 20px);height:cal
 .phone .sheet{mask-image:linear-gradient(#000 calc(100% - 148px),transparent calc(100% - 116px))}
 .mid .tools i:nth-child(n+3):not(:last-child){display:none}
 .was{position:absolute;inset:0;z-index:9;width:100%;height:100%;object-fit:contain;object-position:top;background:var(--page)}
+.dir a,.dir h3,.dir h4{margin-left:-12px!important;padding-left:12px!important}.dir a{position:relative}
 </style></head>
 <body>
 <!--sprite-->
 <div class="ctl"><b id="lt"></b><button class="key" data-step="-1" aria-label="上一屏">‹</button><select id="scene" aria-label="看哪一屏"></select><button class="key" data-step="1" aria-label="下一屏">›</button><span class="say" id="say"></span>
 <span class="seg" id="was" hidden><button data-was="0" aria-pressed="true">样稿</button><button data-was="1" aria-pressed="false">现在的产品</button></span>
+<span class="seg" id="dr"><button data-dr="0" aria-pressed="true">目录收起</button><button data-dr="1">目录打开</button></span>
 <span class="seg" id="w"><button data-w="full" aria-pressed="true">宽</button><button data-w="1024">1024</button><button data-w="600">600</button><button data-w="390">390</button></span>
 <span class="seg" id="th"><button data-th="light" aria-pressed="true">浅</button><button data-th="dark">深</button></span>
 <span class="seg" id="lg"><button data-lg="zh" aria-pressed="true">中</button><button data-lg="en">EN</button></span></div>
-<div class="desk" data-w="full"><div class="app" id="app"><div class="sheet"></div><div class="strip" id="strip"></div><iframe id="page" title="Git"></iframe><div class="bar" id="bar"></div><div class="scrim"></div></div></div>
+<div class="desk" data-w="full"><div class="app" id="app"><div class="sheet"></div><div class="strip" id="strip"></div><nav class="dir" id="dir"></nav><iframe id="page" title="Git"></iframe><div class="bar" id="bar"></div><div class="scrim"></div></div></div>
 <script type="application/json" id="doc"><!--doc--></script>
 <script type="application/json" id="before"><!--before--></script>
 <script>
 const $=s=>document.querySelector(s),ic=n=>`<i><svg aria-hidden="true"><use href="#icon-${n}"></use></svg></i>`;
 const SCENES=[
-["看改动",[["diff","看改动：左边是文件，右边是改了什么","diff"],["pick","选了几个：一次暂存"],["added","新文件"],["renamed","改了名字的文件"],["deleted","删掉的文件"],["binary","图片这类看不了的文件"],["moved","文件后来又改过：先看最新的"]]],
-["暂存和提交",[["stage","暂存一个文件：平台的审批卡在右边"],["stageall","全部暂存：一张卡看完"],["away","去看别的：左下角留着「等你批准」"],["commit","提交"],["committed","提交好了：下一步是推送"],["failed","没做成：原因写在提交按钮旁边"]]],
+["看改动",[["list","改动：文件列表就是 Git 的首页","diff"],["diff","打开一个文件：占满中间，用「3 / 7」或目录换下一个"],["pick","选了几个：一次暂存"],["added","新文件"],["renamed","改了名字的文件"],["deleted","删掉的文件"],["binary","图片这类看不了的文件"],["moved","文件后来又改过：先看最新的"]]],
+["暂存和提交",[["stage","暂存一个文件：平台的审批卡"],["stageall","全部暂存：一张卡看完"],["away","先去做别的：列表底下留着「等你批准」"],["commit","提交"],["committed","提交好了：留在列表上，下一步是推送"],["failed","没做成：原因写在提交按钮旁边"]]],
 ["合并冲突",[["conflict","解决冲突：打开就停在第一处，两边各一段","conflict"],["half","选了两处，还剩一处"],["text","改全文"],["solved","这个文件的冲突都选好了"],["finish","冲突都解决了：才出现完成合并"],["elsewhere","冲突文件在别处又改过"]]],
 ["分支和远端",[["branches","分支：切换、新建、合进来都在一处"],["newbranch","写个新名字就是新建"],["behind","远端比本地新：先拉取"],["nohost","没有远端"],["pr","建 PR"],["prno","没装 GitHub CLI"]]],
 ["别的情况",[["log","操作记录"],["clean","没有改动"],["readonly","只读文件夹"],["norepo","不是 Git 仓库"],["unread","读取失败"]]]];
-const all=SCENES.flatMap(([,l])=>l);let cur="diff",was=false,st={w:"full",th:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light",lg:"zh"};
+const all=SCENES.flatMap(([,l])=>l);let cur="list",was=false,dir=[],st={w:"full",dr:"0",th:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light",lg:"zh"};
 const before=JSON.parse($("#before").textContent||"{}");
 $("#lt").textContent="Git 样稿 · 假数据";
 $("#scene").innerHTML=SCENES.map(([g,l])=>`<optgroup label="${g}">${l.map(([k,t])=>`<option value="${k}">${t.split("：")[0]}</option>`).join("")}</optgroup>`).join("");
@@ -78,10 +90,14 @@ function bar(){const z=st.lg==="zh";$("#strip").innerHTML=ic("sidebar")+ic("back
 $("#bar").innerHTML=`<div class="rings">${["user","folder","grid"].map(ic).join("")}</div><div class="cap">${ic("clock")}<span>${z?"发消息，@ 引用，/ 命令":"Message, @ to refer, / for commands"}</span>${ic("chevron-up")}${ic("plus")}<em>${z?"发送":"Send"}</em></div><div class="tools">${["library","idea","folder","globe","system","message"].map(ic).join("")}</div>`;}
 function show(scene){if(scene)cur=scene;const s=all.find(x=>x[0]===cur);$("#scene").value=cur;$("#say").textContent=s[1].split("：")[1]??"";const img=before[s[2]];$("#was").hidden=!img;if(!img)was=false;$(".was")?.remove();if(was&&img){const i=new Image();i.className="was";i.src=img;i.alt="现在的产品";$("#app").append(i);}
 document.querySelectorAll("[data-was]").forEach(b=>b.setAttribute("aria-pressed",String((b.dataset.was==="1")===was)));document.querySelectorAll(".seg [data-w]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.w===st.w)));document.querySelectorAll("[data-th]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.th===st.th)));document.querySelectorAll("[data-lg]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.lg===st.lg)));
-$(".desk").dataset.w=st.w;document.documentElement.dataset.resolvedTheme=st.th;size();if(scene)send({theme:st.th,lang:st.lg,scene});else send({theme:st.th,lang:st.lg});}
-addEventListener("message",e=>{if(e.data?.ready){show(location.hash.slice(1).split("&")[0]||cur);}if("dim" in (e.data??{}))$("#app").classList.toggle("dim",e.data.dim);});
+$(".desk").dataset.w=st.w;$("#app").classList.toggle("open",st.dr==="1");document.querySelectorAll("[data-dr]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.dr===st.dr)));drawDir();document.documentElement.dataset.resolvedTheme=st.th;size();if(scene)send({theme:st.th,lang:st.lg,scene});else send({theme:st.th,lang:st.lg});}
+const esc=t=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function drawDir(){const z=st.lg==="zh";$("#dir").innerHTML=`<a>${z?"项目主页":"Project home"}</a><a>${z?"灵光":"Sparks"}</a><a>${z?"待办":"To-dos"}</a><h3 data-go="home"><svg><use href="#icon-git-branch"></use></svg>Git</h3>`+dir.map(([t,rows])=>`<h4>${t}</h4>`+rows.map(r=>`<a data-go="${r.id}" title="${esc(r.name)}"${r.cur?' aria-current="true"':""}>${esc(r.name)}</a>`).join("")).join("");}
+$("#dir").addEventListener("click",e=>{const a=e.target.closest("[data-go]");if(!a)return;send({open:a.dataset.go});if($("#app").classList.contains("phone")){st.dr="0";show();}});
+$("#strip").addEventListener("click",e=>{if(e.target.closest("i")===$("#strip").firstElementChild){st.dr=st.dr==="1"?"0":"1";show();}});
+addEventListener("message",e=>{if(e.data?.dir){dir=e.data.dir;drawDir();}if(e.data?.ready){show(location.hash.slice(1).split("&")[0]||cur);}if("dim" in (e.data??{}))$("#app").classList.toggle("dim",e.data.dim);});
 addEventListener("resize",()=>size());
-document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;if(d.step){const i=all.findIndex(x=>x[0]===cur);was=false;show(all[(i+ +d.step+all.length)%all.length][0]);}else if(d.was){was=d.was==="1";show();}else if(d.w){st.w=d.w;show();}else if(d.th){st.th=d.th;show();}else if(d.lg){st.lg=d.lg;show();}});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;if(d.step){const i=all.findIndex(x=>x[0]===cur);was=false;show(all[(i+ +d.step+all.length)%all.length][0]);}else if(d.was){was=d.was==="1";show();}else if(d.dr){st.dr=d.dr;show();}else if(d.w){st.w=d.w;show();}else if(d.th){st.th=d.th;show();}else if(d.lg){st.lg=d.lg;show();}});
 $("#scene").addEventListener("change",e=>{was=false;show(e.target.value);});
 for(const p of location.hash.slice(1).split("&").slice(1)){const[k,v]=p.split("=");if(k in st)st[k]=v;}
 $("#page").srcdoc=JSON.parse($("#doc").textContent);

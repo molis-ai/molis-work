@@ -149,10 +149,18 @@ test("Git stages several files under one review, leaves out and names what canno
   await assert.rejects(prepare("stage", [{ path: ["one"] }, { path: ["picture"], revision: "seen" }]), { code: "git.read_failed", text_key: "git.error.diff.binary" });
   await assert.rejects(prepare("stage", [{ path: ["one"] }, { path: ["two"], revision: "older" }]), { code: "git.changed", text_key: "git.error.index.revision-changed" });
 
+  await assert.rejects(prepare("stage", [{ path: [".env"] }]), { code: "git.read_failed", text_key: "common.error.forbidden" });
+  // Named twice, a file is one entry, and the revision seen for it still holds whichever comes last.
+  const twice = await prepare("stage", [{ path: ["one"] }, { path: ["one"] }]);
+  assert.deepEqual(twice.paths, ["one"]);
+  await assert.rejects(prepare("stage", [{ path: ["one"], revision: "older" }, { path: ["one"] }]), { code: "git.changed", text_key: "git.error.index.revision-changed" });
+
+  await chmod(path.join(root, "new"), 0o755);
   const some = await prepare("stage", [{ path: ["new"] }, { path: ["one"] }]);
-  assert.deepEqual([some.files.map(file => file.path), some.left_out], [["new", "one"], []]);
+  assert.deepEqual([some.files.map(file => [file.path, file.after_mode]), some.left_out], [[["new", "100755"], ["one", "100644"]], []], "a file that will run says so on the card");
   await some.execute();
   assert.deepEqual(await staged(), ["new", "one"]);
+  assert.match(await git("ls-files", "--stage", "new"), /^100755 /);
   await git("mv", "old", "renamed");
   const back = await prepare("unstage");
   assert.deepEqual(new Set(back.files.map(file => file.path)), new Set(["new", "one", "old", "renamed"]));

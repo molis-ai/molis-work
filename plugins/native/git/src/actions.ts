@@ -199,10 +199,6 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (result.outcome !== "diff") return { result };
       await beforeWrite();
       if (sequence !== selectionSequence) throw gitRefusal("Diff selection was superseded", { key: "git.error.diff-switched" });
-      // Opened again unchanged, it is the copy already kept: looking at a file never piles up versions of it.
-      const last = services.storage?.get("git-selection"), kept = typeof last === "string" ? JSON.parse(last) as GitSelected : null;
-      if (kept && kept.workspace_id === current.workspace_id && kept.side === result.side && kept.revision === result.revision
-        && kept.path.join("/") === path.join("/") && services.outputs!.read(kept.reference)) return { result, selected: kept };
       const published = services.outputs!.publish({ port: "changeset", content: { kind: "inline", payload: {
         workspace: { workspace_id: current.workspace_id, name: current.name }, path,
         before_exists: result.before_exists, after_exists: result.after_exists, before: result.before, after: result.after,

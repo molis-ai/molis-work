@@ -1,12 +1,11 @@
 import type { GitSelected } from "../action-definitions.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { WorkspaceGitResult } from "../types.js";
 import type { GitListKind } from "../changes.js";
 
-export type Translate = UiClientTranslate;
 
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what Git uses of it. */
 export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "whenVisible" | "assertCurrent" | "signal"> {

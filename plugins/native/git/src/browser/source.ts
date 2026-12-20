@@ -146,6 +146,11 @@ function say(page: GitPage, text: string, heard = false): void {
   page.scStatus.textContent = text;
   page.scStatus.classList.toggle("mw-sr-only", heard);
 }
+/** A refusal that has no better place: the item it was asked from is no longer open. */
+export function sayAtFoot(page: GitPage, error: unknown): void {
+  page.scStatus.classList.remove("mw-sr-only");
+  molisWorkRequest.show(page.scStatus, error, uiText.text("git.error.command-failed"));
+}
 function fail(page: GitPage, title: string, why: string): void {
   page.q("[data-git-failed]").hidden = !title;
   page.q("[data-git-failed-title]").textContent = title;
@@ -208,7 +213,8 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     end();
   }
   if (shown) { await openReview(page, source, back); return; }
-  if (!refused || !stillShowing()) return;
+  if (!refused) return;
+  if (!stillShowing()) { if (page.workspace === workspace && page.lifetime.alive && !isAbort(refused.error)) sayAtFoot(page, refused.error); return; }
   // The refusal can come from a repository that moved: read where it stands, then say it. A conflict is read again before it is sent again.
   await loadSource(page, page.generation);
   if (!stillShowing()) return;

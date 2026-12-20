@@ -10,7 +10,8 @@ export type Place = { readonly kind: "list" } | { readonly kind: "history" } | {
 export interface DiffResult { readonly kind: "diff"; readonly path: readonly string[]; readonly side: Selected["side"]; item: Selected | null }
 export type ResultContent = DiffResult | { readonly kind: "conflict"; readonly path: string }
   | { readonly kind: "history" } | { readonly kind: "pr" } | { readonly kind: "done" } | { readonly kind: "review"; readonly back: Place };
-type ResultContext = { readonly workspace: string; readonly signal: AbortSignal | undefined };
+/** `opened` names one opening: a page hidden and shown again keeps it, opening anything else does not. */
+type ResultContext = { readonly workspace: string; readonly signal: AbortSignal | undefined; readonly opened: object };
 export type ResultSelection = (ResultContent & ResultContext) | { readonly kind: "list" };
 
 /** Where the person is: what to come back to when they leave it for an answer. */
@@ -37,7 +38,7 @@ export interface ShowOptions {
 export function selectResult<T extends ResultContent>(page: GitPage, content: T, options: ShowOptions = {}): T & ResultContext {
   page.directoryItem = undefined;
   page.host.root.removeAttribute("data-assistant-context");
-  const selected = { ...content, workspace: page.workspace, signal: page.viewSignal };
+  const selected = { ...content, workspace: page.workspace, signal: page.viewSignal, opened: {} };
   page.resultSelection = selected;
   page.conflictDraft = null;
   page.conflictText.disabled = true;
@@ -65,6 +66,12 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
 export const currentResult = (page: GitPage, selected: ResultSelection | null): boolean => selected !== null && selected.kind !== "list"
   && page.resultSelection === selected && page.lifetime.alive && page.lifetime.visible
   && page.viewSignal === selected.signal && !selected.signal?.aborted && page.workspace === selected.workspace;
+
+/** Whether the person still has open what they had when something was asked for. */
+export const stillOpen = (page: GitPage, selected: ResultSelection): boolean => {
+  const now = page.resultSelection;
+  return now.kind === "list" || selected.kind === "list" ? now.kind === selected.kind : now.opened === selected.opened;
+};
 
 /** Back to the list: what was open stops being shown, never an accepted operation or its saved draft. */
 export function clearResultSelection(page: GitPage): void {

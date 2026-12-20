@@ -171,7 +171,10 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
       const path = parseFilePath([...item.path]);
       // The platform takes no path that reads as an option or a drive: one such name would refuse the run the others share.
       if (/^(?:-|[A-Za-z]:)/u.test(name)) throw gitRefusal("File name cannot be passed to Git", { key: "git.error.index.name" });
-      asked.set(name, { ...item, path });
+      // Named twice, the revision the caller saw still holds it.
+      const seen = asked.get(name)?.revision, revision = "revision" in item ? item.revision : undefined;
+      if (seen !== undefined && revision !== undefined && seen !== revision) throw gitChanged("Diff revision changed after preview", { key: "git.error.index.revision-changed" });
+      asked.set(name, { path, ...(revision ?? seen) !== undefined ? { revision: revision ?? seen } : {} });
     } catch (error) {
       if (intent.files) throw error;
       leave(name, "name", error);

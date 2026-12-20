@@ -337,6 +337,11 @@ test("91B-3 a plugin's card shows what changes in each file, with the whole text
   assert.match(many, /文件模式：不存在 → 100755/, "a file that will run says so");
   assert.match(many, /Index after：删除这个文件/);
   assert.match(many, /（空文件）/);
+
+  // A file name is content: a quote in it never ends the attribute it is written into.
+  const quoted = card([{ ...edited, path: 'a" onclick="x.ts' }, edited]);
+  assert.match(quoted, /data-review-detail="file:a&quot; onclick=&quot;x\.ts"/);
+  assert.doesNotMatch(quoted, /" onclick="/);
 });
 
 test("a text edit reads as a unified diff with context and counts; a command reads as one shell line", () => {

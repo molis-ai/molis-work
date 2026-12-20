@@ -167,7 +167,8 @@ export async function moreChanges(page: GitPage): Promise<void> {
       molisWorkRequest.show(page.scStatus, error, uiText.text("git.error.read-failed"), { retry: () => void moreChanges(page) });
     }
   } finally {
-    if (active(page, epoch)) { more.disabled = false; openDirectoryItem(page); }
+    more.disabled = false;
+    if (active(page, epoch)) openDirectoryItem(page);
   }
 }
 
@@ -277,6 +278,8 @@ export function installList(page: GitPage): void {
   lifetime.listen(conflicts, "keydown", event => { if ((event as KeyboardEvent).key === "Enter") { event.preventDefault(); openFrom(event); } });
   for (const [action, kind] of [["stage", "changes"], ["unstage", "staged"]] as const) lifetime.listen(page.q(`[data-git-all="${action}"]`), "click", () => {
     const picked = [...page.picks[kind]].map(key => rowOf(page, key)).filter(item => item !== undefined);
+    // Files that were picked and have since left the list are never read as "all of them".
+    if (page.picks[kind].size && !picked.length) return;
     void stageFiles(page, action, picked.length ? picked.map(item => item.path) : null);
   });
   lifetime.listen(page.q("[data-git-changes-more]"), "click", () => void moreChanges(page));

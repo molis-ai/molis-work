@@ -9,6 +9,8 @@ export function installSelect(page: TodoPage): void {
     keyOf: row => row.dataset.todoRow!,
     action: "[data-todo-done]",
     checkbox: "[data-todo-pick]",
+    bar: page.el.batchBar,
+    clearSelector: '[data-todo-batch-action="clear"]',
     onChange: page.renderBatch,
     async open(id) {
       // A failed save leaves the person in the detail they were editing, with the error already shown.

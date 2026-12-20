@@ -1,6 +1,6 @@
 {
   "revision": "0ced3d0df57743dc5134a04380a9999de402be37",
-  "generatedAt": "2026-12-20T16:53:08Z",
+  "generatedAt": "2026-12-20T16:53:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10127,6 +10127,10 @@
     {
       "number": 3579,
       "title": "fix: resolve main Full suite failures across audit B1–B10 & #3544/#3552"
+    },
+    {
+      "number": 3580,
+      "title": "PWA-134 助理等待执行确认后再显示已暂停或已停止"
     }
   ]
 }

@@ -33,6 +33,10 @@ export type AttentionState = (typeof PRESENTATION_ATTENTION_STATES)[number];
 export const SURFACE_SLOT_KINDS = ["plugin-slot", "conversation", "discussion", "attention", "home", "shelf", "search", "side", "text"] as const;
 export type SurfaceSlotKind = (typeof SURFACE_SLOT_KINDS)[number];
 
+/** The home page's own blocks: the sentences that open it, 「自你上次来」, the plugins' outlines and 「下一步」. */
+export const HOME_PLATFORM_BLOCKS = ["lede", "since", "outline", "next"] as const;
+export type HomePlatformBlock = (typeof HOME_PLATFORM_BLOCKS)[number];
+
 export interface PresentationField {
   readonly key: string;
   readonly role: FieldRole;

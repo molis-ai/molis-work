@@ -1,3 +1,5 @@
+import { sanitizeHtmlFragment } from "@molis-ai/molis-work-contracts/platform/html-sanitize";
+
 /**
  * A file's content as read-only HTML (specs/artifact-positioning A4): Markdown, CSV as a table, plain text, and raster
  * images, which open larger (`[data-mw-picture]`). Everything else is named, not shown. It escapes every value and never emits a script, a frame or a link that
@@ -68,7 +70,7 @@ function markdown(text: string, esc: (value: string) => string): string {
   }
   if (fence !== null) out.push(`<pre>${esc((fence as string[]).join("\n"))}</pre>`);
   closeList();
-  return `<div class="file-preview-markdown">${out.join("")}</div>`;
+  return `<div class="file-preview-markdown">${sanitizeHtmlFragment(out.join(""))}</div>`;
 }
 
 /** A CSV as a table, first 500 data rows plus exact omitted count; quoted cells may hold commas and line breaks. */
@@ -106,7 +108,7 @@ function table(text: string, esc: (value: string) => string): { html: string; om
 
 export const FILE_PREVIEW_STYLES = `
   .file-preview-markdown { line-height:1.75; overflow-wrap:anywhere; }
-  .file-preview-markdown pre, .file-preview-text { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--rail); border-radius:8px; font:13px/1.6 var(--mono, ui-monospace, monospace); }
+  .file-preview-markdown pre, .file-preview-text { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--rail); border-radius:8px; font:13px/1.6 var(--font-mono, ui-monospace, monospace); }
   .file-preview-markdown blockquote { margin:8px 0; padding-left:12px; border-left:3px solid var(--line); color:var(--muted); }
   .file-preview-table { max-width:100%; overflow:auto; }
   .file-preview-table table { border-collapse:collapse; font-size:13px; }
@@ -121,4 +123,4 @@ export const FILE_PREVIEW_STYLES = `
  * The same renderer for a script in the page (the side panel renders previews other surfaces hand it), built from these
  * very functions so there is one copy: defines `renderFilePreview(file, { escape, text })`.
  */
-export const FILE_PREVIEW_CLIENT_SCRIPT = `const renderFilePreview = (() => { ${markdown.toString()}\n${table.toString()}\nreturn ${renderFilePreviewHtml.toString()}; })();`;
+export const FILE_PREVIEW_CLIENT_SCRIPT = `const renderFilePreview = (() => { const sanitizeHtmlFragment = ${sanitizeHtmlFragment.toString()};\n${markdown.toString()}\n${table.toString()}\nreturn ${renderFilePreviewHtml.toString()}; })();`;

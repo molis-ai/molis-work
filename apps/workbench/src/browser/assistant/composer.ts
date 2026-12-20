@@ -4,6 +4,7 @@ import type {
 } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
 import { folderPicker } from "./folders.js";
@@ -435,8 +436,10 @@ export function createComposer({
     if (session.works.length) { setPanel(true); setWorks(true); return true; }
     return false;
   };
+  const imeTail = compositionTail();
+  imeTail.bind(island, session.signal);
   compose.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || imeTail.isComposing(event)) return;
     if (editorState.boundPage || !(event.target as HTMLTextAreaElement).matches?.(".mw-composer__input") || String((event.target as HTMLTextAreaElement).value || "").trim() || compose.querySelector<HTMLElement>(".mw-composer__files")) return;
     if (openConversation()) event.preventDefault();
   }, true);
@@ -449,7 +452,7 @@ export function createComposer({
     for (const [pop, close, ...btns] of popovers()) if (pop && !pop.hidden && !pop.contains(t) && !btns.some((b) => b?.contains(t))) close(false);
   }, { signal: session.signal });
   document.addEventListener("keydown", (event) => {
-    if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || (event.target as Element)?.closest?.("dialog[data-position-dialog][open], .mw-presentation__more[open]")) return;
+    if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || imeTail.isComposing(event) || (event.target as Element)?.closest?.("dialog[open], [popover]:popover-open, .mw-presentation__more[open]") || island.querySelector("dialog[open]")) return;
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
     const [worksOpen, notices] = popovers();
     if (put(worksOpen)) return;

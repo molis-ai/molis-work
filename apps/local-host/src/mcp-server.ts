@@ -43,10 +43,22 @@ const EMPTY_TOOL_CALL_CONTEXT: MolisWorkMcpToolCallContext = { runtimeSessionId:
 export class LocalMcpServer {
   audience: MolisWorkMcpAudience;
   private readonly connectionState: RuntimeProjectConnection;
+  private readonly toolsChangedListeners = new Set<() => void>();
   get runtimeConnection(): MolisWorkRuntimeConnection | null { return this.connectionState.connection; }
   set runtimeConnection(connection: MolisWorkRuntimeConnection | null) {
+    const previous = this.connectionState.connection;
     this.catalogCache = undefined;
     this.connectionState.connection = connection;
+    if (previous?.projectId !== connection?.projectId || previous?.databasePath !== connection?.databasePath) {
+      this.notifyToolsChanged();
+    }
+  }
+  onToolsChanged(listener: () => void): () => void {
+    this.toolsChangedListeners.add(listener);
+    return () => { this.toolsChangedListeners.delete(listener); };
+  }
+  private notifyToolsChanged(): void {
+    for (const listener of this.toolsChangedListeners) listener();
   }
   private residentAccount?: {
     readonly home: string;
@@ -418,7 +430,15 @@ export class LocalMcpServer {
     const contextHandler = lookupContextTool(this.contextTools, name);
     if (contextHandler) {
       this.catalogCache = undefined;
-      return contextHandler(arguments_ ?? {}, callContext);
+      const previous = this.runtimeConnection;
+      try {
+        return await contextHandler(arguments_ ?? {}, callContext);
+      } finally {
+        const current = this.runtimeConnection;
+        if (previous?.projectId !== current?.projectId || previous?.databasePath !== current?.databasePath) {
+          this.notifyToolsChanged();
+        }
+      }
     }
     const resident=this.actionServiceUrl&&this.audience==="management"?await this.connectedResident(mcpRequestSignal(this.transportLifetime.signal)):undefined;
     return callMcpV1Tool({ localHost: this.localHost, audience: this.audience,
@@ -436,19 +456,27 @@ export class LocalMcpServer {
   private async forwardContext(operation: "tool" | "restore" | "alias", context: McpToolCallContext,
     tool?: { name: string; arguments: Record<string, unknown> }): Promise<string | null> {
     const host = this.runtimeContextHost;
-    if (!host) throw mcpErrors.context_host_missing("The MCP host provided no Runtime identity", { key: "common.error.invalid" });
+    if (!host) throw mcpErrors.context_host_missing("Missing MCP runtime context host (MOLIS_WORK_RUNTIME_ID is not set; connect this tool from Settings -> External AI Tools)", { key: "workbench.mcp-access.error.context-host-missing" });
     const signal = mcpRequestSignal(this.transportLifetime.signal, this.connectionState.signal);
     if (!host.homeDirectory) throw new ActionError("actions.home_required", "MCP auto-start needs an explicit Runtime Home", { text_key: "common.error.invalid" });
     const connected=await this.connectedResident(signal);signal.throwIfAborted();
     const cacheContext = requireMcpRuntimeContextHost({ runtimeContextHost: host }, context).runtimeContext;
-    return forwardMcpContext({ url: this.actionServiceUrl!, host:{...host,homeDirectory:connected.homeDirectory}, controlToken:connected.controlToken, context, operation, tool, signal,
-      checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }); },
-      updateCache: (update: ContextCacheUpdate) => {
-        this.catalogCache = undefined;
-        if (update.kind === "clear") this.connectionState.clear(update.clearRefresh);
-        else if (update.kind === "accept") this.connectionState.accept(update.connection, cacheContext);
-      },
-    });
+    const previous = this.runtimeConnection;
+    try {
+      return await forwardMcpContext({ url: this.actionServiceUrl!, host:{...host,homeDirectory:connected.homeDirectory}, controlToken:connected.controlToken, context, operation, tool, signal,
+        checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }); },
+        updateCache: (update: ContextCacheUpdate) => {
+          this.catalogCache = undefined;
+          if (update.kind === "clear") this.connectionState.clear(update.clearRefresh);
+          else if (update.kind === "accept") this.connectionState.accept(update.connection, cacheContext);
+        },
+      });
+    } finally {
+      const current = this.runtimeConnection;
+      if (previous?.projectId !== current?.projectId || previous?.databasePath !== current?.databasePath) {
+        this.notifyToolsChanged();
+      }
+    }
   }
 
   async close(): Promise<void> {

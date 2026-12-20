@@ -1,7 +1,7 @@
 [package]
 name = "molis-work-desktop"
 version = "0.1.0"
-description = "Molis Work macOS App: WebView plus local TUI PTY"
+description = "Molis Work macOS App: WebView shell and native host bridge"
 license-file = "../../../LICENSE"
 edition = "2021"
 rust-version = "1.88"

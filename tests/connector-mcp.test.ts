@@ -901,7 +901,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
   // Both only read (the tool below does): what sends out of the Home or deletes is asked of the person first, and a relayed call is not.
   const probe = (name: string, permissions: readonly string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
     const id = testPluginUuid(`com.example.${name}`);
-    const action: ActionDefinition = { capability_id: `${name}.run`, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
+    const action: ActionDefinition = { capability_id: `${name}.run`, operation: "query", action: { title: name, description: "Reach the MCP tool", kind: "query",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),

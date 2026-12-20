@@ -60,10 +60,17 @@ function momentOf(at: string): Moment | null {
   return Number.isNaN(ms) ? null : { ms, dateOnly: false };
 }
 
-function relativeText(moment: Moment, locale: Locale, now: number): string {
+function todayUtcDay(now: number, timeZone?: string): number {
   const today = new Date(now);
-  // A date without a time counts whole days from today's date where the reader is: it has no moment to count from.
-  const seconds = (moment.dateOnly ? moment.ms - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) : moment.ms - now) / 1000;
+  if (!timeZone) return Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(today);
+  const part = (type: string) => Number(parts.find(item => item.type === type)?.value);
+  return Date.UTC(part("year"), part("month") - 1, part("day"));
+}
+
+function relativeText(moment: Moment, locale: Locale, now: number, timeZone?: string): string {
+  // A date without a time counts whole days from today's date in the requested zone (or where the reader is).
+  const seconds = (moment.dateOnly ? moment.ms - todayUtcDay(now, timeZone) : moment.ms - now) / 1000;
   const size = Math.abs(seconds);
   const smallest: readonly [Intl.RelativeTimeFormatUnit, number] = moment.dateOnly ? ["day", 86_400] : ["second", 1];
   const [unit, length] = SECONDS_IN.find(([, inUnit]) => size >= inUnit) ?? smallest;
@@ -71,7 +78,7 @@ function relativeText(moment: Moment, locale: Locale, now: number): string {
 }
 
 function dateText(moment: Moment, style: TextDateStyle, locale: Locale, now: number, timeZone?: string): string {
-  if (style === "relative") return relativeText(moment, locale, now);
+  if (style === "relative") return relativeText(moment, locale, now, timeZone);
   const options = DATE_OPTIONS[style];
   // A date without a time is shown as it is written: no zone can move it to another day, and it has no time to show.
   if (moment.dateOnly) return new Intl.DateTimeFormat(locale, { ...(options.hour || options.timeStyle ? DATE_OPTIONS.date : options), timeZone: "UTC" }).format(moment.ms);

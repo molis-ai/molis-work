@@ -65,7 +65,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
         if (answer.more) rows.push({ label: t.text("workbench.directory.more-n", { n: answer.more }), attrs: { "data-directory-place": place.surface } });
         if (!rows.length) rows.push({ label: t.text("workbench.directory.empty"), as: "note" });
       }
-      return { label: place.name, icon: place.icon as PluginIconName, hue: place.hue ?? "gray", attrs: { "data-directory-place": place.surface }, rows };
+      return { label: place.name, icon: place.icon as PluginIconName, attrs: { "data-directory-place": place.surface }, rows };
     });
     const html = renderTextDirectory({ label: t.text("workbench.directory.name"), top, groups: [...(publishing()?.groups() ?? []), ...shown] });
     if (html === drawn) return;

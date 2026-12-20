@@ -82,9 +82,8 @@ function pick(
 
 /** Scrolling inside a floating panel should not move that panel. Page scroll should. */
 export function scrollShouldFollow(target: EventTarget | null, panel: Element | null): boolean {
-  const node = globalThis.Node;
-  if (!panel || !node || !(target instanceof node)) return true;
-  return !panel.contains(target);
+  if (!panel || !target || typeof target !== "object" || typeof (target as Node).nodeType !== "number") return true;
+  return !panel.contains(target as Node);
 }
 
 /**
@@ -278,11 +277,11 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsB
     try {
       return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallback(), ...(key ? { key } : {}) });
     } catch (error) {
-      if (error instanceof Error && !isAbort(error)) {
+      if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);
         const message = readRefusal && method === "GET" && status !== undefined ? host.readRefusal?.(status, code) : undefined;
         const translated = message || (code && wordsByCode && Object.hasOwn(wordsByCode, code) ? wordsByCode[code]?.() : undefined);
-        if (translated) error.message = translated;
+        if (translated) (error as { message: string }).message = translated;
       }
       throw error;
     }

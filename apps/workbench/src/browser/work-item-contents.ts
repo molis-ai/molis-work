@@ -1,5 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as e, icon, renderButton, t as uiText } from "./mainline-ui.js";
 import { runBusy } from "./busy.js";
 import type { MainlineContentEntryView, WorkItemChangedDetail, WorkItemSummary } from "./mainline-types.js";
@@ -63,8 +64,11 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
 
   let currentItemId: string | null = null;
   let currentItemName: string | null = null;
+  let entriesItemId: string | null = null;
   let allItems: readonly WorkItemSummary[] = [];
   let entries: readonly MainlineContentEntryView[] = [];
+  let phase: "idle" | "loading" | "error" | "ready" = "idle";
+  let loadError: unknown = null;
 
   const api = <T = unknown>(path: string, body: Record<string, unknown> = {}): Promise<T> =>
     request<T>(host.route(path), { method: "POST", body });
@@ -76,28 +80,57 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
         + `<div class="side-ic-body"><p class="side-ic-empty">${e(uiText.text("workbench.mainline.contents-no-item"))}</p></div>`;
       return;
     }
+    let bodyHtml = "";
+    if (phase === "loading" && entries.length === 0) {
+      bodyHtml = `<p class="side-ic-empty" role="status" data-side-ic-loading>${e(uiText.text("workbench.assistant-tabs.loading"))}</p>`;
+    } else if (phase === "error") {
+      const retryHtml = stepOf(loadError)
+        ? ""
+        : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-ic-retry>${e(uiText.text("common.control.retry"))}</button>`;
+      bodyHtml = `<div class="side-ic-error" role="alert"><p data-ic-error></p>${retryHtml}</div>`
+        + (entries.length > 0 ? renderContentsEntries(entries) : "");
+    } else {
+      bodyHtml = renderContentsEntries(entries);
+    }
     root.innerHTML = `<div class="side-ic-head"><strong>${e(uiText.text("workbench.mainline.contents-title"))}${currentItemName ? ` · ${e(currentItemName)}` : ""}</strong>`
       + renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.mainline.add-things"), attrs: { "data-ic-add": currentItemId } })
-      + `</div><div class="side-ic-body">${renderContentsEntries(entries)}</div>`;
+      + `</div><div class="side-ic-body">${bodyHtml}</div>`;
+    if (phase === "error") {
+      const errEl = root.querySelector<HTMLElement>("[data-ic-error]");
+      if (errEl) request.show(errEl, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { retry: () => void load() });
+    }
   };
 
   let readGeneration = 0;
   const load = async () => {
     if (!currentItemId) {
       entries = [];
+      entriesItemId = null;
+      phase = "idle";
+      loadError = null;
       paint();
       return;
     }
     const readingFor = currentItemId;
     const generation = ++readGeneration;
+    if (entriesItemId !== readingFor) entries = [];
+    phase = "loading";
+    loadError = null;
+    if (entries.length === 0) paint();
     try {
       const res = await api<{ entries?: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: readingFor });
       if (generation !== readGeneration || readingFor !== currentItemId) return;
+      entriesItemId = readingFor;
       entries = res.entries ?? [];
+      phase = "ready";
+      loadError = null;
       paint();
-    } catch {
-      if (generation === readGeneration && readingFor === currentItemId) { entries = [];
-        paint(); }
+    } catch (error) {
+      if (generation === readGeneration && readingFor === currentItemId) {
+        phase = "error";
+        loadError = error;
+        paint();
+      }
     }
   };
 
@@ -290,6 +323,10 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   root.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+    if (target.closest("[data-ic-retry]")) {
+      void load();
+      return;
+    }
     const addBtn = target.closest<HTMLElement>("[data-ic-add]");
     if (addBtn?.dataset.icAdd) {
       void openPickObject(addBtn.dataset.icAdd);
@@ -323,7 +360,8 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
             label: uiText.text("workbench.mainline.undo"),
             run: () => {
               void api("/api/mainline/holds/bind", { subject: entry.subject, target: { kind: "work_item", id: itemId } })
-                .then(() => host.refreshMainline());
+                .then(() => host.refreshMainline())
+                .catch((err) => host.showToast(err, true));
             },
           }], "done");
         } else {
@@ -335,8 +373,13 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
 
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
-    if (currentItemId !== detail.item_id) { entries = [];
-      ++readGeneration; }
+    if (currentItemId !== detail.item_id) {
+      entries = [];
+      entriesItemId = null;
+      phase = detail.item_id ? "loading" : "idle";
+      loadError = null;
+      ++readGeneration;
+    }
     currentItemId = detail.item_id;
     currentItemName = detail.item_name;
     allItems = detail.items;

@@ -21,8 +21,13 @@ export interface PromptRecordResponse {
   };
 }
 
+export interface PromptUndoState {
+  effective: "default" | "user";
+  body: string;
+}
+
 interface PromptEditorHooks {
-  onSaved: (next: PromptRecordResponse) => void;
+  onSaved: (next: PromptRecordResponse, lastUndo?: PromptUndoState) => void;
   say: (text: string, tone?: "success" | "danger") => void;
 }
 
@@ -39,7 +44,13 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
  * The prompt editor inside a Capability Pack entry: one textarea edits the whole prompt, as on 能力包 › 提示词. Saving takes
  * effect from the next turn; 恢复默认 brings the default back. Only an empty text is held back, with the way to the default.
  */
-export function mountKitPromptEditor(container: HTMLElement, promptKey: string, hooks: PromptEditorHooks, initialData?: PromptRecordResponse): void {
+export function mountKitPromptEditor(
+  container: HTMLElement,
+  promptKey: string,
+  hooks: PromptEditorHooks,
+  initialData?: PromptRecordResponse,
+  initialUndo?: PromptUndoState,
+): void {
   const token = String(Date.now()) + ":" + Math.random().toString(16).slice(2);
   container.dataset.kitPromptToken = token;
   if (!initialData) container.replaceChildren(el("p", "kit-note mw-loading", readText("workbench.settings-prompts.loading")));
@@ -47,7 +58,7 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
   const request = (path: string, body?: object): Promise<PromptRecordResponse> =>
     page.molisWorkRequest("/api/agent-definitions" + path, body ? { body } : {}) as Promise<PromptRecordResponse>;
 
-  const render = (data: PromptRecordResponse, lastUndo?: { effective: "default" | "user"; body: string }): void => {
+  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState): void => {
     if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
     const { prompt } = data;
     const form = el("div", "kit-prompt-form");
@@ -89,14 +100,14 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
     }
     form.append(errorEl, actions);
 
-    const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastKey: string, undo?: { effective: "default" | "user"; body: string }): Promise<void> => {
+    const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastKey: string, undo?: PromptUndoState): Promise<void> => {
       btn.disabled = true;
       errorEl.hidden = true;
       try {
         const next = await work();
         render(next, undo);
         hooks.say(readText(toastKey), "success");
-        hooks.onSaved(next);
+        hooks.onSaved(next, undo);
       } catch (cause) {
         page.molisWorkRequest.show(errorEl, cause);
         errorEl.hidden = false;
@@ -123,7 +134,7 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
   };
 
   if (initialData) {
-    render(initialData);
+    render(initialData, initialUndo);
     return;
   }
   void request("/prompt?key=" + encodeURIComponent(promptKey))

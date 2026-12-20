@@ -32,25 +32,25 @@ const readAction = (over: Part = {}, id = "notes.snapshot") => ({ capability_id:
 const withViews = (views: Part[], actions: unknown[] = [readAction()]) => declarationManifest({ actions,
   ui: { contributions: views.map(view => `${DECLARATION_PLUGIN_ID}.${String(view.view_id)}`), views } });
 const navigator = (over: Part = {}): Part => ({ view_id: "main", slot: "navigator", title: "Main", icon: "note", stage_data: { action: "notes.snapshot" }, ...over });
-const NO_ACTION = "视图 main 的 stage_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
+const NO_ACTION = "View main stage_data references notes.snapshot, which is not a read-only user query in this Manifest";
 
 const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "the navigator view that opens the stage names a read of its own for the person", manifest: withViews([navigator()]), expected: "" },
   { rule: "the stage view names it while a navigator lists the plugin", manifest: withViews([navigator({ stage_data: undefined }), { view_id: "board", slot: "stage", title: "Board", stage_data: { action: "notes.snapshot" } }]), expected: "" },
   { rule: "a navigator view that does not open the stage", manifest: withViews([navigator(), { view_id: "board", slot: "stage", title: "Board" }]),
-    expected: "视图 main 的 stage_data 只用于打开舞台的视图（board）" },
+    expected: "View main stage_data is only allowed on the stage-opening view (board)" },
   { rule: "a second navigator view", manifest: withViews([navigator({ stage_data: undefined }), navigator({ view_id: "more" })]),
-    expected: "视图 more 的 stage_data 只用于打开舞台的视图（main）" },
-  { rule: "a settings view", manifest: withViews([navigator({ slot: "settings" })]), expected: "视图 main 的 stage_data 只用于打开舞台的视图（stage 或 navigator）" },
-  { rule: "a side view", manifest: withViews([navigator({ slot: "side" })]), expected: "视图 main 的 stage_data 只用于打开舞台的视图（stage 或 navigator）" },
-  { rule: "stage_data without an action", manifest: withViews([navigator({ stage_data: {} })]), expected: "视图 main 的 stage_data 必须写明 action" },
-  { rule: "stage_data that is not an object", manifest: withViews([navigator({ stage_data: "notes.snapshot" })]), expected: "视图 main 的 stage_data 必须写明 action" },
+    expected: "View more stage_data is only allowed on the stage-opening view (main)" },
+  { rule: "a settings view", manifest: withViews([navigator({ slot: "settings" })]), expected: "View main stage_data is only allowed on stage or navigator views" },
+  { rule: "a side view", manifest: withViews([navigator({ slot: "side" })]), expected: "View main stage_data is only allowed on stage or navigator views" },
+  { rule: "stage_data without an action", manifest: withViews([navigator({ stage_data: {} })]), expected: "View main stage_data must declare action" },
+  { rule: "stage_data that is not an object", manifest: withViews([navigator({ stage_data: "notes.snapshot" })]), expected: "View main stage_data must declare action" },
   { rule: "another plugin's action", manifest: withViews([navigator({ stage_data: { action: "schedule.tasks.list" } })]),
-    expected: "视图 main 的 stage_data 指向 schedule.tasks.list，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
+    expected: "View main stage_data references schedule.tasks.list, which is not a read-only user query in this Manifest" },
   { rule: "a command", manifest: withViews([navigator()], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
   { rule: "a query that writes", manifest: withViews([navigator()], [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: withViews([navigator()], [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
-  { rule: "an action declared twice", manifest: withViews([navigator()], [readAction(), readAction({}, "notes.snapshot")]), expected: `能力重复：notes.snapshot；${NO_ACTION}` },
+  { rule: "an action declared twice", manifest: withViews([navigator()], [readAction(), readAction({}, "notes.snapshot")]), expected: `Duplicate action: notes.snapshot；${NO_ACTION}` },
 ];
 
 for (const { rule, manifest, expected } of DECLARATION_RULES) {
@@ -313,8 +313,8 @@ test("RAC-2510 object reads and finite stage surfaces obey the same owner/read/p
   for (const list of [[], ["source-workbench"], ["workbench", "workbench"], ["workbench", ""], "workbench"]) {
     assert.match(manifestProblems(withViews([navigator({ stage_surfaces: list })])), /stage_surfaces/);
   }
-  assert.match(manifestProblems(withViews([navigator({ stage_data: undefined, stage_surfaces: ["workbench"] }), { view_id: "other", title: "Other", slot: "stage" }])), /stage_surfaces.*打开舞台/);
-  assert.match(manifestProblems(withViews([navigator({ slot: "settings", stage_data: undefined, stage_surfaces: ["workbench"] })])), /stage_surfaces.*打开舞台/);
+  assert.match(manifestProblems(withViews([navigator({ stage_data: undefined, stage_surfaces: ["workbench"] }), { view_id: "other", title: "Other", slot: "stage" }])), /stage_surfaces.*stage-opening view/);
+  assert.match(manifestProblems(withViews([navigator({ slot: "settings", stage_data: undefined, stage_surfaces: ["workbench"] })])), /stage_surfaces.*(?:stage-opening view|stage or navigator)/);
 });
 
 test("RAC-2508 finite automatic surfaces use only descriptors, skip already drawn pairs and exclude object/fragment main surfaces", () => {

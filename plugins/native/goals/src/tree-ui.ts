@@ -224,5 +224,5 @@ function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollect
  */
 function treeColumns(): string {
   const names = [uiText.text("goals.tree-ui.column-goal"), uiText.text("goals.tree-ui.status"), uiText.text("goals.tree-ui.column-progress"), uiText.text("goals.tree-ui.column-relations"), uiText.text("goals.tree-ui.column-created")];
-  return renderListColumns(names, { className: "tree-columns", attrs: "data-tree-columns" });
+  return renderListColumns(names, { className: "tree-columns", attrs: { "data-tree-columns": true } });
 }

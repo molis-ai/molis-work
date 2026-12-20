@@ -46,7 +46,7 @@ export const APPEARANCE_PARTS_STYLES = `
   /* 2 · Specimen card. The card is the page's; its canvas is drawn in the look in use (its tokens are the look's, in a theme the canvas can keep whatever
      the page does), over everything a look has to carry. A click on a card puts a look to use at once, so the card offers nothing; its foot says how it
      works. The canvas is a picture: inert, with one name for it. */
-  .mw-catalog .mw-look-proof.mw-card { --proof-r: var(--r-sheet); width: min(380px, 100%); }
+  .mw-look-proof.mw-card { --proof-r: var(--r-sheet); width: min(380px, 100%); }
   .mw-look-proof .mw-card__header { align-items: center; }
   .mw-look-proof .mw-card__header > div { min-width: 0; }
   .mw-look-proof .mw-card__description { overflow-wrap: anywhere; }
@@ -69,15 +69,13 @@ export const APPEARANCE_PARTS_STYLES = `
   .mw-look-sides > figure { display: grid; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 340px; margin: 0; }
   .mw-look-sides figcaption { color: var(--muted); font-size: 12px; }
   .mw-look-narrow { width: min(280px, 100%); }
-  .mw-catalog .mw-look-narrow .mw-look-proof.mw-card { width: 100%; }
-  .mw-catalog #look-proof .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-items: start; }
+  .mw-look-narrow .mw-look-proof.mw-card { width: 100%; }
 
   /* 3 · The fade specimen. */
   .mw-look-fade { display: grid; gap: 12px; justify-items: start; min-width: 0; max-width: 520px; }
   .mw-look-fade__now { margin: 0; color: var(--ink); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
   .mw-look-fade__clock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
   .mw-look-fade__clock code { padding: 1px 6px; border-radius: var(--r-tag); background: var(--control-fill); color: var(--ink-soft); font: 11px/18px var(--font-mono); }
-  .mw-look-fade .mw-catalog__row { align-items: stretch; }
 
   @media (prefers-reduced-motion: reduce) {
     .mw-look-card__pick, .mw-look-proof__canvas { transition: none; }

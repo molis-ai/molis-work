@@ -148,18 +148,19 @@ export function createSyncJsonContent(options: SyncJsonContentOptions): SyncCont
           if(compressed ? ref.size>PART+1024 : ref.size!==partSize(index))throw syncError('invalid','sync.chunk_size_invalid');
           return ref;
         });
-        bytes=Buffer.allocUnsafe(size);
-        await transferSyncParts(refs.length,async(index,signal)=>{
-          let raw=await checked(refs[index]!);
+        const chunks: Uint8Array[] = new Array(refs.length);
+        await transferSyncParts(refs.length, async (index, signal) => {
+          let raw = await checked(refs[index]!);
           signal.throwIfAborted();
-          if(compressed){
-            try { raw=await inflate(raw,{maxOutputLength:partSize(index)}); }
-            catch { throw syncError('invalid','sync.decompression_failed'); }
-            if(raw.length!==partSize(index))throw syncError('invalid','sync.chunk_size_invalid');
+          if (compressed) {
+            try { raw = await inflate(raw, { maxOutputLength: partSize(index) }); }
+            catch { throw syncError('invalid', 'sync.decompression_failed'); }
+            if (raw.length !== partSize(index)) throw syncError('invalid', 'sync.chunk_size_invalid');
           }
-          bytes.set(raw,index*PART);
+          chunks[index] = raw;
         });
-        if(hash(bytes)!==wire.digest)throw syncError('invalid','sync.content_checksum_failed');
+        bytes = Buffer.concat(chunks, size);
+        if (hash(bytes) !== wire.digest) throw syncError('invalid', 'sync.content_checksum_failed');
       } else {
         throw syncError('scope', 'sync.content_binding_mismatch');
       }

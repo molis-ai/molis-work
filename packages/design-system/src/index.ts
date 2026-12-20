@@ -78,7 +78,7 @@ export {
   notoSansSc600FontFilePath,
 } from "./typeface.js";
 
-export { projectMonogram, renderProjectMonogram, type ProjectMonogramHue } from "./monogram.js";
+export { projectMonogram, renderProjectMonogram } from "./monogram.js";
 export { selectChevronSvg } from "./styles/primitives-plugin.js";
 export { renderIconSprite, ICON_LIBRARY, STATUS_ICON, listedIconNames, registeredIconNames } from "./icons.js";
 export {

@@ -82,7 +82,7 @@ export function readsWholeByKind(fileName: string): boolean {
  */
 export async function readWholeMaterial(source: MaterialSource, signal?: AbortSignal): Promise<MaterialExtraction> {
   const format = materialFormatOf(source.file_name), type = format?.extractor, options = signal ? { signal } : {};
-  if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "workbench.material.error.empty-data" });
+  if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   if (type === "html") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
     { kind: "extraction", bytes: new Uint8Array(source.bytes), format: format?.document, markdown: true, limits: WHOLE }, options, "HTML");
   if (type === "pdf") return runMaterialWorker<MaterialExtraction>("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits: WHOLE }, options, "PDF");

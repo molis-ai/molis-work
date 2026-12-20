@@ -228,6 +228,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
       menu.setAttribute("popover", "auto");
       menu.setAttribute("role", "menu");
       menu.ariaLabel = t.text("workbench.publishing.versions");
+      let picked = false;
       for (const { version, published_at, withdrawn_at } of versions) {
         menu.insertAdjacentHTML(
           "beforeend",
@@ -237,6 +238,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
         item.role = "menuitemradio";
         item.ariaChecked = String(version.asset_uuid === (looking || used()));
         item.onclick = () => {
+          picked = true;
           menu.hidePopover();
           void look(version.asset_uuid);
         };
@@ -248,12 +250,29 @@ export function mountReferencePages(host: ReferencePagesHost) {
       menu.style.top = box.bottom + 5 + "px";
       anchor.ariaExpanded = "true";
       menu.querySelector("button")?.focus();
+      let outside = false;
+      const onPointerDown = (event: PointerEvent) => {
+        if (!menu.contains(event.target as Node)) outside = true;
+      };
+      document.addEventListener("pointerdown", onPointerDown, true);
       menu.addEventListener("toggle", (event) => {
         if (event.newState !== "closed") return;
+        document.removeEventListener("pointerdown", onPointerDown, true);
+        const hadFocus = menu.contains(document.activeElement);
         menu.remove();
         anchor.ariaExpanded = "false";
+        if (!picked && !outside && (hadFocus || document.activeElement === document.body) && anchor.isConnected) {
+          anchor.focus({ preventScroll: true });
+        }
       });
       menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          menu.hidePopover();
+          if (anchor.isConnected) anchor.focus({ preventScroll: true });
+          return;
+        }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         const items = [...menu.querySelectorAll("button")];
         event.preventDefault();

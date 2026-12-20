@@ -1,6 +1,8 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderInteractionOptions } from "@molis-ai/molis-work-design-system";
 import { format, t as uiText, icon as uiIcon, renderAlert, renderButton, renderSettingRow, renderSettingsSection, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderPersonalCrossSpaceSection } from "./settings-personal-cross-space.js";
 
 /** Standalone hub / embed fold stack. */
 import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-settings-registry.js";
@@ -110,7 +112,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     </section>`;
   }
 
-  function renderGeneralPage(project: ProjectSettingsFoldProject): string {
+  function renderGeneralPage(project: ProjectSettingsFoldProject, extra = ""): string {
     const safe = escapeHtml(project.project_id);
     return `<section class="project-settings-page" data-project-pane="${safe}" data-settings-panel="general">
       <header class="settings-page-heading"><h1>${uiText("workbench.project-settings-folds.general")}</h1><p>${uiText("workbench.project-settings-folds.manage-project-name-data-stored-device")}</p></header>
@@ -131,6 +133,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
       }) })}
       ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger(project.can_delete) })}
       ${renderProjectDeleteDialog(project, primitives)}
+      ${extra}
     </section>`;
   }
 
@@ -195,4 +198,15 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     renderProjectSettingsHero,
     renderProjectSettingsStack,
   };
+}
+
+/** Shared General page body for both standalone/embed project settings and the workbench shell preset. */
+export function renderProjectGeneralSection(
+  folds: { renderGeneralPage(project: ProjectSettingsFoldProject, extra?: string): string },
+  project: ProjectSettingsFoldProject,
+): string {
+  return folds.renderGeneralPage(
+    project,
+    project.project_id === PERSONAL_SPACE_PROJECT_ID ? renderPersonalCrossSpaceSection() : "",
+  );
 }

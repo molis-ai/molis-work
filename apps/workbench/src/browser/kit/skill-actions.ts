@@ -36,6 +36,13 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
   async function open(name: string, entry: SkillEntry): Promise<void> {
     if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(readText("workbench.skill-authoring.now-auto", { n: entry.name })); }
     if (name === "skill-delete") {
+      const confirmed = await globalThis.molisWorkPageConfirm({
+        title: readText("workbench.skill-authoring.delete-confirm-title", { n: entry.name }),
+        body: readText("workbench.skill-authoring.delete-confirm-body"),
+        confirmLabel: readText("common.control.delete"),
+        tone: "danger",
+      });
+      if (!confirmed) return;
       const source = await readSource(project, entry.skill);
       await removeSkill(project, entry.skill);
       removed = { key: crypto.randomUUID(), source, state: entry.skill.state };
@@ -67,7 +74,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     const entry = c.skillOf(value);
     if (!entry) return true;
     (origin as HTMLButtonElement).disabled = true;
-    try { await open(name, entry); return true; } catch (cause) { (origin as HTMLButtonElement).disabled = false; throw cause; }
+    try { await open(name, entry); return true; } finally { if (origin.isConnected) (origin as HTMLButtonElement).disabled = false; }
   }
 
   /** What goes in a Skill's detail under 08's heading: whose it is. */

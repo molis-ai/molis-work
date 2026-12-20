@@ -1,5 +1,5 @@
 import type { ArrivalMotion } from "../arrival/motion.js";
-import { btn, choice, esc, glyph, primary, title, type Steps } from "./parts.js";
+import { choice, esc, glyph, primary, secondary, title, type Steps } from "./parts.js";
 import type { Intro, Page } from "./state.js";
 import type { Render } from "./types.js";
 
@@ -140,16 +140,11 @@ export function createWelcome(
         miniWorkbench() +
         "</aside></div></div>",
       bar: {
-        start:
-          btn({
-            variant: "ghost",
-            size: "lg",
-            label: globalThis.t.text("workbench.context-onboarding.previous"),
-            cls: "arrival-back",
-            attrs: { "data-action": "intro-back" },
-          }) + stepsBar("appearance"),
+        start: exitButton() + stepsBar("appearance"),
         center: "",
-        end: primary("workbench.context-onboarding.continue", "intro-next"),
+        end:
+          secondary("workbench.context-onboarding.previous", "intro-back", { icon: "back" }) +
+          primary("workbench.context-onboarding.continue", "intro-next"),
       },
     };
   }

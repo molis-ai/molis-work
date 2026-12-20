@@ -197,14 +197,22 @@ export function bindEvents(context: Context, fields: Fields, view: View, records
     const args = btnEl && editor.configReads.get(btnEl);
     if (!args || btnEl.disabled || editor.sel?.id !== args.id) return;
     const rec = editor.sel;
+    const hadFocus = document.activeElement === btnEl;
+    const atIndex = [...usagesEl.querySelectorAll<HTMLButtonElement>("[data-functions-scene-bind]")].indexOf(btnEl);
+    const restoreBindFocus = () => {
+      if (!hadFocus) return;
+      const buttons = [...usagesEl.querySelectorAll<HTMLButtonElement>("[data-functions-scene-bind]")];
+      (buttons[atIndex] ?? buttons[buttons.length - 1])?.focus({ preventScroll: true });
+    };
     btnEl.disabled = true;
     try {
       await ruleRequest(rec, "configure", "POST", args);
-      if (editor.sel?.id === rec.id) await paintUses(editor.sel);
+      if (editor.sel?.id === rec.id) { await paintUses(editor.sel); restoreBindFocus(); }
     } catch (error) {
       if (editor.sel?.id !== rec.id) return;
       await paintUses(editor.sel);
       if (editor.sel?.id !== rec.id) return;
+      restoreBindFocus();
       const status = document.createElement("p");
       status.setAttribute("role", "alert");
       molisWorkRequest.show(status, error, globalThis.t.text("workbench.client-events.settings-weren-t-saved-please-retry"));
@@ -280,6 +288,9 @@ export function bindEvents(context: Context, fields: Fields, view: View, records
   form.addEventListener("click", (event) => {
     const paletteAdd = (event.target as Element).closest<HTMLElement>("[data-palette-add]");
     if (paletteAdd && editor.sel && prim(editor.sel) === "choice") {
+      const hadFocus = document.activeElement === paletteAdd;
+      const allAdds = [...form.querySelectorAll<HTMLButtonElement>("[data-palette-add]")];
+      const atIndex = allAdds.indexOf(paletteAdd as HTMLButtonElement);
       const beh = optionOf(paletteAdd.dataset.paletteAdd!);
       const actions = actionMap();
       editor.sel = { ...editor.sel, scene_map: sceneMap(), action_map: actions };
@@ -289,6 +300,10 @@ export function bindEvents(context: Context, fields: Fields, view: View, records
       }
       paintPalette(editor.sel);
       renderMap(editor.sel);
+      if (hadFocus) {
+        const nextAdds = [...form.querySelectorAll<HTMLButtonElement>("[data-palette-add]:not(:disabled)")];
+        (nextAdds[atIndex] ?? nextAdds[nextAdds.length - 1] ?? paletteFind)?.focus({ preventScroll: true });
+      }
       queueSave();
       return;
     }
@@ -298,9 +313,15 @@ export function bindEvents(context: Context, fields: Fields, view: View, records
         showNote(globalThis.t.text("workbench.client-events.choice-needs-least-two-options"), true);
         return;
       }
+      const hadFocus = document.activeElement === removeChoice;
+      const atIndex = [...critEl.querySelectorAll<HTMLElement>("[data-choice-remove]")].indexOf(removeChoice);
       removeChoice.closest<HTMLElement>("[data-choice-row]")!.remove();
       paintPalette(editor.sel);
       renderMap(editor.sel);
+      if (hadFocus) {
+        const left = [...critEl.querySelectorAll<HTMLElement>("[data-choice-remove]")];
+        (left[atIndex] ?? left[left.length - 1] ?? addCrit)?.focus({ preventScroll: true });
+      }
       queueSave();
       return;
     }
@@ -310,10 +331,16 @@ export function bindEvents(context: Context, fields: Fields, view: View, records
         showNote(globalThis.t.text("workbench.client-events.score-needs-least-two-levels"), true);
         return;
       }
+      const hadFocus = document.activeElement === removeScore;
+      const atIndex = [...critEl.querySelectorAll<HTMLElement>("[data-score-remove]")].indexOf(removeScore);
       removeScore.closest<HTMLElement>(".capabilities-criterion")!.remove();
       [...critEl.querySelectorAll<HTMLElement>("[data-score-index]")].forEach((node, index) => {
         node.textContent = String(index);
       });
+      if (hadFocus) {
+        const left = [...critEl.querySelectorAll<HTMLElement>("[data-score-remove]")];
+        (left[atIndex] ?? left[left.length - 1] ?? addCrit)?.focus({ preventScroll: true });
+      }
       queueSave();
     }
   });

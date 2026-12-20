@@ -46,7 +46,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     const evidence = { recipe: input.recipe, option: optionId,
       ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage };
     const call = { prompt_id, data: "", materials: evidence };
-    if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "common.error.invalid" });
+    if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 180_000 } });
     // The extracted fields depend on the materials. Only the top-level object is fixed.
     const output = input.recipe === "extract_structure" && optionId === "json"
       ? { schema: { type: "object" }, name: "shelf_extract_structure" }
@@ -66,7 +66,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const source = error as PluginModelFailure;
       await check();
       const failure: ShelfFailure = isShelfFailure(error) || error instanceof ActionError
-        ? error : shelfErrors.job_failed("Shelf generation failed", { key: "common.error.invalid" });
+        ? error : shelfErrors.job_failed("Shelf generation failed", { key: "shelf.panes.the-job-failed" });
       const receipt = source?.execution ?? execution;
       if (receipt && !failure.execution) failure.execution = receipt;
       throw failure;
@@ -99,7 +99,7 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
       return;
     }
     totalBytes += stat.byte_length;
-    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Staged materials exceed the file or batch size limit", { key: "common.error.invalid" });
+    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Staged materials exceed the file or batch size limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
       if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });
@@ -108,25 +108,25 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
       return;
     }
     const bytes = read(relative);
-    if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "common.error.invalid" });
+    if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
     let content: string;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), bytes },
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
-      if (!content.trim()) throw shelfErrors.no_text("No text extracted from staged material", { key: "common.error.invalid" });
+      if (!content.trim()) throw shelfErrors.no_text("No text extracted from staged material", { key: "workbench.shelf.error.material-unreadable" });
     } else {
       // Generic source files use the same strict text decoder (including BOM support), not a second parser.
       const extracted = await materials.extract({ file_name: "source.txt", bytes }, {
         signal: control.signal, textFormat: "text",
         limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 },
       });
-      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "common.error.invalid" });
+      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
       content = extracted.text;
     }
     characters += content.length + display.length;
-    if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "common.error.invalid" });
+    if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
     text.push({ source: display, text: content });
   };
   for (const source of input.sources) await visit(source.relative_path, source.name, source.kind, source.mime);

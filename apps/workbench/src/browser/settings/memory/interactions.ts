@@ -180,6 +180,20 @@ export function bindControls(page: MemoryPage) {
           ? "workbench.settings-memory.clear-project-s-memories"
           : "workbench.settings-memory.clear-personal-memories",
     );
+    const body = readText(
+      session
+        ? "workbench.settings-memory.clear-session-confirm-body"
+        : "workbench.settings-memory.clear-confirm-body",
+    );
+    if (
+      !(await globalThis.molisWorkPageConfirm({
+        title,
+        body,
+        confirmLabel: readText("workbench.settings-memory.clear-confirm-label"),
+        tone: "danger",
+      }))
+    )
+      return;
     await run(page, () => {
       const id = crypto.randomUUID();
       const input = session ? { operation_id: id } : { scope: selectedScope, operation_id: id };

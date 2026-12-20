@@ -1,4 +1,5 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "./mainline-ui.js";
 import { runBusy } from "./busy.js";
 import { createMainlineOrganizeDialog } from "./mainline-organize.js";
@@ -69,6 +70,8 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
 
   let view: MainlineViewResponse = EMPTY_VIEW;
   let hydrated = false;
+  let loadState: "idle" | "loading" | "error" | "ready" = "idle";
+  let loadError: unknown = null;
   let lastBodyHtml = "";
   let lastChipsHtml = "";
   let query = "";
@@ -127,6 +130,48 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     else home?.removeAttribute("aria-current");
   };
 
+  const ensureLoadEl = () => {
+    let el = slot.querySelector<HTMLElement>("[data-ml-load-state]");
+    if (!el) {
+      el = slot.ownerDocument.createElement("div");
+      el.className = "ml-load-state";
+      el.dataset.mlLoadState = "";
+      el.hidden = true;
+      const scrollEl = slot.querySelector("[data-ml-scroll]");
+      if (scrollEl) scrollEl.before(el);
+      else slot.prepend(el);
+    }
+    return el;
+  };
+
+  const paintLoadState = () => {
+    const el = ensureLoadEl();
+    if (loadState === "loading" && !hydrated) {
+      el.hidden = false;
+      el.setAttribute("role", "status");
+      el.textContent = uiText.text("workbench.assistant-tabs.loading");
+      return;
+    }
+    if (loadState === "error") {
+      el.hidden = false;
+      el.setAttribute("role", "alert");
+      const retry = () => void refresh(true);
+      request.show(el, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { retry });
+      if (!stepOf(loadError)) {
+        const btn = el.ownerDocument.createElement("button");
+        btn.type = "button";
+        btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
+        btn.dataset.mlRetry = "";
+        btn.textContent = uiText.text("common.control.retry");
+        btn.addEventListener("click", retry);
+        el.append(" ", btn);
+      }
+      return;
+    }
+    el.hidden = true;
+    el.replaceChildren();
+  };
+
   const mountShell = () => {
     const state = renderState();
     const createVal = slot.querySelector<HTMLInputElement>("[data-mainline-create-input]")?.value ?? "";
@@ -135,6 +180,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     lastChipsHtml = renderMainlineSourceChips(state);
     const nextCreate = slot.querySelector<HTMLInputElement>("[data-mainline-create-input]");
     if (nextCreate && createVal) nextCreate.value = createVal;
+    paintLoadState();
     syncHomeCurrent();
     paintCircle(view);
   };
@@ -146,6 +192,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       mountShell();
       return;
     }
+    paintLoadState();
     syncHomeCurrent();
     const state = renderState();
     slot.querySelector<HTMLElement>("[data-ml-search]")!.hidden = !mainlineSearchShown(state);
@@ -167,6 +214,11 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   let switchGeneration = 0;
   const refresh = async (emit = true): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
+    if (!hydrated) {
+      loadState = "loading";
+      loadError = null;
+      paintLoadState();
+    }
     try {
       const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
@@ -178,13 +230,19 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       }
       view = next;
       hydrated = true;
+      loadState = "ready";
+      loadError = null;
       if (selectedKind && !next.sources.some((s) => s.kind === selectedKind && s.create)) selectedKind = "";
       lastCurrent = next.mainline.current;
       paint();
       if (emit || changed) announce(next, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)));
       return next;
-    } catch {
-      return view;
+    } catch (error) {
+      if (generation !== readGeneration) return null;
+      loadState = "error";
+      loadError = error;
+      paintLoadState();
+      return null;
     }
   };
 
@@ -206,6 +264,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (token !== readGeneration || switchToken !== switchGeneration) return;
       view = next;
+      hydrated = true;
+      loadState = "ready";
+      loadError = null;
       lastCurrent = next.mainline.current;
       announce(next, prev, firstEntry && next.mainline.current === itemId);
       if (itemId && next.mainline.current === itemId) {

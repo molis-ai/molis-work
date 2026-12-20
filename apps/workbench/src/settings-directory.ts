@@ -2,7 +2,7 @@ import { WORKBENCH_LANGUAGES } from "./platform-languages.js";
 import { t as uiText, renderDirectoryPanel, renderDirectoryRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAppearanceSettingsDocument, type AppearanceSettingsModel } from "./settings-appearance.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
-import { createProjectSettingsFolds, type ProjectSettingsFoldProject } from "./project-settings-folds.js";
+import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldProject } from "./project-settings-folds.js";
 import { groupedGlobalSettingsSections } from "./settings-sections.js";
 import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel } from "./platform-settings-registry.js";
@@ -118,7 +118,7 @@ export function renderProjectSettingsWorkSurface(
     icon: (name) => icon(name),
     projectDeletionLabels: primitives.projectDeletionLabels,
   });
-  const general = project ? withSettingsHelp("general", folds.renderGeneralPage(project)) : "";
+  const general = project ? withSettingsHelp("general", renderProjectGeneralSection(folds, project)) : "";
   return `<section class="desktop-work-surface settings-stage" data-work-surface="project-settings" data-work-surface-label="${uiText("workbench.settings-directory.project-settings")}" hidden>
     <div class="settings-content" data-settings-stage-body>${general}</div>
   </section>`;

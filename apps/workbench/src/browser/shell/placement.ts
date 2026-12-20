@@ -506,29 +506,38 @@ export const createPlacement = (host: PlacementHost) => {
     };
   };
   let panel: HTMLElement | null = null,
+    panelAnchor: HTMLElement | null = null,
+    lastPanelAnchor: HTMLElement | null = null,
     panelSeq = 0;
-  const closePanel = () => {
+  const closePanel = (restore = false) => {
     panelSeq += 1;
+    const back = restore ? panelAnchor : null;
+    panelAnchor = null;
     if (panel) {
+      const hadFocus = panel.contains(document.activeElement);
       panel.remove();
       panel = null;
+      if (back && hadFocus && back.isConnected) back.focus({ preventScroll: true });
     }
   };
   document.addEventListener(
     "pointerdown",
     (event) => {
       if (panel && !panel.contains(event.target as HTMLElement) && !(event.target as HTMLElement).closest<HTMLElement>(".placement-bar"))
-        closePanel();
+        closePanel(false);
     },
     true,
   );
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && panel) {
-      closePanel();
+      event.preventDefault();
+      event.stopPropagation();
+      closePanel(true);
     }
   });
   const openPanel = async (anchor: HTMLElement, object: PlacedObject) => {
-    closePanel();
+    closePanel(false);
+    panelAnchor = lastPanelAnchor = anchor;
     const seq = ++panelSeq;
     // Measured now: the bar may be repainted (and this node replaced) while the description loads.
     const { left, bottom } = anchorRect(anchor);
@@ -721,6 +730,8 @@ export const createPlacement = (host: PlacementHost) => {
 
   /* ---- Dialogs ---- */
   const dialog = (title: string, lede: string, body: HTMLElement[], confirm: string, run: (data: FormData) => void) => {
+    const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    const opener = active && !panel?.contains(active) ? active : lastPanelAnchor;
     const shell = node("dialog", undefined, "mw-dialog placement-dialog");
     const form = node("form", undefined, "placement-dialog-form");
     form.method = "dialog";
@@ -754,7 +765,10 @@ export const createPlacement = (host: PlacementHost) => {
         ok.disabled = false;
       }
     });
-    shell.addEventListener("close", () => shell.remove());
+    shell.addEventListener("close", () => {
+      shell.remove();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    });
     shell.showModal();
     return shell;
   };

@@ -110,12 +110,14 @@ test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmat
   f.revoke();assert.throws(()=>f.owner.apply(p.project_id,value(p.project_id)),/revoked/);assert.equal(f.projects.query.getProject(p.project_id).display_name,'比较后新编辑');
 });
 
-test('PCSYNC-20 rejects foreign scope, extra path, grant or plugin fields, unknown format and lifecycle deletion without writes',t=>{
+test('PCSYNC-20 rejects foreign scope, unknown format and lifecycle deletion without writes; ignores extra path, grant or plugin fields in personal mode',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
-  for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
-    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:[builtinPluginUuid('goals')]},value('another-project')]){
+  for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},value('another-project')]){
     assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
+  // M-P1-03 / Decision 105: unknown extra fields are tolerated and never act as paths, permissions or personal plugin memberships.
+  f.owner.apply(p.project_id,{...value(p.project_id),database_path:'/etc',permissions:['*'],project:{...value(p.project_id).project,database_path:'/etc'},plugins:[builtinPluginUuid('goals')]});
+  assert.deepEqual(f.owner.read(p.project_id),value(p.project_id));
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
 });
 

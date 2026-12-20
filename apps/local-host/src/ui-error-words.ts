@@ -369,7 +369,7 @@ function workbenchHasKey(key: string): boolean {
   return Boolean(messages && Object.hasOwn(messages, key));
 }
 
-function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
+export function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
   const args = readTextArgs(raw);
   return args ? textArgs(args) : undefined;
 }

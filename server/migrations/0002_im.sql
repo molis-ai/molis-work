@@ -38,10 +38,13 @@ CREATE TABLE im_messages (
   subjects_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(subjects_json)),
   client_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  retracted_at INTEGER,
+  change_sequence INTEGER NOT NULL DEFAULT 0,
   UNIQUE (room_id, author_user_id, client_id)
 );
 CREATE INDEX ix_im_messages_room_thread_seq ON im_messages(room_id, thread_id, sequence);
 CREATE INDEX ix_im_messages_room_seq ON im_messages(room_id, sequence);
+CREATE INDEX ix_im_messages_room_change_seq ON im_messages(room_id, change_sequence);
 
 CREATE TABLE im_read_positions (
   user_id TEXT NOT NULL,

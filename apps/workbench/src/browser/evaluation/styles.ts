@@ -25,7 +25,8 @@ const STYLES = `
   .ev-say { margin: 2px 0 4px; font-size: 15px; line-height: 2; color: var(--ink); }
   .ev-token { display: inline-flex; align-items: center; gap: 4px; margin: 0 2px; padding: 0 8px; min-height: 28px; border: 0; border-radius: var(--r-control); background: var(--nav-hover);
     color: var(--ink); font: inherit; cursor: pointer; }
-  .ev-token:hover, .ev-token:focus-visible, .ev-token[aria-expanded=true] { background: var(--nav-active, var(--nav-hover)); box-shadow: inset 0 0 0 1px var(--line); }
+  .ev-token:hover:not(:disabled), .ev-token:focus-visible:not(:disabled), .ev-token[aria-expanded=true] { background: var(--nav-active, var(--nav-hover)); box-shadow: inset 0 0 0 1px var(--line); }
+  .ev-token:disabled { background: transparent; color: var(--muted); cursor: default; padding-inline: 2px; }
   .ev-token svg { width: 14px; height: 14px; }
   .ev-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; font-size: 12px; }
   .ev-box { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper); }
@@ -61,14 +62,8 @@ const STYLES = `
   .ev-mark--ok { color: var(--green); }
   .ev-mark--no { color: var(--red); }
   .ev-foot { margin-top: 12px; }
-  .ev-menu { position: fixed; z-index: 60; display: grid; min-width: 220px; max-width: 320px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper);
-    box-shadow: var(--shadow-pop, 0 8px 24px rgb(0 0 0 / .14)); }
-  .ev-menu button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--r-row); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-  .ev-menu button > span { flex: 1 1 auto; display: grid; gap: 2px; }
-  .ev-menu small { font-size: 11.5px; color: var(--muted); }
-  .ev-menu button:hover, .ev-menu button:focus-visible { background: var(--nav-hover); }
-  .ev-menu svg { width: 14px; height: 14px; flex: none; }
-  .ev-side { position: fixed; z-index: 50; top: 72px; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; border-radius: 16px;
+  .mw-anchored-menu[popover] { position: fixed; inset: auto; margin: 0; overflow-y: auto; width: 320px; max-width: calc(100vw - 32px); }
+  .ev-side { position: fixed; z-index: 50; top: calc(var(--desktop-titlebar-height, 56px) + var(--frame-gap, 16px)); right: 16px; bottom: calc(var(--dock-h, 0px) + 16px); width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; border-radius: 16px;
     background: var(--paper); box-shadow: var(--sheet-shadow, 0 12px 40px rgb(0 0 0 / .16)); }
   .ev-side__head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 18px; }
   .ev-side__head h2 { flex: 1 1 auto; margin: 0; font-size: 14px; font-weight: var(--weight-title, 600); color: var(--ink); }
@@ -98,6 +93,10 @@ const STYLES = `
   .ev-problem { margin: 8px 0 0; font-size: 12px; color: var(--red); }
   .ev-actions { margin-top: 16px; }
   #ev-request { width: 100%; }
+  @media (max-width: 760px), (pointer: coarse) {
+    .ev-token, .ev-q, .ev-seg button, .ev-must { min-height: 44px; }
+    .ev-icon { min-width: 44px; min-height: 44px; }
+  }
 `;
 
 export function addEvaluationStyles(): void {

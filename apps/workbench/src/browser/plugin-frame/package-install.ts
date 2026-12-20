@@ -16,7 +16,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
  * package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
  * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page (keys are typed only in the
  * connection card, S-57); and installing is the person's own deliberate press in the sheet, made as the person through the
- * Host's page route. The page hears which plugin and version is installed now, that the person put it off, or a refusal's code.
+ * Host's page route. The page hears which plugin is installed now, that the person put it off, or a refusal's code.
  */
 
 /** The one thing the page hears when a sheet cannot be drawn, whatever the reason. */
@@ -33,6 +33,7 @@ interface Entry extends PackageInstallView {
   readonly area: FramedArea;
   width: number;
   code: string;
+  error?: unknown;
   surface?: string;
 }
 
@@ -49,7 +50,7 @@ const FAILURE_WORD: Record<string, string> = {
   "plugin.package_invalid": "common.package-install.package-invalid",
   "plugin.definition_conflict": "common.package-install.id-conflict",
   "plugin.id_namespace_conflict": "common.package-install.id-conflict",
-  "plugin.upgrade_required": "common.package-install.version-refused",
+  "plugin.upgrade_required": "workbench.installed.error.confirm-upgrade",
   "plugin.grant_denied": "common.package-install.permissions-refused",
   "host.package_install.preview_unknown": "common.package-install.preview-expired",
 };
@@ -92,11 +93,36 @@ export function pagePackageInstall(
     if (!surface || !live(entry)) return;
     const held = focus && surface.contains(document.activeElement);
     surface.dataset.stage = entry.stage;
+    const bodyTextKey =
+      entry.error && typeof entry.error === "object"
+        ? (entry.error as { body?: { text_key?: unknown } }).body?.text_key
+        : undefined;
+    const failureKey =
+      entry.step === 2
+        ? "common.package-install.start-failed"
+        : entry.code === "plugin.upgrade_required" && bodyTextKey === "workbench.installed.error.same-package"
+          ? "workbench.installed.error.same-package"
+          : Object.hasOwn(FAILURE_WORD, entry.code)
+            ? FAILURE_WORD[entry.code]!
+            : "common.package-install.could-not-install-try-again";
+    const failureText = entry.stage === "failed" ? t(failureKey) : undefined;
     entry.area.redraw(packageInstallHtml(translate, owner(), {
       ...entry, note: entry.note && t(NOTE[entry.note]), line: entry.line && t(LINE[entry.line]),
-      failure: entry.stage === "failed" ? t(entry.step === 2 ? "common.package-install.start-failed"
-        : Object.hasOwn(FAILURE_WORD, entry.code) ? FAILURE_WORD[entry.code]! : "common.package-install.could-not-install-try-again") : undefined,
+      failure: failureText,
     }));
+    if (entry.stage === "failed") {
+      const failureNode = surface.querySelector<HTMLElement>('.install-sheet__result[data-tone="bad"] > p');
+      if (failureNode) {
+        const source =
+          entry.error && typeof entry.error === "object" ? (entry.error as { callId?: unknown; recovery?: unknown }) : null;
+        const shown = Object.assign(
+          new Error(failureText!),
+          typeof source?.callId === "string" ? { callId: source.callId } : {},
+          typeof source?.recovery === "string" ? { recovery: source.recovery } : {},
+        );
+        molisWorkRequest.show(failureNode, shown, failureText);
+      }
+    }
     if (held) surface.querySelector<HTMLElement>("[data-install-focus],[role=status]")?.focus({ preventScroll: true });
   };
   const answer = (entry: Entry, outcome: UiPackageInstallOutcome) => {
@@ -115,7 +141,11 @@ export function pagePackageInstall(
     draw(entry, true);
   };
   const failed = (entry: Entry, error: unknown) => {
-    const failure = error as { code?: string; body?: { details?: { install_phase?: string } } };
+    const failure = (error && typeof error === "object" ? error : {}) as {
+      code?: unknown;
+      body?: { details?: { install_phase?: unknown } };
+    };
+    entry.error = error;
     entry.code = typeof failure.code === "string" ? failure.code : "unknown";
     const phase = failure.body?.details?.install_phase;
     entry.step = phase === "start" ? 2 : phase === "install" || (phase !== "check" && entry.sheet) ? 1 : 0;
@@ -126,6 +156,8 @@ export function pagePackageInstall(
     entry.stage = "loading";
     entry.sheet = null;
     entry.note = "";
+    entry.code = "unknown";
+    entry.error = undefined;
     entry.busy = true;
     draw(entry, true);
     try {
@@ -152,6 +184,8 @@ export function pagePackageInstall(
     const inheritPredecessorGrants = Boolean(inheritCheckbox?.checked);
     entry.stage = "working";
     entry.step = 1;
+    entry.code = "unknown";
+    entry.error = undefined;
     entry.busy = true;
     entry.note = "";
     draw(entry, true);

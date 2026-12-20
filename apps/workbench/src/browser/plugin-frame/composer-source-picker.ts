@@ -1,4 +1,4 @@
-import { mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
+import { compositionTail, mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerDown, ComposerSourcePickItem, ComposerSourcePickerUp } from "./composer-bridge.js";
@@ -118,13 +118,10 @@ export function pageComposerSourcePicker(
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let overlay: HTMLDivElement | null = null;
     let closed = false;
-    let imeComposing = false;
+    const imeTail = compositionTail();
     let dismissedOutside = false;
 
-    const isComposing = (event: Event): boolean => {
-      const ke = event as KeyboardEvent;
-      return Boolean(imeComposing || ke.isComposing || ke.keyCode === 229 || ke.key === "Process");
-    };
+    const isComposing = (event: Event): boolean => imeTail.isComposing(event as KeyboardEvent);
 
     const clearQuery = () => {
       if (debounceTimer !== null) { clearTimeout(debounceTimer); debounceTimer = null; }
@@ -147,7 +144,7 @@ export function pageComposerSourcePicker(
 
     const cleanupDom = () => {
       clearQuery();
-      imeComposing = false;
+      imeTail.reset();
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
       overlay?.remove();
@@ -333,9 +330,8 @@ export function pageComposerSourcePicker(
         );
       };
 
-      imeComposing = false;
-      input.addEventListener("compositionstart", () => { imeComposing = true; });
-      input.addEventListener("compositionend", () => { imeComposing = false; });
+      imeTail.reset();
+      imeTail.bind(input, sessionSignal);
       input.addEventListener("input", () => trigger(input.value, debounceMs));
       input.addEventListener("keydown", (event: Event) => {
         if (isComposing(event)) return;

@@ -111,9 +111,6 @@ function helpTextProblem(value: unknown, owner: TextOwner, field: string, hasLoc
 function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLocales: boolean): string[] {
   if (!isRecord(help)) return [`${path} 必须是对象`];
   const problems: string[] = [];
-  for (const key of Object.keys(help)) {
-    if (key !== "default_topic" && key !== "topics") problems.push(`${path} 不支持属性 ${key.slice(0, 40)}`);
-  }
   if (!Array.isArray(help.topics) || help.topics.length === 0) {
     return [...problems, `${path}.topics 必须是 非空帮助主题数组`];
   }
@@ -127,9 +124,6 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
     if (!isRecord(rawTopic)) {
       problems.push(`${tPath} 必须是对象`);
       continue;
-    }
-    for (const key of Object.keys(rawTopic)) {
-      if (!["id", "title", "first_visit_tip", "sections"].includes(key)) problems.push(`${tPath} 不支持属性 ${key.slice(0, 40)}`);
     }
     if (typeof rawTopic.id !== "string" || !HELP_ID.test(rawTopic.id)) {
       problems.push(`${tPath}.id 必须是小写字母开头的标识`);
@@ -150,9 +144,6 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
       if (!isRecord(rawSection)) {
         problems.push(`${sPath} 必须是对象`);
         continue;
-      }
-      for (const key of Object.keys(rawSection)) {
-        if (!["id", "heading", "body", "items", "collapsible", "summary"].includes(key)) problems.push(`${sPath} 不支持属性 ${key.slice(0, 40)}`);
       }
       if (typeof rawSection.id !== "string" || !HELP_ID.test(rawSection.id)) {
         problems.push(`${sPath}.id 必须是小写字母开头的标识`);

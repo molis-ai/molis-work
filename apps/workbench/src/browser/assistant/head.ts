@@ -186,11 +186,6 @@ export function createHead({
         parts.push(btnEl);
       });
     }
-    if (session.project?.id) {
-      const auto = el("button", "assistant-start"); auto.type = "button"; auto.dataset.automationOpen = session.project.id;
-      auto.append(el("span", "assistant-start-title", readText("workbench.automation.title")));
-      parts.push(auto);
-    }
     if (recent.length) {
       parts.push(el("p", "assistant-empty-title", readText("workbench.assistant-tabs.continue-recent-work")));
       recent.forEach((work) => {

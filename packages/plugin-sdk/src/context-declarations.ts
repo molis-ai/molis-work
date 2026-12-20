@@ -96,12 +96,12 @@ function startValid(value: unknown): boolean {
 function intakeProblems(key: string, operation: unknown, action: Record<string, unknown>): string[] {
   const intake = action.intake;
   if (intake === undefined) return [];
-  if (!isRecord(intake)) return [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与示例`];
+  if (!isRecord(intake)) return [`Action ${key} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and examples`];
   const accepts = intake.accepts;
-  if (accepts !== undefined && !Array.isArray(accepts)) return [`能力 ${key} 的创建入口 accepts 必须是材料种类的列表`];
+  if (accepts !== undefined && !Array.isArray(accepts)) return [`Action ${key} intake.accepts must be an array of material kinds`];
   const kinds = Array.isArray(accepts) ? accepts.map(material => isRecord(material) ? String(material.kind) : "") : ["text"];
   const delivered = kinds.filter(kind => DELIVERED.has(kind));
-  if (delivered.length && delivered.length !== kinds.length) return [`能力 ${key} 的创建入口 accepts 只能收一类：人手里的（文字、对象、成果）或平台送来的，不能混着收`];
+  if (delivered.length && delivered.length !== kinds.length) return [`Action ${key} intake.accepts may only accept user-supplied materials or platform-delivered materials, not both`];
   return delivered.length ? deliveredIntakeProblems(key, operation, action, intake) : personIntakeProblems(key, operation, action, intake, kinds);
 }
 
@@ -114,18 +114,18 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
     && examples.length >= (text ? 1 : 0) && examples.every(example => nonEmptyText(example))
     && (value.effect === undefined || value.effect === "creates" || value.effect === "proposes")
     && (value.multiple === undefined || typeof value.multiple === "boolean") && startValid(value.start);
-  const problems = valid ? [] : [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示`];
-  if (!writes(operation, action)) problems.push(`能力 ${key} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`);
-  if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`能力 ${key} 的创建入口的 material_field 必须是输入里的顶层字段`);
+  const problems = valid ? [] : [`Action ${key} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and at least one example (optional when text is not accepted), and start must have title and hint`];
+  if (!writes(operation, action)) problems.push(`Action ${key} intake must be declared on a reversible command (not query or destructive)`);
+  if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} intake.material_field must be a top-level field of input_schema`);
   if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isArtifactMaterial(material)))) {
-    problems.push(`能力 ${key} 的创建入口只能收选中的文字或成果（accepts 省略、[]、[{ kind: "text" }] 或 [{ kind: "artifact", artifact_types, file? }]）；把对象挂到别的对象上走放置关联（placement_relation）`);
+    problems.push(`Action ${key} intake may only accept selected text or artifacts (omit accepts, [], [{ kind: "text" }], or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
   }
   if (kinds.includes("artifact")) {
-    if (kinds.length !== 1) problems.push(`能力 ${key} 的从成果继续的创建入口只收成果`);
-    if (value.material_field !== undefined || value.prepare !== undefined) problems.push(`能力 ${key} 的从成果继续的创建入口不写 material_field、prepare`);
-    if (!isArtifactContinueAction(action as { input_type?: string; output_type?: string })) problems.push(`能力 ${key} 收成果，但不是平台给「从这一版继续」的形状（defineArtifactContinueAction）`);
+    if (kinds.length !== 1) problems.push(`Action ${key} artifact-continue intake may only accept artifacts`);
+    if (value.material_field !== undefined || value.prepare !== undefined) problems.push(`Action ${key} artifact-continue intake must not declare material_field or prepare`);
+    if (!isArtifactContinueAction(action as { input_type?: string; output_type?: string })) problems.push(`Action ${key} accepts artifacts but does not match defineArtifactContinueAction`);
   }
-  if (!text && (value.material_field !== undefined || value.prepare !== undefined || value.places !== undefined)) problems.push(`能力 ${key} 的创建入口不收文字，不写 material_field、prepare、places`);
+  if (!text && (value.material_field !== undefined || value.prepare !== undefined || value.places !== undefined)) problems.push(`Action ${key} intake does not accept text and must not declare material_field, prepare, or places`);
   return problems;
 }
 
@@ -135,20 +135,20 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
  */
 function deliveredIntakeProblems(key: string, operation: unknown, action: Record<string, unknown>, value: Record<string, unknown>): string[] {
   const accepts = value.accepts as unknown[];
-  if (accepts.length !== 1) return [`能力 ${key} 的创建入口收平台送来的材料，一份声明只收一种`];
+  if (accepts.length !== 1) return [`Action ${key} platform-delivered intake may only accept one material kind`];
   const material = accepts[0] as Record<string, unknown>, kind = material.kind as DeliveredMaterialKind, shape = DELIVERED_INTAKE_SHAPES[kind];
   const problems: string[] = [];
-  if (!ownId(value.intake_id) || !words(value.item_kind, 80)) problems.push(`能力 ${key} 的创建入口需要稳定的 id 与对象种类`);
+  if (!ownId(value.intake_id) || !words(value.item_kind, 80)) problems.push(`Action ${key} intake requires a stable intake_id and item_kind`);
   const words_ = PERSON_ONLY_FIELDS.filter(field => value[field] !== undefined);
-  if (words_.length) problems.push(`能力 ${key} 的创建入口收平台送来的 ${kind}，不写给人看的入口：${words_.join("、")}`);
-  if (Object.keys(value).some(field => !["intake_id", "item_kind", "accepts", ...PERSON_ONLY_FIELDS].includes(field))) problems.push(`能力 ${key} 的创建入口有不认识的字段`);
-  if (kind === "drafts" ? !isDraftsMaterial(material) : Object.keys(material).length !== 1) problems.push(`能力 ${key} 的创建入口的材料 ${kind} 形状无效${kind === "drafts" ? "：需要 get 与 keep 两个动作" : ""}`);
+  if (words_.length) problems.push(`Action ${key} platform-delivered ${kind} intake must not declare user-facing fields: ${words_.join(", ")}`);
+  if (Object.keys(value).some(field => !["intake_id", "item_kind", "accepts", ...PERSON_ONLY_FIELDS].includes(field))) problems.push(`Action ${key} intake has unknown fields`);
+  if (kind === "drafts" ? !isDraftsMaterial(material) : Object.keys(material).length !== 1) problems.push(`Action ${key} intake material ${kind} is invalid${kind === "drafts" ? ": requires get and keep actions" : ""}`);
   const audiences = Array.isArray(action.audiences) ? action.audiences as unknown[] : [];
   if (operation !== "command" || action.scope !== shape.scope || (shape.audiences && (audiences.length !== shape.audiences.length || shape.audiences.some(audience => !audiences.includes(audience))))
     || (kind === "handoff" && !(isRecord(action.workflow_content) && action.workflow_content.role === "receive"))) {
-    problems.push(`能力 ${key} 收 ${kind}：需要在分区里运行的写动作${shape.audiences ? `，受众只有 ${shape.audiences.join("、")}` : ""}${kind === "handoff" ? "，并且是内容站的 receive" : ""}`);
+    problems.push(`Action ${key} accepting ${kind} must be a project-scoped command${shape.audiences ? ` with audiences ${shape.audiences.join(", ")}` : ""}${kind === "handoff" ? " and workflow_content.role receive" : ""}`);
   }
-  if (!same(action.input_schema, shape.input) || !same(action.output_schema, shape.output)) problems.push(`能力 ${key} 收 ${kind}，输入输出必须正好是平台给这种材料的形状`);
+  if (!same(action.input_schema, shape.input) || !same(action.output_schema, shape.output)) problems.push(`Action ${key} accepting ${kind} must match the platform input and output schemas`);
   return problems;
 }
 
@@ -159,13 +159,13 @@ function attachProblems(key: string, operation: unknown, action: Record<string, 
   const positions = value.positions;
   const positionsValid = positions === undefined || (Array.isArray(positions) && positions.length > 0 && positions.every(position => POSITIONS.has(String(position))) && new Set(positions).size === positions.length);
   const valid = isRecord(attach) && destinationValid(value) && ownId(value.attach_id) && words(value.item_kind, 80) && positionsValid;
-  const problems = valid ? [] : [`能力 ${key} 的追加声明无效：需要稳定的 id、对象种类、名称、动词与说明，位置只能是光标、选区、文末`];
-  if (!writes(operation, action)) problems.push(`能力 ${key} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`);
-  if (isRecord(attach) && typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`能力 ${key} 的追加的 material_field 必须是输入里的顶层字段`);
+  const problems = valid ? [] : [`Action ${key} attach declaration is invalid: requires stable id, item_kind, title, verb, and describe; positions must be cursor, selection, or end`];
+  if (!writes(operation, action)) problems.push(`Action ${key} attach must be declared on a reversible command (not query or destructive)`);
+  if (isRecord(attach) && typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} attach.material_field must be a top-level field of input_schema`);
   // A cursor or a selection is a position in the document the person was looking at: the write names that version, so a document
   // changed since is not written at the old position (the owner decides where it goes instead, e.g. Pages puts it at the end).
   if (positionsValid && Array.isArray(positions) && (positions.includes("cursor") || positions.includes("selection")) && !("expected_version" in inputFields(action))) {
-    problems.push(`能力 ${key} 的追加到光标或选区必须在输入里带 expected_version（落点所属的版本），文档之后被改过就不按旧位置写`);
+    problems.push(`Action ${key} attach targeting cursor or selection must declare expected_version in input_schema`);
   }
   return problems;
 }
@@ -175,7 +175,7 @@ const isText = (material: unknown) => isRecord(material) && material.kind === "t
 /** The places an offer's choices apply in. */
 function choicePlaceProblems(key: string, action: Record<string, unknown>): string[] {
   const choices = [action.subject_offer_choices, action.fragment_offer_choices].flatMap(list => Array.isArray(list) ? list : []);
-  return choices.some(choice => isRecord(choice) && !placesValid(choice.places)) ? [`能力 ${key} 的选项范围 places 无效：只能是左边、右栏、助理面板，不重复`] : [];
+  return choices.some(choice => isRecord(choice) && !placesValid(choice.places)) ? [`Action ${key} offer places are invalid: must be unique values from main, side, assistant`] : [];
 }
 
 /** What one action says about being put things into, read by itself. */
@@ -207,7 +207,7 @@ function draftPartProblems(key: string, intake: unknown, definitions: readonly u
     const target = reference(ref) ? definitions.find(definition => isRecord(definition) && definition.capability_id === ref.capability_id) as Record<string, unknown> | undefined : undefined;
     const body = target && isRecord(target.action) ? target.action : undefined;
     if (!body || target!.operation !== shape.operation || body.scope !== "project" || !same(body.input_schema, shape.input) || !same(body.output_schema, shape.output)) {
-      problems.push(`能力 ${key} 的草稿 ${part} 必须是本插件在分区里运行的${shape.operation === "query" ? "查询" : "写动作"}，输入输出正好是平台给草稿 ${part} 的形状`);
+      problems.push(`Action ${key} draft ${part} must be a project-scoped ${shape.operation} matching the platform draft ${part} schemas`);
     }
   }
   return problems;
@@ -222,23 +222,23 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
   for (const definition of definitions) {
     if (!isRecord(definition) || !isRecord(definition.action)) continue;
     const key = `${definition.capability_id}`, action: Record<string, unknown> = definition.action;
-    for (const [name, id, declared] of [["创建入口", "intake_id", action.intake], ["追加声明", "attach_id", action.attach]] as const) {
+    for (const [name, id, declared] of [["intake", "intake_id", action.intake], ["attach", "attach_id", action.attach]] as const) {
       if (!isRecord(declared)) continue;
       const set = id === "intake_id" ? seen.intake : seen.attach, own = declared[id];
       if (typeof own === "string") {
-        if (set.has(own)) problems.push(`${name}重复：${own}`);
+        if (set.has(own)) problems.push(`Duplicate ${name} id: ${own}`);
         set.add(own);
       }
       const prepare = declared.prepare;
       if (reference(prepare) && !definitions.some(target => isRecord(target) && target.capability_id === prepare.capability_id
         && target.operation === "query" && isRecord(target.action) && target.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE)) {
-        problems.push(`能力 ${key} 的${name}的 prepare ${prepare.capability_id} 不是本插件的选区动作查询（defineFragmentOffersAction）`);
+        problems.push(`Action ${key} ${name}.prepare ${prepare.capability_id} is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
       }
     }
     // An offers query with no choices of its own shows nothing on the bar: it exists only as some entry's `prepare`.
     if (Array.isArray(action.fragment_offer_choices) && !action.fragment_offer_choices.length && !definitions.some(source => isRecord(source) && isRecord(source.action)
       && [source.action.intake, source.action.attach].some(declared => isRecord(declared) && isRecord(declared.prepare) && declared.prepare.capability_id === definition.capability_id))) {
-      problems.push(`能力 ${key} 没有片段动作选项，也不是本插件某个创建入口或追加的 prepare`);
+      problems.push(`Action ${key} has no fragment offer choices and is not referenced as prepare by any intake or attach`);
     }
     problems.push(...draftPartProblems(key, action.intake, definitions));
     if (isRecord(action.intake) && Array.isArray(action.intake.accepts)) for (const material of action.intake.accepts) {
@@ -246,17 +246,17 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
     }
     const attach = action.attach;
     if (isRecord(attach) && typeof attach.item_kind === "string" && !kinds.has(attach.item_kind)) {
-      problems.push(`能力 ${key} 的追加对象种类 ${attach.item_kind} 不是本插件拥有的种类：没有它的对象读取器，插件不能写进别的插件的对象`);
+      problems.push(`Action ${key} attach.item_kind ${attach.item_kind} is not owned by this plugin (missing subject reader)`);
     }
   }
   for (const view of Array.isArray(manifest.ui.views) ? manifest.ui.views : []) {
     if (!isRecord(view) || view.objects === undefined) continue;
-    if (view.slot !== "side") problems.push(`视图 ${view.view_id} 的 objects 只能用在 side 视图上`);
+    if (view.slot !== "side") problems.push(`View ${view.view_id} objects may only be declared on side views`);
     else if (!Array.isArray(view.objects) || view.objects.length === 0 || view.objects.length > 8 || view.objects.some(kind => !words(kind, 80)) || new Set(view.objects).size !== view.objects.length) {
-      problems.push(`视图 ${view.view_id} 的 objects 无效：一到八个不重复的对象种类`);
-    } else for (const kind of view.objects) if (!kinds.has(kind)) problems.push(`视图 ${view.view_id} 的对象种类 ${kind} 没有对象读取器`);
+      problems.push(`View ${view.view_id} objects is invalid: expected 1 to 8 unique object kinds`);
+    } else for (const kind of view.objects) if (!kinds.has(kind)) problems.push(`View ${view.view_id} object kind ${kind} has no subject reader`);
   }
   // The platform hands a code folder, onboarding's documents, its drafts or a notification to one action of a plugin; a second would never be called.
-  for (const [kind, keys] of delivered) if (keys.length > 1) problems.push(`本插件有 ${keys.length} 个动作收平台送来的 ${kind}（${keys.join("、")}）：一个插件只能声明一个`);
+  for (const [kind, keys] of delivered) if (keys.length > 1) problems.push(`Plugin declares ${keys.length} actions accepting platform-delivered ${kind} (${keys.join(", ")}); only one is allowed`);
   return problems;
 }

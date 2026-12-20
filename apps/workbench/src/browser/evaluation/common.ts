@@ -11,8 +11,8 @@ export const readText = globalThis.t.text;
 export const esc = escapeHtml;
 
 /** One of the evaluation's actions, as the page's own (`/api/evaluation/*`, evaluation/http.ts in the Host). */
-export function callEvaluation<T>(path: string, body: object = {}): Promise<T> {
-  return page.molisWorkRequest("/api/evaluation/" + path, { body, fallback: readText("workbench.settings-evaluation.load-failed") }) as Promise<T>;
+export function callEvaluation<T>(path: string, body: object = {}, signal?: AbortSignal): Promise<T> {
+  return page.molisWorkRequest("/api/evaluation/" + path, { body, fallback: readText("workbench.settings-evaluation.load-failed"), ...(signal ? { signal } : {}) }) as Promise<T>;
 }
 
 export function callObservation<T>(path: string, body: object = {}): Promise<T> {

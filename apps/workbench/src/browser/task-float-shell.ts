@@ -75,12 +75,13 @@ export function installTaskFloatShell(options: { dialog: string; shown?(): void;
       entry.disposed = true; entry.value?.destroy(); entry.root.remove(); contents.delete(owner);
     },
   });
+  const onPageHide = (event: PageTransitionEvent) => { if (!event.persisted) dispose(); };
   const dispose = () => {
     if (dead) return; hide(); dead = true; unlisten();
     for (const entry of contents.values()) { entry.disposed = true; entry.value?.destroy(); }
     contents.clear(); stopLayout?.(); root?.remove(); root = cards = null;
-    window.removeEventListener("pagehide", dispose);
+    window.removeEventListener("pagehide", onPageHide);
   };
-  window.addEventListener("pagehide", dispose, { once: true });
+  window.addEventListener("pagehide", onPageHide);
   return { show, hide, back, dispose, get root() { return root; }, get cards() { return cards; }, get shown() { return visible; }, get content() { return active !== undefined; } };
 }

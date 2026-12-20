@@ -101,6 +101,6 @@ export const TASK_BOARD_STYLES = `
     [data-tone="error"] { color: var(--red); }
     > p { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
   }
-  @media (pointer: coarse) { .mw-task-line { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } }
+  @media (pointer: coarse) { .mw-task-line { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
   @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg { transition: none; } }
 `;

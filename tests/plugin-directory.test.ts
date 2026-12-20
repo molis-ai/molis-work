@@ -120,9 +120,9 @@ test("RAC-605 a plugin's name and declared texts come out escaped, and the direc
   // 07-S2 (口径 8): ＋ reads a rail plugin's position from the directory (`order`), so it is one of the fields the client consumes.
   const evil = parsed.find(entry => entry.id === hostile.plugin_id) as { order?: unknown } | undefined;
   assert.equal(typeof evil?.order, "number", "the rail offers the installed plugin, and the client gets its position");
-  assert.deepEqual(evil, { id: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
+  assert.deepEqual(evil, { id: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
   assert.deepEqual(clientPluginDirectory([hostile]).find(entry => entry.id === hostile.plugin_id),
-    { id: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, hue: null }, "an unknown icon also gets the default in the direct projection");
+    { id: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" } }, "an unknown icon also gets the default in the direct projection");
   // Nothing the plugin wrote is markup in the page: its tag is text, its icon names no artwork.
   assert.doesNotMatch(html, /<img\b[^>]*src=x/u);
   assert.doesNotMatch(html, /<svg onload/u);
@@ -254,10 +254,10 @@ test("RAC-619 the directory keeps declared companions and Home scope equally for
   assert.doesNotMatch(renderPluginDirectoryData([kept!]), /always_on|companions/u, "the page's scripts get neither of the other marks");
   // RAC-619-CLIENT-03: scripts get routing fields only.
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData([kept!]))).find((entry: { id: string }) => entry.id === kept!.plugin_id),
-    { id: kept!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
+    { id: kept!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false });
   const perProject = sanitizePluginDirectory([marked("per-project", { personal: true })]);
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData(perProject))).find((entry: { id: string }) => entry.id === perProject[0]!.plugin_id),
-    { id: perProject[0]!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
+    { id: perProject[0]!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false });
 });
 
 // V10 (batch 109) + Ruling A5: every plugin entry keeps sanitized one-line dependency reasons per plain key equally.
@@ -372,7 +372,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data, and
   // publishing the kinds it offers to projects (`publishes`, 111-3a), 「记一句」 the entry that keeps a sentence (`sentence_intake`).
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features", "publishes", "sentence_intake"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features", "publishes", "sentence_intake"].includes(key)).sort(), ["accepts_objects", "icon", "id", "keep_alive_views"]);
     assert.match(String(entry.id), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");

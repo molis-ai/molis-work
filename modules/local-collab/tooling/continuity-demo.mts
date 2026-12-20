@@ -96,7 +96,7 @@ const guide = await host.withProject(ref, async ({ artifacts }) => {
 const factory: ActionFactory = ({ memberId, validate, signal }) => {
   const client = host.actionClient(ref);
   return {
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
+    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
     client: {
       discover: caller => client.discover(caller),
       invoke: (caller, action, input) => client.invoke(caller, action, input),
@@ -106,7 +106,7 @@ const factory: ActionFactory = ({ memberId, validate, signal }) => {
 const storage = openServerDatabase(join(directory, "server")), identity = new Identity(storage.db), events = new ServerEvents(storage.db);
 const continuity = new ContinuityService(storage.db, identity, events, factory);
 const existingOwner = continuity.projectOwner(sharedProjectId);
-const owner = existingOwner ?? identity.createMember("一骏 · 隔离实操");
+const owner = existingOwner ?? identity.createMember("隔离实操 · 拥有者");
 if (!existingOwner) {
   // Only the initial QA member may use this isolated project. Reopening must never undo a later revocation.
   await host.permissions!.service.patchToggle(ownerCaller, {

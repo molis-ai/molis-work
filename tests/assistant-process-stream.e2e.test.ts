@@ -94,51 +94,28 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   assert.equal(await evaluate("window.connections"),1);
   await click(header);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
-  const [copy, more] = await evaluate<[string, string]>(`(() => {
+  const [copy, menus] = await evaluate<[string, string]>(`(() => {
     const button = name => '[data-assistant-thread] button[aria-label="' + CSS.escape(name) + '"]';
-    return [button(globalThis.t.text('common.control.copy')), button(globalThis.t.text('workbench.assistant-dock.more')) + '[aria-haspopup=menu]'];
+    return [button(globalThis.t.text('common.control.copy')), '[data-assistant-thread] [aria-haspopup=menu]'];
   })()`);
   const tools = await evaluate(`(() => {
-    const copies = document.querySelectorAll(${JSON.stringify(copy)}), menus = document.querySelectorAll(${JSON.stringify(more)});
+    const copies = document.querySelectorAll(${JSON.stringify(copy)}), extraMenus = document.querySelectorAll(${JSON.stringify(menus)});
     const target = (key, box) => key.checkVisibility({ opacityProperty: true }) && key.querySelector('svg')?.getBBox().width > 0
       && !!key.ariaLabel && box.width >= 44 && box.height >= 44;
-    const pairs = Array.from(document.querySelectorAll('${replies}'), (reply, i) => {
-      const words = reply.getBoundingClientRect(), action = copies[i].getBoundingClientRect(), next = menus[i].getBoundingClientRect();
+    const checks = Array.from(document.querySelectorAll('${replies}'), (reply, i) => {
+      const words = reply.getBoundingClientRect(), action = copies[i].getBoundingClientRect();
       return {
-        copy: target(copies[i], action), more: target(menus[i], next),
+        copy: target(copies[i], action),
         beside: action.left >= words.right && action.right <= innerWidth && action.top < words.bottom && action.bottom > words.top,
-        separate: next.left >= action.right && next.right <= innerWidth && next.top === action.top
       };
     });
-    return [copies.length, menus.length, pairs];
+    return [copies.length, extraMenus.length, checks];
   })()`);
-  const pair = { copy: true, more: true, beside: true, separate: true };
-  assert.deepEqual(tools, [2, 2, [pair, pair]], "each reply has two separate touch targets beside its text");
+  const one = { copy: true, beside: true };
+  assert.deepEqual(tools, [2, 0, [one, one]], "each reply keeps only the daily copy target beside its text, with no reply menu");
   await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text; } })`);
   await click(copy);
   await waitFor(`window.copied === '本周只统计了新用户。' && document.querySelector(${JSON.stringify(copy)}).dataset.copy === 'done'`);
-  const item = "[role=menu]:popover-open [role=menuitem]";
-  await click(more);
-  await waitFor(`document.activeElement.matches('${item}')`);
-  assert.equal(await evaluate(`(() => {
-    const button = document.activeElement, box = button.getBoundingClientRect();
-    return box.left >= 0 && box.right <= innerWidth && box.top >= document.querySelector(${JSON.stringify(more)}).getBoundingClientRect().bottom && box.bottom <= innerHeight
-      && button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-  })()`), true);
-  for (const type of ["rawKeyDown", "keyUp"]) {
-    await browser.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
-  }
-  await waitFor(`!document.querySelector('${item}') && document.activeElement === document.querySelector(${JSON.stringify(more)})`);
-  await evaluate(`window.addEventListener("molis-work:open-settings-path", event => {
-    event.preventDefault(); event.stopImmediatePropagation(); window.savedReply = new URL(event.detail.href);
-  }, { capture:true, once:true })`);
-  await click(more);
-  await waitFor(`document.activeElement.matches('${item}')`);
-  await click(item);
-  await waitFor(`window.savedReply && !document.querySelector('${item}')`);
-  assert.equal(await evaluate("savedReply.pathname"), "/settings/evaluation");
-  const round = await evaluate("[sample.work.scope.project_id, sample.work.work_id, sample.rounds.at(-1).run_id].join(':')");
-  assert.equal(await evaluate("savedReply.searchParams.get('draft')"), round);
 });
 
 test("CUI-01: a completed change invalidates its surfaces once per distinct attempt, including reused ids", { timeout: 90_000 }, async t => {

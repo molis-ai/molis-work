@@ -16,12 +16,18 @@ export const marked = (value: number, coverage: AgentUsageCoverage) =>
         value: globalThis.format.number(value),
         mark: tag(coverage),
       });
-export const subtotal = (usage: AssistantTokenUsage) =>
-  usage.coverage.input === "unknown" && usage.coverage.output === "unknown"
-    ? globalThis.t.text("workbench.assistant-side-context.unavailable")
-    : globalThis.t.text("workbench.assistant-usage.tokens", { count: usage.input + usage.output }) +
-      ((["input", "output"] as const).some((field) =>
-        ["estimated", "partial-estimated"].includes(usage.coverage[field]),
-      )
-        ? tag("estimated")
-        : "");
+const known = (value: number, coverage: AgentUsageCoverage) => (coverage === "unknown" ? 0 : value);
+export const subtotal = (usage: AssistantTokenUsage) => {
+  const sides = [usage.coverage.input, usage.coverage.output] as const;
+  if (sides.every((coverage) => coverage === "unknown")) {
+    return globalThis.t.text("workbench.assistant-side-context.unavailable");
+  }
+  const incomplete = sides.some((coverage) => coverage === "unknown" || coverage === "partial" || coverage === "partial-estimated");
+  const estimated = sides.some((coverage) => coverage === "estimated" || coverage === "partial-estimated");
+  const suffix = incomplete ? tag(estimated ? "partial-estimated" : "partial") : estimated ? tag("estimated") : "";
+  return (
+    globalThis.t.text("workbench.assistant-usage.tokens", {
+      count: known(usage.input, usage.coverage.input) + known(usage.output, usage.coverage.output),
+    }) + suffix
+  );
+};

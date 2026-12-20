@@ -34,7 +34,8 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-paste-clip]")) {
     event.preventDefault();
     hideMenu();
-    await shelveClipboard(page).catch(() => undefined);
+    try { await shelveClipboard(page); }
+    catch (error) { showAdmissionError(page, error); }
     return true;
   }
   if (closest(event, "[data-shelf-multi]")) {
@@ -46,7 +47,12 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-sample]")) {
     event.preventDefault();
     hideMenu();
-    await post<SnapshotAnswer>(page, "/sample").then((payload) => applySnapshot(page, payload.snapshot, payload.item?.item_id), () => undefined);
+    try {
+      const payload = await post<SnapshotAnswer>(page, "/sample");
+      applySnapshot(page, payload.snapshot, payload.item?.item_id);
+    } catch (error) {
+      showAdmissionError(page, error);
+    }
     return true;
   }
   if (closest(event, "[data-shelf-clip-more]")) {

@@ -16,7 +16,7 @@ export function assistantThreadRegistration(threads: AssistantThreads): { defini
   return { definitions: Object.values(assistantThreadActions), handlers: [
     bindActionHandler(assistantThreadActions.start, (input, caller) => threads.start(input, caller)),
     bindActionHandler(assistantThreadActions.status, (input, caller) => {
-      if (!caller.project_id) throw new ActionError("actions.project_required", "Project required for comment reply", { text_key: "workbench.assistant.error.project-required" });
+      if (!caller.project_id) throw new ActionError("actions.project_required", "Project required for comment reply", { text_key: "common.error.project-required" });
       return threads.list(input.target, caller.project_id);
     }),
     bindActionHandler(assistantThreadActions.retry, (input, caller) => threads.retry(input.work_id, input.revision, caller)),

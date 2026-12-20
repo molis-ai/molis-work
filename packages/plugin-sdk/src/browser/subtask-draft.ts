@@ -13,22 +13,43 @@ type SavedRequest = SubtaskPending & { readonly unsent?: true };
 interface Saved { text: string; revision: number; pending?: SavedRequest; unresolved?: SavedRequest[] }
 const requests = (saved: Saved) => [...(saved.unresolved ?? []), ...(saved.pending ? [saved.pending] : [])];
 
+const REDO_LIMIT = 3;
+
+function parseSaved(raw: string | null): Saved {
+  if (raw === null) return { text: "", revision: 0 };
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const row = value as Partial<Saved>;
+      if (typeof row.text === "string" && typeof row.revision === "number" && Number.isSafeInteger(row.revision) && row.revision >= 0) {
+        return row as Saved;
+      }
+    }
+  } catch {
+    // Corrupted stored draft reads as empty so the next write replaces it (matches page-drafts.ts).
+  }
+  return { text: "", revision: 0 };
+}
+
 export function subtaskDraft(store: UiPageDrafts, target: string) {
   const key = crypto.subtle.digest("SHA-256", new TextEncoder().encode(target)).then(bytes => "subtask:" + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join(""));
   const unsent = new Set<string>();
   let serial = Promise.resolve(), latest = serial;
   let editor: Pick<Saved, "text" | "revision"> | undefined;
-  const read = async (): Promise<Saved> => {
-    const saved = await store.read(await key);
-    return saved ? JSON.parse(saved) as Saved : { text: "", revision: 0 };
-  };
+  const read = async (): Promise<Saved> => parseSaved(await store.read(await key));
   const update = (change: (saved: Saved) => Saved, applied?: (saved: Saved) => void) => {
-    const next = serial.then(async () => { const name = await key;
-      while (true) {
-        const expected = await store.read(name), previous: Saved = expected ? JSON.parse(expected) as Saved : { text: "", revision: 0 };
+    const next = serial.then(async () => {
+      const name = await key;
+      for (let attempt = 0; attempt <= REDO_LIMIT; attempt += 1) {
+        const expected = await store.read(name), previous = parseSaved(expected);
         const saved = change(previous);
-        if (saved === previous || await store.compareAndSwap(name, expected, JSON.stringify(saved))) { applied?.(saved); return; }
-      } });
+        if (saved === previous || await store.compareAndSwap(name, expected, JSON.stringify(saved))) {
+          applied?.(saved);
+          return;
+        }
+      }
+      throw new Error("Subtask draft changed elsewhere");
+    });
     latest = next; serial = next.catch(() => {}); return next;
   };
   const remember = ({ text, revision }: Saved) => { editor = { text, revision }; };

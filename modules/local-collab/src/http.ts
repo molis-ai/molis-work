@@ -73,7 +73,7 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
         throw new ImError("im.server.invalid_url", "Invalid collaboration request URL", 400, { text_key: "common.error.invalid" });
       }
       if (request.headers.host !== expectedHost || url.origin !== origin) throw new ImError("im.server.host_denied", "Collaboration host mismatch", 403, { text_key: "common.error.forbidden" });
-      if (!["GET","POST"].includes(request.method ?? "")) return json(response, { error: "Method not allowed" }, 405);
+      if (!["GET","POST"].includes(request.method ?? "")) throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.invalid" });
       if (request.method === "POST" && request.headers.origin !== origin) throw new ImError("im.server.origin_denied", "Unexpected POST origin", 403, { text_key: "common.error.forbidden" });
       if (request.headers["sec-fetch-site"] === "cross-site") throw new ImError("im.server.origin_denied", "Cross-site request rejected", 403, { text_key: "common.error.forbidden" });
       const path = url.pathname;
@@ -133,7 +133,7 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       if (!operation && request.method === "GET") {json(response,await continuity.read(session,projectId));return;}
       if (operation === "assets" && request.method === "GET") {json(response,await continuity.assets(session,projectId));return;}
       if (operation === "events" && request.method === "GET") {events.open(response,"project",projectId,eventCursor(request,url),()=>identity.access(session,projectId),session.member_id!);return;}
-      if (request.method !== "POST") return json(response, { error: "Method not allowed" }, 405);
+      if (request.method !== "POST") throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.invalid" });
       const value = await body(request);
       if (operation === "progress") {json(response,await continuity.progress(session,progressInput(value,projectId)));return;}
       if (operation === "invite") {json(response,await continuity.invite(session,projectId,value.role));return;}

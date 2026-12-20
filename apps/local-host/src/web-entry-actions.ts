@@ -90,8 +90,10 @@ export function webEntryDoor<Entry>(scope: string): WebEntryDoor<Entry> {
   };
   function define<const S extends ActionSchema, Output>(spec: WebEntryActionSpec<S>,
     handle: (entry: Entry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>) {
-    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, operation: "command",
-      action: { title: spec.title, description: spec.description, kind: "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
+    // Decision 107 #26: a read-only entry door action is a query, not a command claiming effect: "read".
+    const isRead = spec.effect === "read";
+    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, operation: isRead ? "query" : "command",
+      action: { title: spec.title, description: spec.description, kind: isRead ? "query" : "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
         audiences: ["user"], permissions: [], subject_kinds: [], input_schema: spec.input_schema, output_schema: { type: "object" },
         execution: { cost: spec.metered ? "metered" : "none" }, ...(spec.draft ? { draft: true as const } : {}) } };
     return defineAction<InferActionInput<S>, Output>(definition, (caller, input) => handle(entryOf(caller), input, caller));

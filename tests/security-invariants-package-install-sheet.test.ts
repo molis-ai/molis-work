@@ -89,7 +89,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
     return { ...manifest, prompts: declarationsOf([agentPrompt("reviewer", "", { title: { literal: "Reviewer" } })]), agent: { roles: [{ role_id: "reviewer", name: "Reviewer", prompts: ["reviewer"] }] } };
   }, { pluginId: ID });
   const roles = await previewed(await c.sheet(page, { operation: "preview", bundle: withRole }));
-  assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source." }]);
+  assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source.", body: "Check each claim against the source." }]);
 });
 
 // Confirming installs and starts the package, and a code package runs only where the ExtensionHost starts: macOS (`extension_host.unsupported_platform` elsewhere).

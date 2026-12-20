@@ -6,7 +6,7 @@ import { act, button, countOf, entriesOf, esc, goTo, isReference, itemsOf, listA
 import { entryDetail, entryRow, mcpSub, promptSub, skillOuter } from "./details.js";
 import type { Asking } from "./authoring.js";
 import type { Workshop } from "./editor.js";
-import { exportMenu, type Importing } from "./files.js";
+import { exportControl, type Importing } from "./files.js";
 import { entryMark, packState, type PackGroup } from "./states.js";
 
 // What the 「能力包」 page shows for one read of the catalog and one view: which packs are listed, a pack's row, a pack beside the
@@ -80,7 +80,8 @@ export function packViews(kit: Kit, view: View, pluginsHref: string) {
       : pack.state.kind === "disabled" ? goTo(readText("workbench.home-plugin-page.enable-plugin"), pluginsHref, "primary")
       : pack.kind === "plugin" ? goTo(readText("workbench.kit.manage-plugin"), pluginsHref, "ghost")
       : pack.manage ? goTo(readText("workbench.kit.manage-in", { x: pack.manage.label }), pack.manage.href, "ghost") : "";
-    return renderNowBlock({ status: statusLine(state.mark, state.body), actions, menu: exportMenu(kit, pack) });
+    const exported = exportControl(kit, pack);
+    return renderNowBlock({ status: statusLine(state.mark, state.body), actions: actions + (exported?.actions ?? ""), menu: exported?.menu });
   }
 
   function packContents(pack: KitPack): string {

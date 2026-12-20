@@ -315,22 +315,24 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
      */
     decide(projectId: string, actorId: string, input: DecideProjectGuidanceProposalInput): DecideProjectGuidanceProposalResult {
       const proposalId = String(input.proposal_id ?? "").trim();
-      const row = db.prepare(`SELECT *, rowid AS stored_row FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?`).get(proposalId, projectId) as Row | undefined;
-      if (!row) throw errors.proposal_not_found("Guidance proposal is missing or already resolved", { key: "workbench.project-guidance.error.proposal-not-found" });
-      const proposal = proposalOf(row);
-      const drop = () => { db.prepare("DELETE FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").run(proposalId, projectId); };
-      if (input.decision === "dismiss") {
+      return db.transaction((): DecideProjectGuidanceProposalResult => {
+        const row = db.prepare(`SELECT *, rowid AS stored_row FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?`).get(proposalId, projectId) as Row | undefined;
+        if (!row) throw errors.proposal_not_found("Guidance proposal is missing or already resolved", { key: "workbench.project-guidance.error.proposal-not-found" });
+        const proposal = proposalOf(row);
+        const drop = () => { db.prepare("DELETE FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").run(proposalId, projectId); };
+        if (input.decision === "dismiss") {
+          drop();
+          return { decision: "dismiss", entry: null, applied: null };
+        }
+        if (input.decision !== "accept") throw errors.action_invalid("Invalid project guidance proposal decision", { key: "common.error.invalid" });
+        const key = `guidance-proposal:${proposalId}`, refs = proposal.source_refs, reason = proposal.reason;
+        const entry = proposal.action === "add"
+          ? guidance.add(projectId, actorId, { kind: proposal.kind!, content: proposal.content!, source_refs: refs, reason, idempotency_key: key }).entry
+          : guidance.update(projectId, actorId, { guidance_id: proposal.guidance_id!, action: proposal.action, reason, idempotency_key: key,
+            ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, source_refs: refs } : {}) }).entry;
         drop();
-        return { decision: "dismiss", entry: null, applied: null };
-      }
-      if (input.decision !== "accept") throw errors.action_invalid("Invalid project guidance proposal decision", { key: "common.error.invalid" });
-      const key = `guidance-proposal:${proposalId}`, refs = proposal.source_refs, reason = proposal.reason;
-      const entry = proposal.action === "add"
-        ? guidance.add(projectId, actorId, { kind: proposal.kind!, content: proposal.content!, source_refs: refs, reason, idempotency_key: key }).entry
-        : guidance.update(projectId, actorId, { guidance_id: proposal.guidance_id!, action: proposal.action, reason, idempotency_key: key,
-          ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, source_refs: refs } : {}) }).entry;
-      drop();
-      return { decision: "accept", entry, applied: proposal.action };
+        return { decision: "accept", entry, applied: proposal.action };
+      }).immediate();
     },
   };
   return guidance;

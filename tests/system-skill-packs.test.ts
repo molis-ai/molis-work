@@ -109,7 +109,8 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
     const zh = await ours("zh"), en = await ours("en");
     assert.equal(zh.length, expectedCount);
     assert.equal(en.length, expectedCount);
-    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.plugin_id === PLUGIN_ID && !skill.pack.authored_here && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
+    const expectedDefault = (skillId: string) => skillId.startsWith("industry-") || skillId.startsWith("overlay-") ? "manual" : "auto";
+    assert.ok(zh.every(skill => skill.state === expectedDefault(skill.ref.skill_id) && skill.settings_revision === 0 && skill.pack.plugin_id === PLUGIN_ID && !skill.pack.authored_here && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
     const pick = (list: SkillCatalogEntry[]) => list.find(skill => skill.ref.skill_id === "work-analyze-decide")!;
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);
@@ -121,13 +122,21 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
       const model = skills.filter(s => s.pack.plugin_id === PLUGIN_ID);
       assert.deepEqual(model.map(row => row.ref), zh.map(row => row.ref));
       const { results } = await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: model.map(s => s.ref) }) as { results: SkillBodyReadResult[] };
+      const namedResults = (await client.invoke({ ...person, locale, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: model.map(s => s.ref) } },
+        ref(skillCatalogActions.readBodies), { refs: model.map(s => s.ref) }) as { results: SkillBodyReadResult[] }).results;
       assert.equal(results.length, model.length);
+      assert.equal(namedResults.length, model.length);
       for (const [index, skill] of model.entries()) {
         const original = readFileSync(join(PACK, "skills", skill.ref.skill_id, "SKILL.md"), "utf8");
         const method = skillDeclarationFromFrontmatter(original);
         assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use, skill.argument_hint],
           [method.name, method.description, method.when_to_use, method.when_not_to_use, method.argument_hint]);
-        assert.equal(text(results[index]!), original);
+        if (expectedDefault(skill.ref.skill_id) === "manual") {
+          assert.deepEqual(results[index], { ref: skill.ref, ok: false, reason: "not_named" });
+        } else {
+          assert.equal(text(results[index]!), original);
+        }
+        assert.equal(text(namedResults[index]!), original);
       }
     }
 

@@ -61,7 +61,7 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
     body.immersive-workbench .mw-stage-entry > time { display: none; }
   }
 
-  body.immersive-workbench .runtime-plan-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--paper); box-shadow: var(--lift-3); }
+  body.immersive-workbench .runtime-plan-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); background: var(--paper); box-shadow: var(--lift-3); }
   body.immersive-workbench .runtime-plan-dialog::backdrop { background: var(--scrim); }
   body.immersive-workbench .runtime-plan-shell { max-height: min(760px, calc(100dvh - 28px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
   body.immersive-workbench .runtime-plan-shell > header { padding: 16px 16px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px; }

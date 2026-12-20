@@ -62,8 +62,8 @@ function mount() {
       reload: async () => {
         try {
           selection.config = await requests.readConfig();
-        } catch {
-          /* Keep the existing model line. */
+        } catch (error) {
+          page.error = keepFailure(error);
         }
       },
       modelLabel: () => selection.config.model || "",
@@ -109,7 +109,7 @@ function mount() {
   const dialogs = createDialogs(dialog, selection, page, requests, render);
 
   function view(): Step {
-    const { introStep, loadError, blank, error, reviewFiles } = page;
+    const { introStep, loadError, blank, error } = page;
     const { journey } = selection;
     const { uploading, readingLocal } = progress;
     if (introStep === "opening") return welcome.opening();
@@ -173,8 +173,7 @@ function mount() {
     if (journey.adoption) return savingProject();
     if (blank) return blankName.blankForm();
     const modelHere = journey.phase === "selecting" || journey.phase === "failed";
-    if (modelHere && !uploading && !readingLocal && (model.active || (journey.phase === "selecting" && journey.previewed && !reviewFiles))) {
-      if (!model.active) model.ensure();
+    if (modelHere && !uploading && !readingLocal && model.active) {
       return model.view();
     }
     if (journey.phase === "selecting")
@@ -219,7 +218,9 @@ function mount() {
           selection.config = latest;
           if (stage.lastView === "preview" || stage.lastView === "materials" || stage.lastView === "model") render();
         })
-        .catch(() => undefined);
+        .catch((error) => {
+          console.warn("onboarding: failed to refresh model config after broadcast", error);
+        });
     };
   void (async () => {
     try {

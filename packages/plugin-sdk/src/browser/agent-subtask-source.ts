@@ -147,7 +147,7 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       const state: StateRingState = data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
       const pending = await draft(target).pending();
       return { state: "available", view: {
-        target, binding, parent, title: child.role_name ?? child.role_id, summary: child.task || ports.text("notice.task-unavailable"), status: { state, label: ports.text(PHASE_KEYS[data.phase]) }, running,
+        target, binding, parent, title: child.role_name ?? child.role_id, summary: child.task || ports.text("notice.task-unavailable"), status: { state, label: ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),

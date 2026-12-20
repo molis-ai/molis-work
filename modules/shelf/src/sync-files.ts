@@ -31,7 +31,7 @@ export function readShelfPortableFiles(port: Files, relative: string, record: Sh
     try {
       const stat=port.stat(entry.source);
       if(!stat)throw shelfErrors.sync_unavailable('Shelf sync source is missing', { key: 'workbench.shelf.error.sync-unavailable' });
-      if(stat.kind!=='file'||stat.size!==entry.size||stat.size>(record.kind==='folder'?64:32)*1024*1024)
+      if(stat.kind!=='file'||stat.size!==entry.size||stat.size>32*1024*1024)
         throw shelfErrors.hash_changed('Shelf sync source type or size changed', { key: 'workbench.shelf.error.sync-changed' });
       const data=port.read(entry.source);
       if(!data)throw shelfErrors.sync_unavailable('Shelf sync source could not be read', { key: 'workbench.shelf.error.sync-unavailable' });

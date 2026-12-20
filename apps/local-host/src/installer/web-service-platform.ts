@@ -37,7 +37,7 @@ export class WebServiceEnvironment {
     this.homeDirectory = resolveConfiguredHome(options.homeDirectory);
     this.userHomeDirectory = path.resolve(
       options.userHomeDirectory
-        ?? (options.homeDirectory ? path.dirname(this.homeDirectory) : os.homedir()),
+        ?? (options.homeDirectory || process.env.MOLIS_WORK_HOME ? path.dirname(this.homeDirectory) : os.homedir()),
     );
     this.platform = options.platform ?? process.platform;
     this.uid = options.uid ?? (typeof process.getuid === "function" ? process.getuid() : 0);

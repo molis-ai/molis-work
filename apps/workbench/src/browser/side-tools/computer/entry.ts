@@ -36,6 +36,7 @@ function mountComputer() {
     state: ComputerState | null = null;
   let shown = false,
     retry = 0,
+    reconnectPending = false,
     retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
     drawing = false;
@@ -92,7 +93,12 @@ function mountComputer() {
     socket.addEventListener("close", () => {
       socket = null;
       ready = false;
-      retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
+      if (document.visibilityState === "visible") {
+        reconnectPending = false;
+        retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
+      } else {
+        reconnectPending = true;
+      }
     });
   };
   const draw = async () => {
@@ -281,7 +287,17 @@ function mountComputer() {
       return;
     }
   });
-  document.addEventListener("visibilitychange", () => sendRaw({ type: "visible", visible: visible() }));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && reconnectPending && !socket) {
+      reconnectPending = false;
+      connect();
+    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      reconnectPending = true;
+    }
+    sendRaw({ type: "visible", visible: visible() });
+  });
   connect();
   document.addEventListener("molis:side-shown", (event) => {
     const { detail } = event as SideShown;

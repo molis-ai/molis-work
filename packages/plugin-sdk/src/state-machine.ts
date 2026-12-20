@@ -90,7 +90,7 @@ export function defineStateMachine<TState extends string, TEvent extends string>
   };
   const next = (from: TState, event: TEvent) => {
     family(from);
-    if (!can(from, event)) throw stateMachineErrors.transition_invalid(`Transition not allowed in ${machine_id}`, { key: "workbench.state-machine.error.transition" });
+    if (!can(from, event)) throw stateMachineErrors.transition_invalid(`Transition not allowed in ${machine_id}`, { key: "common.error.state-transition-invalid" });
     return rules.get(event)!.to;
   };
   return Object.freeze({

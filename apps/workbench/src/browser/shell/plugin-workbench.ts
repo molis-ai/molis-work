@@ -650,17 +650,19 @@ export const createPluginWorkbench = (host: MarketHost) => {
     const fileUrl = hostNode?.dataset.artifactFileUrl;
     if ((mode === "import" || mode === "export") && fileUrl) {
       try {
-        const response = await fetch(fileUrl);
-        if (response.ok) {
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          let binary = "";
-          for (let index = 0; index < bytes.length; index += 0x8000)
-            binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-          target.content_base64 = btoa(binary);
-          target.size_bytes = bytes.length;
+        const response = await molisWorkRequest<Response>(fileUrl, { as: "response" });
+        if (!response.ok) throw await readRefusedResponse(response, molisWorkRequest.text(null));
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = "";
+        for (let index = 0; index < bytes.length; index += 0x8000)
+          binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+        target.content_base64 = btoa(binary);
+        target.size_bytes = bytes.length;
+      } catch (error) {
+        if ((error as { name?: string } | null)?.name !== "AbortError") {
+          toastFailure(error, undefined, { retry: () => void openArtifactFileWithHandler(button) });
         }
-      } catch {
-        /* Dispatch with file metadata if original bytes are unavailable. */
+        return;
       }
     }
     document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId } }));

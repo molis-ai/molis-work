@@ -509,7 +509,14 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     if (scroller && !watchedScrollers.has(scroller)) {
       watchedScrollers.add(scroller);
       tipObserver?.observe(scroller, { attributes: true, attributeFilter: ["data-follow"] });
-      scroller.addEventListener("scroll", () => syncTips(), { passive: true });
+      let scrollFrame = 0;
+      scroller.addEventListener("scroll", () => {
+        if (scrollFrame) return;
+        scrollFrame = requestAnimationFrame(() => {
+          scrollFrame = 0;
+          syncTips();
+        });
+      }, { passive: true });
     }
   };
 

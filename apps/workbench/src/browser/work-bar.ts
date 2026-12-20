@@ -82,12 +82,9 @@ function drawIfChanged(node: HTMLElement, html: string): void {
   node.dataset.drawn = html;
 }
 
-/** A plugin's hue on the tab strip is its hue on the line; one that declares none is drawn in the neutral ink. */
+/** Neutral ink for plugin event marks after Decision 102 retired manifest `hue`. */
 function hues(): Map<string, string> {
-  try {
-    const entries = JSON.parse(document.querySelector("script[data-plugin-directory]")?.textContent || "[]") as Array<{ id: string; hue: string | null }>;
-    return new Map(entries.flatMap(entry => entry.hue ? [[entry.id, entry.hue] as const] : []));
-  } catch { return new Map(); }
+  return new Map();
 }
 
 /** What the foot takes back and gives the conversation. */
@@ -471,7 +468,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (repaintStack && was !== asOf) cardStack.paint();
   };
 
-  const ownerOf = (from: { title: string; icon: string; surface: string }): LineOwnerView => ({ name: from.title, glyph: from.icon as PluginIconName, hue: hue.get(from.surface) ?? "" });
+  const ownerOf = (from: { title: string; icon: string; surface: string }): LineOwnerView => ({ name: from.title, glyph: from.icon as PluginIconName, hue: "" });
   const view = (event: WorkLineEvent, fresh: boolean): LineEventView => {
     const state = stateOf(event), behind = event.tasks.running + event.tasks.waiting, quiet = state === "" || state === "running" || state === "queued";
     // The owner's one line about the event is said once: as the note of a quiet event, as the state of one that asks for a look.

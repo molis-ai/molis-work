@@ -65,7 +65,7 @@ export function pairingSection(say: Say): string {
   ] as const;
   const sample = say("workbench.catalog.language.text-sample-aa");
   const matrix = inks.map(([ink, label]) => `<tr><th scope="row">${label}</th>${surfaces.map(([surface]) =>
-    `<td style="background:var(${surface});color:var(${ink})" data-lang-contrast data-lang-low-label="${say("workbench.catalog.language.contrast-low")}"><span>${sample}</span><small></small></td>`).join("")}</tr>`).join("");
+    `<td style="background:var(${surface});color:var(${ink})" data-lang-contrast><span>${sample}</span><small data-lang-low-label="${say("workbench.catalog.language.contrast-low")}"></small></td>`).join("")}</tr>`).join("");
   const tiles = ownerHues.map(([hue, glyph]) =>
     `<span class="mw-lang-tile" style="--h:var(--hue-${hue});--s:var(--hue-${hue}-soft)"><i>${icon(glyph)}</i><span>${hue}</span></span>`).join("");
   return section("pairing", say, `<div class="mw-catalog__specimens">

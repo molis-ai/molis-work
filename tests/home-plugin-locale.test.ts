@@ -81,11 +81,13 @@ test("W2-18-HOME-LOCALE-01: the Home document uses its request locale before mou
 
 test("W2-18-HOME-LOCALE-01: unavailable Home chrome and recovery controls follow the request language", () => {
   const english = draw("en", null, null);
-  assert.match(english, /data-home-lifecycle="enable">Enable plugin<\/button>/);
+  assert.equal(english.includes("data-home-lifecycle"), false, "S-34 platform part never renders lifecycle controls");
+  assert.match(english, /<h1 data-mw-state="disabled">Shelf is unavailable<\/h1>/);
   assert.match(english, /<p>The plugin is disabled<\/p>/);
   assert.match(english, /data-home-model-back hidden>Back to model settings<\/button>/);
   assert.match(english, /data-home-model-retry hidden>Retry<\/button>/);
   const retry = draw("en", null, "原始启动错误 <private> " + "错误".repeat(1200) + "完整结尾", true, "side");
-  assert.match(retry, /data-home-lifecycle="retry">Retry startup<\/button>/);
+  assert.equal(retry.includes("data-home-lifecycle"), false, "S-34 platform part never renders lifecycle controls");
+  assert.match(retry, /<h1 data-mw-state="unavailable">Shelf is unavailable<\/h1>/);
   assert.match(retry, /<p translate="no">原始启动错误 &lt;private&gt; (?:错误){1200}完整结尾<\/p>/u);
 });

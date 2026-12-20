@@ -328,9 +328,14 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
     }
     return { pending: { filename: name, mime, offered }, bytes: () => offered.read() };
   }
-  if (typeof data !== "string" || data.length > 8_000_000 || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)
-    || Buffer.from(data, "base64").toString("base64") !== data || Buffer.from(data, "base64").length > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
-    throw new ActionError("artifacts.document.original_invalid", "Original file has invalid base64 or exceeds the inline limit", {
+  if (typeof data !== "string" || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)
+    || Buffer.from(data, "base64").toString("base64") !== data) {
+    throw new ActionError("artifacts.document.original_invalid", "Original file has invalid base64", {
+      kind: "invalid", text_key: "common.error.invalid",
+    });
+  }
+  if (data.length > 8_000_000 || Buffer.from(data, "base64").length > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
+    throw new ActionError("artifacts.document.original_invalid", "Original file exceeds the inline limit", {
       kind: "too_large", text_key: "workbench.artifacts.error.original-invalid", text_args: { max: ARTIFACT_ORIGINAL_INLINE_MAX_BYTES / 1_000_000 },
     });
   }

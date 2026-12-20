@@ -33,7 +33,7 @@ export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,prot
   authorize();
   const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
   try{
-    const owner=projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID],team:space.kind==='team'});
+    const owner=projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID],team:space.kind==='team',extrasDb:journal(store.db)});
     const before=new Map<string,{value:string;members:readonly string[]}>();
     const apply=(key:string,value:unknown)=>{
       if(space.kind==='team'&&catalogChanged&&!before.has(key))before.set(key,{value:JSON.stringify(owner.read(key)),members:owner.readTeamMembership(key)});
@@ -56,7 +56,7 @@ export function withPartitionEnablementReplica<T>(home:string,authorize:()=>void
   const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
   try{
     if(space.kind!=='personal'||space.ownerUserId!==actorId)throw new Error('SPACE_OWNERSHIP_MISMATCH');
-    return run(createSqliteReplica(partitionEnablementJournal(store.db),{...partitionEnablementOwner(store.db,{spaceId:space.spaceId,authorize,actorId}),protection,conflictState:createSyncConflictState}));
+    return run(createSqliteReplica(partitionEnablementJournal(store.db),{...partitionEnablementOwner(store.db,{spaceId:space.spaceId,authorize,actorId,extrasDb:partitionEnablementJournal(store.db)}),protection,conflictState:createSyncConflictState}));
   }finally{release();}
 }
 export function partitionEnablementHasProtectedData(home:string):boolean{

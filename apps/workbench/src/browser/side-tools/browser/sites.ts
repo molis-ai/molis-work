@@ -10,7 +10,12 @@ const sitesUrl = "/api/browser/sites";
 export const setSite = (scope: string, decision: Site["decision"] | "forget") =>
   molisWorkRequest(sitesUrl, { body: { scope, decision }, fallback: globalThis.t.text("workbench.side-panel-browser.not-saved") });
 
-export function bindSites(sitesBox: HTMLElement, current: () => BrowserPageState | null, say: (text: string, urgent?: boolean) => void) {
+export function bindSites(
+  sitesBox: HTMLElement,
+  current: () => BrowserPageState | null,
+  say: (text: string, urgent?: boolean) => void,
+  fail: (error: unknown, fallback?: string) => void,
+) {
   let sitesRender = 0;
   const renderSites = async () => {
     const here = current()?.origin || "",
@@ -91,9 +96,9 @@ export function bindSites(sitesBox: HTMLElement, current: () => BrowserPageState
     const enabled = target.checked;
     try {
       await molisWorkRequest("/api/browser/assistant", { body: { enabled } });
-    } catch {
+    } catch (error) {
       target.checked = !enabled;
-      say(globalThis.t.text("workbench.side-panel-browser.not-saved"), true);
+      fail(error, globalThis.t.text("workbench.side-panel-browser.not-saved"));
       return;
     }
     say(

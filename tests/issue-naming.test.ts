@@ -236,8 +236,8 @@ test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each on
     ["issues.name_draft", "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
   assert.deepEqual([suggestName.capability_id, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
     ["issues.suggest_name", "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
-  // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.
-  assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["command", "operation", "command", "operation"]);
+  // Decision 107 #26: a read-only action is a query; metered model cost and model:invoke keep it out of auto-run panel reads.
+  assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["query", "query", "command", "operation"]);
   assert.deepEqual(capture.action.audiences, ["user"], "only the page's manual save makes a record from a draft with a given name");
   assert.ok(issuesManifest.permissions.some(row => row.permission === "model:invoke"), "Issues declares model:invoke");
   for (const [route_id, path, permission] of [["issues.name_draft", "/name-draft", "issues:write"], ["issues.suggest_name", "/suggest-name", "issues:read"]]) {

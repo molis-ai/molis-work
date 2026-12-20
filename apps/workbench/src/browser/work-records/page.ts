@@ -52,6 +52,25 @@ interface WorkRecordsActions {
 function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
   const { root, dlg, projects, S, render, showError, loadAll, fetchCoverage, refreshPreview, updateSettings } = ctx;
 
+  root.addEventListener("keydown", (e) => {
+    const tab = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wr-tab]") : null;
+    if (!tab) return;
+    const tabs = [...root.querySelectorAll<HTMLElement>("[data-wr-tab]")];
+    const at = tabs.indexOf(tab);
+    if (at < 0) return;
+    let next = -1;
+    if (e.key === "ArrowRight") next = (at + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (at - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    const target = tabs[next]!;
+    S.tab = target.dataset.wrTab as WorkRecordsTab;
+    render();
+    target.focus({ preventScroll: true });
+  });
+
   root.addEventListener("click", (e) => {
     const target = e.target instanceof Element ? e.target : null;
     if (!target) return;
@@ -210,14 +229,28 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       const active = btn.dataset.wrTab === S.tab;
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-selected", String(active));
+      btn.tabIndex = active ? 0 : -1;
     });
     if (!panel) return;
     panel.setAttribute("aria-labelledby", "wr-tab-" + S.tab);
     if (!S.settings || !S.space || !S.coverage) return;
+    const active = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement : null;
+    const focusSelector = !active ? null
+      : active.dataset.wrUse ? `[data-wr-use="${CSS.escape(active.dataset.wrUse)}"]`
+      : active.hasAttribute("data-wr-period") ? "[data-wr-period]"
+      : active.hasAttribute("data-wr-rem-input") ? "[data-wr-rem-input]"
+      : active.hasAttribute("data-wr-ver") ? "[data-wr-ver]"
+      : active.dataset.wrFilter ? `[data-wr-filter="${CSS.escape(active.dataset.wrFilter)}"]`
+      : active.dataset.wrOpen ? `[data-wr-open="${CSS.escape(active.dataset.wrOpen)}"]`
+      : active.dataset.wrAct ? `[data-wr-act="${CSS.escape(active.dataset.wrAct)}"]`
+      : active.dataset.wrStep ? `[data-wr-step="${CSS.escape(active.dataset.wrStep)}"]`
+      : active.closest("[data-wr-key]")?.getAttribute("data-wr-key") ? `[data-wr-key="${CSS.escape(active.closest("[data-wr-key]")!.getAttribute("data-wr-key")!)}"] > summary`
+      : null;
     panel.innerHTML = S.tab === "clean" ? renderCleanTab(S)
       : S.tab === "space" ? renderSpaceTab(S, projects)
       : S.tab === "gaps" ? renderGapsTab(S)
       : renderScopeTab(S);
+    if (focusSelector) panel.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
     renderCleanupDialog(dlg, S, projects);
   };
 
@@ -308,6 +341,11 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       if (patch.space_reminder_bytes !== undefined) S.editingRem = false;
       if (msg) announce(msg);
     } catch (err) {
+      if ((err as { status?: number } | null)?.status === 409 && root.isConnected) {
+        pending = undefined;
+        S.busy = false;
+        await loadAll();
+      }
       if (root.isConnected) showError(err);
     } finally {
       S.busy = false;

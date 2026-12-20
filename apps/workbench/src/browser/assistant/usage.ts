@@ -49,7 +49,6 @@ export const createUsagePane = ({
         tokens!.reasoning ? row(globalThis.t.text("workbench.assistant-side-context.reasoning"), number(tokens!.reasoning)) : null,
         row(globalThis.t.text("workbench.assistant-side-context.cost"), typeof report.cost_usd === "number" && coverage.cost_usd !== "unknown" ? "$" + report.cost_usd.toFixed(4) + tag(coverage.cost_usd) : globalThis.t.text("workbench.assistant-side-context.unavailable"), typeof report.cost_usd !== "number"),
         report.unavailable_reason ? el("p", "assistant-material-origin", globalThis.t.text(usageReason[report.unavailable_reason])) : null));
-      details.append(section(globalThis.t.text("workbench.assistant-side-context.account-quota"), row(globalThis.t.text("workbench.assistant-side-context.quota-reset"), globalThis.t.text("workbench.assistant-side-context.unavailable"), true)));
     }
     node.replaceChildren(details);
   };

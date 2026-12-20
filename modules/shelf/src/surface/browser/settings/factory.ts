@@ -14,7 +14,7 @@ import { bindActionRows, bindSample, bindShortcutForm, showPermissions } from ".
 import { bindModel, bindPanelKeys } from "./bind-basic.js";
 import { bindDropWheel, bindHotkeys, installRecorder } from "./bind-hotkeys.js";
 import { reloadPage } from "./reload.js";
-import { markOccupied, refreshSettings } from "./save.js";
+import { markOccupied, refreshSettings, showSettingsLoadError } from "./save.js";
 import type { SettingsPage } from "./types.js";
 
 /** Mounts Shelf's device settings page inside its opaque srcdoc settings frame. */
@@ -23,6 +23,7 @@ export function shelfSettingsClient(host: ShelfHost): void {
   if (!root) return;
   const page: SettingsPage = {
     api: host.pluginRoute(""),
+    scope: host.scope,
     tables: {
       codes: KEYBOARD_CODE_TO_CARBON,
       names: CARBON_KEY_NAME,
@@ -51,5 +52,10 @@ export function shelfSettingsClient(host: ShelfHost): void {
   };
   installRecorder(page, cleanup => host.scope.own(cleanup));
   bind(root);
-  void refreshSettings(page, root);
+  const loadSettings = (): void => {
+    refreshSettings(page, root).catch((error) => {
+      showSettingsLoadError(root, error, loadSettings);
+    });
+  };
+  loadSettings();
 }

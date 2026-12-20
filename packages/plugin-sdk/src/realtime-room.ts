@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RealtimeDraft, RealtimeDraftEdit, RealtimeBridge, RealtimeEvent, RealtimeMessage } from "@molis-ai/molis-work-contracts/platform/realtime";
@@ -23,7 +24,7 @@ export function connectRealtimeRoom(
   restore?: (drafts: RealtimeDraft[]) => void,
 ): RealtimeRoom {
   const bridge = host.realtime;
-  if (!bridge) throw new Error("REALTIME_UNAVAILABLE");
+  if (!bridge) throw new ActionError("realtime.unavailable", "REALTIME_UNAVAILABLE: realtime bridge is unavailable", { kind: "unavailable", text_key: "common.error.unavailable" });
   let link: ReturnType<RealtimeBridge["open"]> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
@@ -154,9 +155,9 @@ export function connectRealtimeRoom(
       send(message);
     },
     submit(value, ai = false, edits) {
-      if (closed) throw new Error("REALTIME_CLOSED");
-      if (readOnly) throw new Error("TEAM_SYNC_READ_ONLY");
-      if (ai && !aiAllowed) throw new Error("TEAM_AI_DENIED");
+      if (closed) throw new ActionError("realtime.closed", "REALTIME_CLOSED: realtime room is closed", { kind: "conflict", text_key: "common.error.conflict" });
+      if (readOnly) throw new ActionError("realtime.read_only", "TEAM_SYNC_READ_ONLY: realtime room is read-only", { kind: "conflict", text_key: "common.error.sync-read-only" });
+      if (ai && !aiAllowed) throw new ActionError("realtime.ai_denied", "TEAM_AI_DENIED: AI writes are not allowed in this realtime room", { kind: "forbidden", text_key: "common.error.forbidden" });
       const id = crypto.randomUUID();
       const message = { type: "op" as const, id, value: structuredClone(value), ai };
       const changes = edits?.(id) ?? [];

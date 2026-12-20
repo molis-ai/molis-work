@@ -15,10 +15,6 @@ export default function mountLingguang(host: LingguangHost): void {
   if (!life) return;
   mountLingguangWorkbench(workbench);
   const page = createPage(host, life, workbench);
-  if (typeof host.surfaceFor === "function" && !host.surfaceFor("goal")) {
-    const goalButton = workbench.querySelector<HTMLElement>("[data-lingguang-to-goal]");
-    if (goalButton) goalButton.hidden = true;
-  }
   installEditor(page);
   installList(page);
   installLoad(page);

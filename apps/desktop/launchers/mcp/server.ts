@@ -27,6 +27,7 @@ async function runStdio(): Promise<void> {
   try {
     await serveMcpStdio({
       handleMessage: (message, signal) => server.handleMessage(message, signal),
+      onToolsChanged: listener => server.onToolsChanged(listener),
       signal: shutdown.signal,
     });
   } finally {

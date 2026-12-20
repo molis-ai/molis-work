@@ -13,7 +13,10 @@ const KIND_STATUS: Readonly<Record<ActionErrorKind, number>> = {
   invalid: 400, forbidden: 403, not_found: 404, conflict: 409, too_large: 413, rate_limited: 429,
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 };
-const STATUS_KIND = new Map(ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const));
+const STATUS_KIND = new Map<number, ActionErrorKind>([
+  ...ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const),
+  [401, "forbidden"],
+]);
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
 const FALLBACK_MESSAGE = "Action execution failed";
@@ -156,8 +159,10 @@ export function responseWords(error: unknown): string | undefined {
 /** The failure a response stands for, so a caller on the other side of HTTP sees the same code, kind and details. */
 export function actionErrorFromResponse(status: number, body: unknown): ActionError {
   const answer = isRecord(body) ? body : {};
-  const kind = STATUS_KIND.get(status) ?? (status >= 400 && status < 500 ? "invalid" : "internal");
   const code = isModelCode(answer.code) ? answer.code : FALLBACK_CODE;
+  const kind = (code !== FALLBACK_CODE ? platformErrorKind(code) : undefined)
+    ?? STATUS_KIND.get(status)
+    ?? (status >= 400 && status < 500 ? "invalid" : "internal");
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
   const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(answer);
   const message = !raw || isGenericFailure({ code, ...words }) ? fallbackMessage() : raw;

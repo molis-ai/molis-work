@@ -23,14 +23,14 @@ const FOUNDATION_BASE_BODY = `
 
   /* Dim handled, archived or disabled rows while keeping their actions readable. */
   [data-dimmed] { --ink: var(--muted); --ink-soft: var(--faint); color: var(--ink); }
-  :where([data-dimmed]) :where(button, a, input, select, [role="button"]) { --ink: var(--text); }
+  :where([data-dimmed]) :where(button, a, input, select, [role="button"]) { --ink: var(--text); --ink-soft: var(--muted); color: var(--text); }
 
   svg { stroke-width: 2; }
   :is(button, input, textarea, select, a, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   input:not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, .global-search-query, [data-mw-plain-input]),
   textarea:not(.mw-textarea),
   select:not(.mw-select) { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: none; }
-  .dialog-shell { border: 1px solid var(--line-strong); border-radius: 10px; background: var(--paper); box-shadow: var(--shadow); }
+  .dialog-shell { border: 0; border-radius: 10px; background: var(--paper); box-shadow: var(--shadow); }
 `;
 
 const TERMINAL_THEME_SCOPES = `
@@ -180,6 +180,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
   textarea:not(.mw-textarea),
   select:not(.mw-select) { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: none; }
   .dialog-shell,
-  .runtime-plan-dialog { border: 1px solid var(--line-strong); border-radius: 10px; background: var(--paper); box-shadow: var(--shadow); }
+  .runtime-plan-dialog { border: 0; border-radius: 10px; background: var(--paper); box-shadow: var(--shadow); }
 `;
 

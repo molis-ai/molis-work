@@ -384,10 +384,12 @@ export const SHELF_STYLES = `
     transition: transform 250ms var(--da-spring);
   }
   [data-shelf] .shelf-seg-item {
-    position: relative; height: 26px; padding: 0 12px; border-radius: 7px;
+    position: relative; height: 26px; padding: 0 12px; border: 0; border-radius: 7px;
+    background: transparent; font: inherit;
     display: inline-flex; align-items: center; font-size: 12px; color: var(--da-text);
     cursor: pointer; transition: background var(--da-t) var(--ease-quint);
   }
+  [data-shelf] .shelf-seg-item:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   [data-shelf] .shelf-seg-item:hover[aria-checked="false"] { background: var(--da-hover); }
   [data-shelf] .shelf-seg-item:active { background: var(--da-press); }
   [data-shelf] .shelf-facts {
@@ -454,7 +456,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-more-menu {
     position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 8;
     min-width: 148px; padding: 4px;
-    background: var(--da-panel); border: 1px solid var(--da-line); border-radius: 8px;
+    background: var(--da-panel); border: 0; border-radius: 8px; box-shadow: var(--lift-3);
   }
   [data-shelf] .shelf-more-menu[hidden] { display: none; }
   [data-shelf] .shelf-more-item {
@@ -516,7 +518,9 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-action-name { color: var(--da-text); }
   [data-shelf] .shelf-action-tag { color: var(--ochre); }
   [data-shelf] .shelf-action-ops { margin-left: auto; display: flex; gap: 4px; }
-  [data-shelf] .shelf-action-row[data-dragging="1"] { background: var(--da-press); }
+  [data-shelf] .shelf-action-row[draggable="true"] .shelf-act-grip { cursor: grab; }
+  [data-shelf] .shelf-action-row[data-dragging="1"] { background: var(--da-press); opacity: .5; }
+  [data-shelf] .shelf-action-row[data-dragging="1"] .shelf-act-grip { cursor: grabbing; }
   [data-shelf] .shelf-shortcut-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; max-width: 520px; }
   [data-shelf] .shelf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-field input, [data-shelf] .shelf-field textarea, [data-shelf] .shelf-field select {

@@ -132,7 +132,7 @@ export const diffManifest: PluginManifest = {
     },
     contributions: [DIFF_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "browse", slot: "navigator", title: "Diff", contribution_id: DIFF_UI_CONTRIBUTION_ID, icon: "git-compare", hue: "cyan", order: 65, refresh: { revalidate_on_visible: true } },
+      { view_id: "browse", slot: "navigator", title: "Diff", contribution_id: DIFF_UI_CONTRIBUTION_ID, icon: "git-compare", order: 65, refresh: { revalidate_on_visible: true } },
       {
         view_id: "comparison",
         refresh: { revalidate_on_visible: true },

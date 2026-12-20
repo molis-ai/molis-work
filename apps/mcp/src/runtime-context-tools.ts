@@ -1,5 +1,5 @@
 import type { RuntimeProjectCatalogProvider, RuntimeProjectConnectionState, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { MolisWorkProjectBindingScope, MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
@@ -79,6 +79,12 @@ function refuseIdentity(ports: McpRuntimeContextPorts, arguments_: Record<string
   }
 }
 
+function readBindingScope(value: unknown): MolisWorkProjectBindingScope | undefined {
+  if (value === undefined) return undefined;
+  if (value === "session" || value === "workspace_default") return value;
+  throw new ActionError("actions.input_invalid", "Invalid binding_scope; expected \"session\" or \"workspace_default\"", { text_key: "common.error.invalid" });
+}
+
 /** Named tool conversions over the Host's public catalog scope; no binding algorithm or Store. */
 export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
   async function rejectRuntimeContextSuggestion(
@@ -115,9 +121,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         project_id: projectId,
         actor_id: actorId,
-        binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
-          ? arguments_.binding_scope
-          : undefined,
+        binding_scope: readBindingScope(arguments_.binding_scope),
       }, id => ports.authorizeBinding(id, host, callContext));
       return ports.presentResolution(resolution, host, callContext);
     });
@@ -134,7 +138,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       const result = catalog.unbindRuntimeContext({
         context: host.runtimeContext,
         actor_id: actorId,
-        binding_scope: arguments_.binding_scope === "workspace" ? "workspace" : "session",
+        binding_scope: readBindingScope(arguments_.binding_scope) ?? "session",
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : undefined,
       });
       ports.connection.clear();
@@ -154,9 +158,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         display_name: typeof arguments_.display_name === "string" ? arguments_.display_name : "",
         actor_id: actorId,
-        binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
-          ? arguments_.binding_scope
-          : undefined,
+        binding_scope: readBindingScope(arguments_.binding_scope),
         idempotency_key: typeof arguments_.idempotency_key === "string" ? arguments_.idempotency_key : "",
       });
       return ports.presentResolution(resolution, host, callContext);

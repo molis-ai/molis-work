@@ -6,6 +6,7 @@ import {
   isFixedArtifact,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ArtifactCompareResult, type ArtifactContinueResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "./errors.js";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /** Retries name the same project copy. Starting again from the library without a request id creates a new one. */
@@ -49,7 +50,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
       return [
         bindActionHandler(pin, async ({ subject_id }, caller) => {
           const json = await owner.snapshot(subject_id, caller);
-          if (!json) throw new ActionError("actions.missing", "Published original not found", { text_key: "workbench.publishing.error.original-missing" });
+          if (!json) throw new ActionError("actions.missing", "Published original not found", { text_key: "common.error.published-original-missing" });
           const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id,
             ...(owner.sourceRevision ? { source_revision: owner.sourceRevision(json) } : {}), title: json.title || title, content: { json } });
           return { artifact: { version_uuid: kept.ref.asset_uuid }, recovered: !kept.created };
@@ -57,12 +58,12 @@ export function definePublishedKind<T extends { title: string }>(spec: {
         bindArtifactPreview(preview, type, (_, value) => owner.preview(value as T), readJson),
         bindActionHandler(compare, async ({ artifact }, caller): Promise<ArtifactCompareResult> => {
           if (artifact?.artifact_type_id !== type || artifact.origin?.kind !== "pinned" || !isFixedArtifact(artifact)) {
-            throw new ActionError("actions.input_invalid", "Expected a fixed version of this type", { text_key: "workbench.plugin-runtime.error.output-type" });
+            throw new ActionError("actions.input_invalid", "Expected a fixed version of this type", { text_key: "common.error.output-type-mismatch" });
           }
           let current;
           try { current = await owner.snapshot(artifact.origin.subject.id, caller); }
           catch (error) {
-            if (error instanceof ActionError && error.kind === "not_found") return { state: "missing" };
+            if (actionErrorKind(error) === "not_found") return { state: "missing" };
             throw error;
           }
           if (!current) return { state: "missing" };

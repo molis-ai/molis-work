@@ -54,12 +54,16 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_unbind",
     description:
-      "Removes the association after the user explicitly asks. By default it removes only the current Session's override; with binding_scope=workspace it removes the long-term association, brought in by the tool, between the current directory and the given project; a directory relationship the user created themselves is not removed and the result is changed=false with kept: then tell the user to remove it in the project settings, and do not say it was removed. Never deletes the project or its database.",
+      "Removes the association after the user explicitly asks. By default it removes only the current Session's override; with binding_scope=workspace_default it removes the long-term association, brought in by the tool, between the current directory and the given project; a directory relationship the user created themselves is not removed and the result is changed=false with kept: then tell the user to remove it in the project settings, and do not say it was removed. Never deletes the project or its database.",
     inputSchema: {
       type: "object",
       properties: {
-        binding_scope: { type: "string", enum: ["session", "workspace"] },
-        project_id: { type: "string", description: "Required when removing a workspace association" },
+        binding_scope: {
+          type: "string",
+          enum: ["session", "workspace_default"],
+          description: "session removes only the current native Session's override; workspace_default removes the long-term association between the current directory and the given project",
+        },
+        project_id: { type: "string", description: "Required when removing a workspace_default association" },
       },
       required: [],
     },

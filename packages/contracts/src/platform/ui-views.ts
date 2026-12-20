@@ -2,7 +2,7 @@
 // The plugin's browser client renders each declared view inside its frame.
 import type { TextRef } from "./ui-text.js";
 import type { PluginRefreshPolicy } from "./refresh.js";
-import type { UiSettingsOverview, UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewHue, UiViewRail, UiViewSlot } from "./ui.js";
+import type { UiSettingsOverview, UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewRail, UiViewSlot } from "./ui.js";
 
 /**
  * Icon declared on a plugin (`ui.icon`) or view (`ui.views[].icon`) (S11):
@@ -95,11 +95,6 @@ export interface UiViewDeclaration {
   readonly opens_items?: boolean;
   /** Lower sorts earlier inside its slot. Ties fall back to view_id order. */
   readonly order?: number;
-  /**
-   * The colour of the plugin's group on the tab strip; any view of the plugin may say it, and the first one that does is the plugin's.
-   * Omitted means the Host picks one from a spare list by the plugin's id (a plugin has one colour on every device and every day).
-   */
-  readonly hue?: UiViewHue;
   /** `navigator` and `island` views only: the rail group the plugin is listed in. Omitted means 更多. */
   readonly group?: UiViewGroup;
   /** `navigator` views only: the plugin is part of the rail's backbone (`core`) or a way to extend the workbench (`extend`). Omitted means an ordinary tool. */

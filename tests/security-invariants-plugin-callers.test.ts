@@ -744,7 +744,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
 function relayPlugin(name: string, extra: readonly string[], act: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>,
   manifest: Partial<PluginDefinition["manifest"]> = {}, metadata: Partial<ActionDefinition["action"]> = {}) {
   const base = consumer(name, "required", extra);
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: "command",
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: metadata.kind === "query" ? "query" : "command",
     action: { title: "转交", description: "在自己的动作里再调别的提供方", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"],
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...metadata } };
   const definition: PluginDefinition = { ...base.definition, manifest: { ...base.definition.manifest, ...manifest, actions: [relay] }, async start(context) {
@@ -798,7 +798,7 @@ test("113 P3 C-09 C-11 S-15 a call a plugin hands on through its action director
   // that uses the model. The person turned model use off for B, so the call B hands on is refused before C runs, though the person may use it.
   let thought = 0;
   const thinker = relayPlugin("callerthinker", ["model:invoke"], async () => { thought++; return null; }, {},
-    { effect: "read", audiences: ["user", "workflow", "plugin"], permissions: [READ, "model:invoke"] });
+    { kind: "query", effect: "read", audiences: ["user", "workflow", "plugin"], permissions: [READ, "model:invoke"] });
   const relayer = relayPlugin("callerdelegate", ["actions:delegate"], async context => {
     const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === thinker.relay.capability_id);
     if (!view) throw new ActionError("actions.dependency_missing", "the thinker is not in the directory", { text_key: "" });
@@ -974,8 +974,8 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
   // 统筹 12-05 security review (not the user's words): B holds vcs:run and offers an action that does not name it, whose handler calls Git's
   // repository read as B. A plugin calling that action without vcs:run of its own is refused when B's call reaches Git; one holding it passes.
   const relayer = consumer("callervcsrelay", "required", ["vcs:run"]), bare = consumer("callervcsbare", "required"), holder = consumer("callervcsholder", "required", ["vcs:run"]);
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, operation: "command",
-    action: { title: "转读仓库", description: "以自己的身份读 Git 仓库状态", kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [],
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, operation: "query",
+    action: { title: "转读仓库", description: "以自己的身份读 Git 仓库状态", kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: {} } };
   let reached = 0;
   const relaying = { ...relayer, definition: { ...relayer.definition, manifest: { ...relayer.definition.manifest, actions: [relay] }, async start(context: PluginStartContext) {

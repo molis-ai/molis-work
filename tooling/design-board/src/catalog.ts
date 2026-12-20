@@ -296,7 +296,7 @@ function typefaceSection(say: CatalogSay): string {
   </div>`);
 }
 
-/** Soft Workbench space, depth, corners, motion and the few moments that get one. */
+/** Pure Studio (`pure-studio@1`) space, depth, corners, motion and the few moments that get one. */
 function craftSection(say: CatalogSay): string {
   const lifts = [
     ["--sheet-shadow", say("workbench.catalog-board.ds.craft-lift-sheet")],

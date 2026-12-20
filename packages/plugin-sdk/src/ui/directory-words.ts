@@ -141,11 +141,16 @@ function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLoca
 
 export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string, sharedDefault?: string): readonly LocaleSetProblem[] {
   const ordinary = fields(manifest).flatMap(([field, ref]) => {
-    if (ref === undefined || !("key" in ref) || !Object.hasOwn(pack.messages, ref.key)) return [];
-    const value = staticUiMessage(pack.messages[ref.key]);
+    if (ref === undefined || !("key" in ref)) return [];
+    const shared = ref.key.startsWith("common.");
+    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
+    const present = Object.hasOwn(pack.messages, ref.key);
+    if (!present && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
+    const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
     return value !== null && oneLine(value) ? [] : [{
-      file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word", reason: `${field} 只能取一行的无参短句`,
-      fix: "在语言文件里给它写完整短句，不含参数或复数", blocking: true,
+      file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word",
+      reason: `${field} 要取一行的无参短句，默认语言不能缺词`,
+      fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
     }];
   });
   const declared = localizedDeclarationFields(manifest).flatMap(([field, ref]) => {

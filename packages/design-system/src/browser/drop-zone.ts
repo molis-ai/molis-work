@@ -37,7 +37,8 @@ const refuse = (zone: Element | null, reason = "") => {
   refused?.removeAttribute("data-drop-refused");
   refused = zone;
   if (!zone) { badge?.removeAttribute("data-shown"); return; }
-  if (!badge) { sheet(); badge = document.createElement("div"); badge.className = "molis-drop-refusal"; badge.setAttribute("role", "status"); document.body.append(badge); }
+  if (!badge) { sheet(); badge = document.createElement("div"); badge.className = "molis-drop-refusal"; badge.setAttribute("role", "status"); }
+  if (!badge.isConnected) document.body.append(badge);
   const box = zone.getBoundingClientRect();
   badge.textContent = reason;
   badge.style.left = `${Math.round(Math.min(innerWidth - 8, Math.max(8, box.left + box.width / 2)))}px`;

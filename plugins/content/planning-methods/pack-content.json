@@ -19,6 +19,22 @@
     ]
   },
   "system": {
-    "default_state": "auto"
+    "default_state": "auto",
+    "skill_default_states": {
+      "industry-banking-payments": "manual",
+      "industry-developer-tools": "manual",
+      "industry-ecommerce": "manual",
+      "industry-education": "manual",
+      "industry-enterprise-saas": "manual",
+      "industry-games": "manual",
+      "industry-healthcare": "manual",
+      "industry-investing-wealth": "manual",
+      "overlay-ai-human-review": "manual",
+      "overlay-marketplace": "manual",
+      "overlay-minors": "manual",
+      "overlay-payments-assets": "manual",
+      "overlay-sensitive-data-privacy": "manual",
+      "overlay-ugc-trust-safety": "manual"
+    }
   }
 }

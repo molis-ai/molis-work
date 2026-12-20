@@ -571,6 +571,8 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   await page.wait(`document.querySelector('${row(KEY)}')?.textContent.includes('third-account')`);
   assert.equal(await text(page, stateOf("gitlab")), "已连接 3 个账号");
   await page.click(`[data-connection-disconnect="${KEY}"]`);
+  await page.wait("Boolean(document.querySelector('[data-page-dialog=\"confirm\"]'))");
+  await page.click('[data-page-dialog="confirm"] button[type="submit"]');
   const remove = await next();
   assert.equal(remove.method, "DELETE");
   assert.equal(remove.url, "/api/settings/connectors/connections/" + KEY);

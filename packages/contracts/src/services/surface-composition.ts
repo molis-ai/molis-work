@@ -2,8 +2,8 @@ import { EFFECT_CLASSES, type ActionDefinition, type EffectClass } from "../plat
 import { inputSchemaFor } from "../platform/action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "../platform/action-subjects.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
-import { PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind,
-  type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
+import { HOME_PLATFORM_BLOCKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind,
+  type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-text.js";
 import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/context-ledger.js";
 import { SKILL_SELECTION_SCHEMA, SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "./skills.js";
@@ -332,8 +332,7 @@ export const surfaceCompositionActions = {
 // step, and 「恢复默认」 brings the arrangement the plugins declare back) ----------------------------------------------------------------
 
 /** The page's own blocks: the sentences that open it, 「自你上次来」, the plugins' outlines and 「下一步」. */
-export const HOME_PLATFORM_BLOCKS = ["lede", "since", "outline", "next"] as const;
-export type HomePlatformBlock = (typeof HOME_PLATFORM_BLOCKS)[number];
+export { HOME_PLATFORM_BLOCKS, type HomePlatformBlock };
 /** How a plugin block draws its objects. */
 export const HOME_BLOCK_FORMS = ["row", "card"] as const;
 

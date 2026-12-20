@@ -89,7 +89,7 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   @media (max-width: 760px), (pointer: coarse) {
     .jot .jot__text { min-block-size: 44px; padding-block: 11px; }
     .jot .mw-select-picker__trigger, .jot__row > .mw-btn { margin-block: 0; }
-    .jot__row > .mw-btn { min-inline-size: 44px; }
+    .jot__row > .mw-btn { min-inline-size: 44px; min-block-size: 44px; }
   }
   .jot__note { margin: 6px 0 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); overflow-wrap: anywhere; }
   /* The line under the home's field is kept open, so what is said there moves nothing below it. */
@@ -98,7 +98,7 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .home-row .mw-presentation__row-title:is([aria-haspopup], [role="button"]) { cursor: pointer; }
   @media (max-width: 760px), (pointer: coarse) {
     [data-personal-tasks] > summary { min-block-size: 44px; align-content: center; }
-    .home-row .mw-presentation__row-title:is([aria-haspopup], [role="button"]) { display: inline-flex; align-items: center; min-block-size: 28px; }
+    .home-row .mw-presentation__row-title:is([aria-haspopup], [role="button"]) { display: inline-flex; align-items: center; min-block-size: 44px; }
   }
   .home-row .mw-presentation__more { z-index: 1; }
   .home-row .mw-presentation__more[open] { z-index: 2; }

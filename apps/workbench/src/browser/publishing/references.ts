@@ -2,7 +2,7 @@ import type { PushReference } from "@molis-ai/molis-work-contracts/platform/push
 import type { PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ShellUi } from "../shell/ports.js";
 import { loadPublishing } from "./loader.js";
-import { onPublishingChanged, publishingRequest, type DirectoryPublishing, type PublishingHost } from "./ports.js";
+import { latestRead, onPublishingChanged, publishingRequest, type DirectoryPublishing, type PublishingHost } from "./ports.js";
 
 /** The owner name of a reference's page among the tabs (`[data-system-view-owner]`, drawn by the server in a project). */
 const PAGES = "reference";
@@ -33,11 +33,16 @@ export function mountProjectReferences(
     pages: ReferencePages | null = null,
     mounting: Promise<ReferencePages> | null = null;
 
+  const referenceReads = latestRead();
   const read = async () => {
+    const { signal, isCurrent } = referenceReads.begin();
     try {
-      ({ references } = await ask<{ references: PushReference[] }>("references", { project_id: host.projectId }, { look: true }));
+      const next = await ask<{ references: PushReference[] }>("references", { project_id: host.projectId }, { signal, look: true });
+      if (!isCurrent()) return;
+      references = next.references;
       unreadable = false;
     } catch {
+      if (!isCurrent()) return;
       unreadable = true;
     }
     const news = references?.some(({ state }) => state === "newer_available") ?? false;

@@ -90,14 +90,17 @@ export function openQuestion(root: HTMLElement, start: QuestionStart, changed: (
 
   const load = async () => {
     try {
-      const listed = await callEvaluation<EvaluationRunListOutput>("runs/list", { sample_id: start.sample_id, page_size: 10 });
+      const listed = await callEvaluation<EvaluationRunListOutput>("runs/list", { sample_id: start.sample_id, page_size: 10 }, side.signal);
+      if (side.signal.aborted) return;
       const newest = listed.runs[0];
       runs = newest ? [newest, ...listed.runs.slice(1).filter(run => run.sample_version === newest.sample_version && run.round_id !== newest.round_id).slice(0, 1)] : [];
-      versions = newest ? (await callEvaluation<{ samples: EvaluationSampleView[] }>("samples/list", { sample_id: start.sample_id, all_versions: true })).samples : [];
+      versions = newest ? (await callEvaluation<{ samples: EvaluationSampleView[] }>("samples/list", { sample_id: start.sample_id, all_versions: true }, side.signal)).samples : [];
+      if (side.signal.aborted) return;
       sample ??= [...versions].sort((a, b) => b.version - a.version)[0];
       rejudging = false;
       draw();
     } catch (error) {
+      if (side.signal.aborted) return;
       // What failed is on the toast; the panel says it could not read rather than go on reading.
       side.body.innerHTML = `<p class="ev-low">${esc(readText("workbench.settings-evaluation.load-failed"))}</p>`;
       showFailure(error);

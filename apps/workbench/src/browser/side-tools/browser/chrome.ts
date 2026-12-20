@@ -70,6 +70,7 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     strip = $("[data-browser-strip]"),
     sheet = $("[data-browser-sheet]");
   const control = $("[data-browser-control]"),
+    live = root.querySelector<HTMLElement>("[data-browser-live]"),
     marker = $("[data-browser-marker]"),
     fileInput = $<HTMLInputElement>("[data-browser-file]");
   const picker = $("[data-search-picker]");
@@ -88,19 +89,40 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     alertHeld = urgent;
     window.molisAnnounce?.(text, { urgent });
   };
+  const clearError = () => {
+    if (!live) return;
+    live.innerHTML = "";
+    live.hidden = true;
+  };
+  const showError = (error: unknown, fallback?: string) => {
+    const fallbackText = fallback ?? globalThis.t.text("workbench.side-panel-browser.that-did-not-finish");
+    const text = molisWorkRequest.text(error, fallbackText);
+    if (live) {
+      live.hidden = !text;
+      if (text) molisWorkRequest.show(live, error, fallbackText);
+      else live.innerHTML = "";
+    }
+    say(text, true);
+  };
+  const inLive = (target: EventTarget | null) =>
+    Boolean(target && typeof (target as Element).closest === "function" && (target as Element).closest("[data-browser-live]"));
   // Capture phase, so the click that triggers a refusal frees the old alert before the new one is said. These live
   // as long as root, like the panel's other listeners: the script runs once per document and root is never replaced.
   root.addEventListener(
     "pointerdown",
-    () => {
+    (event) => {
+      if (inLive(event.target)) return;
       alertHeld = false;
+      clearError();
     },
     true,
   );
   root.addEventListener(
     "keydown",
     (event) => {
-      if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) alertHeld = false;
+      if (["Shift", "Control", "Alt", "Meta"].includes(event.key) || inLive(event.target)) return;
+      alertHeld = false;
+      clearError();
     },
     true,
   );
@@ -333,6 +355,7 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     fileInput,
     tool,
     say,
+    showError,
     render,
     renderSheet,
     renderControl,

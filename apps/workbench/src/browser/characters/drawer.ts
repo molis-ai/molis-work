@@ -118,11 +118,33 @@ class RoleDrawerState {
   protected dirty(): boolean { return this.phase === "dirty"; }
   protected isReading(): boolean { return this.loadingSeq !== 0 && this.loadingSeq === this.readSeq; }
   protected roleKey(): string | null { const target = this.target; return !target || target.kind === "new" ? null : target.kind + ":" + target.id; }
+  protected drawerNotice(): HTMLElement | null { return this.dialog.querySelector<HTMLElement>("[data-character-drawer-notice]"); }
+  protected clearNotice(): void { this.drawerNotice()?.replaceChildren(); }
+  protected showNote(text: string): void {
+    const box = this.drawerNotice();
+    if (box && this.dialog.open) {
+      box.dataset.tone = "info";
+      box.setAttribute("role", "status");
+      box.textContent = text;
+      return;
+    }
+    this.host.note(text);
+  }
+  protected showFailure(error: unknown): void {
+    const box = this.drawerNotice();
+    if (box && this.dialog.open) {
+      delete box.dataset.tone;
+      box.setAttribute("role", "alert");
+      molisWorkRequest.show(box, error, say("workbench.characters.failure-kept"));
+      return;
+    }
+    this.host.failure(error);
+  }
   /** Keeps this window's unsaved edit of the role, or forgets it once it is saved or dropped. */
   protected keep(): void {
     const key = this.roleKey();
     if (!key) return;
-    if (!this.drafts.set(key, this.dirty() ? { content: this.values() } : null)) this.host.note(say("workbench.characters.draft-cache-unavailable"));
+    if (!this.drafts.set(key, this.dirty() ? { content: this.values() } : null)) this.showNote(say("workbench.characters.draft-cache-unavailable"));
   }
 }
 
@@ -240,6 +262,7 @@ export class RoleDrawer extends RoleDrawerView {
     this.target = target; this.opener = opener; this.focusRow = null;
     this.phase = "clean"; this.ask = null; this.where = "project";
     this.original = null;
+    this.clearNotice();
     const blank: CharacterRoleContent = { title: "", instructions: "", host_tools: null };
     this.baseline = target.kind === "new" ? target.from ? { ...target.from, title: say("workbench.roles.copy-title", { name: target.from.title }) } : blank : blank;
     this.fill(this.baseline);
@@ -255,7 +278,7 @@ export class RoleDrawer extends RoleDrawerView {
     this.controls();
     try { await this.read(true, true, seq); }
     catch (error) {
-      if (seq === this.readSeq) this.host.failure(error);
+      if (seq === this.readSeq) this.showFailure(error);
     } finally {
       if (this.loadingSeq === seq) {
         this.loadingSeq = 0;
@@ -280,16 +303,16 @@ export class RoleDrawer extends RoleDrawerView {
     this.baseline = current;
     if (refill) this.fill(current);
     const kept = restore ? this.drafts.get(this.roleKey() ?? "") : undefined;
-    if (kept) { this.fill(kept.content); this.phase = "dirty"; this.host.note(say("workbench.characters.draft-restored")); }
+    if (kept) { this.fill(kept.content); this.phase = "dirty"; this.showNote(say("workbench.characters.draft-restored")); }
     this.render();
   }
 
   private async guard(action: () => Promise<void>): Promise<void> {
     if (this.busy || this.isReading()) return;
-    this.busy = true; this.controls();
+    this.busy = true; this.clearNotice(); this.controls();
     try { await action(); }
     catch (error) {
-      this.host.failure(error);
+      this.showFailure(error);
     } finally { this.busy = false; this.controls(); }
   }
 
@@ -340,6 +363,7 @@ export class RoleDrawer extends RoleDrawerView {
     this.loadingSeq = 0;
     this.pendingOriginal = null;
     this.target = null; this.ask = null;
+    this.clearNotice();
     this.host.imported(null, false);
     this.dialog.close();
     const row = this.focusRow ? document.getElementById(this.focusRow) : null;
@@ -366,7 +390,7 @@ export class RoleDrawer extends RoleDrawerView {
     if (!role) return;
     await this.host.request("POST", "/members/" + encodeURIComponent(role.current.member_id) + "/section", { section, to: "follow" });
     await this.host.reload(); this.phase = "clean"; await this.read(true);
-    this.host.note(say("workbench.roles.followed"));
+    this.showNote(say("workbench.roles.followed"));
   }
 
   private async save(): Promise<void> {
@@ -408,20 +432,25 @@ export class RoleDrawer extends RoleDrawerView {
       await this.host.request("PUT", "/originals/" + encodeURIComponent(id), data);
       if (this.target !== creating) return;
     }
+    let memberId: string | null = null;
     if (this.host.scope === "project") {
       this.pendingOriginal = { id, content };
       const added = await this.host.request<{ role: MemberRole }>("POST", "/members", { character_id: id });
       if (this.target !== creating) return;
       this.pendingOriginal = null;
-      this.target = { kind: "member", id: added.role.current.member_id };
-      this.focusRow = "roles-row-member-" + added.role.current.member_id;
-      this.host.landed("member:" + added.role.current.member_id);
+      memberId = added.role.current.member_id;
+      this.target = { kind: "member", id: memberId };
+      this.focusRow = "roles-row-member-" + memberId;
+      this.host.landed("member:" + memberId);
     } else {
       this.target = { kind: "original", id };
       this.focusRow = "roles-row-original-" + id;
       this.host.landed("original:" + id);
     }
-    this.done(() => this.host.request("POST", "/originals/" + encodeURIComponent(id) + "/state", { state: "disabled" }), true);
+    this.done(async () => {
+      if (memberId) await this.host.request("POST", "/members/" + encodeURIComponent(memberId) + "/state", { state: "removed" });
+      await this.host.request("POST", "/originals/" + encodeURIComponent(id) + "/state", { state: "disabled" });
+    }, true);
     await this.host.reload(); await this.read(true);
   }
 
@@ -429,7 +458,7 @@ export class RoleDrawer extends RoleDrawerView {
     this.phase = "saved";
     this.keep();
     const target = this.target, message = say("workbench.roles.saved");
-    if (!window.molisToast) { this.host.note(message); return; }
+    if (!window.molisToast) { this.showNote(message); return; }
     window.molisToast(message, { tone: "success", undo: async () => {
       try {
         await undo();
@@ -437,7 +466,10 @@ export class RoleDrawer extends RoleDrawerView {
         if (target === this.target) {
           if (created) this.close(); else await this.read(true);
         }
-      } catch (error) { this.host.failure(error); }
+      } catch (error) {
+        if (this.dialog.open && target === this.target) this.showFailure(error);
+        else this.host.failure(error);
+      }
     } });
   }
 

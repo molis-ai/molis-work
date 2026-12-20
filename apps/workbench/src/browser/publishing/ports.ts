@@ -30,6 +30,28 @@ export interface DirectoryPublishing {
   shown(): void;
 }
 
+/** Tracks monotonic read generations with an AbortController so late answers or rejections never overwrite newer state. */
+export function latestRead() {
+  let seq = 0;
+  let current: AbortController | null = null;
+  return {
+    begin() {
+      current?.abort();
+      const controller = (current = new AbortController());
+      const id = ++seq;
+      return {
+        signal: controller.signal,
+        isCurrent: () => id === seq && !controller.signal.aborted,
+      };
+    },
+    abort() {
+      seq++;
+      current?.abort();
+      current = null;
+    },
+  };
+}
+
 /** One of the publishing routes. Looking is asked as a read, so a connection that drops while looking is never taken for an unknown write. */
 export const publishingRequest =
   (route: Route) =>

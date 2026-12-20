@@ -27,20 +27,20 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
   const long = { ...TOOLS, tools: [{ tool_id: "tool-" + "a".repeat(65), binaries: ["查看器" + "a".repeat(65)] }], directories: ["~/" + "project/".repeat(40) + "文書"] };
   assert.deepEqual(parsePluginManifest(manifest(long)).local_tools, long);
   for (const [declared, mentions, permissions] of [
-    [[], /local_tools 必须为对象/u],
-    [{ ...TOOLS, spawn: true }, /local_tools 不认这些字段：spawn/u],
-    [{ ...TOOLS, tools: [] }, /local_tools\.tools 必须是 非空工具数组/u],
-    [{ ...TOOLS, tools: [{ tool_id: "Alpha", binaries: ["a"] }] }, /tool_id 必须是小写字母开头/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["x"] }, { tool_id: "a", binaries: ["y"] }] }, /a 重复/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: [] }] }, /binaries 必须是 非空的文件名数组，文件名不能含路径/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["bin/a"] }] }, /binaries 必须是 非空的文件名数组，文件名不能含路径/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["../a"] }] }, /binaries 必须是 非空的文件名数组，文件名不能含路径/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["a"], args: ["--help"] }] }, /只能写 tool_id 和 binaries/u],
-    [{ ...TOOLS, directories: ["relative/bin"] }, /local_tools\.directories 每个是/u],
-    [{ ...TOOLS, directories: ["~/../etc"] }, /local_tools\.directories 每个是/u],
-    [{ ...TOOLS, directories: ["/opt/$(id)/bin"] }, /local_tools\.directories 每个是/u],
-    [{ ...TOOLS, custom_executables: false }, /custom_executables 只能写 true/u],
-    [TOOLS, /需要这份 Manifest 在 permissions 里声明 local-tools:read/u, ["storage:private"]],
+    [[], /local_tools must be an object/u],
+    [{ ...TOOLS, spawn: true }, /Unknown fields in local_tools: spawn/u],
+    [{ ...TOOLS, tools: [] }, /local_tools\.tools must be a non-empty array/u],
+    [{ ...TOOLS, tools: [{ tool_id: "Alpha", binaries: ["a"] }] }, /tool_id must start with a lowercase letter/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["x"] }, { tool_id: "a", binaries: ["y"] }] }, /Duplicate tool_id in local_tools\.tools: a/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: [] }] }, /binaries must be a non-empty array of bare filenames without paths/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["bin/a"] }] }, /binaries must be a non-empty array of bare filenames without paths/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["../a"] }] }, /binaries must be a non-empty array of bare filenames without paths/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["a"], args: ["--help"] }] }, /may only declare tool_id and binaries/u],
+    [{ ...TOOLS, directories: ["relative/bin"] }, /local_tools\.directories must start with/u],
+    [{ ...TOOLS, directories: ["~/../etc"] }, /local_tools\.directories must start with/u],
+    [{ ...TOOLS, directories: ["/opt/$(id)/bin"] }, /local_tools\.directories must start with/u],
+    [{ ...TOOLS, custom_executables: false }, /custom_executables must be true/u],
+    [TOOLS, /requires declaring local-tools:read in permissions/u, ["storage:private"]],
   ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(declared));
 });
 

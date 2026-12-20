@@ -137,7 +137,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
       assertJsonMatches(entry.schema, proposal.value, () => { throw blueprintsErrors.part_unsupported("Proposal does not match the setting schema", { key: "common.error.invalid" }); });
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "blueprints.part_unsupported") {
-        const type = entry.schema.type;
+        const type = "type" in entry.schema ? entry.schema.type : undefined;
         return { ...details, decision: "skip", reason: "invalid_proposal", correction_type: type === "boolean" || type === "string" ? type : "json" };
       }
       throw error;

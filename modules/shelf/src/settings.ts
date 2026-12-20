@@ -14,6 +14,7 @@ import type {
 import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
 import { SHELF_BUTTONS } from "./buttons.js";
 import { newId } from "./ids.js";
+export { shortcutOutputName } from "./output-name.js";
 
 export const SHORTCUT_PREFIX = "shortcut:";
 
@@ -231,13 +232,6 @@ export function shortcutIdFromSlot(slot: string): string | null {
   if (!slot.startsWith(SHORTCUT_PREFIX)) return null;
   const id = slot.slice(SHORTCUT_PREFIX.length);
   return id || null;
-}
-
-/** `报价.pdf` + 「摘要」 → `报价-摘要.md`, DropAgent's shortcut output name. */
-export function shortcutOutputName(sourceName: string, actionName: string): string {
-  const base = sourceName.replace(/\.[^.]+$/u, "") || "output";
-  const action = actionName.replace(/[\\/:*?"<>|]/gu, "").trim() || "动作";
-  return `${base}-${action}.md`;
 }
 
 function normalizeStrings(raw: unknown): string[] {

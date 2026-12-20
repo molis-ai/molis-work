@@ -31,8 +31,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     if (request.method === "GET" && /^\/im\/api\/rooms\/[^/]+\/events$/.test(url.pathname)) return false;
     try {
       if (request.method !== "GET" && request.method !== "POST") {
-        imJson(response, 405, { error: "Method not allowed" });
-        return true;
+        throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.invalid" });
       }
       let parts: string[];
       try { parts = url.pathname.slice("/im/api/".length).split("/").map(decodeURIComponent); }

@@ -139,7 +139,7 @@ test("SPC-C01: ActionService rejects forged scope, non-user writes, illegal laye
   await assert.rejects(api.write({ ...input, change: { set: { cap: 4, enabled: "yes" } } }), { code: "settings_fixture.setting_invalid", text_key: "common.error.invalid" });
   await assert.rejects(api.write({ ...input, change: { set: budget(11) } }), { code: "settings_fixture.setting_invalid", message: "Owner limit is 10" });
   const home = settings(store.owner, undefined, "home");
-  await assert.rejects(home.write(input, { ...caller, project_id: null }), { code: "settings_fixture.setting_invalid", text_key: "workbench.assistant.error.project-required" });
+  await assert.rejects(home.write(input, { ...caller, project_id: null }), { code: "settings_fixture.setting_invalid", text_key: "common.error.project-required" });
   assert.deepEqual(await api.read(caller, unavailableKey), { key: unavailableKey, revision: before.revision, state: "unavailable", reason: "Owner has not set this up" });
   assert.deepEqual(persisted(store.db), { layers: [], receipts: [] });
   // Identity and scope the input names are dropped before the handler (W1-b): the write is the caller's own, in the caller's project.

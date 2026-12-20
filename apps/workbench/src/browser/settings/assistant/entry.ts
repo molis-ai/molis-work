@@ -92,6 +92,11 @@ export function mount(root: HTMLElement) {
     destructive: "workbench.settings-assistant.irreversible",
   };
   function paint() {
+    const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
+    const focusedItem = active?.closest?.<HTMLElement>("[data-capability-id]");
+    const keepFocus = focusedItem && active?.dataset.capabilityControl
+      ? { capabilityId: focusedItem.dataset.capabilityId!, providerId: focusedItem.dataset.providerId || "", control: active.dataset.capabilityControl }
+      : null;
     const query = String(search.value || "")
       .trim()
       .toLowerCase();
@@ -134,7 +139,10 @@ export function mount(root: HTMLElement) {
       const list = el("ul", "mw-setting-list");
       items.forEach((row) => {
         const item = el("li", "assistant-capability");
+        item.dataset.capabilityId = row.capability_id;
+        item.dataset.providerId = row.provider_id;
         const { control, toggle } = switchOf(row.enabled, row.title);
+        toggle.dataset.capabilityControl = "enabled";
         const save = async (patch: { enabled: boolean } | { confirm_always: boolean }) => {
           const saved = await api<Capability>("/capabilities", {
             capability_id: row.capability_id,
@@ -173,6 +181,7 @@ export function mount(root: HTMLElement) {
         if (row.reversible && row.enabled) {
           const ask = switchOf(Boolean(row.confirm_always)),
             box = ask.toggle;
+          box.dataset.capabilityControl = "confirm_always";
           box.addEventListener("change", async () => {
             box.disabled = true;
             showCapError(null);
@@ -202,6 +211,11 @@ export function mount(root: HTMLElement) {
       });
       body.append(list);
     });
+    if (keepFocus) {
+      const match = [...body.querySelectorAll<HTMLElement>("[data-capability-id]")]
+        .find((node) => node.dataset.capabilityId === keepFocus.capabilityId && (node.dataset.providerId || "") === keepFocus.providerId);
+      match?.querySelector<HTMLElement>(`[data-capability-control="${keepFocus.control}"]:not(:disabled)`)?.focus({ preventScroll: true });
+    }
   }
   const load = async () => {
     const seq = ++loadSeq,

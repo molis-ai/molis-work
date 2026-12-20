@@ -156,6 +156,6 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   }
   addEventListener("pagehide", () => {
     stream?.abort();
-  }, { once: true });
+  });
   void start().catch(report);
 }

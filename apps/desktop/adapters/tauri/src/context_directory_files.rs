@@ -727,6 +727,40 @@ fn open_checked_with_homes(
     Ok((file, before))
 }
 
+/// Encodes a streaming upload as HTTP/1.1 chunks so the terminal `0\r\n\r\n` chunk is emitted only
+/// when `finish()` is called after post-read metadata verification succeeds.
+pub(crate) struct ChunkedSink<'a, W: Write> {
+    inner: &'a mut W,
+}
+
+impl<'a, W: Write> ChunkedSink<'a, W> {
+    pub(crate) fn new(inner: &'a mut W) -> Self {
+        Self { inner }
+    }
+
+    pub(crate) fn finish(self) -> std::io::Result<()> {
+        self.inner.write_all(b"0\r\n\r\n")?;
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Write for ChunkedSink<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let header = format!("{:x}\r\n", buf.len());
+        self.inner.write_all(header.as_bytes())?;
+        self.inner.write_all(buf)?;
+        self.inner.write_all(b"\r\n")?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 /// One chosen file, checked against its preview, written to `sink` piece by piece as it is read (any size, never whole in memory;
 /// user 2026-10-22), and checked again afterwards: a file that changed while it was read is refused, and what was sent is not named.
 pub(crate) fn stream_one(
@@ -1399,5 +1433,24 @@ mod tests {
                 .all(|f| !f.path.starts_with("molis-data-home/")),
             "case-variant MOLIS_WORK_HOME must also be excluded on macOS"
         );
+    }
+
+    #[test]
+    fn p2_28_chunked_sink_omits_terminal_chunk_until_finish() {
+        let mut wire = Vec::new();
+        {
+            let mut sink = ChunkedSink::new(&mut wire);
+            sink.write_all(b"hello").unwrap();
+            sink.write_all(b"").unwrap();
+            sink.write_all(b"world!").unwrap();
+        }
+        assert_eq!(wire, b"5\r\nhello\r\n6\r\nworld!\r\n");
+        assert!(!wire.ends_with(b"0\r\n\r\n"));
+
+        let mut finished = Vec::new();
+        let mut sink = ChunkedSink::new(&mut finished);
+        sink.write_all(b"abc").unwrap();
+        sink.finish().unwrap();
+        assert_eq!(finished, b"3\r\nabc\r\n0\r\n\r\n");
     }
 }

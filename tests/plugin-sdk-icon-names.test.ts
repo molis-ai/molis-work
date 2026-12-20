@@ -30,11 +30,11 @@ test("RAC-2625 a view icon outside the platform's set is refused when the Manife
   assert.deepEqual(parsePluginManifest(accepted), accepted, "a name in the set reads back unchanged");
   const refused = withViewIcon("not-a-glyph");
   assert.throws(() => parsePluginManifest(refused),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("不在平台图标集里"));
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("is not in the platform icon set"));
   // A value that is not a valid icon declaration (not a string or `{ svg_path }`, or blank) is refused with one message, not two.
   for (const notAName of [7, " "]) {
     assert.throws(() => parsePluginManifest(withViewIcon(notAName)),
-      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error) === `视图 ${todoManifest.ui.views![0]!.view_id} 的 icon 必须是平台图标名或 { svg_path }`,
+      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error) === `View ${todoManifest.ui.views![0]!.view_id} icon must be a platform icon name or { svg_path }`,
       `${JSON.stringify(notAName)} is not a name`);
   }
 });
@@ -46,13 +46,13 @@ const stageIcon = (icon: string) => (files: PackageFiles, manifest: PluginManife
   files["index.mjs"] = files["index.mjs"]!.replace("views: []",
     `views: [{ descriptor: { contribution_id: ${JSON.stringify(contribution_id)}, kind: "primary-page", label: "Notes", slots: [] } }]`);
 };
-const outsideTheSet = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("不在平台图标集里");
+const outsideTheSet = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("is not in the platform icon set");
 
 test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified payload that names an icon outside the set, it refuses it", () => {
   const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));
   // readCodePackage hands the SDK's own refusal on (its words are `common.error.invalid`); the problem that names the icon rides in `details.problems`.
   assert.throws(() => readCodePackage(payloadOf(manifest, files)), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid"
-    && (error.details?.problems as readonly { reason: string }[] | undefined)?.some(problem => problem.reason.includes("not-a-glyph") && problem.reason.includes("不在平台图标集里")) === true);
+    && (error.details?.problems as readonly { reason: string }[] | undefined)?.some(problem => problem.reason.includes("not-a-glyph") && problem.reason.includes("is not in the platform icon set")) === true);
   const set = packageFiles("example", stageIcon("book"));
   assert.equal(readCodePackage(payloadOf(set.manifest, set.files)).manifest.ui.views![0]!.icon, "book", "a name in the set reads back");
 });

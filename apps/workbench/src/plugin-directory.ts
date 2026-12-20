@@ -1,5 +1,5 @@
 import { PLUGIN_MARKET_CATEGORIES, stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
@@ -116,7 +116,6 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
     ...(view.group && (UI_VIEW_GROUPS as readonly string[]).includes(view.group) ? { group: view.group } : {}),
-    ...(view.hue && (UI_VIEW_HUES as readonly string[]).includes(view.hue) ? { hue: view.hue } : {}),
     // Every plugin's navigator view may declare a rail placement equally (zero built-in runtime privilege).
     // A view's `pinned_default` is not carried: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
     ...(view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
@@ -224,7 +223,6 @@ export interface ClientDirectoryEntry {
   readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** View-level toolbar actions keyed by `view_id` (`manifest.ui.views[].toolbar_actions`, S11). */
   readonly view_toolbar_actions?: Readonly<Record<string, readonly DirectoryViewToolbarAction[]>>;
-  readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
   readonly side?: string;
@@ -252,10 +250,10 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     return { ...(tab ? { side: tab } : {}), ...(item ? { side_item: item } : {}) };
   };
   return [
-    { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
-    { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue, search_row }): ClientDirectoryEntry => ({
-      id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
+    { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, ...place("home") },
+    { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, ...place("market") },
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, search_row }): ClientDirectoryEntry => ({
+      id, icon: glyph, keep_alive_views: [], accepts_objects,
       ...(search_row ? { search_row: { selector: search_row.selector, id_dataset: search_row.attribute } } : {}),
       ...place(id),
     })),
@@ -296,7 +294,6 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         ...(entry.ui.search_row ? { search_row: entry.ui.search_row } : {}),
         ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
         ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
-        hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.plugin_id),
         ...side(entry.plugin_id),
       };

@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantNotice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DIRECTORY_NOTICE_KEYS } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_OFFER_INTERVAL_MS } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -55,9 +56,20 @@ export function createNotices({
   // which is newer than a read that started before it.
   let pluginWaiting = 0, pluginHeldSince = -1;
   const URGENT = new Set(["needs-decision", "failed", "reminder", "connection", "plugin"]);
-  // A connection's or a plugin's notice opens its settings: only a path of this origin under /settings/, handed to the settings' own listener,
-  // which checks the address again and keeps only what that page reads (settings-address-params.ts, S-47). Any other value offers no way to open it.
-  const settingsPathOf = (notice: AssistantNotice) => (notice.kind === "connection" || notice.kind === "plugin") && typeof notice.settings_path === "string" && /^\/settings\/[a-z]/.test(notice.settings_path) ? notice.settings_path : "";
+  // A connection's or a plugin's notice opens its settings: only a path of this origin under /settings/ or /projects/<id>/settings/,
+  // handed to the settings' own listener, which checks the address again and keeps only what that page reads (settings-address-params.ts, S-47).
+  // Any other value offers no way to open it.
+  const PERSONAL_PLUGINS_PATH = `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings/plugins`;
+  const settingsPathOf = (notice: AssistantNotice) => {
+    if ((notice.kind !== "connection" && notice.kind !== "plugin") || typeof notice.settings_path !== "string") return "";
+    if (/^\/settings\/[a-z]/.test(notice.settings_path)) return notice.settings_path;
+    if (/^\/projects\/[A-Za-z0-9][A-Za-z0-9._-]*\/settings\/[a-z]/.test(notice.settings_path)) {
+      return notice.settings_path === PERSONAL_PLUGINS_PATH && session.project?.id
+        ? `/projects/${encodeURIComponent(session.project.id)}/settings/plugins`
+        : notice.settings_path;
+    }
+    return "";
+  };
   const paintNotices = (force?: boolean) => {
     if (!noticePop) return;
     // Polling repaints only what changed, and keeps focus on the same button: a list rebuilt under the person's

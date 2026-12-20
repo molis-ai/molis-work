@@ -91,7 +91,9 @@ export function wordText(provider: UiTextProvider, word: Word, locale: string | 
 /** `say`, in plain text. A reference that cannot be read is reported and shows the platform's sentence: a page does not break over one sentence. */
 export function sayText(provider: UiTextProvider, ref: OwnedTextRef, options: UiSayOptions = {}): string {
   const extra = options.extra ?? [];
-  const merged = extra.length > 0 && "key" in ref ? { ...ref, args: [...(ref.args ?? []), ...extra] } : ref;
+  const merged = extra.length > 0 && "key" in ref
+    ? { ...ref, args: [...(ref.args ?? []).filter(arg => !extra.some(added => added.name === arg.name)), ...extra] }
+    : ref;
   if (textRefProblems(merged, { owned: true }).length > 0) {
     report(provider, { code: "ui.text_ref_invalid" });
     return guarded(provider, () => unavailableText(provider, options.locale ?? null), UI_TEXT_UNAVAILABLE);

@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { HOME_PLATFORM_BLOCKS, type HomeBlock, type HomeCustomPageBlock, type HomeLayout, type HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_PLATFORM_BLOCKS, type FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { HomeBlock, HomeCustomPageBlock, HomeLayout, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { escapeHtml as e, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The person's home layout (batch 113 home cut 1 + 1b + 2, User 12-06 #13):

@@ -35,24 +35,24 @@ export interface MwContentMark {
 }
 
 export const MW_HUES: readonly MwHueSwatch[] = [
-  { id: "gray", label: "Gray", role: "闲置 / Home" },
-  { id: "brown", label: "Brown", role: "Feed" },
+  { id: "gray", label: "Gray", role: "中性 / 闲置" },
+  { id: "brown", label: "Brown", role: "暖棕" },
   { id: "orange", label: "Orange", role: "注意" },
   { id: "yellow", label: "Yellow", role: "标记" },
   { id: "green", label: "Green", role: "完成" },
-  { id: "mint", label: "Mint", role: "Inbox" },
+  { id: "mint", label: "Mint", role: "薄荷" },
   { id: "cyan", label: "Cyan", role: "等待他人" },
-  { id: "blue", label: "Blue", role: "Goals" },
+  { id: "blue", label: "Blue", role: "蓝" },
   { id: "indigo", label: "Indigo", role: "accent / 进行中" },
-  { id: "purple", label: "Purple", role: "Sessions" },
-  { id: "pink", label: "Pink", role: "Artifacts" },
+  { id: "purple", label: "Purple", role: "紫" },
+  { id: "pink", label: "Pink", role: "粉" },
   { id: "red", label: "Red", role: "阻塞 / 危险" },
   { id: "steel", label: "Steel", role: "设置" },
-  { id: "slate", label: "Slate", role: "Shelf 主操作" },
+  { id: "slate", label: "Slate", role: "石板" },
 ] as const;
 
 export const MW_SURFACES = [
-  { token: "--page", label: "Desk", role: "雾蓝桌面" },
+  { token: "--page", label: "Desk", role: "工作台底色" },
   { token: "--paper", label: "Surface", role: "连续白色工作面" },
   { token: "--surface-soft", label: "Soft", role: "目录列 · 内层块" },
   { token: "--rail", label: "Wash", role: "局部分组" },
@@ -68,10 +68,10 @@ export const MW_TYPE_TONES = [
 ] as const;
 
 export const MW_ACTION_TONES = [
-  { token: "--action", label: "Ink blue", role: "主操作 · 选中" },
+  { token: "--action", label: "Action", role: "主操作 · 选中" },
   { token: "--action-ink", label: "On action", role: "主操作上的字" },
-  { token: "--accent", label: "Mist blue", role: "焦点 · 链接 · 进行中" },
-  { token: "--accent-soft", label: "Mist wash", role: "引用 · 高亮" },
+  { token: "--accent", label: "Accent", role: "焦点 · 链接 · 进行中" },
+  { token: "--accent-soft", label: "Accent wash", role: "引用 · 高亮" },
 ] as const;
 
 export const MW_STATUS_TONES = [
@@ -113,16 +113,15 @@ export function renderPaletteTokens(theme: "light" | "dark"): string {
 
 /**
  * The shell: one source for every layer's base tokens — surfaces, type tones,
- * status, the mist-blue accent, depth, corners, motion and focus. Foundation, the Coss
+ * status, accent, depth, corners, motion and focus. Foundation, the Coss
  * overlay, the interaction texture and the workbench base all call this instead of
  * restating values, so no later layer quietly wins with a different number. The values are in `resources/skins/pure-studio.json`.
  *
- * Surfaces: a mist desk tinted toward the accent's blue (`--page`/`--desk`), never a large grey, the continuous near-white work
- * surface (`--paper`, and `--canvas`
- * for full-pane canvases inside it),
- * a warmer inner block and plugin directory columns (`--surface-soft`), chrome bars on the desk
+ * Surfaces: the Pure Studio neutral desk (`--page`/`--desk`), the continuous white work
+ * surface (`--paper`, and `--canvas` for full-pane canvases inside it),
+ * a quiet inner block and plugin directory columns (`--surface-soft`), chrome bars on the desk
  * (`--nav-bg`) and a wash for local groups (`--rail`).
- * The primary action is the accent's deep shade (ink blue); the accent marks focus, links, selection details and work in
+ * The primary action uses graphite (`--action`); `--accent` marks focus, links, selection details and work in
  * progress. Every text tone keeps 4.5:1 on the desk and its wash. `--blue*` are the accent under their historical names.
  * Dark reads as three layers at a glance: the desk, the work surface a step up, floating things a step above it.
  */
@@ -152,8 +151,7 @@ export function renderShapeTokens(): string {
  * Plugins carry no identity colour on screen: the workbench keeps colour for status and selection, and a plugin is recognised by
  * its glyph, its name and where it sits. Wherever the shell draws a plugin (its rail and island entry, directory section, market
  * card, work surface, tab) `--plugin-tint` is the neutral secondary ink, the same for every plugin. The rule names no plugin:
- * a plugin built later, by anyone, is drawn the same way (W5-02 PR-D, PG-075). The one exception is the tab strip, where a plugin's
- * group takes the `hue` its Manifest declares.
+ * a plugin built later, by anyone, is drawn the same way (Decision 102).
  */
 export function renderPluginTintBindings(): string {
   const surfaces = [

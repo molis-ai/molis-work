@@ -1,6 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PositionMount, PositionView } from "./project-position.js";
 
 /** Native object-chip bridge for project discussion (BLIND-25). */
@@ -17,7 +18,8 @@ export function mountDiscussionObjects(container: HTMLElement,
   visible: (root: HTMLElement) => boolean,
 ) {
   type Part = "message" | "quote" | "share";
-  const entries = new Map<HTMLElement, { part: Part; id: string; root: HTMLElement; view: PositionView; read: boolean }[]>();
+  type PartEntry = { part: Part; id: string; root: HTMLElement; view: PositionView; read: boolean; hasData: boolean; failed: boolean };
+  const entries = new Map<HTMLElement, PartEntry[]>();
   let room = "", stream: HTMLElement | null = null, frameId = 0, task: AbortController | undefined;
   type Defaults = { root: HTMLElement; view: PositionView; source?: { id: string; part: Part } };
   let defaults: Defaults | undefined;
@@ -65,13 +67,41 @@ export function mountDiscussionObjects(container: HTMLElement,
           const view = mount(root, ({ expanded, ...input }, signal) => api(path(at),
             { ...input, views: [{ message_id: id, part, ...(expanded ? { expanded: true } : {}) }] }, signal),
             { source: () => ({}), batched: true, defaults: false });
-          parts.push({ part, id, root, view, read: false });
+          parts.push({ part, id, root, view, read: false, hasData: false, failed: false });
         }
         entries.set(row, parts);
       }
-      waiting.push(...parts.filter(entry => !entry.read).map(entry => ({ row, entry })));
+      waiting.push(...parts.filter(entry => !entry.read && !entry.failed).map(entry => ({ row, entry })));
     }
     if (!waiting.length) return;
+    const paintPartError = (entry: PartEntry, error: unknown) => {
+      const doc = entry.root.ownerDocument;
+      entry.root.querySelector("[data-im-object-error]")?.remove();
+      const box = doc.createElement("div");
+      box.className = "mw-empty mw-empty--error";
+      box.dataset.imObjectError = "";
+      box.setAttribute("role", "alert");
+      const msg = doc.createElement("p");
+      const retry = () => {
+        entry.failed = false;
+        entry.read = false;
+        box.remove();
+        refresh();
+      };
+      molisWorkRequest.show(msg, error, uiText.text("workbench.position.could-not-read"), { retry });
+      box.append(msg);
+      if (!stepOf(error)) {
+        const btn = doc.createElement("button");
+        btn.type = "button";
+        btn.className = "mw-btn mw-btn--ghost mw-btn--sm";
+        btn.dataset.imObjectRetry = "";
+        btn.textContent = uiText.text("common.control.retry");
+        btn.addEventListener("click", retry);
+        box.append(btn);
+      }
+      if (entry.hasData) entry.root.prepend(box);
+      else entry.root.replaceChildren(box);
+    };
     task?.abort(); const request = task = new AbortController(), at = room;
     void (async () => {
       for (let offset = 0; offset < waiting.length; offset += 6) {
@@ -104,14 +134,17 @@ export function mountDiscussionObjects(container: HTMLElement,
           // Sample visibility before any row changes height. Keep the message the person was working in at the same place.
           const painting = batch.flatMap(({ row, entry }, index) => visible(entry.root) && inViewport(row) ? [{ entry, index }] : []);
           for (const { entry, index } of painting) {
-            entry.view.paint(data, index); entry.read = true;
+            entry.root.querySelector("[data-im-object-error]")?.remove();
+            entry.view.paint(data, index); entry.read = true; entry.hasData = true; entry.failed = false;
             if (entry.view.recovery()) void entry.view.update();
           }
           if (viewport && anchor?.isConnected && anchorTop !== undefined) viewport.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
-        } catch {
+        } catch (error) {
           if (request.signal.aborted || task !== request) return;
-          for (const parts of entries.values()) for (const entry of parts) { entry.view.clear(); entry.read = false; }
-          defaults?.view.clear();
+          for (const { entry } of batch) {
+            entry.failed = true;
+            paintPartError(entry, error);
+          }
           return;
         }
       }
@@ -139,8 +172,9 @@ export function mountDiscussionObjects(container: HTMLElement,
     defaults?.view.suspend();
     for (const [row, parts] of entries) for (const entry of parts) {
       if (inViewport(row)) entry.view.suspend();
-      else entry.view.clear();
+      else { entry.view.clear(); entry.hasData = false; }
       entry.read = false;
+      entry.failed = false;
     }
     refresh();
   } };

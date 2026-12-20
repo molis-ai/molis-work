@@ -72,9 +72,21 @@ export function renderCleanupDialog(dlg: HTMLDialogElement | null, S: WorkRecord
   const size = S.previewError
     ? `<div role="alert"><span data-wr-preview-failure></span> ${btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "retryPreview" } })}</div>`
     : `<div class="wr-size"><strong>${esc(sizeWord)}</strong><span>${esc(countWord)}</span></div>`;
+  const wasOpen = dlg.open;
+  const active = wasOpen && document.activeElement instanceof HTMLElement && dlg.contains(document.activeElement) ? document.activeElement : null;
+  const focusSelector = !active ? null
+    : active.hasAttribute("data-wr-dlg-range") ? "[data-wr-dlg-range]"
+    : active.hasAttribute("data-wr-dlg-before") ? "[data-wr-dlg-before]"
+    : active.hasAttribute("data-wr-dlg-since") ? "[data-wr-dlg-since]"
+    : active.hasAttribute("data-wr-dlg-until") ? "[data-wr-dlg-until]"
+    : active.hasAttribute("data-wr-dlg-project") ? "[data-wr-dlg-project]"
+    : active.dataset.wrDk ? `[data-wr-dk="${CSS.escape(active.dataset.wrDk)}"]`
+    : active.dataset.wrAct ? `[data-wr-act="${CSS.escape(active.dataset.wrAct)}"]`
+    : null;
   dlg.innerHTML = `<form method="dialog" class="mw-form mw-dialog__shell"><header class="mw-form__header"><div><h2 id="wr-dlg-title">${esc(readText("workbench.settings-work-records.dlg-title"))}</h2><p>${esc(readText("workbench.settings-work-records.dlg-desc"))}</p></div>${iconBtnHtml(readText("common.control.close"), "x", { "data-wr-act": "closeDlg" }, "mw-dialog__close")}</header><div class="mw-form__body wr-dialog-body">${field(readText("workbench.settings-work-records.dlg-when"), whenCtl)}${field(readText("workbench.settings-work-records.dlg-project"), selectHtml(`data-wr-dlg-project aria-label="${esc(readText("workbench.settings-work-records.dlg-project"))}"`, projOpts, S.dlgProject))}${kindsField}${size}<ul class="wr-impact">${impacts.join("")}</ul></div><footer class="mw-form__footer">${btnHtml(readText("common.control.cancel"), { v: "ghost", attrs: { "data-wr-act": "closeDlg" }, disabled: S.busy })}${btnHtml(readText("workbench.settings-work-records.dlg-apply", { size: sizeWord }), { v: "danger", icon: "trash", attrs: { "data-wr-act": "applyDlg" }, disabled: S.busy || !prev })}</footer></form>`;
   if (S.previewError) molisWorkRequest.show(dlg.querySelector("[data-wr-preview-failure]")!, S.previewError.error, readText("workbench.settings-work-records.load-failed"));
-  if (!dlg.open) {
+  if (focusSelector) dlg.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
+  if (!wasOpen) {
     try {
       dlg.showModal();
     } catch {

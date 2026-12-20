@@ -1,7 +1,7 @@
 import type { PushPublished } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { icon, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { loadPublishing } from "./loader.js";
-import { onPublishingChanged, publishingRequest, type DirectoryPublishing, type PublishingHost } from "./ports.js";
+import { latestRead, onPublishingChanged, publishingRequest, type DirectoryPublishing, type PublishingHost } from "./ports.js";
 import { createToPublish, sameSubject, type PublishSubject, type ToPublishItem } from "./to-publish.js";
 
 /** What a publishing under way, or its result still on show, tells the circle. */
@@ -125,11 +125,16 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     if (toPublish.has(item)) toPublish.take(item);
     else toPublish.put(item);
   };
+  const sentReads = latestRead();
   const read = async () => {
+    const { signal, isCurrent } = sentReads.begin();
     try {
-      sent = (await ask<{ published: PushPublished[] }>("published", {}, { look: true })).published;
+      const next = (await ask<{ published: PushPublished[] }>("published", {}, { signal, look: true })).published;
+      if (!isCurrent()) return;
+      sent = next;
       unread = false;
     } catch {
+      if (!isCurrent()) return;
       unread = true; // Putting aside and publishing do not wait for it.
     }
     redraw();

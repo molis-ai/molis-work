@@ -112,7 +112,11 @@ export function mountSkillPicks(ports: Ports): void {
             : { label: uiText.text("workbench.skill-picks.make-auto"), detail: uiText.text("workbench.skill-picks.make-auto-detail"), run: () => void setState(entry, "auto", false) },
           { label: uiText.text("workbench.skill-picks.turn-off"), detail: uiText.text("workbench.skill-picks.turn-off-detail"), run: () => void setState(entry, "off", false) },
           // Everything else about the Skill (its text, its files, who published it) is on the 「能力包」 page, not copied here.
-          { label: uiText.text("workbench.skill-picks.details"), run: () => location.assign((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit") }] }] : [])]);
+          { label: uiText.text("workbench.skill-picks.details"), run: () => {
+            const href = new URL((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit", location.origin).href;
+            close();
+            if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
+          } }] }] : [])]);
     };
     pop.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") pop.remove(); });
     show({ note: uiText.text("workbench.skill-picks.loading") }, []); pop.showPopover(); place();

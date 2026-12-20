@@ -173,7 +173,7 @@ test("a continue intake names only types this Manifest produces or reads, each o
   assert.equal(manifestProblems(read([resumeFrom([other])])), "");
   assertRefused(read([resumeFrom([{ artifact_type_id: "other.file", schema_version: 3 }])]), [`能力 ${ref(resume)} 从成果 other.file@3 继续，但本 Manifest 没有在 artifacts.produces 或 consumes 里声明这个类型`]);
   assertRefused(read([resumeFrom([other, other])]), [`能力 ${ref(resume)} 的继续入口把同一个成果类型列了不止一次`]);
-  assertRefused(read([altered(resumeFrom([other]), { input_type: undefined })]), [`能力 ${ref(resume)} 收成果，但不是平台给「从这一版继续」的形状（defineArtifactContinueAction）`]);
+  assertRefused(read([altered(resumeFrom([other]), { input_type: undefined })]), [`Action ${ref(resume)} accepts artifacts but does not match defineArtifactContinueAction`]);
   assertRefused(read([resumeFrom([other])], [{ ...other, continue: reference(resume) }]),
     [`成果类型 other.file@2 不再声明 continue：「从这一版继续」写在继续动作的 intake 上（accepts: [{ kind: "artifact", artifact_types, file? }]，contract-design §2.3）`]);
   assert.equal(manifestProblems(read([])), "", "a type that is only read needs nothing");
@@ -211,7 +211,7 @@ test("the artifact problems come after the ones the other declarations raise, in
     artifacts: { produces: [noteType({ title: undefined })], consumes: [] },
   });
   assertRefused(input, [
-    `能力 ${ID}.broken 的输入输出、权限或展示定义不完整`,
+    `Action ${ID}.broken has incomplete input, output, permission, or display metadata`,
     `成果类型 ${KEY} 缺少显示名（title）`,
     `成果类型 ${KEY} 的固定动作 ${ref(pin)} 不是本插件声明的固定命令`,
     `成果类型 ${KEY} 的比较动作 ${ref(compare)} 不是本插件声明的比较查询`,

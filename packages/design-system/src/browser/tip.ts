@@ -23,6 +23,7 @@ const hoverable = matchMedia("(hover: hover) and (pointer: fine)");
 
 const isCut = (el: Element) => {
   if (!(el instanceof HTMLElement) || !el.textContent?.trim()) return false;
+  if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) return false;
   const style = getComputedStyle(el);
   return (style.webkitLineClamp !== "none" && style.webkitLineClamp !== "" && el.scrollHeight > el.clientHeight + 1)
     || (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1);
@@ -103,13 +104,24 @@ function targetOf(event: Event): HTMLElement | null {
   return null;
 }
 
+let hoverFrame = 0;
+let pendingHoverTarget: Element | null = null;
 document.addEventListener("pointerover", (event) => {
   if (!hoverable.matches || event.pointerType === "touch") return;
-  const node = targetOf(event);
-  // A name shows after a short rest of the pointer, as the prototype's (250 ms); moving on from one shown shows the next at once.
-  if (node) queue(node, 250, event.target as Element);
+  pendingHoverTarget = event.target instanceof Element ? event.target : null;
+  if (hoverFrame) return;
+  hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = 0;
+    const target = pendingHoverTarget;
+    pendingHoverTarget = null;
+    if (!target || !target.isConnected) return;
+    const node = targetOf({ type: "pointerover", target } as unknown as Event);
+    // A name shows after a short rest of the pointer, as the prototype's (250 ms); moving on from one shown shows the next at once.
+    if (node) queue(node, 250, target);
+  });
 });
 document.addEventListener("pointerout", (event) => {
+  if (pendingHoverTarget && event.target === pendingHoverTarget) pendingHoverTarget = null;
   const about = owner ?? waiting;
   if (!about || event.pointerType === "touch") return;
   if (event.target instanceof Node && about.contains(event.target) && !(event.relatedTarget instanceof Node && about.contains(event.relatedTarget))) hide();

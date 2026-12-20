@@ -273,6 +273,7 @@
     "shelf.settings.clipboard-blocked": "クリップボード：この Mac ではバックグラウンドアプリによる読み取りが許可されていません。Shelf パネルを開いて ⌘V を押せば現在のクリップボードを追加できます。",
     "shelf.settings.hotkey-occupied": "このショートカットはすでに使われています。",
     "shelf.settings.hotkey-recording": "キーを押してください…",
+    "shelf.settings.load-failed": "Shelf の設定を読み込めませんでした",
     "shelf.settings.sample-back": "サンプルを資料に戻しました",
     "shelf.settings.save-failed": "Shelf の設定を保存できませんでした",
     "shelf.snapshot.this-material-is-no-longer": "この資料はすでに Shelf にありません。一覧から別の資料を選んでください。",

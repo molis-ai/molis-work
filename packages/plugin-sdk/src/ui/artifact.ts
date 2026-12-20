@@ -18,8 +18,9 @@ export function isProjectReference(value: string): boolean {
 }
 
 export function renderArtifactReference(value: string, label = value): string {
-  if (/^https?:\/\//i.test(value)) {
-    return `<a class="inline-ref" href="${escapeHtml(value)}" target="_blank" rel="noreferrer">${icon("external")}<span>${escapeHtml(label)}</span></a>`;
+  const external = safeExternalHref(value);
+  if (external) {
+    return `<a class="inline-ref" href="${escapeHtml(external)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${escapeHtml(label)}</span></a>`;
   }
   if (isProjectReference(value)) {
     return `<a class="inline-ref" href="/api/project-references/${encodeURIComponent(value)}" data-project-reference>${icon("file")}<span>${escapeHtml(label)}</span></a>`;

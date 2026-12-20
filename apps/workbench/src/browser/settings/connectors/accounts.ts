@@ -86,7 +86,6 @@ export function bindAccounts(context: ConnectionPage) {
           "methods/local/connect",
           { setup_id: box.dataset.setupId, environment },
           "POST",
-          600000,
         );
         form.querySelectorAll("input").forEach((input) => {
           input.value = "";
@@ -314,6 +313,38 @@ export function bindAccounts(context: ConnectionPage) {
   });
   connectionAction("[data-connection-disconnect], [data-connection-manage]", async (scope, button) => {
     const action = button.dataset.connectionManage;
+    if (!action || action === "remove") {
+      const account =
+        scope.querySelector<HTMLElement>(".connection-facts strong")?.textContent?.trim() ||
+        scope.querySelector<HTMLElement>("h4")?.textContent?.trim() ||
+        scope
+          .closest<HTMLElement>("[data-connector-item]")
+          ?.querySelector<HTMLElement>(".settings-connection-row__identity strong")
+          ?.textContent?.trim() ||
+        scope.dataset.connectionService ||
+        "";
+      const removing = action === "remove";
+      const confirmed = await globalThis.molisWorkPageConfirm({
+        title: globalThis.t.text(
+          removing
+            ? "workbench.settings-connector-account.remove-confirm-title"
+            : "workbench.settings-connector-account.disconnect-confirm-title",
+          { account },
+        ),
+        body: globalThis.t.text(
+          removing
+            ? "workbench.settings-connector-account.remove-confirm-body"
+            : "workbench.settings-connector-account.disconnect-confirm-body",
+        ),
+        confirmLabel: globalThis.t.text(
+          removing
+            ? "workbench.settings-connector-account.remove"
+            : "workbench.settings-connector-account.disconnect",
+        ),
+        tone: "danger",
+      });
+      if (!confirmed) return;
+    }
     const result = await api<{ verification?: { reason?: string } }>(
       connectionPath(scope.dataset.connectionScope!) + (action ? "/manage" : ""),
       action ? { action, expected_revision: scope.dataset.connectionRevision } : undefined,

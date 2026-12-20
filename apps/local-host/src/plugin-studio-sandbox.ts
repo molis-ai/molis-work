@@ -33,7 +33,7 @@ import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "./installed-code-definition.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
-import { pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
+import { actionErrorTextArgs, pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
 import { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
@@ -420,7 +420,20 @@ class StudioSandbox implements StudioSandboxPort {
     if (result?.ok !== true) return failed(problemOf("build-failed", "workbench.plugin-studio.error.build-failed", draft.locale));
     let manifest: PluginManifest;
     try { manifest = parsePluginManifest(JSON.parse(readFileSync(join(draft.build, "manifest.json"), "utf8"))); }
-    catch (error) { return failed(problemOf("manifest-invalid", "workbench.plugin-studio.error.description-invalid", draft.locale, error)); }
+    catch (error) {
+      const problems = error instanceof ActionError && Array.isArray(error.details?.problems)
+        ? (error.details.problems as readonly { code?: unknown; path?: unknown; reason?: unknown; text_key?: unknown; text_args?: unknown }[])
+          .filter(item => item && typeof item.reason === "string")
+          .map(item => ({
+            code: typeof item.code === "string" ? item.code : "manifest-invalid",
+            text: typeof item.text_key === "string"
+              ? readWorkbenchText(item.text_key, draft.locale, actionErrorTextArgs(item.text_args))
+              : typeof item.path === "string" ? `${item.path}: ${item.reason}` : String(item.reason),
+          }))
+        : [];
+      return problems.length ? { ok: false, problems, actions: [], views: [] }
+        : failed(problemOf("manifest-invalid", "workbench.plugin-studio.error.description-invalid", draft.locale, error));
+    }
     if (manifest.plugin_uuid !== draft.plugin_uuid) return failed(problemOf("plugin-uuid-changed", "workbench.plugin-studio.error.wrong-draft", draft.locale));
     // This start's own folders, fresh and unguessable, under the draft's: a reset of an earlier instance never reaches them.
     mkdirSync(base.code, { recursive: true, mode: 0o700 });

@@ -23,6 +23,8 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     /* This viewer's convenience only. */
   }
   const inSettings = () => ["settings", "project-settings"].includes(treePane.dataset.desktopDirectory || "");
+  let settingsDirectoryOpen = true;
+  let wasInSettings = inSettings();
   const room = () => {
     const column = document.body.dataset.sideOpen === "true" ? parseFloat(document.body.style.getPropertyValue("--side-panel-width")) || 0 : 0;
     const width = parseFloat(workspace.style.getPropertyValue("--tree-width")) || 228;
@@ -30,7 +32,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
   };
   /** Open in its margin, floating over the page, or closed. */
   const standing = (): "open" | "over" | "closed" =>
-    room() ? (inSettings() || kept ? "open" : "closed") : workspace.dataset.mobileView === "tree" ? "over" : "closed";
+    room() ? (inSettings() ? (settingsDirectoryOpen ? "open" : "closed") : kept ? "open" : "closed") : workspace.dataset.mobileView === "tree" ? "over" : "closed";
   let shownInSync = false;
   const place = () => {
     const now = standing();
@@ -66,6 +68,8 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
   /** The page in front, or what its directory is, changed: the entries that lead there say so. */
   const sync = () => {
     const settings = inSettings();
+    if (settings && !wasInSettings) settingsDirectoryOpen = true;
+    wasInSettings = settings;
     const shown = settings ? treePane.dataset.desktopDirectory : host.canonicalSurface(host.getSurface());
     for (const entry of entries()) {
       if ((entry.dataset.workSurfaceOpen || entry.dataset.directoryOpen) === shown) entry.setAttribute("aria-current", "page");
@@ -84,8 +88,10 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     place();
   };
   const showDirectory = () => {
-    if (room()) keep(true);
-    else setMobileView("tree");
+    if (room()) {
+      if (inSettings()) settingsDirectoryOpen = true;
+      else keep(true);
+    } else setMobileView("tree");
     place();
     requestAnimationFrame(() => treePane.querySelector<HTMLElement>("[aria-current], button, a[href]")?.focus({ preventScroll: true }));
   };
@@ -101,7 +107,10 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
   toggle.addEventListener("click", () => {
     if (workspace.dataset.directory === "closed") showDirectory();
     else {
-      if (workspace.dataset.directory === "open") keep(false);
+      if (workspace.dataset.directory === "open") {
+        if (inSettings()) settingsDirectoryOpen = false;
+        else keep(false);
+      }
       hideDirectory();
     }
     saveUiState();

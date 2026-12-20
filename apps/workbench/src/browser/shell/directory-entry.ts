@@ -9,7 +9,7 @@ export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspa
   const entries = () => readClientPluginDirectory(document);
   const place = (surface: string): DirectoryPlace => {
     const entry = entries().find((one) => one.id === surface);
-    return { surface, name: readClientPluginTitles(document)[surface] ?? surface, icon: entry?.icon, hue: entry?.hue };
+    return { surface, name: readClientPluginTitles(document)[surface] ?? surface, icon: entry?.icon };
   };
   // The person's own plugins of this space, by the group their view declares, in the plugin panel's order.
   const personal = () =>

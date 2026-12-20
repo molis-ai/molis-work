@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isForbiddenDeclaredEnvKey } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
 /** What a stdio server is started with: the connection's app credentials, the service origin, and a user token when it has one. */
@@ -44,6 +45,10 @@ export function stdioMcpLaunch(declaration: PluginMcpStdioDeclaration, input: Lo
     if (value) env[name] = value;
   }
   for (const [name, template] of Object.entries(declaration.environment)) {
+    // C-06 defense-in-depth: never let a declaration override user network/proxy/CA/TLS, startup-injection, SHELL, or MOLIS_WORK_* variables.
+    if (isForbiddenDeclaredEnvKey(name) || NETWORK_VARIABLES.some(variable => variable.toUpperCase() === name.toUpperCase())) {
+      throw new Error(`Refused forbidden stdio MCP environment variable: ${name}`);
+    }
     const value = typeof template === "string" ? template : input.access_token ? template.with_token : template.without_token;
     if (!input.access_token && value.includes("{access_token}")) continue;
     env[name] = value.replace(/\{(\w+)\}/gu, (_, field: keyof LocalMcpLaunchInput) => input[field] ?? "");

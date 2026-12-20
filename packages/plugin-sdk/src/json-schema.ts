@@ -53,6 +53,14 @@ function assertSchemaAtDepth(schema: unknown, fail: JsonSchemaFailure, depth: nu
 function assertSchemaShape(schema: unknown, fail: JsonSchemaFailure, depth: number): asserts schema is JsonSchema {
   if (!schema || typeof schema !== "object" || Array.isArray(schema) || depth > 24) fail("invalid_schema", "Expected a bounded schema object");
   const shape = schema as Record<string, unknown>;
+  if (Object.hasOwn(shape, "anyOf")) {
+    for (const key of Object.keys(shape)) if (key !== "anyOf" && key !== "description" && key !== "enum" && key !== "const") fail("invalid_schema", `Unsupported schema keyword: ${key}`);
+    if (shape.description !== undefined && typeof shape.description !== "string") fail("invalid_schema", "description must be a string");
+    if (shape.enum !== undefined && (!Array.isArray(shape.enum) || shape.enum.length === 0)) fail("invalid_schema", "enum must be nonempty");
+    if (!Array.isArray(shape.anyOf) || shape.anyOf.length === 0) fail("invalid_schema", "anyOf must be a nonempty array of schemas");
+    for (const branch of shape.anyOf) assertSchemaAtDepth(branch, fail, depth + 1);
+    return;
+  }
   if (typeof shape.type !== "string" || !Object.hasOwn(typed, shape.type)) fail("invalid_schema", "Schema requires a supported type");
   const allowed = [...common, ...typed[shape.type]!];
   for (const key of Object.keys(shape)) if (!allowed.includes(key)) fail("invalid_schema", `Unsupported schema keyword: ${key}`);
@@ -96,6 +104,20 @@ function matchValue(schema: JsonSchema, value: unknown, fail: JsonSchemaFailure,
   const mismatch: (message: string) => never = message => fail("schema_mismatch", `${path}: ${message}`);
   if (schema.enum && !schema.enum.some(item => isDeepStrictEqual(item, value))) mismatch("value is outside enum");
   if (Object.hasOwn(schema, "const") && !isDeepStrictEqual(schema.const, value)) mismatch("value differs from const");
+  if ("anyOf" in schema) {
+    let matched = false;
+    for (const branch of schema.anyOf) {
+      try {
+        matchValue(branch, value, () => { throw null; }, path);
+        matched = true;
+        break;
+      } catch (err) {
+        if (err !== null) throw err;
+      }
+    }
+    if (!matched) mismatch("value does not match any allowed schema branch");
+    return;
+  }
   switch (schema.type) {
     case "null":
       if (value !== null) mismatch("expected null");

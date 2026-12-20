@@ -56,16 +56,37 @@ export type SystemPackDefault = 'auto' | 'manual';
 
 /**
  * `system` in `pack-content.json`: this pack is not installed by anyone, it comes with the system (用户 2026-11-14 定) — its Skills are
- * in every Home's catalog from the first start, each in `default_state` until the person changes it. Absent: an ordinary bundled pack.
+ * in every Home's catalog from the first start, each in `default_state` (or its `skill_default_states[skill_id]` override) until the
+ * person changes it. Absent: an ordinary bundled pack.
  */
-export async function readSystemPackChoice(directory: string): Promise<{ default_state: SystemPackDefault } | undefined> {
+export interface SystemPackChoice {
+  default_state: SystemPackDefault;
+  skill_default_states?: Record<string, SystemPackDefault>;
+}
+const SYSTEM_KEYS = new Set(['default_state', 'skill_default_states']);
+const isSystemPackDefault = (value: unknown): value is SystemPackDefault => value === 'auto' || value === 'manual';
+
+export async function readSystemPackChoice(directory: string): Promise<SystemPackChoice | undefined> {
   const system = (JSON.parse(await readBundledPackText(directory)) as { system?: unknown }).system;
   if (system === undefined) return undefined;
-  const state = system && typeof system === 'object' && !Array.isArray(system) && Object.keys(system).every(key => key === 'default_state') ? (system as { default_state?: unknown }).default_state : undefined;
-  if (state !== 'auto' && state !== 'manual') throw pluginErrors.package_invalid('Invalid default state for system skill pack', {
+  const record = system && typeof system === 'object' && !Array.isArray(system) ? system as Record<string, unknown> : undefined;
+  const state = record && Object.keys(record).every(key => SYSTEM_KEYS.has(key)) ? record.default_state : undefined;
+  if (!isSystemPackDefault(state)) throw pluginErrors.package_invalid('Invalid default state for system skill pack', {
     key: 'workbench.plugin-cli.error.default-state', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'system.default_state', auto: 'auto', manual: 'manual' },
   });
-  return { default_state: state };
+  const overridesRaw = record?.skill_default_states;
+  if (overridesRaw === undefined) return { default_state: state };
+  if (!overridesRaw || typeof overridesRaw !== 'object' || Array.isArray(overridesRaw)) throw pluginErrors.package_invalid('Invalid per-skill default states for system skill pack', {
+    key: 'workbench.plugin-cli.error.default-state', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'system.skill_default_states', auto: 'auto', manual: 'manual' },
+  });
+  const skill_default_states: Record<string, SystemPackDefault> = {};
+  for (const [skillId, value] of Object.entries(overridesRaw as Record<string, unknown>)) {
+    if (!skillId.trim() || !isSystemPackDefault(value)) throw pluginErrors.package_invalid('Invalid per-skill default state for system skill pack', {
+      key: 'workbench.plugin-cli.error.default-state', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: `system.skill_default_states.${skillId}`, auto: 'auto', manual: 'manual' },
+    });
+    skill_default_states[skillId] = value;
+  }
+  return { default_state: state, ...(Object.keys(skill_default_states).length ? { skill_default_states } : {}) };
 }
 
 /**
@@ -78,12 +99,20 @@ export async function packSystemPack(directory: string, outputDirectory: string,
   if (!system) throw pluginErrors.package_invalid('System skill pack has no system options', { key: 'workbench.plugin-cli.error.system-required', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'system' } });
   const draft = await contentDraftFromFolder(await assertSkillsDirectory(directory), options);
   completeContentPackagePayload(draft, { publisher_id: options.publisherId });
+  if (system.skill_default_states) {
+    const known = new Set((draft.manifest.methods as Array<{ skill_id: string }> | undefined ?? []).map(method => method.skill_id));
+    for (const skillId of Object.keys(system.skill_default_states)) {
+      if (!known.has(skillId)) throw pluginErrors.package_invalid('Unknown skill in system.skill_default_states', {
+        key: 'workbench.plugin-cli.error.unknown-field', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: `system.skill_default_states.${skillId}` },
+      });
+    }
+  }
   const file = join(outputDirectory, `${options.pluginId}.json`);
   if (outputs?.has(file)) throw pluginErrors.package_invalid('Duplicate plugin UUID in the same build', { key: 'workbench.plugin-cli.error.duplicate-pack' });
   outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
-  await writeFile(file, JSON.stringify({ ...draft, default_state: system.default_state }) + '\n', { flag: 'wx' });
+  await writeFile(file, JSON.stringify({ ...draft, default_state: system.default_state, ...(system.skill_default_states ? { skill_default_states: system.skill_default_states } : {}) }) + '\n', { flag: 'wx' });
   return { draft, file };
 }
 

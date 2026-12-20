@@ -226,5 +226,7 @@ test("D-16 memory settings save on submit, read back after reopening and allow u
   await expectEmpty();
   await add("周一整理本周需求");
   await page.click("[data-memory-clear]");
+  await page.wait("Boolean(document.querySelector('[data-page-dialog=\"confirm\"]'))");
+  await page.click('[data-page-dialog="confirm"] button[type="submit"]');
   await expectEmpty();
 });

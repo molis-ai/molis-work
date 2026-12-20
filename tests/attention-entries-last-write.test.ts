@@ -48,5 +48,5 @@ test("D6 dropping the revision check keeps the status table and names the shared
   // Not a stale-revision refusal: dismissed can only be reopened, whatever revision the writer read.
   assert.throws(() => writer.setStatus(entry.entry_id, "in_progress"), { code: "attention.invalid_transition" });
   assert.throws(() => writer.setStatus("missing-entry", "done"), (error: unknown) =>
-    error instanceof ActionError && error.code === "attention.entry_not_found" && error.text_key === "workbench.attention.error.entry-missing");
+    error instanceof ActionError && error.code === "attention.entry_not_found" && error.text_key === "common.error.attention-entry-missing");
 });

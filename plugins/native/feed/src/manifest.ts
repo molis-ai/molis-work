@@ -103,7 +103,7 @@ export const feedManifest: PluginManifest = {
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
+      { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", order: 40, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
         deep_link_aliases: ["sources"], record_kinds: ["source"],
         refresh: { revalidate_on_visible: true, triggers: [HOST_CONNECTION_CHANGED_EVENT] },
         stage_data: { action: feedQueryActions.stage.capability_id, read_input: FEED_PAGE_INPUTS,

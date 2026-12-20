@@ -66,7 +66,25 @@ const root = document.querySelector<HTMLElement>("[data-runtime-panel]"), reques
 if (root && request) {
   const body = root.querySelector<HTMLElement>("[data-runtime-body]")!;
   let view: Overview | null = null, hadMissed = false, expiredUpdated = false;
-  let retry: number | undefined;
+  let stream: { close(): void } | undefined;
+  const stopStream = () => { stream?.close(); stream = undefined; };
+  const watchUpdate = () => {
+    if (stream) return;
+    const onFrame = (frame: { kind?: string; topic?: string }) => {
+      if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "overview")) void load();
+    };
+    if (globalThis.molisWorkSubscribeShellEvents) {
+      stream = globalThis.molisWorkSubscribeShellEvents({ frame: onFrame });
+    } else if (typeof EventSource === "function") {
+      const source = new EventSource("/api/events");
+      const listener = (event: MessageEvent<string>) => {
+        try { onFrame(JSON.parse(event.data) as { kind?: string; topic?: string }); } catch { /* ignore malformed frame */ }
+      };
+      source.addEventListener("platform", listener);
+      source.addEventListener("reset", listener);
+      stream = { close: () => source.close() };
+    }
+  };
   const paint = () => {
     if (!view) return;
     body.innerHTML = renderHome(view, !view.updating && hadMissed && !view.missed.length, expiredUpdated);
@@ -89,8 +107,8 @@ if (root && request) {
       hadMissed ||= view.missed.length > 0;
       expiredUpdated = updated && view.expired.count > 0;
       paint();
-      window.clearTimeout(retry);
-      if (view.updating) retry = window.setTimeout(() => void load(), 750);
+      if (view.updating) watchUpdate();
+      else stopStream();
       return true;
     } catch {
       return false;
@@ -149,7 +167,8 @@ if (root && request) {
       }
     }
   });
-  window.addEventListener("pagehide", () => window.clearTimeout(retry));
+  window.addEventListener("pagehide", stopStream);
+  window.addEventListener("pageshow", event => { if (event.persisted && view?.updating) void load(); });
   void load();
 }
 

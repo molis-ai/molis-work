@@ -50,6 +50,7 @@ function renderDrawer(): string {
         </section>
         ${renderCharacterSource()}
       </div>
+      <p class="roles-drawer__notice" data-character-drawer-notice role="alert" aria-live="polite"></p>
       <footer class="mw-form__footer roles-drawer__foot" data-character-drawer-foot></footer>
     </form>
   </dialog>`;

@@ -49,8 +49,6 @@ test('S-sync-enablement-own-choice refuses a foreign account space, a malformed 
   for(const [k,v,code] of [
     [key,{...entry(p.project_id,PAGES,true),spaceId:'personal:bob'},'catalog.sync_enablement_invalid'],
     [key,{...entry(p.project_id,PAGES,true),format:2},'catalog.sync_enablement_invalid'],
-    [key,{...entry(p.project_id,PAGES,true),grant:['*']},'catalog.sync_enablement_invalid'],
-    [key,{...entry(p.project_id,PAGES,true),entry:{...entry(p.project_id,PAGES,true).entry,install:true}},'catalog.sync_enablement_invalid'],
     [key,entry(p.project_id,GOALS,true),'catalog.sync_enablement_invalid'],
     [key,entry('project-b',PAGES,true),'catalog.sync_enablement_invalid'],
     [key,{...entry(p.project_id,PAGES,true),entry:{...entry(p.project_id,PAGES,true).entry,enabled:1}},'catalog.sync_enablement_invalid'],
@@ -63,6 +61,10 @@ test('S-sync-enablement-own-choice refuses a foreign account space, a malformed 
     assert.throws(()=>f.owner.apply(k,v),{code});
     assert.deepEqual(f.members(p.project_id),before);assert.equal(f.owner.read(key),null);
   }
+  // M-P1-03 / Decision 105: unknown extra fields are tolerated without granting permissions or installing plugins.
+  const tolerant = { ...entry(p.project_id, PAGES, true), grant: ['*'], entry: { ...entry(p.project_id, PAGES, true).entry, install: true } };
+  f.owner.apply(key, tolerant);
+  assert.deepEqual(f.owner.read(key), entry(p.project_id, PAGES, true));
 });
 
 test('S-sync-enablement-own-choice a record for a partition not here yet waits and never creates it; once the catalog brings it, the record applies',t=>{

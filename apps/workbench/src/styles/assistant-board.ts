@@ -36,7 +36,8 @@ export const ASSISTANT_BOARD_STYLES = `
   ${PANEL} [data-record-tabs] { padding-inline:8px; gap:4px }
   /* The strip lays out its tabs itself, so its own 2px of room counts at both ends of the scroll. Inside a list box of their own the
      last tab stopped flush with the edge, and a fractional tab width left the end of its close button outside the strip. */
-  .assistant-records { display:flex; align-items:center; gap:2px; flex:1; min-width:0; overflow:auto hidden; scrollbar-width:none; padding:4px 2px; scroll-padding-inline:2px }
+  .assistant-records { display:flex; align-items:center; gap:2px; flex:1; min-width:0; overflow:auto hidden; padding:4px 2px; scroll-padding-inline:2px }
+  @media not (forced-colors:active) { .assistant-records { scrollbar-width:none } }
   .assistant-records .mw-record-tabs { display:contents }
   .assistant-records .mw-record-tab { flex:none; max-width:min(160px,100%) }
   .assistant-records .mw-record-tab .mw-record-tab__close { margin-inline:0 }
@@ -64,8 +65,8 @@ export const ASSISTANT_BOARD_STYLES = `
   .assistant-task-input .mw-subtask__composer { padding:0; background:none; border:0 }
   @media(max-width:760px),(pointer:coarse) {
     .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance,.assistant-board-ring { min-height:44px }
-    .assistant-records .mw-record-tab > button[role=tab] { padding-inline:5px }
-    .assistant-records .mw-record-tab > .mw-record-tab__close { width:32px; height:36px }
+    .assistant-records .mw-record-tab > button[role=tab] { min-height:44px; padding-inline:8px }
+    .assistant-records .mw-record-tab > .mw-record-tab__close { width:44px; height:44px }
     .assistant-record-path,.assistant-record-message { margin-inline:12px }
   }
 `;

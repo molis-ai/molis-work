@@ -6,7 +6,7 @@ import { act, button, esc, kitOf, linkedKitEntry, readText, post, skillUi, type 
 import { setSkillScenes } from "./scenes.js";
 import { skillWriting, type WritingFocus } from "./writing.js";
 import { applyPicked, exportPack, handPackage, importPanel, previewKit, readKitFile, type ExportPart } from "./files.js";
-import { mountKitPromptEditor, type PromptRecordResponse } from "./prompt-editor.js";
+import { mountKitPromptEditor, type PromptRecordResponse, type PromptUndoState } from "./prompt-editor.js";
 import { packViews, type View } from "./view.js";
 import type { KitSettingsPage } from "./writing-context.js";
 
@@ -23,7 +23,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const link = address.address().searchParams;
   let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
   let kit: Kit | undefined, failure: unknown, turn = 0, entering = false, disposed = false;
-  let savedPrompt: PromptRecordResponse | undefined;
+  let savedPrompt: { data: PromptRecordResponse; undo?: PromptUndoState } | undefined;
   setSkillScenes([]);
 
   const say = (text: string, tone: "success" | "danger" = "success", next?: { label: string; attrs: Record<string, AttrValue> }) => notify(notice, text, tone, next);
@@ -109,15 +109,15 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     const promptBox = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
     if (promptBox && entry?.kind === "prompt" && promptBox.dataset.kitPromptEditor) {
       const promptKey = promptBox.dataset.kitPromptEditor;
-      const cached = savedPrompt?.prompt.key === promptKey ? savedPrompt : undefined;
-      savedPrompt = undefined;
+      const cached = savedPrompt?.data.prompt.key === promptKey ? savedPrompt : undefined;
+      if (savedPrompt && savedPrompt.data.prompt.key !== promptKey) savedPrompt = undefined;
       mountKitPromptEditor(promptBox, promptKey, {
-        onSaved: (next) => {
-          savedPrompt = next;
+        onSaved: (next, undo) => {
+          savedPrompt = { data: next, undo };
           void load();
         },
         say,
-      }, cached);
+      }, cached?.data, cached?.undo);
     }
     writing.focus(body, focus);
     if (focus === "detail") body.querySelector<HTMLElement>(".kit-detail h3")?.focus();
@@ -126,7 +126,11 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   }
 
   // ---------- what the person does ----------
-  const open = (pack?: string, item?: string, from?: string) => { view.pack = pack ?? view.pack; view.item = item; view.from = from; view.detail = true; entering = true; };
+  const open = (pack?: string, item?: string, from?: string) => {
+    const nextPack = pack ?? view.pack;
+    if (nextPack !== view.pack || item !== view.item) savedPrompt = undefined;
+    view.pack = nextPack; view.item = item; view.from = from; view.detail = true; entering = true;
+  };
   async function run(name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
     if (name === "pack") { open(value); return draw("detail"); }
     if (name === "item") { open(view.pack, value); return draw("detail"); }
@@ -167,14 +171,28 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     return writing.run(name, value, origin);
   }
 
+  let leaveInFlight = false;
   root.addEventListener("click", event => {
     const origin = (event.target as Element).closest<HTMLElement>("[data-kit-act]");
-    if (!origin || !root.contains(origin) || (origin as HTMLButtonElement).disabled) return;
+    if (!origin || !root.contains(origin) || (origin as HTMLButtonElement).disabled || leaveInFlight) return;
     const name = origin.dataset.kitAct!;
-    const go = () => { run(name, origin.dataset.kitV, origin).catch(cause => fail(cause)); };
-    writing.leaving(name);
-    notice.hidden = true;
-    go();
+    const go = () => {
+      // Keep the sole delete-restore prompt visible until the person restores or another notice replaces it.
+      const keepRestore = name !== "au-undelete" && Boolean(notice.querySelector('[data-kit-act="au-undelete"]'));
+      if (!keepRestore) notice.hidden = true;
+      run(name, origin.dataset.kitV, origin).catch(cause => fail(cause));
+    };
+    const proceed = writing.leaving(name);
+    if (proceed === true) { go(); return; }
+    leaveInFlight = true;
+    void proceed.then(ok => {
+      leaveInFlight = false;
+      if (!ok || disposed || !root.isConnected) return;
+      go();
+    }, cause => {
+      leaveInFlight = false;
+      fail(cause);
+    });
   });
   search.addEventListener("input", () => { view.query = search.value; draw(); });
   kindSelect.addEventListener("change", () => { view.kind = kindSelect.value as View["kind"]; view.item = undefined; draw(); });

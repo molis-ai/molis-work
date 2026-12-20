@@ -438,7 +438,13 @@ export function mount(root: HTMLElement) {
     readGeneration++;
     error.hidden = true;
     retry.hidden = true;
-    root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button,input").forEach((el) => (el.disabled = true));
+    const disabled: Array<HTMLInputElement | HTMLButtonElement> = [];
+    root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button,input").forEach((el) => {
+      if (!el.disabled) {
+        el.disabled = true;
+        disabled.push(el);
+      }
+    });
     try {
       const data = await work();
       if (!root.isConnected) return;
@@ -462,9 +468,9 @@ export function mount(root: HTMLElement) {
       if (propagate) throw failure;
     } finally {
       busy = false;
-      root
-        .querySelectorAll<HTMLInputElement | HTMLButtonElement>("button,input")
-        .forEach((el) => (el.disabled = false));
+      for (const el of disabled) {
+        if (el.isConnected) el.disabled = false;
+      }
     }
   };
   const load = async () => {

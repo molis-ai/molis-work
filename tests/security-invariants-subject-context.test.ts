@@ -32,7 +32,7 @@ const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; ex
   { rule: "a command", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_READ },
   { rule: "a query that writes", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ effect: "local_write" })]), expected: NO_READ },
   { rule: "a read that is not for the person", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ audiences: ["agent", "workflow"] })]), expected: NO_READ },
-  { rule: "a read declared twice", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction(), readAction({}, "notes.goal-text")]), expected: `能力重复：notes.goal-text；${NO_READ}` },
+  { rule: "a read declared twice", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction(), readAction({}, "notes.goal-text")]), expected: `Duplicate action: notes.goal-text；${NO_READ}` },
 ];
 
 for (const { rule, manifest, expected } of RULES) {

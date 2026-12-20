@@ -32,7 +32,7 @@ test("scene result labels belong to a finite recommendation contract", () => {
     { ...scene, recommendation_source: "subject-offers" },
     { ...scene, result_type: "molis.judgment.v1" },
     { ...scene, result_schema: { type: "object" } },
-  ]) assert.ok(inspectActionDeclarations([], [invalid]).some(problem => problem.includes("推荐名称")));
+  ]) assert.ok(inspectActionDeclarations([], [invalid]).some(problem => problem.includes("recommendation_labels")));
 });
 
 const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -126,8 +126,8 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
 });
 
 test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
-  rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "不完整");
-  rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "不完整");
+  rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "incomplete");
+  rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "incomplete");
 });
 
 test("port declarations reject duplicates and groups that name an undeclared port", () => {
@@ -164,11 +164,11 @@ test("views must resolve to declared contributions; ui.commands is retired and r
   rejects((manifest) => {
     const ui = manifest.ui as { views: Array<{ slot: string }> };
     ui.views[0]!.slot = "floating";
-  }, "slot 不合法");
+  }, "invalid slot");
   rejects((manifest) => {
     const ui = manifest.ui as { contributions: string[] };
     ui.contributions = [];
-  }, "未在 ui.contributions 声明");
+  }, "not declared in ui.contributions");
   rejects((manifest) => {
     (manifest.ui as { commands?: unknown[] }).commands = [];
   }, "ui.commands is obsolete");
@@ -178,11 +178,11 @@ test("routes reject duplicate paths and permissions the Manifest never declared"
   rejects((manifest) => {
     const routes = manifest.routes as Array<{ route_id: string; method: string; path: string }>;
     routes.push({ route_id: "coding.sessions-again", method: "GET", path: "/sessions" });
-  }, "路由路径重复");
+  }, "Duplicate route path");
   rejects((manifest) => {
     const routes = manifest.routes as Array<{ permission?: string }>;
     routes[1]!.permission = "storage:private";
-  }, "未声明的权限");
+  }, "undeclared permission");
 });
 
 test("agent block is checked against the Plugin's own ports, prompts and subagent parents", () => {
@@ -235,24 +235,24 @@ test("ports must agree with the Artifact permissions and declarations they rely 
       { permission: "agent:run", reason: "执行编码任务" },
       { permission: "artifact:read", reason: "读取输入" },
     ];
-  }, "必须声明 artifact:write 权限");
+  }, "require declaring artifact:write permission");
 
   rejects((manifest) => {
     manifest.permissions = [
       { permission: "agent:run", reason: "执行编码任务" },
       { permission: "artifact:write", reason: "保存成果" },
     ];
-  }, "必须声明 artifact:read 权限");
+  }, "require declaring artifact:read permission");
 
   rejects((manifest) => {
     const processItems = manifest.process_items as { produces: unknown[] };
     processItems.produces = [];
-  }, "没有列入 artifacts.produces");
+  }, "missing from artifacts.produces");
 
   rejects((manifest) => {
     const processItems = manifest.process_items as { consumes: unknown[] };
     processItems.consumes = [];
-  }, "没有列入 artifacts.consumes");
+  }, "missing from artifacts.consumes");
 });
 
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
@@ -275,7 +275,7 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
     refuses(() => parsePluginManifest({ ...base, actions: [{ ...taking, action: { ...taking.action, intake: bad } }] }));
   // The platform hands the folder to one action of a plugin: a second take of the kind would never be called, so it is refused.
   const second = { ...taking, capability_id: "sample.onboarding.take-again", action: { ...taking.action, intake: { ...intake, intake_id: "onboarding.code-root-again" } } };
-  assert.throws(() => parsePluginManifest({ ...base, actions: [taking, second] }), declarationRefusal(/一个插件只能声明一个/));
+  assert.throws(() => parsePluginManifest({ ...base, actions: [taking, second] }), declarationRefusal(/only one is allowed/));
   // Coding is the first plugin to declare one, and its Manifest passes the same check.
   assert.deepEqual(parsePluginManifest(codingManifest).actions?.filter(item => intakeMaterial(item.action.intake, "code_root")).map(item => item.capability_id), ["coding.onboarding.take"]);
 });

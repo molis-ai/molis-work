@@ -139,3 +139,87 @@ test("a reply kept as a question opens with what the person sent, word for word,
   assert.equal(kept.project_id, null);
   assert.deepEqual(kept.origin, { kind: "work", work_id: "work-1", run_id: "run-1", at: "2026-12-10T08:00:00.000Z" });
 });
+
+test("My questions imports a past conversation turn with error recovery, empty state, Escape focus return, and project-scoped pagination", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 860);
+  const sent = "把上周  客户反馈汇总，\n按模块列出";
+  const capability = { capability_id: "notes.read", provider_id: "notes", provider_title: "笔记", title: "读笔记", description: "读一条笔记", effect: "read",
+    input_schema: { type: "object", properties: {} }, answers: [{ output: { items: 4 } }] };
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const original = window.fetch.bind(window);
+    window.__evMode = "fail";
+    window.fetch = (input, init) => {
+      const url = new URL(String(input), location.href);
+      if (url.pathname === "/api/assistant/works") {
+        if (window.__evMode === "fail") return Promise.resolve(new Response(JSON.stringify({ code: "internal", message: "boom" }), { status: 500, headers: { "content-type": "application/json" } }));
+        if (window.__evMode === "empty") return Promise.resolve(Response.json({ items: [], next_cursor: null }));
+        return Promise.resolve(Response.json({
+          items: [
+            { work_id: "w-proj", title: "项目复盘", scope: { kind: "project", project_id: "proj-a" }, scope_title: "项目 A", session_id: "s-proj", updated_at: "2026-12-12T08:00:00.000Z" },
+            { work_id: "w-draft", title: "未发送草稿", scope: { kind: "project", project_id: "personal" }, session_id: null, updated_at: "2026-12-12T07:00:00.000Z" },
+          ],
+          next_cursor: null,
+        }));
+      }
+      if (url.pathname === "/projects/proj-a/api/assistant/works/w-proj" && !url.searchParams.has("before")) {
+        return Promise.resolve(Response.json({
+          rounds: [
+            { run_id: "run-host", written_by: "host", text: "系统提醒", materials: [], started_at: "2026-12-12T07:30:00.000Z" },
+            { run_id: "run-new", text: "再补充一条", materials: [], started_at: "2026-12-12T08:00:00.000Z" },
+          ],
+          earlier_rounds: "c1",
+        }));
+      }
+      if (url.pathname === "/projects/proj-a/api/assistant/works/w-proj/rounds" && url.searchParams.get("before") === "c1") {
+        return Promise.resolve(Response.json({
+          rounds: [{ run_id: "run-old", text: ${JSON.stringify(sent)}, materials: [{ material_id: "m1", kind: "text", title: "反馈表", explicit: true }], started_at: "2026-12-11T08:00:00.000Z" }],
+        }));
+      }
+      if (url.pathname === "/api/evaluation/samples/draft") {
+        return Promise.resolve(Response.json({ materials: [{ material_id: "m1", title: "m1", text: "模块,内容" }], capabilities: [${JSON.stringify(capability)}], missing: [] }));
+      }
+      return original(input, init);
+    };
+  }` });
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+  await page.wait("document.querySelector('[data-ev-import]')");
+
+  // Error state with retry -> empty state -> Escape returns focus to trigger button.
+  await page.click("[data-ev-import]");
+  await page.wait("document.querySelector('[data-ev-import-retry-works]')");
+  await page.evaluate("window.__evMode = 'empty'");
+  await page.click("[data-ev-import-retry-works]");
+  await page.wait("document.querySelector('[data-ev-side-body]')?.textContent.includes('还没有可导入的历史对话')");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  }
+  await page.wait("!document.querySelector('[data-ev-side]') && document.activeElement?.hasAttribute('data-ev-import')");
+
+  // Loaded conversation -> pick earlier project-scoped turn -> draft opens with exact text and saves cleanly.
+  await page.evaluate("window.__evMode = 'list'");
+  await page.click("[data-ev-import]");
+  await page.wait("document.querySelector('[data-ev-import-work=\"w-proj\"]')");
+  assert.equal(await page.evaluate("Boolean(document.querySelector('[data-ev-import-work=\"w-draft\"]'))"), false);
+  await page.click('[data-ev-import-work="w-proj"]');
+  await page.wait("document.querySelector('[data-ev-import-round=\"run-new\"]') && document.querySelector('[data-ev-import-more-rounds]')");
+  assert.equal(await page.evaluate("Boolean(document.querySelector('[data-ev-import-round=\"run-host\"]'))"), false);
+  await page.click("[data-ev-import-more-rounds]");
+  await page.wait("document.querySelector('[data-ev-import-round=\"run-old\"]')");
+  await page.click('[data-ev-import-round="run-old"]');
+  await page.wait(`document.querySelector('[data-ev-request]')?.value === ${JSON.stringify(sent)}`);
+  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side]').textContent"), /反馈表/u);
+  await page.fill('[data-ev-point="0"]', "按模块列出反馈");
+  await page.click('[data-ev-save=""]');
+  await page.wait("!document.querySelector('[data-ev-side]') && document.querySelector('[data-ev-question]')");
+
+  const [imported] = await own(home.web);
+  assert.ok(imported);
+  assert.deepEqual(imported.task, { turns: [sent], materials: [{ title: "反馈表", text: "模块,内容" }], capabilities: [capability] });
+  assert.equal(imported.project_id, "proj-a");
+  assert.deepEqual(imported.origin, { kind: "work", work_id: "w-proj", run_id: "run-old", at: "2026-12-11T08:00:00.000Z" });
+});

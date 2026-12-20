@@ -6,7 +6,7 @@ import type { UiTransferHint } from "./ui-transfer.js";
  * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
  * waiting for ended, connected or not), live Assistant work / subtask updates, and discussion / cloud-IM updates.
  */
-export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation";
+export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation" | "overview";
 
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =

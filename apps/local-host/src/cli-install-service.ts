@@ -88,7 +88,7 @@ export async function runLocalServiceCli(args: string[]): Promise<number> {
       printCliLine(`LaunchAgent: ${detection.plist_path}`);
       printCliLine(cliText("workbench.cli.field-logs", { stdout: detection.stdout_log, stderr: detection.stderr_log }));
     }
-    return 0;
+    return detection.state === "unavailable" || detection.state === "unsupported" ? 1 : 0;
   }
   const action = args[1] as MolisWorkWebServiceAction;
   if (!["install", "start", "stop", "restart", "remove"].includes(action)) {

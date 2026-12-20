@@ -66,7 +66,7 @@ export const riskManifest: PluginManifest = {
     record_row: { selector: "[data-risk-row][data-risk-id]", id_dataset: "riskId" },
     contributions: [RISK_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "overview", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", hue: "orange",
+      { view_id: "overview", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield",
         order: 44, accepts_objects: true },
       // An open that names one risk (from a Goal's concern, the Assistant, search) lands here first (§4.3); 展开 opens it on the stage.
       { view_id: "record", refresh: { revalidate_on_visible: true }, slot: "side", title: "风险", title_text: { key: "risk.view.record" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", opens_items: true },

@@ -299,9 +299,9 @@ test("the Kernel refuses a registration whose references do not hold, with the p
 
 test("the Kernel reports a shape problem and a reference problem together, shape first, and a shape problem alone when the definition is incomplete", () => {
   const untitled = defined("notes.untitled", "command", { title: "" });
-  assert.deepEqual(refused(untitled), ["能力 notes.untitled 的输入输出、权限或展示定义不完整"]);
-  assert.deepEqual(refused(untitled, add()), ["能力 notes.untitled 的输入输出、权限或展示定义不完整", "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
-  assert.deepEqual(refused(add({ undo: undo({ input: { note_id: "not a path" } }) }), remove()), ["能力 notes.add 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置"]);
+  assert.deepEqual(refused(untitled), ["Action notes.untitled has incomplete input, output, permission, or display metadata"]);
+  assert.deepEqual(refused(untitled, add()), ["Action notes.untitled has incomplete input, output, permission, or display metadata", "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
+  assert.deepEqual(refused(add({ undo: undo({ input: { note_id: "not a path" } }) }), remove()), ["Action notes.add undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input"]);
 });
 
 test("a Manifest whose references do not hold is not a Manifest: parsing it names the problems, and a group that holds parses", () => {
@@ -310,7 +310,7 @@ test("a Manifest whose references do not hold is not a Manifest: parsing it name
   assert.equal(manifestProblems(declarationManifest({ actions: [start(), status({ output_schema: undefined })] })),
     "能力 jobs.start 的状态位置 status 不在 jobs.status 的输出合同里");
   assert.equal(manifestProblems(declarationManifest({ actions: [defined("notes.untitled", "command", { title: "" }), add()] })),
-    "能力 notes.untitled 的输入输出、权限或展示定义不完整；能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
+    "Action notes.untitled has incomplete input, output, permission, or display metadata；能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
   assert.equal(manifestProblems(declarationManifest({ actions: [subject("note.id")] })), "能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径");
   assert.throws(() => parsePluginManifest(declarationManifest({ actions: [add()] })), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid");
 });

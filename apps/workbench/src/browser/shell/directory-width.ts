@@ -16,7 +16,7 @@ export function restoreWidth(projectId: string, collection: string) {
   try {
     const scope = pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
     const key = (scope ? accountCachePrefix(scope) : "") + "molis-work-ui:" + projectId;
-    const raw = sessionStorage.getItem(key + ":" + collection) || (collection === "current" ? sessionStorage.getItem(key) : null);
+    const raw = sessionStorage.getItem(key + ":" + collection);
     if (!raw) return;
     const value = JSON.parse(raw)?.treeWidth;
     if (!value || !Number.isFinite(Number(value))) return;

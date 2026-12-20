@@ -112,7 +112,7 @@ export function bindSettingsHandlers(actions: SettingsActions, declaration: Sett
 
 function ownerScope(ownerId: string, actionScope: ActionMetadata["scope"], caller: ActionCallContext): SettingsOwnerScope {
   if (!caller.actor_id) throw new ActionError("actions.unauthenticated", "Settings require a trusted caller", { text_key: "common.error.forbidden" });
-  if (actionScope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Settings require the current project", { text_key: "workbench.assistant.error.project-required" });
+  if (actionScope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Settings require the current project", { text_key: "common.error.project-required" });
   return { owner_id: ownerId, actor_id: caller.actor_id, project_id: caller.project_id };
 }
 
@@ -138,33 +138,33 @@ async function readSettings(owner: SettingsOwner | SettingsFileOwner, scope: Set
 function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTransaction, input: SettingsWriteInput, current: SettingSnapshot): boolean {
   const { recovery, key, layer } = input;
   if (!recovery) return false;
-  if (current.state !== "ok") throw owner.errors.setting_conflict("Cannot verify the original setting layer", { key: "workbench.blueprints.error.setting-temporarily-unreadable-retry" });
+  if (current.state !== "ok") throw owner.errors.setting_conflict("Cannot verify the original setting layer", { key: "common.error.setting-unreadable" });
   if ("previous" in recovery) {
     const prior = Object.hasOwn(current.layers, layer) && current.layers[layer] !== undefined ? { set: current.layers[layer] } : { inherit: true };
-    if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("Setting layer changed since read", { key: "workbench.settings.error.changed" });
+    if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("Setting layer changed since read", { key: "common.error.setting-changed" });
     return false;
   }
   const original = requireSynchronous(tx.readReceipt({ key, layer, request_id: recovery.undo_of }), synchronous);
   if (!original) {
-    throw owner.errors.setting_conflict("Original setting receipt not found", { key: "workbench.settings.error.undo-unavailable" }, { reason: "receipt_missing", undo_of: recovery.undo_of });
+    throw owner.errors.setting_conflict("Original setting receipt not found", { key: "common.error.setting-undo-unavailable" }, { reason: "receipt_missing", undo_of: recovery.undo_of });
   }
   const proof = original.request.recovery;
   const written = original.result.values[0];
   if (original.request.key !== key || original.request.layer !== layer || original.request.request_id !== recovery.undo_of
     || !proof || !("previous" in proof) || canonicalJsonText(proof.previous) !== canonicalJsonText(input.change)
     || !written || written.key !== key || written.state !== "ok") {
-    throw owner.errors.setting_conflict("Setting receipt does not match undo", { key: "workbench.settings.error.undo-unavailable" });
+    throw owner.errors.setting_conflict("Setting receipt does not match undo", { key: "common.error.setting-undo-unavailable" });
   }
   const applied = written.layer_revisions?.[layer], now = current.layer_revisions?.[layer];
   if (applied !== undefined && now !== undefined ? applied !== now : written.revision !== current.revision)
-    throw owner.errors.setting_conflict("Setting changed since adoption", { key: "workbench.settings.error.undo-changed" }, { undo_of: recovery.undo_of, reason: "revision_changed" });
+    throw owner.errors.setting_conflict("Setting changed since adoption", { key: "common.error.setting-undo-changed" }, { undo_of: recovery.undo_of, reason: "revision_changed" });
   return true;
 }
 
 async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: SettingsOwnerScope, caller: ActionExecutionContext,
   entries: ReadonlyMap<string, SettingEntryDeclaration>, input: SettingsWriteInput): Promise<SettingsValues> {
-  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "Only a direct human caller may change settings", { text_key: "workbench.settings.error.person-only" });
-  if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("Project settings require a trusted project", { key: "workbench.assistant.error.project-required" });
+  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "Only a direct human caller may change settings", { text_key: "common.error.setting-person-only" });
+  if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("Project settings require a trusted project", { key: "common.error.project-required" });
   const { key, layer, expected_revision, request_id } = input;
   const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason, { key: "common.error.invalid" }); };
   if ("set" in input.change) assertJson(input.change.set, invalidJson);

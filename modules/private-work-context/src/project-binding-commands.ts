@@ -94,7 +94,7 @@ export class RuntimeProjectBindingCommands {
     const actorId = this.validation.requiredActorId(input.actor_id);
 
     return this.transaction(() => {
-      if (input.binding_scope === "workspace") {
+      if (input.binding_scope === "workspace_default") {
         if (!normalized.workspace) {
           throw bindingErrors.workspace_required("Unbinding a folder requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
         }

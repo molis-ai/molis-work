@@ -1,6 +1,7 @@
 import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, el, request } from "./common.js";
 import type { UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 
@@ -174,7 +175,7 @@ export function bindKnowledgePicker(): void {
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
       renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", file.data)); },
-      take: (item: Picked) => { if (choose(item)) $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } });
+      take: (item: Picked) => { if (choose(item)) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } } });
     reader.close();
     $("preview-title").textContent = row.title;
     body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.assistant-tabs.loading")));
@@ -188,17 +189,25 @@ export function bindKnowledgePicker(): void {
   }
 
   let rows: Row[] = [];
+  let phase: "loading" | "error" | "ready" = "loading";
+  let lastQueryKey = "";
   const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const choose = (item: Picked): boolean => {
     const max = asked?.max, key = keyOf(item.ref);
-    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
     chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
 
   async function load(): Promise<void> {
     const ticket = ++seq, text = $<HTMLInputElement>("query").value.trim(), files = $<HTMLSelectElement>("kind").value === "files";
+    const queryKey = `${files ? "files" : "pieces"}:${text}`;
+    const sameQuery = queryKey === lastQueryKey;
+    phase = "loading";
+    if (!sameQuery) rows = [];
+    $("status").setAttribute("role", "status");
     $("status").textContent = uiText.text("workbench.picker.searching");
+    draw(rows);
     let partial = false;
     let nextRows: Row[] = [];
     try {
@@ -217,11 +226,27 @@ export function bindKnowledgePicker(): void {
           .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief));
       }
     } catch (error) {
-      if (ticket === seq) { request().show($("status"), error); rows = []; draw(rows); }
+      if (ticket === seq) {
+        phase = "error";
+        const statusEl = $("status");
+        statusEl.setAttribute("role", "alert");
+        const retry = () => void load();
+        request().show(statusEl, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry });
+        if (!stepOf(error)) {
+          const btn = button(uiText.text("common.control.retry"), "mw-btn--secondary");
+          btn.addEventListener("click", retry);
+          statusEl.append(" ", btn);
+        }
+        if (!sameQuery) rows = [];
+        draw(rows);
+      }
       return;
     }
     if (ticket !== seq) return;
+    phase = "ready";
+    lastQueryKey = queryKey;
     rows = nextRows;
+    $("status").setAttribute("role", "status");
     $("status").textContent = partial ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow") : "";
     const source = $<HTMLSelectElement>("source"), was = source.value;
     source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
@@ -239,7 +264,7 @@ export function bindKnowledgePicker(): void {
       if (!owner || asked !== owner) return;
       const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
       if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;
-    } catch (error) { if (owner && asked === owner) { box.checked = false; request().show($("status"), error); } }
+    } catch (error) { if (owner && asked === owner) { box.checked = false; $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
     finally { box.disabled = false; }
   }
 
@@ -252,7 +277,7 @@ export function bindKnowledgePicker(): void {
     const source = $<HTMLSelectElement>("source").value, kit = globalThis.molisWorkMaterials;
     const shown = all.filter(row => !source || row.plugin_title === source);
     $("list").replaceChildren(...shown.map(row => rowItem(row, isChosen(row), box => tick(row, box), row.file && kit ? () => void show(row) : null)));
-    if (!shown.length) $("list").append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
+    if (phase === "ready" && !shown.length) $("list").append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
     paintChosen();
   }
   // What is chosen, quotes and snapshots included, each with a way to take it out. Adding nothing is allowed only to clear what
@@ -273,6 +298,7 @@ export function bindKnowledgePicker(): void {
     if (!prefix()) { asked = detail; answer("unavailable"); return; }
     dialog ??= build();
     asked = detail;
+    rows = []; phase = "loading"; lastQueryKey = "";
     chosen.clear(); fileRefs.clear(); hidePreview();
     for (const item of detail.selected ?? []) {
       chosen.set(keyOf(item.ref), { ref: item.ref, title: item.title });

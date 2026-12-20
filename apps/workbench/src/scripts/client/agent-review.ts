@@ -1,4 +1,5 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
 
 /** One card's answer in a round's deck (105-1b scheme D), as the page holds it; `null` is not chosen. */
 export interface AgentReviewDeckPick {
@@ -36,6 +37,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each card's answer is kept by review and version (in sessionStorage too, like the note draft); the page, the fold, the open details,
   // what came back from a submission and the deck's last outcome are kept per round. A refresh that redraws the deck loses none of them.
   const deckDecisions=(${agentReviewDeckDecisions.toString()});
+  const makeImeTail=(${compositionTail.toString()});
   const deckT=(key,values)=>globalThis.t.text(key,values);
   const MOD=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl';
   const choices=new Map(),deckPages=new Map(),deckFolded=new Set(),deckOpen=new Set(),deckReturned=new Map(),deckStatus=new Map(),deckBusy=new Set();
@@ -97,7 +99,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     const body=deck.querySelector('[data-deck-body]');if(body)body.hidden=folded;
     const checking=cards.some(card=>cardChoice(card) && cardChoice(card)!=='later' && pendingKey({review_id:cardId(card),version:card.dataset.agentReviewVersion}));
     const status=deck.querySelector('[data-deck-status]'),said=deckStatus.get(run) || (checking?{text:deckT("common.error.outcome-unknown"),alert:true}:null);
-    if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');status.textContent=said?.text || '';}
+    if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');if(said?.error && typeof molisWorkRequest?.show==='function')molisWorkRequest.show(status,said.error);else status.textContent=said?.text || '';}
     const sheet=deck.querySelector('[data-deck-sheet]'),summary=deck.querySelector('[data-deck-summary]');
     if(sheet)sheet.hidden=page==='summary';if(summary)summary.hidden=page!=='summary';
     for(const card of cards){
@@ -316,7 +318,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         }
         const said=failure?failure.message || deckT("workbench.agent-review.unavailable")
           :[saved?deckT("workbench.agent-review.deck-saved",{n:saved}):'',returned.length?deckT("workbench.agent-review.deck-returned",{n:returned.length}):''].filter(Boolean).join(' ');
-        if(said)deckStatus.set(run,{text:said,alert:Boolean(failure)});
+        if(said)deckStatus.set(run,{text:said,alert:Boolean(failure),...(failure?{error:failure}:{})});
         if(returned.length)deckPages.set(run,returned[0]);else if(!failure)deckPages.delete(run);
         for(const result of results)if(result.receipt)await host.onDecision?.({...scope,receipt:result.receipt,error:null});
         if(failure)await host.onDecision?.({...scope,receipt:null,error:failure.message});
@@ -385,8 +387,12 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           else if(choice && cards.length>1){event.preventDefault();advance(deck,here);}
         }
       };
+      const imeTail=makeImeTail();
+      state.lifetime.listen(container,'compositionstart',()=>{imeTail.start();});
+      state.lifetime.listen(container,'compositionend',event=>{imeTail.ended(event.timeStamp);});
+      state.lifetime.listen(container,'focusout',()=>{imeTail.reset();});
       state.lifetime.listen(container,'keydown',event=>{
-        if(event.isComposing || event.keyCode===229 || !event.isTrusted || !state.control.lifetime.visible)return;
+        if(imeTail.isComposing(event) || !event.isTrusted || !state.control.lifetime.visible)return;
         const deck=event.target.closest?.('[data-agent-review-deck]');
         if(deck && container.contains(deck))deckKey(event,deck);
       });
@@ -473,7 +479,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         busy.add(review_id); syncActions(row);
         const control=state.control,scopeKey=state.key,scope={workspaceId:state.workspaceId,sessionId:state.sessionId};let receipt=null,decisionError=null,attempted=false;
         const remember=Boolean(button.dataset.agentReviewApprove && row.querySelector('[data-agent-review-remember]')?.checked);
-        try { if(host.confirm && !await host.confirm(button.textContent+'\\n'+row.textContent))return;if(!current(state,control))return;attempted=true;({receipt}=await read('/api/agent/reviews/decide',{review_id,version,decision:button.dataset.agentReviewApprove ? 'approve' : 'reject',...(note?{note}: {}),...(remember?{remember:'permanent'}:{})},control));if(!receipt.delivery_error)saveFeedback(review_id,''); }
+        const summaryText=row.querySelector('.agent-review-title, .agent-review-card__q')?.textContent.replace(/\\s+/g,' ').trim() || '';
+        try { if(host.confirm && !await host.confirm(summaryText ? button.textContent+'\\n'+summaryText : button.textContent))return;if(!current(state,control))return;attempted=true;({receipt}=await read('/api/agent/reviews/decide',{review_id,version,decision:button.dataset.agentReviewApprove ? 'approve' : 'reject',...(note?{note}: {}),...(remember?{remember:'permanent'}:{})},control));if(!receipt.delivery_error)saveFeedback(review_id,''); }
         catch(error) {
           decisionError=error.message;
           if(!current(state,control) || scopeKey!==state.key)return;

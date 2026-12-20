@@ -26,13 +26,18 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
   const known = owners.get(scroller);
   if (known) return known;
   let state: State = followDistance(scroller) <= FOLLOW_NEAR_PX ? FOLLOWING : DETACHED;
-  let lastInput = -Infinity, frame = 0, before = followDistance(scroller), top = scroller.scrollTop;
-  let pressed: number | null = null, holdingScrollbar = false;
+  let lastInput = -Infinity, frame = 0, cooldownTimer = 0, pinPending = false, before = followDistance(scroller), top = scroller.scrollTop;
+  let pressed: number | null = null, capturedOn: Element | null = null, holdingScrollbar = false;
   scroller.dataset.follow = state;
+  const clearTimers = () => {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    if (cooldownTimer) { clearTimeout(cooldownTimer); cooldownTimer = 0; }
+  };
   const set = (next: State) => {
     if (state === next) return;
     state = next;
     scroller.dataset.follow = next;
+    if (next !== FOLLOWING) { pinPending = false; clearTimers(); }
     listenForWheel();
     options.onChange?.(next);
   };
@@ -64,13 +69,27 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
     if (event.button !== 0 || pressed !== null) return;
     pressed = event.pointerId; holdingScrollbar = event.target === scroller;
     if (holdingScrollbar) input();
+    else if (event.target instanceof Element && typeof event.target.setPointerCapture === "function") {
+      try { event.target.setPointerCapture(event.pointerId); capturedOn = event.target; } catch { capturedOn = null; }
+    }
   }, { capture: true, signal });
-  const releaseHold = () => { pressed = null; holdingScrollbar = false; };
+  const releaseHold = () => {
+    const id = pressed, target = capturedOn;
+    pressed = null; capturedOn = null; holdingScrollbar = false;
+    if (id !== null && target && typeof target.releasePointerCapture === "function") {
+      try { if (target.hasPointerCapture?.(id)) target.releasePointerCapture(id); } catch { /* already released */ }
+    }
+    if (pinPending) { pinPending = false; follower.pin(); }
+  };
   for (const event of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
     addEventListener(event, pointer => { if (pointer.pointerId === pressed) releaseHold(); }, { capture: true, signal });
   }
+  addEventListener("pointermove", pointer => {
+    if (pressed !== null && pointer.pointerId === pressed && (pointer.buttons & 1) === 0) releaseHold();
+  }, { capture: true, signal });
   // Focus moving between controls after pointerdown is not the window losing focus.
   addEventListener("blur", releaseHold, { signal });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) releaseHold(); }, { signal });
   scroller.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || (event.target instanceof HTMLElement &&
       (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=textbox]")))) return;
@@ -97,6 +116,18 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
       if (state !== FOLLOWING || frame) {
         return;
       }
+      if (pressed !== null) {
+        pinPending = true;
+        return;
+      }
+      const cooldown = FOLLOW_COOLDOWN_MS - (performance.now() - lastInput);
+      if (cooldown > 0) {
+        if (!cooldownTimer) {
+          cooldownTimer = window.setTimeout(() => { cooldownTimer = 0; follower.pin(); }, Math.ceil(cooldown));
+        }
+        return;
+      }
+      if (cooldownTimer) { clearTimeout(cooldownTimer); cooldownTimer = 0; }
       const instant = () => matchMedia("(prefers-reduced-motion: reduce)").matches
         || document.documentElement.hasAttribute("data-craft-still")
         || Boolean(navigator.webdriver);
@@ -105,8 +136,15 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
         if (state !== FOLLOWING) {
           return;
         }
-        if (pressed !== null || performance.now() - lastInput < FOLLOW_COOLDOWN_MS) {
-          frame = requestAnimationFrame(land);
+        if (pressed !== null) {
+          pinPending = true;
+          return;
+        }
+        const wait = FOLLOW_COOLDOWN_MS - (performance.now() - lastInput);
+        if (wait > 0) {
+          if (!cooldownTimer) {
+            cooldownTimer = window.setTimeout(() => { cooldownTimer = 0; follower.pin(); }, Math.ceil(wait));
+          }
           return;
         }
         const gap = followDistance(scroller);
@@ -138,7 +176,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
     },
     release: leave,
     dispose() {
-      listening.abort(); resizing.disconnect(); cancelAnimationFrame(frame);
+      listening.abort(); resizing.disconnect(); pinPending = false; clearTimers();
       owners.delete(scroller); delete scroller.dataset.follow;
     },
   };

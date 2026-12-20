@@ -1,7 +1,7 @@
 import type { PushPreview, PushPublishResult, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { escapeHtml, icon, listArg, renderButton, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { anchorRect } from "../shell/anchor.js";
-import type { PublishingHost, PublishingRequest } from "./ports.js";
+import { latestRead, type PublishingHost, type PublishingRequest } from "./ports.js";
 import type { ToPublishItem } from "./to-publish.js";
 import { day, versionHeading, versionName } from "./words.js";
 
@@ -21,10 +21,10 @@ export function openSent(anchor: HTMLElement, item: ToPublishItem, host: { reado
   menu.style.maxHeight = innerHeight - parseFloat(menu.style.top) - 12 + "px";
   menu.showPopover();
   menu.style.left = Math.max(10, Math.min(at.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 10)) + "px";
-  const reading = new AbortController();
+  const reads = latestRead();
   menu.addEventListener("toggle", (event) => {
     if (event.newState !== "closed") return;
-    reading.abort();
+    reads.abort();
     menu.remove();
     if (!anchor.inert && !anchor.closest("[inert]")) anchor.focus({ preventScroll: true });
   });
@@ -73,14 +73,16 @@ export function openSent(anchor: HTMLElement, item: ToPublishItem, host: { reado
       .join("");
   };
   const read = async () => {
+    const { signal, isCurrent } = reads.begin();
     try {
-      const options = { signal: reading.signal, look: true };
+      const options = { signal, look: true };
       const [went, look] = await Promise.all([host.ask<{ targets: PushTargetView[] }>("targets", { subject }, options), host.ask<PushPreview>("preview", { subjects: [subject] }, options)]);
+      if (!isCurrent()) return;
       targets = went.targets;
       projects = look.projects;
       draw();
     } catch (error) {
-      if (reading.signal.aborted) return;
+      if (!isCurrent()) return;
       menu.innerHTML = '<p class="publish-note" role="alert"></p>';
       molisWorkRequest.show(menu.querySelector("p")!, error, t.text("workbench.publishing.could-not-read"));
     }

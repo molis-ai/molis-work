@@ -48,7 +48,7 @@
     "planning-methods.skill.domain-security-privacy.description": "从资产、信任边界和威胁建立预防、检测、响应与数据治理闭环。领域；适用于：安全设计、隐私治理、高风险功能。要拆解这类目标、排出依赖和完成证据时使用。",
     "planning-methods.skill.domain-security-privacy.when-to-use": "要把「安全与隐私」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。",
     "planning-methods.skill.domain-software-development.name": "软件开发",
-    "planning-methods.skill.domain-software-development.description": "先用项目与模块 SSOT 固定边界，再按横纵模块、实现、集成和交付组织软件工作。领域；适用于：应用开发、服务开发、工程改造。要拆解这类目标、排出依赖和完成证据时使用。",
+    "planning-methods.skill.domain-software-development.description": "先固定项目与模块责任边界，再按横纵模块、实现、集成和交付组织软件工作。领域；适用于：应用开发、服务开发、工程改造。要拆解这类目标、排出依赖和完成证据时使用。",
     "planning-methods.skill.domain-software-development.when-to-use": "要把「软件开发」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。",
     "planning-methods.skill.industry-banking-payments.name": "银行与支付",
     "planning-methods.skill.industry-banking-payments.description": "围绕资金流、账本、授权、清结算、争议和持续可用性建立可信交易闭环。行业；适用于：支付产品、银行服务、资金基础设施。要拆解这类目标、排出依赖和完成证据时使用。",

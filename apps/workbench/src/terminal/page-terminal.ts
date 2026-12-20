@@ -23,7 +23,11 @@ export function createPageTerminal(render: TerminalRenderer): UiPageTerminal<HTM
       try { for (const [panelId, size] of attached) await attach(panelId, size); connection.resetReconnect(); }
       catch { connection.scheduleReconnect(); }
     },
-    onMessage: message => { const event = eventOf(message); if (event) emit(event); },
+    onMessage: message => {
+      if (message.type === "exit" && message.panelId) attached.delete(message.panelId);
+      const event = eventOf(message);
+      if (event) emit(event);
+    },
   });
   const service: UiPageTerminal<HTMLElement> = {
     mount: (element, options) => render(element, options, service),

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import type { ProjectsSqliteDatabase } from './sqlite.js';
 
 /*
@@ -63,8 +63,17 @@ const collision = () => new ActionError("actions.conflict", "Conflicting content
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 1;
 const canonical = (value: unknown) => canonicalJsonText(value, "null");
-const fields = (value: Record<string, unknown>, columns: readonly string[]) =>
-  Object.keys(value).length === columns.length && columns.every(column => Object.hasOwn(value, column));
+interface GuidanceExtras {
+  readonly envelope?: Record<string, unknown>;
+  readonly entries?: Record<string, Record<string, unknown>>;
+  readonly revisions?: Record<string, Record<string, unknown>>;
+}
+const nonEmpty = <T extends Record<string, unknown>>(value: T): T | undefined => Object.keys(value).length > 0 ? value : undefined;
+function requiredFields<F extends string>(value: unknown, columns: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
+  const { fields: known, rest } = splitFields(value, columns, () => { throw invalid(); });
+  if (columns.some(column => !Object.hasOwn(known, column))) throw invalid();
+  return { fields: known as Record<F, unknown>, rest };
+}
 
 function validContent(row: GuidanceRow): boolean {
   let refs: unknown;
@@ -75,29 +84,48 @@ function validContent(row: GuidanceRow): boolean {
     && typeof row.reason === "string" && typeof row.confirmation_summary === "string" && positive(row.revision);
 }
 
-function rows(input: unknown, projectId: string, columns: readonly string[], valid: (row: GuidanceRow) => boolean): GuidanceRow[] {
+function rows(
+  input: unknown,
+  projectId: string,
+  columns: readonly string[],
+  idOf: (row: GuidanceRow) => string,
+  valid: (row: GuidanceRow) => boolean,
+): { rows: GuidanceRow[]; extras: Record<string, Record<string, unknown>> } {
   if (!Array.isArray(input)) throw invalid();
-  return input.map((value: unknown) => {
-    if (!isRecord(value) || !fields(value, columns) || value.project_id !== projectId
-      || !Object.values(value).every(cell => cell === null || typeof cell === "string" || typeof cell === "number" && Number.isFinite(cell))) throw invalid();
-    const row = value as GuidanceRow;
+  const extras: Record<string, Record<string, unknown>> = {};
+  const parsed = input.map((value: unknown) => {
+    const { fields: known, rest } = requiredFields(value, columns);
+    if (known.project_id !== projectId
+      || !Object.values(known).every(cell => cell === null || typeof cell === "string" || typeof cell === "number" && Number.isFinite(cell))) throw invalid();
+    const row = known as GuidanceRow;
     if (!validContent(row) || !valid(row)) throw invalid();
+    if (Object.keys(rest).length > 0) extras[idOf(row)] = rest;
     return row;
   });
+  return { rows: parsed, extras };
 }
 
 /** Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. */
 export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
   const key = JSON.stringify([projectId, PROJECT_GUIDANCE_JOURNAL, projectId]);
+  const journalDb = namespacedReplicaDatabase(db, PROJECT_GUIDANCE_JOURNAL);
   const scoped = (input:string,value?:unknown) => {
     authorize();
     if(input!==key||value!=null&&(!isRecord(value)||value.space_id!==spaceId||value.project_id!==projectId))throw invalid();
   };
-  const read = () => ({
-    space_id: spaceId, project_id: projectId,
-    entries: db.prepare("SELECT * FROM guidance_entries WHERE project_id=? ORDER BY position, guidance_id").all(projectId),
-    revisions: db.prepare("SELECT * FROM guidance_revisions WHERE project_id=? ORDER BY guidance_id, revision").all(projectId),
-  });
+  const read = () => {
+    const extras = readReplicaExtras(journalDb, key) as GuidanceExtras | undefined;
+    const entries = (db.prepare("SELECT * FROM guidance_entries WHERE project_id=? ORDER BY position, guidance_id").all(projectId) as Record<string, unknown>[])
+      .map(row => ({ ...extras?.entries?.[String(row.guidance_id)], ...row }));
+    const revisions = (db.prepare("SELECT * FROM guidance_revisions WHERE project_id=? ORDER BY guidance_id, revision").all(projectId) as Record<string, unknown>[])
+      .map(row => ({ ...extras?.revisions?.[String(row.revision_id)], ...row }));
+    return {
+      ...extras?.envelope,
+      space_id: spaceId, project_id: projectId,
+      entries,
+      revisions,
+    };
+  };
   function mergeEntries(incoming: readonly GuidanceRow[]) {
     const current = db.prepare("SELECT * FROM guidance_entries WHERE guidance_id=?");
     const insert = db.prepare(`INSERT INTO guidance_entries (${ENTRY_COLUMNS.join(",")}) VALUES (${ENTRY_COLUMNS.map(() => "?").join(",")})`);
@@ -126,12 +154,13 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
   }
   function apply(candidate: string, input: unknown, replace: boolean) {
     scoped(candidate);
-    if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
-      || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
-    const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
+    const { fields: envelope, rest: envelopeRest } = requiredFields(input, ["space_id", "project_id", "entries", "revisions"]);
+    if (envelope.space_id !== spaceId || envelope.project_id !== projectId) throw invalid();
+    const parsedEntries = rows(envelope.entries, projectId, ENTRY_COLUMNS, row => String(row.guidance_id), row => text(row.guidance_id) && Number.isSafeInteger(row.position)
       && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
-    const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
+    const parsedRevisions = rows(envelope.revisions, projectId, REVISION_COLUMNS, row => String(row.revision_id), row => text(row.revision_id) && text(row.guidance_id)
       && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
+    const entries = parsedEntries.rows, revisions = parsedRevisions.rows;
     if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
       || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
     if (replace) {
@@ -142,9 +171,17 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
     }
     mergeEntries(entries);
     mergeRevisions(revisions);
+    const prior = replace ? undefined : readReplicaExtras(journalDb, key) as GuidanceExtras | undefined;
+    const nextEnvelope = nonEmpty({ ...prior?.envelope, ...envelopeRest });
+    const nextEntries = nonEmpty({ ...prior?.entries, ...parsedEntries.extras });
+    const nextRevisions = nonEmpty({ ...prior?.revisions, ...parsedRevisions.extras });
+    const nextExtras: GuidanceExtras | undefined = nextEnvelope || nextEntries || nextRevisions
+      ? { ...(nextEnvelope ? { envelope: nextEnvelope } : {}), ...(nextEntries ? { entries: nextEntries } : {}), ...(nextRevisions ? { revisions: nextRevisions } : {}) }
+      : undefined;
+    writeReplicaExtras(journalDb, key, nextExtras as Record<string, unknown> | undefined);
     authorize();
   }
-  return createSqliteReplica(namespacedReplicaDatabase(db, PROJECT_GUIDANCE_JOURNAL), {
+  return createSqliteReplica(journalDb, {
     authorize, authorizeKey: scoped, conflictState: createSyncConflictState, belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) {
       scoped(candidate);

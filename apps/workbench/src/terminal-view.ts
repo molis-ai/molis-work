@@ -39,7 +39,7 @@ export async function mountTerminalView(element: HTMLElement, options: UiTermina
   window.addEventListener("molis-work:terminal-theme-change", theme);
   window.addEventListener("molis-work:ui-environment-changed", appearance);
   const dispose = () => {
-    if (disposed) return; disposed = true;
+    if (disposed) return; disposed = true; attached = false;
     observer.disconnect(); unlisten(); input.dispose();
     window.removeEventListener("molis-work:terminal-theme-change", theme);
     window.removeEventListener("molis-work:ui-environment-changed", appearance); term.dispose(); wrapper.remove();

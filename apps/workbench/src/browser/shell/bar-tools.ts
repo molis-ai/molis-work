@@ -11,10 +11,27 @@ export function createBarTools() {
   const phone = matchMedia("(max-width: 760px)");
   const menu = document.createElement("div");
   menu.className = "mw-menu side-tools-menu";
-  menu.setAttribute("popover", "auto");
+  menu.setAttribute("popover", "manual");
   menu.setAttribute("role", "menu");
   menu.ariaLabel = more.ariaLabel;
   document.body.append(menu);
+  const closeMenu = (refocus?: boolean) => {
+    if (!menu.matches(":popover-open")) return;
+    menu.hidePopover();
+    more.setAttribute("aria-expanded", "false");
+    if (refocus) more.focus({ preventScroll: true });
+  };
+  // Manual, so pressing the overflow button again closes it rather than light-dismissing and reopening.
+  ["pointerdown", "focusin"].forEach((type) =>
+    document.addEventListener(type, (event) => {
+      if (
+        menu.matches(":popover-open") &&
+        !menu.contains(event.target as Node) &&
+        !more.contains(event.target as Node)
+      )
+        closeMenu(false);
+    }),
+  );
   const offered = () => [...tools.querySelectorAll<HTMLElement>("[data-side-tool]:not([hidden])")];
   const fit = () => {
     const all = offered();
@@ -30,6 +47,10 @@ export function createBarTools() {
     more.innerHTML = icon(phone.matches ? "panel" : "more");
   };
   more.addEventListener("click", () => {
+    if (menu.matches(":popover-open")) {
+      closeMenu(true);
+      return;
+    }
     menu.replaceChildren();
     for (const tool of offered().filter((one) => one.hasAttribute("data-tucked"))) {
       // The tool's own glyph; one whose block is open says so as its tool in the bar would.
@@ -40,11 +61,12 @@ export function createBarTools() {
       item.role = "menuitemcheckbox";
       item.ariaChecked = String(open);
       item.addEventListener("click", () => {
-        menu.hidePopover();
+        closeMenu(false);
         tool.click();
       });
     }
     menu.showPopover();
+    more.setAttribute("aria-expanded", "true");
     const at = more.getBoundingClientRect();
     menu.style.left = Math.max(10, Math.min(at.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 10)) + "px";
     menu.style.top = Math.max(10, at.top - menu.offsetHeight - 9) + "px";
@@ -55,8 +77,7 @@ export function createBarTools() {
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    menu.hidePopover();
-    more.focus({ preventScroll: true });
+    closeMenu(true);
   });
   fit();
   // Tucking changes the row's own size, so a resize is answered in the next frame, never inside the round of observations.

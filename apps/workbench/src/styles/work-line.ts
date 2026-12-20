@@ -114,7 +114,7 @@ ${PRESSABLE}>svg{flex:none;width:14px;height:14px}
 /* The left wing gives what it holds by its own width (a split view or an open side panel narrows it, not only the window): a capsule that cannot hold its name drops its note (the script marks it tight); the head's name shortens; an unreadable source drops its words under 640px and its name under 560px; under 400px (a 1024px window) a line with events keeps only the head's glyph and count. A state word never goes. */
 ${TASK_FLOAT_STYLES}
 /* One task's card, in the float that takes the information column's place, with the way back. */
-.work-task-panel{display:flex;flex-direction:column;width:340px;max-width:100%;max-height:min(56vh,480px);overflow:hidden;border-radius:12px;background:var(--popover);box-shadow:0 0 0 1px var(--line),var(--shadow-raised,var(--lift-3));color:var(--ink-soft);font-size:13px;animation:craft-rise ${MOVE}}
+.work-task-panel{display:flex;flex-direction:column;width:340px;max-width:100%;max-height:min(56vh,480px);overflow:hidden;border-radius:12px;background:var(--popover);box-shadow:var(--lift-3);color:var(--ink-soft);font-size:13px;animation:craft-rise ${MOVE}}
 .work-task-panel-head{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;min-width:0;padding:0 8px 0 6px;border-bottom:1px solid var(--line)}
 .work-task-panel-head>svg{width:16px;height:16px;flex:none}
 .work-task-panel-head>.work-dg{margin:0 2px}

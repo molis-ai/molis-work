@@ -308,9 +308,9 @@ test("a successful answer is read as JSON (empty is null), as text, or refused w
   const damaged = await failureOf(broken.request("/api/things", { body: {} }));
   assert.equal(damaged.code, "ui_host.invalid_response");
   assert.equal(damaged.recovery, "check_result", "a write may already have been committed before its answer was cut off");
-  const pending = await failureOf(broken.request("/api/things", { body: {}, fallback: "请在列表核对提交结果" }));
+  const pending = await failureOf(broken.request("/api/things", { body: {}, fallback: "请重试" }));
   assert.deepEqual([pending.message, pending.code, pending.status, pending.recovery, pending.body],
-    ["请在列表核对提交结果", "ui_host.invalid_response", 200, "check_result", "not json"]);
+    [fill("common.request-client.we-can-t-tell-whether-finished-refresh-page"), "ui_host.invalid_response", 200, "check_result", "not json"]);
   assert.notEqual((await failureOf(broken.request("/api/things", { body: {}, readOnly: true }))).recovery, "check_result");
 });
 

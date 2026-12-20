@@ -83,6 +83,9 @@ export const CHARACTERS_STYLES = `
   .roles-field__k { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
   .roles-field :is(input, textarea) { width: 100%; }
   .roles-field textarea { min-height: 140px; resize: vertical; line-height: 1.6; }
+  .roles-drawer__notice { margin: 0; padding: 8px 20px; border-top: 1px solid var(--line); color: var(--red, var(--ink)); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  .roles-drawer__notice[data-tone="info"] { color: var(--ink-soft); }
+  .roles-drawer__notice:empty { display: none; }
   .roles-drawer__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
   .roles-drawer__foot.is-asking { background: color-mix(in srgb, var(--amber) 8%, var(--paper)); }
   .roles-impact { display: flex; align-items: flex-start; gap: 6px; flex: 1 1 100%; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; }

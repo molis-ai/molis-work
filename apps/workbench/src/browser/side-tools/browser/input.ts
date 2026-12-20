@@ -9,10 +9,10 @@ interface InputHost {
   current(): BrowserPageState | null;
   connected(): boolean;
   sendRaw(message: BrowserClientMessage): void;
-  say(message: string, urgent?: boolean): void;
+  fail(error: unknown, fallback?: string): void;
 }
 
-export function bindPageInput({ root, canvas, view, cover, keys, current, connected, sendRaw, say }: InputHost) {
+export function bindPageInput({ root, canvas, view, cover, keys, current, connected, sendRaw, fail }: InputHost) {
   let selection = "",
     copyId = 0;
   let awaitingCopy: { resolve(value: string): void; reject(): void } | null = null;
@@ -210,8 +210,8 @@ export function bindPageInput({ root, canvas, view, cover, keys, current, connec
         sendRaw({ ...key, event: "up" });
         invalidateCopy();
       }
-    } catch {
-      if (id === copyId) say(globalThis.t.text("workbench.plugin-frame.copy-failed"), true);
+    } catch (error) {
+      if (id === copyId) fail(error, globalThis.t.text("workbench.plugin-frame.copy-failed"));
     } finally {
       if (id === copyId) awaitingCopy = null;
     }

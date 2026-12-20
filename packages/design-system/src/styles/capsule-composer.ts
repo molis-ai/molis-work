@@ -62,7 +62,8 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }
   ${DOCK} > ${ROWS}[data-leaving] { position: absolute; pointer-events: none; }
-  ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; scrollbar-width: none; }
+  ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; }
+  @media not (forced-colors:active) { ${DOCK} > .assistant-next-row .mw-ix-steps { scrollbar-width: none; } }
   ${DOCK} > .assistant-next-row .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
   ${DOCK} > .assistant-next-row .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
   .assistant-composer { position: relative; }

@@ -11,7 +11,7 @@ test("MCP protocol negotiation, discovery and notifications do not execute appli
     formatToolError: () => { assert.fail("Protocol-only request formatted an application error"); } };
   assert.deepEqual(await handleMcpMessage({ id: 0, method: "initialize", params: { protocolVersion: "2025-03-26" } }, ports), {
     jsonrpc: "2.0", id: 0, result: { protocolVersion: "2025-03-26", serverInfo,
-      capabilities: { tools: {}, resources: { subscribe: false, listChanged: false } } },
+      capabilities: { tools: { listChanged: true }, resources: { subscribe: false, listChanged: false } } },
   });
   const initialized = await handleMcpMessage({ id: "client-id", method: "initialize", params: { protocolVersion: "2025-03-26" } }, ports);
   assert.equal((initialized?.result as { protocolVersion: string }).protocolVersion, "2025-03-26");

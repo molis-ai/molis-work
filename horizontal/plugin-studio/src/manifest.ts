@@ -21,7 +21,7 @@ export const builderManifest:PluginManifest={
           { id: "advanced", heading: { key: "common.help.section-advanced" }, collapsible: true, summary: { key: "plugin-builder.help.advanced-summary" }, body: { key: "plugin-builder.help.advanced" } },
         ],
       }],
-    },contributions:[BUILDER_UI_ID],views:[{view_id:'directory',slot:'navigator',title:'插件创作工作台',title_text: { key: "plugin-builder.directory.view-directory" },contribution_id:BUILDER_UI_ID,icon:'wand',hue:'indigo',order:57,rail:'extend'}]},
+    },contributions:[BUILDER_UI_ID],views:[{view_id:'directory',slot:'navigator',title:'插件创作工作台',title_text: { key: "plugin-builder.directory.view-directory" },contribution_id:BUILDER_UI_ID,icon:'wand',order:57,rail:'extend'}]},
 };
 /** The studio's own words: keyed `plugin-builder.*` under its UUID, read from its Manifest like any plugin's. */
 export const BUILDER_TEXT_OWNER = pluginTextOwner(builderManifest);

@@ -84,7 +84,6 @@ export function mountDiscussion(discussionObjects?: DiscussionObjects) {
     globalThis.molisWorkDiscussion = api;
     if (projectId()) {
       bindDom();
-      void api.ensureReady();
     }
   }
 }

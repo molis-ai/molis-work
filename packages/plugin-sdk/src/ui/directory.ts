@@ -1,5 +1,6 @@
 import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, type PluginIconName } from "./icon.js";
+import { safeLocalHref } from "./external-href.js";
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import { dateArg } from "./text-ref.js";
@@ -88,7 +89,8 @@ export function renderDirectoryAdd(options: DirectoryAddOptions): string {
 
 export function renderDirectoryRow(options: DirectoryRow): string {
   const density = options.density ?? "compact";
-  const tag = options.href ? "a" : "button";
+  const href = options.href ? safeLocalHref(options.href) : null;
+  const tag = href ? "a" : "button";
   const selected = Boolean(options.selected || options.current);
   const count = options.count === undefined ? "" : `<span class="mw-dir-row__count">${escapeHtml(options.count)}</span>`;
   const status = options.status
@@ -106,7 +108,7 @@ export function renderDirectoryRow(options: DirectoryRow): string {
   }</span>`;
   const mark = options.icon ? `<span class="mw-dir-row__icon">${icon(options.icon)}</span>` : "";
   const row = `<${tag}${tag === "button" ? ` type="button"` : ""}${
-    options.href ? ` href="${escapeHtml(options.href)}"` : ""
+    href ? ` href="${escapeHtml(href)}"` : ""
   } title="${escapeHtml(options.title)}" class="${cx(
     "mw-dir-row",
     `mw-dir-row--${density}`,
@@ -115,7 +117,7 @@ export function renderDirectoryRow(options: DirectoryRow): string {
     options.className,
   )}" data-slot="directory-row"${selected && options.current ? ` aria-current="page"` : ""}${renderAttrs(options.attrs)}${
     options.draggable ? ` draggable="true"` : ""
-  }${options.hidden ? " hidden" : ""}${options.disabled ? " disabled" : ""}>${mark}${copy}</${tag}>`;
+  }${options.hidden ? " hidden" : ""}${options.disabled ? (tag === "a" ? ' aria-disabled="true"' : " disabled") : ""}>${mark}${copy}</${tag}>`;
   if (!options.trailing && !options.wrapperAttrs) return row;
   const ops = options.trailing
     ? (options.yield ? `<span class="mw-dir-row__ops">${options.trailing}</span>` : options.trailing)

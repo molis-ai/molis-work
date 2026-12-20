@@ -9,17 +9,17 @@ const errors = defineErrorCodes("material", {
 export function decodeMaterialUpload(upload: MaterialUpload): MaterialSource {
   const name = upload?.file_name;
   if (typeof name !== "string" || !name.length || Buffer.byteLength(name) > 255 || /[\\/\x00-\x1F\x7F]/.test(name) || [".", ".."].includes(name)) {
-    throw errors.invalid_filename("Invalid upload filename", { key: "workbench.material.error.filename" });
+    throw errors.invalid_filename("Invalid upload filename", { key: "common.error.invalid-filename" });
   }
-  if (materialTypeOf(name) === null) throw errors.unsupported("Unsupported material file type", { key: "workbench.material.error.upload-format" });
+  if (materialTypeOf(name) === null) throw errors.unsupported("Unsupported material file type", { key: "common.error.unsupported-upload-format" });
   const encoded = upload.data_base64;
   if (typeof encoded !== "string"
     || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-    throw errors.invalid_data("Invalid base64 upload", { key: "workbench.material.error.empty-data" });
+    throw errors.invalid_data("Invalid base64 upload", { key: "common.error.empty-upload-data" });
   }
   const bytes = Buffer.from(encoded, "base64");
   if (!bytes.length || bytes.toString("base64") !== encoded) {
-    throw errors.invalid_data("Empty or noncanonical base64 upload", { key: "workbench.material.error.empty-data" });
+    throw errors.invalid_data("Empty or noncanonical base64 upload", { key: "common.error.empty-upload-data" });
   }
   return { file_name: name, bytes };
 }

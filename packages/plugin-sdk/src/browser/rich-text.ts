@@ -1,11 +1,16 @@
 import { CONTENT_TAGS, NON_TEXT_TAGS } from "../browser.js";
 import { escapeHtml } from "../ui/html.js";
-import { BLOCK_TAG_PATTERN, HELD_CR, markdown } from "../rich-text/markdown.js";
+import { BLOCK_TAG_PATTERN, HELD_CR } from "../rich-text/constants.js";
 import { safeExternalHref } from "../ui/external-href.js";
 import { frameReading } from "../rich-text/reading.js";
 import { citationHtml, citationOf, type Citation } from "../ui/citations.js";
 import type { RichTextOptions } from "../rich-text.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
+
+declare global {
+  /** Shared unprivileged GFM Markdown parser loaded by plugin frames from `/assets/molis-work-rich-text.js` (3C #34). */
+  var molisFrameMarkdown: ((value: string) => string) | undefined;
+}
 
 const allowed = new Set<string>(CONTENT_TAGS);
 const nonText = new Set<string>(NON_TEXT_TAGS);
@@ -76,9 +81,11 @@ function clean(fragment: DocumentFragment, citations: RichTextOptions["citations
 export function renderRichText(value: string | null | undefined, options: RichTextOptions = {}): string {
   const source = String(value ?? "");
   if (!source.trim()) return "";
+  const parse = globalThis.molisFrameMarkdown;
+  if (typeof parse !== "function") return `<p>${escapeHtml(source)}</p>`;
   const template = document.createElement("template");
   try {
-    template.innerHTML = markdown(source).replaceAll(HELD_CR, "&#13;");
+    template.innerHTML = parse(source).replaceAll(HELD_CR, "&#13;");
     clean(template.content, options.citations);
     return template.innerHTML.replaceAll("\r", "&#13;");
   } catch {

@@ -22,10 +22,10 @@ test("RAC-2340 platform Artifact navigation and declared surfaces remain reachab
   const directory = new Map(tabs.map(entry => [entry.id, entry]));
   assert.equal(directory.get("home")?.icon, "home");
   assert.equal(directory.get("market")?.icon, "grid");
-  for (const [id, icon, acceptsObjects, hue] of [["artifacts", "package", true, "pink"], ["sessions", "history", true, "indigo"]] as const) {
+  for (const [id, icon, acceptsObjects] of [["artifacts", "package", true], ["sessions", "history", true]] as const) {
     const entry = directory.get(id);
     assert.ok(entry);
-    assert.deepEqual([entry.icon, entry.accepts_objects, entry.hue], [icon, acceptsObjects, hue]);
+    assert.deepEqual([entry.icon, entry.accepts_objects], [icon, acceptsObjects]);
   }
   const host = createWorkbenchUiHost([]);
   assert.equal(host.list().length, 2);

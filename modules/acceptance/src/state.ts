@@ -86,7 +86,7 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
       ...rows.deliveries.map((item): AcceptanceHistoryEntry => ({ type: "delivery", at: item.delivered_at, version: item.version, round: item.round, touched: touched(item, row.requirement_id) })),
       ...mine.map((item): AcceptanceHistoryEntry => ({ type: "check", at: item.reported_at, ...check(item) })),
       ...decisions.filter(item => item.requirement_id === row.requirement_id).map((item): AcceptanceHistoryEntry => ({ type: "decision", at: item.decided_at, ...decision(item) })),
-    ].map((entry, index) => ({ entry, index })).sort((a, b) => a.entry.at.localeCompare(b.entry.at) || a.index - b.index).map(item => item.entry);
+    ].map((entry, index) => ({ entry, index })).sort((a, b) => compareCodeUnits(a.entry.at, b.entry.at) || a.index - b.index).map(item => item.entry);
     return { id: row.requirement_id, version: row.version, statement: row.statement, expected: row.expected, part: row.part, requires_person: row.requires_person,
       stands_on: stands?.version ?? null, carried: stands !== null && current !== null && stands.round !== current.round,
       recheck: decided?.decision === "returned" ? "returned" : stands && !live.length && !decided && row.version > 1 && earlier ? "requirement_changed" : null,

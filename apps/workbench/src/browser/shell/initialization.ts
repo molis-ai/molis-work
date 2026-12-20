@@ -485,7 +485,10 @@ export function mountShell(ui: ShellUi) {
           globalThis.molisOpenSessionsScope?.(btn.dataset.sessionsOpenScope === "project_ai_read" ? "project_ai_read" : "tools", {
             overlay: !btn.closest<HTMLElement>('[data-work-surface="sessions"]'),
           }),
-        );
+        )
+        .catch((error) => {
+          if ((error as { name?: string } | null)?.name !== "AbortError") editing.showToast(error, true);
+        });
   });
   assistantIsland = createAssistant({
     translate: readText,
@@ -854,9 +857,15 @@ export function mountShell(ui: ShellUi) {
     note.hidden = true;
     try {
       const body = JSON.parse((form as HTMLElement).dataset.installation!);
-      const file = ((form as HTMLFormElement).elements as HTMLFormControlsCollection & { bundle: HTMLInputElement }).bundle?.files![0];
+      const file = ((form as HTMLFormElement).elements as HTMLFormControlsCollection & { bundle: HTMLInputElement }).bundle?.files?.[0];
       if (file) {
-        if (file.size > SKILL_LIMITS.packageBytes) throw new Error();
+        // [L5-02] Repair bundle travels inside the JSON request body and shares `SKILL_LIMITS.packageBytes` (64 MiB).
+        if (file.size > SKILL_LIMITS.packageBytes) {
+          throw Object.assign(
+            new Error(globalThis.t.text("workbench.plugin-cli.error.bundle-invalid", { limit: SKILL_LIMITS.packageBytes / (1024 * 1024) })),
+            { code: "plugin.package_too_large" },
+          );
+        }
         body.bundle = JSON.parse(await file.text());
       }
       // A package is installed in a partition (batch 109-3): its repair is that partition's door alone.
@@ -866,11 +875,21 @@ export function mountShell(ui: ShellUi) {
       here.searchParams.set("openSurface", stage.dataset.workSurface!);
       location.assign(here.href);
     } catch (error) {
-      note.textContent = globalThis.t.text(
-        (error as { code?: string })?.code === "plugin.install_replaced"
-          ? "workbench.unavailable-plugin-stage.installation-changed"
-          : "workbench.unavailable-plugin-stage.restore-failed",
-      );
+      const answer = (error && typeof error === "object" ? error : {}) as {
+        code?: unknown;
+        callId?: unknown;
+        recovery?: unknown;
+      };
+      const fallback = globalThis.t.text("workbench.unavailable-plugin-stage.restore-failed");
+      const shown =
+        answer.code === "plugin.install_replaced"
+          ? Object.assign(
+              new Error(globalThis.t.text("workbench.unavailable-plugin-stage.installation-changed")),
+              typeof answer.callId === "string" ? { callId: answer.callId } : {},
+              typeof answer.recovery === "string" ? { recovery: answer.recovery } : {},
+            )
+          : error;
+      molisWorkRequest.show(note, shown, fallback);
       note.hidden = false;
       button.disabled = false;
     }

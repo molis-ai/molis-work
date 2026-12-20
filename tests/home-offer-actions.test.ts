@@ -92,7 +92,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   const malformed = { ...offers, action: { ...offers.action, input_schema: { type: "object" } } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "malformed", title: "Malformed", kind: "plugin" }, definitions: [malformed], handlers: [{ ...malformed, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid" });
   // Each refused option is registered together with its target, so what is refused is the option itself.
-  const shape = "能力 unknown.note.offers 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本";
+  const shape = "Action unknown.note.offers subject_offer_choices must declare unique ids, titles, and same-provider target actions";
   for (const subject_offer_choices of [
     [...offers.action.subject_offer_choices!, ...offers.action.subject_offer_choices!],
     [{ ...offers.action.subject_offer_choices![0]!, subject_kinds: ["undeclared-kind"] }],

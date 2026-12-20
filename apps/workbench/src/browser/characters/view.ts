@@ -136,7 +136,9 @@ function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): s
     : changed.length ? state("warning", say(changed.length === 2 ? "workbench.roles.two-changed" : "workbench.roles.one-changed")) + act("refollow", id, { variant: "ghost", label: say("workbench.roles.follow-again"), attrs: { "aria-label": say("workbench.roles.follow-again-named", { name: title }) } })
     : state("neutral", say("workbench.roles.following"));
   const adjust = act("open", "member:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
-  const more = off ? "" : moreMenu(ui, "member:" + id, title, [["stop-do", "pause", say("workbench.roles.turn-off")], ["member-remove", "x", say("workbench.roles.remove")]]);
+  const more = moreMenu(ui, "member:" + id, title, off
+    ? [["member-remove", "x", say("workbench.roles.remove")]]
+    : [["stop-do", "pause", say("workbench.roles.turn-off")], ["member-remove", "x", say("workbench.roles.remove")]]);
   const isDefault = catalog.defaults.project?.kind === "project" && catalog.defaults.project.member_id === id;
   return `<div class="roles-row${ui.flash === "member:" + id ? " is-flash" : ""}" id="roles-row-member-${esc(id)}" tabindex="-1" aria-labelledby="roles-name-member-${esc(id)}">
     <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-member-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.project-default") }) : ""}</h3><p>${esc(memberCaption(member))}</p></div></div>
@@ -193,7 +195,9 @@ function originalRow(catalog: CharacterRoleCatalog, ui: PageUi, original: Origin
   const isDefault = catalog.defaults.personal?.character_id === id;
   const status = off ? state("warning", say("workbench.roles.turned-off")) + act("original-on", id, { variant: "ghost", label: say("workbench.roles.turn-back-on"), attrs: { "aria-label": say("workbench.roles.turn-back-on-named", { name: title }) } }) : "";
   const adjust = act("open", "original:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
-  const more = off ? "" : moreMenu(ui, "original:" + id, title, [["copy", "copy", say("workbench.roles.duplicate")], ["stop-do", "pause", say("workbench.roles.turn-off")]]);
+  const more = moreMenu(ui, "original:" + id, title, off
+    ? [["copy", "copy", say("workbench.roles.duplicate")]]
+    : [["copy", "copy", say("workbench.roles.duplicate")], ["stop-do", "pause", say("workbench.roles.turn-off")]]);
   return `<div class="roles-row${ui.flash === "original:" + id ? " is-flash" : ""}" id="roles-row-original-${esc(id)}" data-character-id="${esc(id)}" tabindex="-1" aria-labelledby="roles-name-original-${esc(id)}">
     <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-original-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.my-default") }) : ""}${original.origin ? renderBadge({ label: say("workbench.roles.from-template") }) : ""}</h3><p>${esc(originalCaption(original))}</p></div></div>
     <div class="roles-row__acts">${status}${adjust}${more}</div></div>`;

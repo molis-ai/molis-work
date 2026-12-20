@@ -1,6 +1,6 @@
 import type { ProjectPluginId, ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { projectDatabasePath } from "./project-paths.js";
 import { text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
@@ -43,7 +43,7 @@ export class ProjectRecordsRepository {
   }
 
   insertProject(record: ProjectRecord): void {
-    if (record.spaceId && record.spaceId !== this.spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+    if (record.spaceId && record.spaceId !== this.spaceId) throw new ActionError("projects.space_ownership_mismatch", "SPACE_OWNERSHIP_MISMATCH", { kind: "forbidden", text_key: "common.error.forbidden" });
     this.db.prepare(`
       INSERT INTO projects (
         project_id, display_name, source,

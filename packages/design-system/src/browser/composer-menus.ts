@@ -133,8 +133,9 @@ export function composerMenus(c: Composer): ComposerMenus {
       ...(c.toolsInAdd ? { controls: options.controls ?? [] } : {}), commands: options.commands ?? [] }), focus);
   }
   function redrawPick(source: Source) {
+    if (!c.picking) return;
     const list = c.open?.querySelector(".mw-menu__group"), fresh = document.createElement("template");
-    fresh.innerHTML = renderComposerPick(labels, source, c.picking!.query, c.picking!.found);
+    fresh.innerHTML = renderComposerPick(labels, source, c.picking.query, c.picking.found);
     const group = fresh.content.querySelector(".mw-menu__group");
     if (list && group) list.replaceWith(group);
   }

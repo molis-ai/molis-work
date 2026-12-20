@@ -9,5 +9,5 @@ export const ARTIFACTS_PROVIDER_TITLE = "成果";
 /** The identity a version imported through the 成果库 carries: what is stored on the version, whatever registers the actions. */
 export const ARTIFACT_PRODUCER = {
   plugin_id: ARTIFACTS_PLUGIN_ID,
-  binding_signature: "official-artifacts-binding",
+  binding_signature: ARTIFACTS_PLUGIN_ID,
 } as const;

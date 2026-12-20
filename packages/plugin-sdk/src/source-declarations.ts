@@ -56,7 +56,6 @@ export function directoryListDeclarationProblems(key: string, action: Record<str
 }
 
 const COMPOSER_LAYERS: readonly unknown[] = ["ai", "plain"];
-const COMPOSER_SOURCE_FIELDS: readonly string[] = ["title", "title_text", "layers"];
 const distinctList = (value: unknown, valid: (entry: unknown) => boolean): value is unknown[] =>
   Array.isArray(value) && value.length > 0 && value.every(valid) && new Set(value).size === value.length;
 
@@ -71,7 +70,7 @@ export function composerSourceDeclarationProblems(key: string, action: Record<st
   if (!mentions && declared === undefined) return [];
   // The kinds it picks are the action's own `subject_kinds`: the declaration does not write them a second time.
   const picksKinds = Array.isArray(action.subject_kinds) && action.subject_kinds.length > 0;
-  const shaped = isRecord(declared) && Object.keys(declared).every(field => COMPOSER_SOURCE_FIELDS.includes(field))
+  const shaped = isRecord(declared)
     && typeof declared.title === "string" && declared.title.trim().length > 0 && picksKinds
     && (declared.title_text === undefined || isRecord(declared.title_text) && typeof declared.title_text.key === "string" && Object.keys(declared.title_text).length === 1)
     && distinctList(declared.layers, layer => COMPOSER_LAYERS.includes(layer));
@@ -184,11 +183,9 @@ export function placementRelationProblems(key: string, action: Record<string, un
   const nounText = isRecord(target) ? target.noun_text : undefined;
   const targetOk = role === "list" ? isRecord(target) && hasText(target.kind) && hasText(target.noun)
     && (nounText === undefined || (isRecord(nounText) && typeof nounText.key === "string" && nounText.key.length > 0 && nounText.key.length <= 200))
-    && (target.open_view === undefined || (typeof target.open_view === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(target.open_view)))
-    && Object.keys(target).every(field => ["kind", "noun", "noun_text", "open_view"].includes(field)) : target === undefined;
+    && (target.open_view === undefined || (typeof target.open_view === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(target.open_view))) : target === undefined;
   const audiences = Array.isArray(action.audiences) ? action.audiences as unknown[] : [];
   if (!isRecord(declared) || !RELATION_NAME.test(String(declared.relation)) || !known || !targetOk
-    || Object.keys(declared).some(field => !["relation", "role", "target"].includes(field))
     || operation !== RELATION_OPERATION[role as PlacementRelationRole] || action.scope !== "project" || !audiences.includes("user")) {
     return [`能力 ${key} 的放置关联声明无效：需要小写的关联名、角色（${PLACEMENT_RELATION_ROLES.join("、")}）、项目范围、对本机用户开放、与角色一致的查询/命令；只有 list 角色写 target（对方的对象种类和显示名词）`];
   }

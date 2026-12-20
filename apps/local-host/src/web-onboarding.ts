@@ -129,6 +129,8 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         "content-security-policy": ports.pageCsp,
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
       });
       response.end(ports.renderOnboarding({
         mode,

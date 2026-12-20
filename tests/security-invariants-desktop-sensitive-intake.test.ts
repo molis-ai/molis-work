@@ -411,8 +411,11 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
         isC03ShelfForbidden,
         "Shelf's own fileContent handler must refuse plugin/enclosed callers with C-03",
       );
-      const snap = await directSnapshot.handle(directExec, {}) as { materials: Array<{ item_id: string; preview_text: string | null }> };
-      assert.equal(snap.materials.find(row => row.item_id === envItem.item_id)?.preview_text, null);
+      await assert.rejects(
+        async () => await directSnapshot.handle(directExec, {}),
+        isC03ShelfForbidden,
+        "Shelf's own snapshot handler must refuse plugin/enclosed callers with C-03",
+      );
     }
 
     // MCP client is refused on sensitive items and cannot read secrets, while reading `.env.example` succeeds.

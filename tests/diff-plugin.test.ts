@@ -227,7 +227,7 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
       // DIFF-01: malformed hunks retain the precise reason and cannot be rendered as valid rows.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "diff.unified.count_mismatch");
-      assert.equal(error.text_key, "workbench.diff.error.incomplete");
+      assert.equal(error.text_key, "common.error.diff-incomplete");
       assert.deepEqual(error.text_args, { expectedBefore: 5, expectedAfter: 5, sawBefore: 1, sawAfter: 1 });
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
@@ -236,7 +236,7 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
   );
   assert.throws(
     () => parseUnifiedDiff("not a diff"),
-    (error: unknown) => error instanceof ActionError && error.code === "diff.unified.no_hunks" && error.text_key === "workbench.diff.error.unreadable",
+    (error: unknown) => error instanceof ActionError && error.code === "diff.unified.no_hunks" && error.text_key === "common.error.diff-unreadable",
   );
 });
 

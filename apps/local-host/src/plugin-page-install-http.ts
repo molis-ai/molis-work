@@ -105,7 +105,7 @@ export interface PageInstallView {
   auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change: the same the
    * settings page's sheet lists under 带来的角色说明. Publisher text. */
-  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
+  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; body?: string; change?: "added" | "body_changed" | "removed" }>;
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -180,7 +180,7 @@ export async function pagePackageInstall(
       artifact_reads: shown.preview.artifact_reads,
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
       // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
-      ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, change }) => ({ prompt_id, title, excerpt, ...(change ? { change } : {}) })) } : {}),
+      ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, body, change }) => ({ prompt_id, title, excerpt, body, ...(change ? { change } : {}) })) } : {}),
     };
   }
   if (

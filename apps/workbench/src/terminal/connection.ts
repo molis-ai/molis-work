@@ -20,6 +20,7 @@ export interface TerminalConnectionOptions {
 /** Own the authenticated browser channel and reconnect timer, never Session/Goal state. */
 export function createTerminalConnection(options: TerminalConnectionOptions) {
   let socket: WebSocket | null = null;
+  let activeSocket: WebSocket | null = null;
   let socketReady: Promise<WebSocket> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectAttempt = 0;
@@ -34,12 +35,13 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
         reject(new Error(options.text("workbench.connection.could-not-connect-terminal")));
         return;
       }
-      const ws = new WebSocket(options.url());
+      const ws = activeSocket = new WebSocket(options.url());
       let settled = false;
       const fail = (error: Error) => {
         if (settled) return;
         settled = true;
         if (socket === ws) socket = null;
+        if (activeSocket === ws) activeSocket = null;
         socketReady = null;
         reject(error);
       };
@@ -65,6 +67,7 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
       ws.addEventListener("error", () => fail(new Error(options.text("workbench.connection.could-not-connect-terminal"))));
       ws.addEventListener("close", event => {
         if (socket === ws) socket = null;
+        if (activeSocket === ws) activeSocket = null;
         socketReady = null;
         if (!settled) {
           fail(new Error(options.text("workbench.connection.terminal-connection-dropped")));
@@ -100,6 +103,14 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
     scheduleReconnect,
     resetReconnect: () => { reconnectAttempt = 0; },
     isStopped: () => reconnectStopped,
-    stop: () => { reconnectStopped = true; clearTimeout(reconnectTimer); },
+    stop: () => {
+      reconnectStopped = true;
+      clearTimeout(reconnectTimer);
+      const current = activeSocket ?? socket;
+      activeSocket = null;
+      socket = null;
+      socketReady = null;
+      current?.close();
+    },
   };
 }

@@ -41,16 +41,16 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
     delete (receiving(manifest).action as unknown as Record<string, unknown>).intake;
     Object.assign(manifest.actions!.find(action => action.capability_id === id)!.action, { intake: declared });
   };
-  assert.match(parse(onto("feed.items.admission"))!, /收 notification：需要在分区里运行的写动作，受众只有 workflow/u, "a query");
-  assert.match(parse(onto("feed.items.admit"))!, /收 notification：需要在分区里运行的写动作，受众只有 workflow/u, "a command people call too");
-  assert.match(parse(manifest => { intake(manifest).extra = true; })!, /的创建入口有不认识的字段/u);
-  assert.match(parse(manifest => { intake(manifest).verb = "收下"; })!, /收平台送来的 notification，不写给人看的入口：verb/u);
-  assert.match(parse(manifest => { intake(manifest).accepts = [{ kind: "notification", extra: 1 }]; })!, /材料 notification 形状无效/u);
-  assert.match(parse(manifest => { (receiving(manifest).action as unknown as Record<string, unknown>).input_schema = { type: "object", properties: {} }; })!, /输入输出必须正好是平台给这种材料的形状/u);
+  assert.match(parse(onto("feed.items.admission"))!, /accepting notification must be a project-scoped command with audiences workflow/u, "a query");
+  assert.match(parse(onto("feed.items.admit"))!, /accepting notification must be a project-scoped command with audiences workflow/u, "a command people call too");
+  assert.match(parse(manifest => { intake(manifest).extra = true; })!, /intake has unknown fields/u);
+  assert.match(parse(manifest => { intake(manifest).verb = "收下"; })!, /platform-delivered notification intake must not declare user-facing fields: verb/u);
+  assert.match(parse(manifest => { intake(manifest).accepts = [{ kind: "notification", extra: 1 }]; })!, /intake material notification is invalid/u);
+  assert.match(parse(manifest => { (receiving(manifest).action as unknown as Record<string, unknown>).input_schema = { type: "object", properties: {} }; })!, /must match the platform input and output schemas/u);
   assert.match(parse(manifest => {
     const second = structuredClone(receiving(manifest));
     (manifest.actions as unknown[]).push({ ...second, capability_id: "feed.notifications.again", action: { ...second.action, intake: { ...second.action.intake!, intake_id: "notifications.again" } } });
-  })!, /一个插件只能声明一个/u);
+  })!, /only one is allowed/u);
   // The Manifest declares the action as the Runtime runs it: Feed's own permissions, then what the platform asks of it for writing the Inbox and judging.
   const declaredReceive = receiving(feedManifest).action.permissions;
   assert.deepEqual(declaredReceive.slice(0, feedNotificationActions.receive.action.permissions.length), feedNotificationActions.receive.action.permissions);

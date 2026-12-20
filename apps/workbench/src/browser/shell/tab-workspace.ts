@@ -1,5 +1,6 @@
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { toastFailure } from "../failure-toast.js";
-import type { FileHandlerMode, FileHandlerTarget } from "../../file-handlers.js";
+import type { FileHandlerMode, FileHandlerTarget, MatchedFileHandler } from "../../file-handlers.js";
 import type { DragTab, DropTarget, Tab, TabOps, WorkspaceState } from "./tabs.js";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
 import type { TabHost } from "./ports.js";
@@ -30,10 +31,10 @@ import { createClones } from "./pane-clones.js";
 import { createStrip } from "./tab-workspace-strip.js";
 import { createPlaces } from "./tab-workspace-places.js";
 import { createOpenings } from "./tab-workspace-plugins.js";
-import { createMenus } from "./tab-workspace-menus.js";
+import { createMenus, placeLayoutMenu } from "./tab-workspace-menus.js";
 import { createDrag } from "./tab-workspace-drag.js";
 
-export { placeLayoutMenu } from "./tab-workspace-menus.js";
+export { placeLayoutMenu };
 
 /** Cross-plugin tabs and split panes. */
 
@@ -870,7 +871,6 @@ export function createTabWorkspace(host: TabHost) {
      history and the bar reopen them the same way. */
   const coverOpeners: Workspace["coverOpeners"] = new Map();
   // Search and record rows are read dynamically from the live plugin directory (113-B1).
-  const DIRECTORY_HUES = Object.fromEntries(directory.filter((entry) => entry.hue).map((entry) => [entry.id, entry.hue]));
   const pluginGroups = createPluginGroups({
     getState: () => state,
     ops,
@@ -880,14 +880,11 @@ export function createTabWorkspace(host: TabHost) {
     editable: (node) => places.editable(node),
     appendTab: strip.appendTab,
     removed: removedPlugin,
-    hues: DIRECTORY_HUES,
   });
   // A plugin taken out or added back in place: its tabs are drawn again, marked removed or working (removedPlugin).
   document.addEventListener("molis-work:plugins-changed", (event) => {
     if ((event as CustomEvent).detail?.next) {
       directory = readDirectory((event as CustomEvent).detail.next);
-      for (const key of Object.keys(DIRECTORY_HUES)) delete DIRECTORY_HUES[key];
-      for (const entry of directory) if (entry.hue) DIRECTORY_HUES[entry.id] = entry.hue;
     }
     refreshPluginTitles();
     clones.dropRemovedTemplates((event as CustomEvent).detail?.gone);
@@ -1319,7 +1316,7 @@ export function createTabWorkspace(host: TabHost) {
         if (!dragTab) {
           if (!event.defaultPrevented && event.dataTransfer?.files?.length) {
             event.preventDefault();
-            void handleDroppedFiles([...event.dataTransfer.files]);
+            void handleDroppedFiles([...event.dataTransfer.files], { clientX: event.clientX, clientY: event.clientY });
           }
           return;
         }
@@ -1393,14 +1390,28 @@ export function createTabWorkspace(host: TabHost) {
       body: { subject: source },
     })
       .then((found) => {
-        if (currentWorkItemId !== itemId || generation !== itemSwitch || !found?.target) return;
+        if (currentWorkItemId !== itemId || generation !== itemSwitch) return;
         openingSource = false;
+        if (!found?.target) {
+          panes.persist();
+          return;
+        }
         const to = found.target;
         if (to.kind === "surface" || !to.id) plugins.openPlugin(to.surface);
         else plugins.openItem(to.surface, to.id, to.title);
         panes.persist();
       })
-      .catch(() => {})
+      .catch((error) => {
+        if (currentWorkItemId !== itemId || generation !== itemSwitch) return;
+        openingSource = false;
+        panes.persist();
+        if ((error as { name?: string } | null)?.name === "AbortError") return;
+        toastFailure(error, undefined, {
+          retry: () => {
+            if (currentWorkItemId === itemId && generation === itemSwitch) openSource(source, itemId, generation);
+          },
+        });
+      })
       .finally(() => {
         if (generation === itemSwitch) sourceReadPending = false;
       });
@@ -1527,26 +1538,137 @@ export function createTabWorkspace(host: TabHost) {
     };
     return dispatchFileHandler(chosen, file || {}, ports, mode === "any" ? undefined : mode);
   };
-  const handleDroppedFiles = async (files: Iterable<File>) => {
+  type DropChoice = { match: MatchedFileHandler; mode: "preview" | "import" | "export" };
+  const handlerModeOf = (entry: MatchedFileHandler): DropChoice["mode"] =>
+    entry.handler.preview_view ? "preview" : entry.handler.import_action ? "import" : "export";
+  const handlerChoiceLabel = (entry: MatchedFileHandler, mode: DropChoice["mode"]) => {
+    const plugin = entry.plugin_name || entry.surface_id;
+    const key =
+      mode === "import"
+        ? "workbench.file-handlers.import-with-plugin"
+        : mode === "export"
+          ? "workbench.file-handlers.export-with-plugin"
+          : "workbench.file-handlers.open-in-plugin";
+    return readText(key, { plugin });
+  };
+  const dedupeDropChoices = (matches: readonly MatchedFileHandler[]): DropChoice[] => {
+    const seen = new Set<string>();
+    const choices: DropChoice[] = [];
+    for (const match of matches) {
+      const mode = handlerModeOf(match);
+      const key = match.surface_id + "\u0000" + mode;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      choices.push({ match, mode });
+    }
+    return choices;
+  };
+  const pickFileHandler = (droppedFile: File, choices: readonly DropChoice[], point?: { clientX: number; clientY: number }) =>
+    new Promise<DropChoice | null>((resolve) => {
+      const fileName = droppedFile.name || readText("workbench.index.untitled");
+      const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const menu = document.createElement("div");
+      menu.className = "mw-menu";
+      menu.setAttribute("popover", "auto");
+      menu.setAttribute("role", "menu");
+      menu.setAttribute("aria-label", readText("workbench.file-handlers.choose-handler", { name: fileName }));
+      menu.style.position = "fixed";
+      menu.style.inset = "auto";
+      menu.style.margin = "0";
+      const heading = document.createElement("div");
+      heading.className = "mw-menu__label";
+      heading.setAttribute("aria-hidden", "true");
+      heading.textContent = readText("workbench.file-handlers.choose-handler", { name: fileName });
+      menu.append(heading);
+      let settled = false;
+      const finish = (choice: DropChoice | null) => {
+        if (settled) return;
+        settled = true;
+        try {
+          if (menu.isConnected && typeof menu.hidePopover === "function" && (!menu.matches || menu.matches(":popover-open"))) menu.hidePopover();
+        } catch {
+          /* Popover may already be closed. */
+        }
+        menu.remove();
+        if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+        resolve(choice);
+      };
+      const items = choices.map((choice) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "mw-menu__item";
+        button.setAttribute("role", "menuitem");
+        button.dataset.fileHandlerChoice = choice.match.surface_id;
+        button.dataset.fileHandlerMode = choice.mode;
+        button.textContent = handlerChoiceLabel(choice.match, choice.mode);
+        button.addEventListener("click", () => finish(choice));
+        menu.append(button);
+        return button;
+      });
+      menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          finish(null);
+          return;
+        }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      });
+      menu.addEventListener("toggle", (event) => {
+        if ((event as ToggleEvent).newState === "closed") finish(null);
+      });
+      document.body.append(menu);
+      if (typeof menu.showPopover === "function") menu.showPopover();
+      const x = point && Number.isFinite(point.clientX) && point.clientX > 0 ? point.clientX : Math.floor(innerWidth / 2);
+      const y = point && Number.isFinite(point.clientY) && point.clientY > 0 ? point.clientY : Math.floor(innerHeight / 2);
+      const placed = placeLayoutMenu(
+        { top: y, bottom: y, right: x + (menu.offsetWidth || 220) },
+        { width: menu.offsetWidth || 220, height: menu.offsetHeight || 120 },
+        { width: innerWidth, height: innerHeight },
+      );
+      if (placed.maxHeight != null) menu.style.maxHeight = placed.maxHeight + "px";
+      menu.style.top = placed.top + "px";
+      menu.style.left = placed.left + "px";
+      items[0]?.focus({ preventScroll: true });
+    });
+  const handleDroppedFiles = async (files: Iterable<File>, point?: { clientX: number; clientY: number }) => {
     for (const droppedFile of files) {
+      const fileName = droppedFile?.name || readText("workbench.index.untitled");
       const target: FileHandlerTarget & { content_base64?: string } = {
         ...(droppedFile?.name ? { name: droppedFile.name } : {}),
         ...(droppedFile?.type ? { mime_type: droppedFile.type } : {}),
         ...(typeof droppedFile?.size === "number" ? { size_bytes: droppedFile.size } : {}),
       };
-      const matches = matchFileHandlers(target, "any");
-      if (!matches.length) continue;
-      const first = matches[0];
-      if (!first.handler.preview_view && typeof droppedFile?.arrayBuffer === "function") {
+      const choices = dedupeDropChoices(matchFileHandlers(target, "any"));
+      if (!choices.length) {
+        showToast(readText("workbench.file-handlers.no-matching-handler", { name: fileName }), true);
+        continue;
+      }
+      const picked = choices.length === 1 ? choices[0]! : await pickFileHandler(droppedFile, choices, point);
+      if (!picked) continue;
+      const mode: FileHandlerMode = choices.length === 1 ? "any" : picked.mode;
+      // R8: L5 inline memory guard — reject oversized files before arrayBuffer() + Base64 encoding (matches ARTIFACT_ORIGINAL_INLINE_MAX_BYTES).
+      if (picked.mode !== "preview" && !picked.match.handler.preview_view && typeof droppedFile?.arrayBuffer === "function") {
+        const limitMb = ARTIFACT_ORIGINAL_INLINE_MAX_BYTES / 1_000_000;
+        if (typeof droppedFile.size === "number" && droppedFile.size > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
+          showToast(readText("workbench.file-handlers.drop-too-large", { name: fileName, limit: limitMb }), true);
+          continue;
+        }
         try {
           const buffer = await droppedFile.arrayBuffer();
+          if (buffer.byteLength > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
+            showToast(readText("workbench.file-handlers.drop-too-large", { name: fileName, limit: limitMb }), true);
+            continue;
+          }
           target.content_base64 = encodeBase64Bytes(new Uint8Array(buffer));
         } catch {
           /* Proceed with file metadata if bytes cannot be read inline. */
         }
       }
       document.dispatchEvent(
-        new CustomEvent("molis-work:open-file", { detail: { file: target, mode: "any", surfaceId: first.surface_id } }),
+        new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId: picked.match.surface_id } }),
       );
     }
   };

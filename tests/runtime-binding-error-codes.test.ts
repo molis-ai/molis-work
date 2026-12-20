@@ -133,8 +133,8 @@ test("RAC-1522 BLIND-14 workspace_default requires a workspace before any effect
     // Explicit session unbind stays unbound (does not fall back to workspace_default).
     catalog.unbindRuntimeContext({ context: inRepo("s-override"), actor_id: "runtime-codex", binding_scope: "session" });
     assert.notEqual(catalog.resolveRuntimeContext(inRepo("s-override")).status, "bound");
-    // Unbinding workspace removes workspace_default cleanly.
-    const unbound = catalog.unbindRuntimeContext({ context: inRepo("s-3"), actor_id: "runtime-codex", binding_scope: "workspace", project_id: alpha.project_id });
+    // Unbinding workspace_default removes workspace_default cleanly.
+    const unbound = catalog.unbindRuntimeContext({ context: inRepo("s-3"), actor_id: "runtime-codex", binding_scope: "workspace_default", project_id: alpha.project_id });
     assert.equal(unbound.changed, true);
     // An explicit session override left no directory link to Beta. History can suggest it but cannot connect.
     const fresh = catalog.resolveRuntimeContext(inRepo("s-4"));
@@ -154,7 +154,7 @@ test("RAC-1523 removing a workspace membership without a workspace is refused; w
     const alpha = await catalog.createProject({ display_name: "Alpha", actor_id: "owner" });
     catalog.bindRuntimeContext({ context: session("no-workspace"), project_id: alpha.project_id, actor_id: "runtime-codex" });
     const unbind = (context: RuntimeWorkContext) => catalog.unbindRuntimeContext({ context, actor_id: "runtime-codex",
-      binding_scope: "workspace", project_id: alpha.project_id });
+      binding_scope: "workspace_default", project_id: alpha.project_id });
     // (a)(b) no workspace on the context: refused, and the Session binding is untouched.
     assert.throws(() => unbind(session("no-workspace")), refused("work.context.workspace_required"));
     assert.equal(catalog.resolveRuntimeContext(session("no-workspace")).project?.project_id, alpha.project_id);
@@ -202,7 +202,7 @@ test("RAC-1650 removing a membership the workspace really has: the membership go
       .map((membership) => membership.project_id);
     const directoryRecord = () => catalog.listWorkspaceDirectory().find((record) => record.workspace_id === workspaceId);
     const unbind = () => catalog.unbindRuntimeContext({ context: member, actor_id: "runtime-codex",
-      binding_scope: "workspace", project_id: alpha.project_id });
+      binding_scope: "workspace_default", project_id: alpha.project_id });
     // (a) control: the workspace is Alpha's only member, so a Runtime there with no Session connects to Alpha (user decision 2026-12-10).
     assert.deepEqual(members(), [alpha.project_id]);
     assert.deepEqual(directoryRecord()?.project_ids, [alpha.project_id]);
@@ -237,7 +237,7 @@ test("SRB-16 context_unbind leaves the person's directory relation in place and 
     const own = catalog.addWorkspaceProject({ canonical_path: ownPath, project_id: alpha.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
     const member: RuntimeWorkContext = { ...session("person-relation"), workspace: { canonical_path: ownPath, realpath_verified: false } };
     const unbind = (context: RuntimeWorkContext, actorId: string) => catalog.unbindRuntimeContext({ context, actor_id: actorId,
-      binding_scope: "workspace", project_id: alpha.project_id });
+      binding_scope: "workspace_default", project_id: alpha.project_id });
     const record = (workspaceId: string) => catalog.listWorkspaceDirectory().find((row) => row.workspace_id === workspaceId);
     // A tool binding in the person's directory does not take the relation over.
     catalog.bindRuntimeContext({ context: member, project_id: alpha.project_id, actor_id: "runtime-codex" });
@@ -339,7 +339,7 @@ test("RAC-2241 unlinking one of two projects from a workspace keeps the workspac
     assert.deepEqual(directoryRecord()?.project_ids.slice().sort(), [alpha.project_id, beta.project_id].sort());
     // Unlinking one project leaves the other a member: the workspace record stays, without the unlinked project.
     const removed = catalog.unbindRuntimeContext({ context: member("shared-first"), actor_id: "runtime-codex",
-      binding_scope: "workspace", project_id: alpha.project_id });
+      binding_scope: "workspace_default", project_id: alpha.project_id });
     assert.equal(removed.changed, true);
     assert.deepEqual(directoryRecord()?.project_ids, [beta.project_id]);
     assert.deepEqual(catalog.listWorkspaceMemberships().filter((membership) => membership.workspace_id === workspaceId)

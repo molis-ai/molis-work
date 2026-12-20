@@ -10,12 +10,13 @@ export type { CogniaPage } from "./types.js";
 const uiText = globalThis.t;
 
 export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPage {
-  return {
-    host, root, api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
+  const page: CogniaPage = {
+    host, root, api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_unavailable_reason: null },
     picks: new Set(), paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,
   };
+  return page;
 }
 
 /** A required element inside another. */

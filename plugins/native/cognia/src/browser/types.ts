@@ -40,7 +40,7 @@ export interface Words { readonly title: string; readonly body: string; readonly
  * The sheet being written on: a material of the library (`id`), or a new one until its first save. `base` is what the library holds,
  * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
  */
-export interface Editing { id: string | null; kept: FormDraft; base: Words; left?: Words; saving: boolean }
+export interface Editing { id: string | null; kept: FormDraft; base: Words; left?: Words; saving: boolean; /** Says again what the sheet holds: the words changed, or whether they are kept did. */ follow(): void }
 
 /** The page's state and the few things every part of it needs. The parts (list, reader, editor, dialogs, asks) each own their DOM. */
 export interface CogniaPage {

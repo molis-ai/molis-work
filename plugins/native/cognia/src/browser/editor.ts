@@ -49,7 +49,7 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
     + (text ? `<textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}">${esc(base.body)}</textarea>` : "") + "</div>";
   part<HTMLSelectElement>(sheet, "[name=domain_id]").value = base.domain;
   const kept = keepWords(page, material?.id ?? null, sheet);
-  page.editing = { id: material?.id ?? null, kept, base, saving: false };
+  page.editing = { id: material?.id ?? null, kept, base, saving: false, follow: () => follow(page) };
   openSheet(page, "editor", "");
   named(page);
   notice(page, "");

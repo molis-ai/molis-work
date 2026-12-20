@@ -97,6 +97,8 @@ export interface AssistantSurfaceContext {
   object?: AssistantObjectRef;
   /** The object has edits not saved yet. */
   unsaved?: boolean;
+  /** Those edits are kept as a draft and come back by themselves: leaving or reloading the page loses nothing, so the workbench does not ask first. */
+  draft_kept?: boolean;
   /** The unsaved content itself, bounded, when the surface can give it; it is a draft, never the saved version. */
   draft_text?: string;
 }

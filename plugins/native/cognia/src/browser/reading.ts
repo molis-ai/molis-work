@@ -11,12 +11,15 @@ import type { Detail, Draft, Link, Material, Place } from "./types.js";
 const uiText = globalThis.t;
 type Bar = "material" | "draft" | "editor";
 
-/** Tells the resident Assistant what the page shows: this page, and the material open in the reader if there is one. */
+/**
+ * Tells the resident Assistant what the page shows: this page, and the material open in the reader if there is one. Words not saved to the
+ * library yet are normally kept as a draft; only while they are not does leaving the page ask first.
+ */
 export function publishContext(page: CogniaPage, unsaved = false): void {
   const material = page.cur?.material;
   const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: uiText.text("cognia.directory.name") };
   if (material) context.object = { kind: "cognia_material", id: material.id, version: material.revision, title: material.title };
-  if (material && unsaved) context.unsaved = true;
+  if (material && unsaved) Object.assign(context, { unsaved: true, ...(page.drafts.state === "ready" ? { draft_kept: true } : {}) });
   page.root.setAttribute("data-assistant-context", JSON.stringify(context));
 }
 

@@ -261,6 +261,9 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
   assert.ok((await frame.evaluate<string>(reading)).includes(first.body), "the library still has the saved version");
   await frame.click(edit);
   await frame.waitFor(`${value} === "Half a thought" && ${visible("[data-cognia-kept]")}`);
+  // Nothing would be lost, so the browser has nothing to ask about.
+  await browser.waitFor("[...document.querySelectorAll('[data-assistant-context]')].some(node => JSON.parse(node.dataset.assistantContext).draft_kept === true)");
+  assert.equal(await browser.evaluate("window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"), true);
 
   frame = await enter();
   await frame.waitFor(`${visible(row(first))} || ${visible(edit)}`);

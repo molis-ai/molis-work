@@ -264,7 +264,7 @@ test("P1-51: summaryCache isolates per-caller abort and revocation while coalesc
   // A revoked caller cannot piggyback on Caller 1's in-flight summary read.
   await assert.rejects(
     cache.read("s", [r1], async () => { caller2Loads++; return run(1); }, {
-      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked"); },
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
     }),
     { code: "actions.forbidden" },
   );
@@ -273,7 +273,7 @@ test("P1-51: summaryCache isolates per-caller abort and revocation while coalesc
   let midRevoked = false;
   const revokedMidFlight = cache.read("s", [r1], async () => { caller2Loads++; return run(1); }, {
     beforeReturn: () => {
-      if (midRevoked) throw new ActionError("actions.forbidden", "revoked mid-flight");
+      if (midRevoked) throw new ActionError("actions.forbidden", "revoked mid-flight", { text_key: "" });
     },
   });
   const healthySecond = cache.read("s", [r1], async () => { caller2Loads++; return run(1); }, {
@@ -314,7 +314,7 @@ test("P1-51: writeCheckCache revalidates settled hits, rethrows abort/forbidden,
   let w2Loads = 0;
   await assert.rejects(
     cache.attach("s", [runView("r1", "w1")], async () => { w2Loads++; return []; }, {
-      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked"); },
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
     }),
     { code: "actions.forbidden" },
   );
@@ -329,7 +329,7 @@ test("P1-51: writeCheckCache revalidates settled hits, rethrows abort/forbidden,
   );
   await assert.rejects(
     cache.attach("s", [runView("r1", "w2")], async () => {
-      throw new ActionError("actions.forbidden", "denied");
+      throw new ActionError("actions.forbidden", "denied", { text_key: "" });
     }),
     { code: "actions.forbidden" },
   );

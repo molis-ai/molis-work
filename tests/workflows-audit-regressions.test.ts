@@ -194,7 +194,7 @@ test("workflows deleted workflow title uses locale dictionary and cross-realm Ac
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),
   }, "p1");
-  const workflow = store.create({ title: "Original", chain: { stations: [{ plugin: "a" }, { plugin: "b" }], links: [{ kind: "manual", title_template: "", body_template: "{body}", instructions: "" }] } });
+  const workflow = store.create({ title: "Original", chain: { stations: [{ station_id: "s1", plugin: "a" }, { station_id: "s2", plugin: "b" }], links: [{ kind: "manual", title_template: "", body_template: "{body}", instructions: "" }] } });
   const run = store.startInstance(workflow, { plugin: "a", item_id: "i1", title: "Run" });
   store.delete(workflow.workflow_id);
 

@@ -1090,7 +1090,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
     download: async () => {},
-    confirmBox: async (dialog: FakeEl, _ok: FakeEl, run?: () => Promise<unknown>) => {
+    confirmBox: async (dialog: { querySelector(selector: string): { textContent: string | null } | null }, _ok: unknown, run?: () => Promise<unknown>) => {
       confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
       if (run) await run();
       return true;

@@ -305,7 +305,7 @@ test("P1-52: coding.read-session rethrows forbidden, abort, invalid, and post-er
     project_id: "board",
     plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     requireGrant: () => {
-      if (revoked) throw new ActionError("actions.forbidden", "grant revoked");
+      if (revoked) throw new ActionError("actions.forbidden", "grant revoked", { text_key: "" });
     },
     services: {
       storage: { get: () => null },
@@ -321,10 +321,10 @@ test("P1-52: coding.read-session rethrows forbidden, abort, invalid, and post-er
   const call = () => readRoute.handle({ params: { sessionId: "s1" } } as unknown as PluginRouteRequest);
 
   for (const [err, expectedStatus] of [
-    [new ActionError("actions.forbidden", "denied"), 403],
-    [new ActionError("actions.cancelled", "cancelled"), 499],
+    [new ActionError("actions.forbidden", "denied", { text_key: "" }), 403],
+    [new ActionError("actions.cancelled", "cancelled", { text_key: "" }), 499],
     [Object.assign(new Error("aborted"), { name: "AbortError" }), 500],
-    [new ActionError("actions.input_invalid", "bad window"), 400],
+    [new ActionError("actions.input_invalid", "bad window", { text_key: "" }), 400],
   ] as const) {
     revoked = false;
     failure = err;
@@ -480,7 +480,7 @@ test("P1-51: roundReport coalescing isolates caller abort and revocation", async
   };
   const activation = startCodingActivation(context, execution as never, [], error => ({ status: 500, body: { error: String(error) } }));
   const fence1 = Object.assign(async () => { abort1.signal.throwIfAborted(); }, { assert_current: () => abort1.signal.throwIfAborted(), signal: abort1.signal });
-  const fence2 = Object.assign(async () => { throw new ActionError("actions.forbidden", "revoked"); }, { assert_current: () => { throw new ActionError("actions.forbidden", "revoked"); }, signal: new AbortController().signal });
+  const fence2 = Object.assign(async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); }, { assert_current: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); }, signal: new AbortController().signal });
   const fence3 = Object.assign(async () => {}, { assert_current: () => {}, signal: new AbortController().signal });
 
   const first = roundReport(activation, record, "r1", true, fence1);
@@ -494,6 +494,6 @@ test("P1-51: roundReport coalescing isolates caller abort and revocation", async
 
   await firstRejection;
   const saved = await third;
-  assert.equal(saved.reference.version_uuid, "00000000-0000-4000-8000-000000000001");
+  assert.equal(saved.reference!.version_uuid, "00000000-0000-4000-8000-000000000001");
   assert.equal(fixCalls, 2, "healthy caller retries under its own scope after leader abort");
 });

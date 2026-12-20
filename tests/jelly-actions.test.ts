@@ -1268,7 +1268,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   advanceTimers(800);
   await waitIdle();
   assert.equal(noteSaves.at(-1)?.body, "日程备注");
-  await refreshListener?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
+  await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
   await waitIdle();
   assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);
   assert.strictEqual(view.querySelector("[data-jelly-quick]"), quickEl);
@@ -1342,7 +1342,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(noteSaves.length, 1);
   assert.equal(noteSaves[0]?.body, "你好");
   assert.ok(view.querySelector('[data-jelly-act="delete-note"]'), "delete button appears in toolbar after first save");
-  await refreshListener?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
+  await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
   await waitIdle();
   assert.strictEqual(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]"), noteArea);
   assert.equal(noteArea.isConnected, true);

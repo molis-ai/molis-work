@@ -2515,7 +2515,7 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
   feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "goal-missing", "promoted");
   installHostUiText();
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
-  const baseCaller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"] };
+  const baseCaller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
 
   let readCalls = 0;
   const eventsFor = (readSubject: NonNullable<Parameters<typeof createFeedContentHandlers>[3]>) =>
@@ -2560,10 +2560,10 @@ test("P1-64: rolled-back transaction suppresses deferred judgments scheduled ins
   const ports = createFeedRuntimePorts({
     projectId: DEMO_PROJECT_ID,
     database: standIn<PluginDatabase>({
-      get: (statement, params = []) => feedDb.prepare(statement).get(...params) as never,
-      all: (statement, params = []) => feedDb.prepare(statement).all(...params) as never,
-      run: (statement, params = []) => feedDb.prepare(statement).run(...params) as never,
-    }),
+      get: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).get(...params) as never,
+      all: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).all(...params) as never,
+      run: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).run(...params) as never,
+    } as never),
     attention: standIn<Parameters<typeof createFeedRuntimePorts>[0]["attention"]>({
       list: () => ({ items: [], next_cursor: null }),
       findForSubject: () => [],
@@ -2588,11 +2588,11 @@ test("P1-64: rolled-back transaction suppresses deferred judgments scheduled ins
   });
   const now = new Date().toISOString();
   const tx = standIn<PluginDatabaseTransaction>({
-    get: (statement, params = []) => feedDb.prepare(statement).get(...params) as never,
-    all: (statement, params = []) => feedDb.prepare(statement).all(...params) as never,
-    run: (statement, params = []) => feedDb.prepare(statement).run(...params) as never,
+    get: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).get(...params) as never,
+    all: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).all(...params) as never,
+    run: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).run(...params) as never,
     journal: { appendEvent: () => {} },
-  });
+  } as never);
   const source = ports.within(tx, OWNER, () => feed.sources.upsert({
     project_id: DEMO_PROJECT_ID, source_id: "src-tx-gate", kind: "manual", definition_id: null, sync_kind: "manual",
     name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
@@ -2663,10 +2663,10 @@ test("P1-64: runtime connector sync holding single-process lease takes over stal
     acquireSync: createFeedSourceSyncLease(),
     appendEvent: () => {},
     services: {
-      connections: standIn({
+      connections: {
         describe: async () => ({ bound: true, state: "connected", display_name: "octocat", origin: "oauth" }),
-      }),
-      connector: standIn({
+      } as never,
+      connector: {
         open: async () => ({ adapter: { plugin_id: "github", schema_version: 1 } }),
         pull: async () => {
           if (firstAttempt) {
@@ -2681,7 +2681,7 @@ test("P1-64: runtime connector sync holding single-process lease takes over stal
           };
         },
         adapt: async () => { throw new Error("unused"); },
-      }),
+      } as never,
     },
   });
 

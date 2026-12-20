@@ -123,7 +123,7 @@ test("P1-61: FeedSourceService.update merges submitted fields with LWW when back
       },
     }] as unknown as Awaited<ReturnType<PluginConnectorSourceClient["catalog"]>>,
     accounts: async () => ({}),
-    configure: async input => {
+    configure: (async (input: { values: Record<string, string | undefined> }) => {
       if (simulateConcurrentSync) {
         const latest = feed.sources.get(DEMO_PROJECT_ID, first.source.source_id);
         feed.sources.upsert({
@@ -135,7 +135,7 @@ test("P1-61: FeedSourceService.update merges submitted fields with LWW when back
         });
       }
       return { values: { feed_url: input.values.feed_url!.toLowerCase() } };
-    },
+    }) as never,
     pull: async () => { throw new Error("unused"); },
     open: async () => { throw new Error("unused"); },
     adapt: async () => { throw new Error("unused"); },

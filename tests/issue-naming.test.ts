@@ -481,7 +481,7 @@ test("P1-91 P1-92 naming rejects truncated replies even when JSON closes and omi
     availability: () => ({ available: true, vision: false }),
     async complete(_prompt, request) {
       requests.push(request);
-      return { text: validText, value: json_invalid ? undefined : validReply, json_invalid, truncated: true, validateResult: () => {} };
+      return { text: validText, value: json_invalid ? undefined : validReply, json_invalid, truncated: true, validateResult: () => {} } as never;
     },
   });
   const suggest = (client: PluginModelClient) => issueActionHandlers(store, client)

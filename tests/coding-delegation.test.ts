@@ -167,7 +167,7 @@ test("P1-53: cancellation and authority-revocation helpers rethrow raw AbortErro
     assert.throws(() => rethrowIfCancelled(error), matcher);
     assert.throws(() => rethrowIfCancelledOrDenied(error), matcher);
   }
-  const forbidden = new ActionError("actions.forbidden", "denied");
+  const forbidden = new ActionError("actions.forbidden", "denied", { text_key: "" });
   assert.doesNotThrow(() => rethrowIfCancelled(forbidden));
   assert.throws(() => rethrowIfCancelledOrDenied(forbidden), { code: "actions.forbidden" });
   const crossRealmForbidden = Object.assign(new Error("cross-realm"), { code: "actions.plugin_permission" });

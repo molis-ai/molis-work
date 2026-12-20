@@ -283,7 +283,7 @@ test("rewriting a body from Markdown keeps the title the person gave; only a new
 });
 
 test("P1-57: create/update({ markdown }) preserves HTTPS images, #anchor and /path links, and aligns the 1M-char limit with body_from_markdown", async () => {
-  await fixture(async ({ bound, client, caller }) => {
+  await fixture(async ({ client, caller }) => {
     const typed = typedActionClient(client);
     const agent: ActionCallContext = { ...caller, audience: "agent" };
     const markdown = [

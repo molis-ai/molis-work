@@ -511,7 +511,7 @@ function createGoalSandbox(options: {
     querySelectorAll: (sel: string) => body.querySelectorAll(sel),
     ...makeTarget(docListeners),
   };
-  view.install(fakeDocument);
+  view.install(fakeDocument as never);
   const sandbox: Record<string, unknown> = {
     document: fakeDocument,
     ...makeTarget(winListeners),

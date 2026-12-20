@@ -397,7 +397,7 @@ test("P1-91: Dataset surfaces truncated: true and refuses to add a column when a
   let writes = 0;
   const generateAi = createDatasetActionHandlers({
     read: run => run(store),
-    write: (_caller, run) => { writes++; return run(store); },
+    write: async (_caller, run) => { writes++; return run(store); },
     modelAvailability: () => ({ available: true }),
     complete: async () => ({ text: raw, value: { name: "截止" }, truncated: true }),
   }).find(binding => binding.capability_id === actions.generateAi.capability_id)!;

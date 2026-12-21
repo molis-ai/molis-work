@@ -201,10 +201,10 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
 
 test("QEA-119 a real Home settings disable during a new install's final refresh is not turned into an uninstall", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   // A signed package, the personal Skill pack included, is switched off at a project's settings door, and that project keeps the
-  // switch-off: the Home's install row is not touched, and the pack goes on running in the other projects. The saving project's own door
-  // waits for the save it is running, so the nearest real path to the Home's switch-off is another project's: its switch-off lands during
-  // the saving project's final refresh. The save settles; what the case keeps is that it cannot turn the later switch-off into an
-  // uninstall, nor undo it.
+  // switch-off: the Home's install row is not touched, and the pack goes on running in the other projects. Since #3588 (P2-8b)
+  // serializes control() behind confirm()'s exclusive withInstallation lock, start another project's switch-off during the saving
+  // project's final refresh, verify it waits rather than interleaving, then release refresh so both settle without turning the
+  // switch-off into an uninstall or undoing it.
   const f = await serveReadHome(t), project = await f.project("保存期间停用"), other = await f.project("别处停用"), post = api(f);
   const pluginId = SKILL_AUTHORED_PLUGIN_UUIDS.home;
   const refresh = holdHomeSkillRefresh(f);
@@ -215,28 +215,34 @@ test("QEA-119 a real Home settings disable during a new install's final refresh 
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json() as { plugins: ProjectPluginInstalledView[] }).plugins.find(item => item.plugin_id === pluginId);
   };
+  let disabling: ReturnType<typeof f.request> | undefined;
   try {
     await refresh.entered;
+    const installing = personalPack(f);
+    assert.ok(installing, "the Home installation row exists before refresh settles");
     assert.equal((await listed(other.project_id))?.state, "running", "the pack the save is installing is already part of the other project");
-    const response = await f.request(doorOf(other.project_id) + "/installed/disable", { method: "POST", body: { plugin_id: pluginId },
+    let disableSettled = false;
+    disabling = f.request(doorOf(other.project_id) + "/installed/disable", { method: "POST", body: { plugin_id: pluginId },
       headers: { cookie: `${LOCALE_COOKIE}=en` } });
+    void disabling.finally(() => { disableSettled = true; });
+    // Give the HTTP request time to queue behind confirm()'s exclusive withInstallation lock (P2-8b, #3588).
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(disableSettled, false, "P2-8b: project disable waits while the Home install holds withInstallation");
+    refresh.release();
+    const [saved, response] = await Promise.all([pending, disabling]);
     assert.equal(response.status, 200, await response.clone().text());
     assert.equal((await response.json() as { state: string }).state, "disabled");
-    const disabled = personalPack(f);
-    assert.ok(disabled, "switching it off in a project keeps the Home's installation");
-    refresh.release();
-    const saved = await pending;
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.ok(saved.body.skill_id);
     const kept = personalPack(f);
     assert.ok(kept, "cleanup of the older attempt cannot turn a later disable into an uninstall");
-    assert.equal(kept.installation_generation, disabled.installation_generation);
-    assert.equal(kept.manifest_digest, disabled.manifest_digest);
+    assert.equal(kept.installation_generation, installing.installation_generation);
+    assert.equal(kept.manifest_digest, installing.manifest_digest);
     assert.equal((await listed(other.project_id))?.state, "disabled", "and the other project keeps its switch-off");
     assert.equal((await listed(project.project_id))?.state, "running", "while the saving project runs the pack it installed");
   } finally {
     refresh.release();
-    await Promise.allSettled([pending]);
+    await Promise.allSettled([pending, ...(disabling ? [disabling] : [])]);
     refresh.restore();
   }
 });

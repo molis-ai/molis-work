@@ -5,7 +5,8 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { personalConfigRegistrations, pluginImageNamespace, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { personalConfigRegistrations, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace, personalStorageSpace, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { imagesManifest, imagesActions as actions } from "@molis-ai/molis-work-plugin-images";

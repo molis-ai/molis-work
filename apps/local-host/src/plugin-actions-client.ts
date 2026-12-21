@@ -13,7 +13,7 @@ import { pluginActionProvider } from "./plugin-action-provider.js";
 import { snapshotDraftInput } from "./plugin-model-output.js";
 import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
 import { pluginActionDependencies } from "./plugin-action-dependencies.js";
-import { activeLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { entryUserAction, type EntryMessage } from "./entry-user-action.js";
 import { routedMaterialLinks } from "./material-paste-entry.js";
 import { matchingActions, resolveForCall, type HostActionClient } from "./local-host-types.js";

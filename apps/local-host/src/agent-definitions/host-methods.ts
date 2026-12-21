@@ -3,7 +3,7 @@ import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/plat
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SHELF_PLUGIN_ID, shelfManifest, shelfMethods } from "@molis-ai/molis-work-module-shelf/surface";
 import { platformSurfaceText } from "../ui-text-provider.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { skillDisplayWords, type SkillDisplayWords } from "./skill-display-words.js";
 
 const methodBody = (id: string) => readFileSync(new URL(`../../methods/${id}.md`, import.meta.url), "utf8").trimEnd();

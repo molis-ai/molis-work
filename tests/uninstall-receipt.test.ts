@@ -6,7 +6,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { captureHostLog, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(join(tmpdir(), "molis-work-uninstall-receipt-"));

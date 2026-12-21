@@ -2,7 +2,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import { automationRecommendationActions as actions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation } from "./automation-recommendations.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
+import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";

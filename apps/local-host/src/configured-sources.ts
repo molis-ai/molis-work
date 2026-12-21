@@ -7,7 +7,7 @@ import { evidenceContentRef } from "@molis-ai/molis-work-storage";
 import { assertProviderEvents, untilAborted } from "./connectors/access.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 import { gitSnapshot, type SnapshotGit } from "./source-git-snapshot.js";
-import { readSource, sourceUrl } from "./source-https.js";
+import { readSource, sourceUrl } from "@molis-ai/molis-work-host-base";
 
 const errors = defineErrorCodes("host.source", { configuration: "invalid", unavailable: "unavailable", provider_failed: "unavailable" });
 const invalid = () => errors.configuration("Invalid source configuration", { key: "common.error.invalid" });

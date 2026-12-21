@@ -1,4 +1,4 @@
-import { bindWebSocketAuthority } from "../socket-authority.js";
+import { bindWebSocketAuthority, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import type { IncomingMessage } from "node:http";
 import type { WebCoreAttachments } from "../web-types.js";
 import type { Duplex } from "node:stream";
@@ -7,7 +7,6 @@ import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contra
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { localizeWebErrorMessage } from "../ui-error-words.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { ComputerDesk } from "./computer-desk.js";
 import { computerErrors } from "./computer-errors.js";

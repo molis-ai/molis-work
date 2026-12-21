@@ -18,8 +18,7 @@ import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
 import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
 import { textModelRequired, type HostTextRequestOptions } from './host-complete-text.js';
-import { hostLog } from './host-log.js';
-import { readWorkbenchText } from './ui-error-words.js';
+import { hostLog, readWorkbenchText } from '@molis-ai/molis-work-host-base';
 import type { SkillImportPorts } from './skill-import.js';
 
 /** The package's own name; the settings page shows its own words for this plugin id. */

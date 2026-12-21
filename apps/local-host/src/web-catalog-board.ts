@@ -9,7 +9,8 @@ import type { WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbenc
 import type { AssistantFrameOptions } from "@molis-ai/molis-work-app-workbench/board";
 import { drawAssistantReply } from "./assistant/assistant-view-html.js";
 import { questionErrors } from "./agent-question-card.js";
-import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithRegisteredText, type WebLocale } from "./web-locale.js";
+import { currentLocale, htmlLang, isWebLocale, type WebLocale } from "./web-locale.js";
+import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 type Board = typeof import("@molis-ai/molis-work-app-workbench/board") & Pick<typeof import("@molis-ai/molis-work-design-board"), "isCatalogChapterId">;
 let board: Promise<Board | null> | undefined;

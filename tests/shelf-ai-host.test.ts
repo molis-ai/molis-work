@@ -3,7 +3,7 @@ import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";

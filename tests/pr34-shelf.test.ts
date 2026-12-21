@@ -912,7 +912,8 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
 
 test("P1-40 S-34 renderHomePluginPage omits lifecycle buttons and formats unavailable heading with {plugin}", async () => {
   const { HOST_FRAMED_SURFACES, renderHomePluginPage } = await import("@molis-ai/molis-work-app-workbench");
-  const { htmlLang, installHostUiText, readText, runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
+  const { htmlLang, installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  const { readText, runWithLocale } = await import("@molis-ai/molis-work-host-base");
   const { SHELF_PLUGIN_ID } = await import("./fixtures/builtin-plugin-uuids.js");
   installHostUiText();
   const entry = HOST_FRAMED_SURFACES.find((item) => item.manifest.plugin_uuid === SHELF_PLUGIN_ID);

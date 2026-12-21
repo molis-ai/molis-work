@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts, offeredAction } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";

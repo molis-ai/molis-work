@@ -1,4 +1,4 @@
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderAlert, renderKept, renderStepDot } from "@molis-ai/molis-work-plugin-sdk/ui";

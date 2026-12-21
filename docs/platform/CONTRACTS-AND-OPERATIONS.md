@@ -22,7 +22,7 @@ The rules in this section bind only code inside the molis-work repository.
 - A change to a contract updates the v1 baseline and every consumer in the repository in place.
 - Contracts do not depend on business implementations, databases, the network, apps or plugins.
 
-**Host logging.** `packages/observability` has not been created yet (`absent`). The Host logs in exactly one way: `hostLog` (`apps/local-host/src/host-log.ts`) writes each entry as one line of JSON to stderr, carrying the id of the call it belongs to. Errors keep only their name and code; fields keep only numbers, booleans, null and key-like strings, and anything else is written as `"[omitted]"`. "Key-like" is only a shape check, not secret detection, so callers put in only ids, enums and counts they chose themselves.
+**Host logging.** `packages/observability` has not been created yet (`absent`). The Host logs in exactly one way: `hostLog` (`packages/host-base/src/host-log.ts`) writes each entry as one line of JSON to stderr, carrying the id of the call it belongs to. Errors keep only their name and code; fields keep only numbers, booleans, null and key-like strings, and anything else is written as `"[omitted]"`. "Key-like" is only a shape check, not secret detection, so callers put in only ids, enums and counts they chose themselves.
 
 ### Test Kit
 

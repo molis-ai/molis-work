@@ -1,15 +1,13 @@
-import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText, activeLocale, hostLog } from "@molis-ai/molis-work-host-base";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import { directoryWordResolver, manifestWordResolver } from './ui-text-provider.js';
-import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
 import { randomUUID } from 'node:crypto';
 import { ActionError, asActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginRestoreInput } from './plugin-install-action-schema.js';

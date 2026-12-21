@@ -4,8 +4,7 @@ import { extractNativeMaterial, type NativeMaterialOptions } from "./material-na
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import { boundedMaterialText, extractMaterialText, formatMaterialTextIssue, materialErrors, type RawMaterialTextExtraction } from "./material-text.js";
-import { readWorkbenchText } from "./ui-error-words.js";
-import { activeLocale } from "./web-locale.js";
+import { readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
 
 // R8 L5-16: one worker reply holds both text and page objects. startPage continues the PDF text window.
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };

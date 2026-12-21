@@ -1,9 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { HostCapabilityDescriptor, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostErrors } from "./host-errors.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
-import { hostLog } from "./host-log.js";
+import { hostErrors, inLanguagePreview, languagePreviewUnavailable, hostLog } from "@molis-ai/molis-work-host-base";
 import type { LocalHostRuntimeFactory } from "./local-host-types.js";
 
 /** How long one queued project operation may hold everything else of the project before the log names it. */

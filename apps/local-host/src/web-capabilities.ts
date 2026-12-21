@@ -1,4 +1,5 @@
-import { activeLocale, currentLocale, WEB_LOCALES } from "./web-locale.js";
+import { currentLocale, WEB_LOCALES } from "./web-locale.js";
+import { activeLocale, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -13,7 +14,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 import { callRowsForPage } from "./web-call-diagnostics.js";
 
 /** Collect locale readers for installed project packages so sandboxed/pinned actions render in the active language alongside built-ins. */

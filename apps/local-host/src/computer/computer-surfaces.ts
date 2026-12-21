@@ -11,7 +11,7 @@ import { handleComputerHttp, type ComputerShelf } from "./computer-http.js";
 import { attachMolisWorkComputerSocket } from "./computer-socket.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * What the Agent Host may attach from the person's Mac (specs/computer-use): the one desktop desk, offered only when the

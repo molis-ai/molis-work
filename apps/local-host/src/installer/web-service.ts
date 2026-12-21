@@ -1,5 +1,5 @@
 import { readTextOrNull } from "../file-reads.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { serializeRuntimeConfirmation } from "./runtime-integration-apply.js";
 import { type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";

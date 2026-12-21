@@ -4,7 +4,7 @@ import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, typ
 import type { PersonActions } from "./assistant-executor.js";
 import type { WorkIdentity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 /** Notices older than this are no longer news: resolved quietly rather than shown late. */
 export const NOTICE_TTL_MS = 48 * 60 * 60 * 1000;

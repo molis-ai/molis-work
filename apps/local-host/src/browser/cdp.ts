@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { browserErrors } from "./errors.js";
 
 /**

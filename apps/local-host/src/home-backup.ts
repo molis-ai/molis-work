@@ -14,7 +14,7 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
 import { homeRestored } from "./partition-plugin-host.js";
 import { bytesIn } from "./path-bytes.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { resolveConfiguredHome } from "./product-home.js";
 import { HOME_RESTORE_ORIGINALS_PREFIX as ORIGINALS, HOME_RESTORE_STAGE_PREFIX as STAGE, homeRestoreLeftovers } from "./home-table-schemas.js";
 export { homeRestoreLeftovers };

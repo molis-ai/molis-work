@@ -1,4 +1,4 @@
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { CatalogCommit } from "./catalog-commit.js";
 import { promises as fs, renameSync } from "node:fs";
 import path from "node:path";

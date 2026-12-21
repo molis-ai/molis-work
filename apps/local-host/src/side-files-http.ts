@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { logPreviewFailure } from "./host-log.js";
+import { logPreviewFailure, localizeActionErrorResponse, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
@@ -7,7 +7,6 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";

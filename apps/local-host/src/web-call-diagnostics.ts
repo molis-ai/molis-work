@@ -1,7 +1,7 @@
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
+import { localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { localizeCallRecords } from "./action-words.js";
 import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 

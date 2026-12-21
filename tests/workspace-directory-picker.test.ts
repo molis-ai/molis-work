@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools-source.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import test from "node:test";
 import { createDirectoryPicker, runDirectoryPickerCommand, type DirectoryPickerCommandResult } from "../apps/local-host/src/directory-picker.ts";
 import { handleProjectWorkspaceHttp, type ProjectWorkspaceHttpContext } from "../apps/local-host/src/project-workspace-http.ts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText } from "../apps/local-host/src/ui-error-words.ts";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 function commandResult(overrides: Partial<DirectoryPickerCommandResult> = {}): DirectoryPickerCommandResult {
   return { stdout: "", stderr: "", code: 0, ...overrides };

@@ -1,4 +1,4 @@
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
 import test from "node:test";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync, promises as fs } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, createMolisWorkLocalHost, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 

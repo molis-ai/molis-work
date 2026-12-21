@@ -10,7 +10,7 @@ import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { attentionChanged } from "../attention-changes.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { handoffBlocked, roundLimit } from "./assistant-saved-text.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 

@@ -9,7 +9,7 @@ import {
   mcpActionGrantKey, openByDefault, resolveMcpActionContext,
 } from "./mcp-client-calls.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
-import { pluginRefusalWords, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
+import { pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { actionProviderReaders } from "./ui-text-provider.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 

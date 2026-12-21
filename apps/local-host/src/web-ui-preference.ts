@@ -2,9 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isWebLocale, localePreference, localeSetCookie, resolveWebLocaleChoice, type WebLocale } from "./web-locale.js";
 import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, writeLocalJson, sendLocalWebRefusal } from "./web-http.js";
-import { captureWebSessionAuthority, UI_LANGUAGE_PREVIEW_HEADER, WEB_PAGE_SESSION_HEADER, webRequestAuthenticated } from "./web-sessions.js";
-
-export { UI_LANGUAGE_PREVIEW_HEADER } from "./web-sessions.js";
+import { captureWebSessionAuthority, UI_LANGUAGE_PREVIEW_HEADER, WEB_PAGE_SESSION_HEADER, webRequestAuthenticated } from "@molis-ai/molis-work-host-base";
 
 function shell(request: IncomingMessage, control: string): boolean {
   const { headers } = request;

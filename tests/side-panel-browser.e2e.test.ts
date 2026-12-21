@@ -11,8 +11,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
-import { readWorkbenchRef, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { captureHostLog, readWorkbenchRef, readWorkbenchText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
 import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
 import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";

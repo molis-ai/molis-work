@@ -1,7 +1,7 @@
 import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
-import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";

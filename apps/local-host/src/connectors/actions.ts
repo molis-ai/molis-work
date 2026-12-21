@@ -6,7 +6,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { CONNECTOR_USAGES_INPUT_SCHEMA, CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, type ConnectorCallControl, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorUsage, type ConnectorUsagesSwitchResult, defineConnectorUsagesAction, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import "../assistant/assistant-connection-notices.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { connectionChanged } from "../connection-change-events.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_PROVIDER_ID, CONNECTOR_RECORDS_READ, CUSTOM_MCP_SERVICE } from "../local-provider-permissions.js";

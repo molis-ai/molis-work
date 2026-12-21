@@ -6,7 +6,7 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPl
 import { carriedPermissions } from "./plugin-service-permissions.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { checkedReference } from "./plugin-action-query.js";
-import { activeLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { pluginActionView } from "./plugin-action-provider.js";
 import { snapshotDraftInput } from "./plugin-model-output.js";
 import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";

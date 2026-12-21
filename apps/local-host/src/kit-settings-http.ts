@@ -7,7 +7,7 @@ import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { promptOverrideActions } from "./agent-definitions/prompt-overrides.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";
 import { pluginPackageExport } from "./plugin-package-export.js";

@@ -3,7 +3,7 @@ import { ActionError, type ActionView, type BoundActionClient } from "@molis-ai/
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";

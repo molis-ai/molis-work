@@ -20,7 +20,8 @@ import {
   todoActions as actions,
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
-import { runWithLocale, homeAgentDefinitions, homeStores, type HostCompleteText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeStores, type HostCompleteText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";

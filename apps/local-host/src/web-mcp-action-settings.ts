@@ -8,7 +8,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { renderMcpAccessRows } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readText } from "./web-locale.js";
+import { readText } from "@molis-ai/molis-work-host-base";
 import { readMcpActionAccess, settingsReader } from "./mcp-action-access.js";
 import { actionClientAudience, actionClientPrincipal, clientActionScope, clientCheck, clientSubjectKey, isHostAgentClient, mcpActionGrantKey, openByDefault, settingsPerson } from "./mcp-client-calls.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";

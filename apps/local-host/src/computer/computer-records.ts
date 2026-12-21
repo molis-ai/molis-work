@@ -1,12 +1,11 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText, hostLog } from "@molis-ai/molis-work-host-base";
 import { computerErrors } from "./computer-errors.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { assertVersionedFileWritable, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
 
 /**
  * One record per round that used the computer (specs/computer-use goal §5–6): the goal, the steps in time order with

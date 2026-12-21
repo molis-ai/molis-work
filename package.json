@@ -105,6 +105,7 @@
     "@molis-ai/molis-work-app-workbench": "workspace:*",
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-design-system": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
     "@molis-ai/molis-work-kernel": "workspace:*",
     "@molis-ai/molis-work-module-acceptance": "workspace:*",
     "@molis-ai/molis-work-module-artifacts": "workspace:*",

@@ -10,7 +10,7 @@ import { routedPluginCaller } from "./plugin-callers.js";
 import { pluginRouteControl } from "./plugin-route-control.js";
 import { declaresActionDelegation } from "./plugin-action-delegation.js";
 import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions } from "./plugin-service-permissions.js";
-import { activeLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 
 export type PageActionRequest = {
   origin_page?: string;

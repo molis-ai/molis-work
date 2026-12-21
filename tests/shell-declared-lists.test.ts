@@ -1,4 +1,5 @@
-import { hostTextProblems, installHostUiText, pagePluginDirectory, pluginPackageText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, installHostUiText, pagePluginDirectory, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 // W5-02 PR-D (PG-073, PG-076): the shell's lists of rows, tab titles, rail order and settings data are what the plugins declare.

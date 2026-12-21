@@ -24,7 +24,8 @@ import {
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindLocalWebActions, changeMcpClientCredential, createPluginPlatform, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, isRoutedControl, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, PluginHostExecutor, projectRouteControl, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { bindLocalWebActions, changeMcpClientCredential, createPluginPlatform, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, isRoutedControl, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, PluginHostExecutor, projectRouteControl, rememberUiLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, gatewayActionErrorResponse, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { AgentHost, AgentReviewQueue, modelFailureReason, reviewText } from "@molis-ai/molis-work-service-agent-host";
@@ -48,7 +49,6 @@ import { receiveError, sendError } from "../apps/local-host/dist/extension-host/
 import { handleLifetime } from "../apps/local-host/dist/extension-host/handle-lifetimes.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
-import { gatewayActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
 import { isPluginRaised, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";

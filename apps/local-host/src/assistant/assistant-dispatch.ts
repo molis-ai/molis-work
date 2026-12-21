@@ -12,7 +12,7 @@ import { requireSynchronous, type ActionSubjectContext, type ActionView } from "
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
 import { replyLanguage } from "../reply-language.js";
-import { runBackgroundWork } from "../web-locale.js";
+import { runBackgroundWork, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { agentActions } from "./assistant-directory.js";
 import { ExecutorSessions } from "./assistant-executor-session.js";
@@ -36,7 +36,6 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { savedFailure } from "./assistant-saved-text.js";
 import { assistantFailure } from "./assistant-error.js";
 

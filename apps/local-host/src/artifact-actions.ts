@@ -1,13 +1,12 @@
 import { lstatSync } from "node:fs";
 import { LOCAL_PERSON_ACTOR_ID, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { logLinkSubjectsFailure, logPreviewFailure } from "./host-log.js";
+import { logLinkSubjectsFailure, logPreviewFailure, hostErrors } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS, createArtifactActionHandlers, openArtifactProjectReference, type ArtifactActionPorts, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
 import { readProjectReference } from "./project-file-reference.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
-import { hostErrors } from "./host-errors.js";
 import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { assertOwnPartitionFile } from "./partition-plugin-scope.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";

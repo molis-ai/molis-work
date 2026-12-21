@@ -15,7 +15,8 @@ import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/function
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { HOME_SCENES } from "../apps/local-host/dist/home-actions.js";
 import { sceneConfigurationActions, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

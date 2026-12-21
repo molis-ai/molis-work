@@ -11,7 +11,7 @@ import { isHostEndpointPort } from "./host-endpoints.js";
 import { pinnedHttpOptions } from "./pinned-http.js";
 import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
-import { readEncodedBody } from "./public-https.js";
+import { readEncodedBody } from "@molis-ai/molis-work-host-base";
 
 /** Public sources only, by the platform's one table (S-10). Every redirect is resolved again and pinned to its validated IP. */
 export function isMaterialPublicAddress(address: string): boolean {

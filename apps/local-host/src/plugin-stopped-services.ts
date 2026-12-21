@@ -1,6 +1,6 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inertAfterStop, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginDatabaseWrites, registerDatabaseWrites } from "./plugin-database-client.js";
 import { aliasPluginDatabaseOwner } from "./plugin-transaction.js";
 

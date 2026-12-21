@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assistantFailureWords, unavailableWords } from "./assistant-error.js";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";

@@ -1,5 +1,5 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
 import path from "node:path";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";

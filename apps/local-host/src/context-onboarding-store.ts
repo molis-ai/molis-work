@@ -1,7 +1,7 @@
 import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
+import { readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { contextOnboardingErrors, type ContextFailure } from "./context-onboarding-errors.js";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";

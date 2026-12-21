@@ -17,7 +17,7 @@ import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
 import { hostMethodInstallId } from "./host-methods.js";
 import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
 /** Ephemeral projection of the existing installation and Agent definition owners, never a second register. */

@@ -1,6 +1,6 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";

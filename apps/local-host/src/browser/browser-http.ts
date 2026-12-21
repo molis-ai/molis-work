@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { localizeActionErrorResponse } from "../ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { type BrowserHost } from "./browser-host.js";
 import type { BrowserSiteDecisions } from "./browser-surfaces.js";

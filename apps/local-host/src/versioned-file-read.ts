@@ -1,5 +1,5 @@
 import { readVersionedFile, sqliteStoreLabel, type VersionedFile } from "@molis-ai/molis-work-storage";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * For settings a screen can do without: its value, or `fallback` when there is no usable file. That is a value in memory and nothing more: each

@@ -3,7 +3,8 @@ import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row
 import assert from "node:assert/strict";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
-import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";

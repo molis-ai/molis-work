@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {syncError} from '@molis-ai/molis-work-sync-journal';
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
-import {createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, runWithLocale, serveSpaceSync} from '@molis-ai/molis-work-app-local-host';
+import { createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
+import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace, personalStorageSpace} from '@molis-ai/molis-work-storage';
 

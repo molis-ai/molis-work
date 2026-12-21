@@ -1,4 +1,4 @@
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { definePlugin, defineSearchEntriesAction, bindSearchEntriesHandler, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";

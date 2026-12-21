@@ -13,7 +13,7 @@ import { offerConsequences, surfaceOfferOperation, surfaceOfferSources, type Hel
 import { bindSurfacePlacement, isPlacementKind, prepareSurfacePlacement, type SurfacePlacementTarget } from "./surface-placement.js";
 import { observeSurfaceCommand } from "./surface-command-delivery.js";
 import type { PositionChoice } from "./surface-position-offers.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 type Route = NonNullable<ReturnType<typeof displayedRoute>>;
 type Intent = { label: string; primary: boolean; warning?: SurfaceItemAction["consequence"] }

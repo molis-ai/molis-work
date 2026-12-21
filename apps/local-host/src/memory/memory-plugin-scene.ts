@@ -8,7 +8,8 @@ import { effectivePluginManifests, installedPluginDeclarations } from "../effect
 import { pluginManifestRevision } from "../plugin-manifest-changes.js";
 import { onHeldHomeSqliteReleased, resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declarationText, directoryWordResolver, hasHostUiText } from "../ui-text-provider.js";
-import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
+import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 
 /** A caller may already hold the declaration of the exact installation it is invoking. */
 export function pluginMemoryScene(pluginId: string | null | undefined, explicit?: MemoryPluginScene, projectId?: string | null, home?: string): MemoryPluginScene {

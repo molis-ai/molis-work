@@ -490,7 +490,10 @@
     "deps-2026-12-20-im|132,91B": "1f6ea416815c4bba",
     "deps-2026-12-21-assistant-maximized|117,120": "b57f5eeaeb4fc70c",
     "deps-2026-12-21-assistant-maximized|133": "93cb03818923fde5",
-    "deps-2026-12-21-assistant-maximized|133,91,91B": "7195d702f7e2f57b"
+    "deps-2026-12-21-assistant-maximized|133,91,91B": "7195d702f7e2f57b",
+    "deps-2026-12-21-conversation-reading|115,117,120,121,133,134": "149f3e0238f5c6af",
+    "deps-2026-12-21-conversation-reading|134": "45448070f7104107",
+    "deps-2026-12-21-conversation-reading|134,91": "7a018e388dc61a7f"
   },
   "groups": {
     "01": [

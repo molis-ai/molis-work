@@ -124,16 +124,21 @@ async function replayBoard(page: SendBrowser) {
 }
 
 async function dismissShortList(page: SendBrowser, toggle: string) {
-  const center = () => page.evaluate<number>(`bounds('${toggle}').x + bounds('${toggle}').width / 2`);
-  const before = await center();
+  await page.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, page.sessionId);
+  const hitArea = () => page.evaluate<[number, number, number, number]>(`(() => {
+    const { x, y, width, height } = bounds('${toggle}');
+    return [x, y, width, height];
+  })()`);
+  const before = await hitArea();
   await page.click(toggle);
   await page.waitFor("shown('.assistant-directory .conversation-link') && !shown('.assistant-side')");
-  const opened = await center();
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await page.command("Input.dispatchMouseEvent", { type, x: 195, y: 420, button: "left", clickCount: 1 }, page.sessionId);
-  }
+  const opened = await hitArea();
+  assert.deepEqual(opened, before, "the close key stays where the directory was opened");
+  assert.ok(opened[2] >= 44 && opened[3] >= 44, `touch target: ${opened}`);
+  await page.command("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 195, y: 420 }] }, page.sessionId);
+  await page.command("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, page.sessionId);
   await page.waitFor(`!shown('.assistant-directory') && document.activeElement === one('${toggle}')`);
-  assert.equal(opened, before, "the close key stays where the directory was opened");
+  await page.command("Emulation.setTouchEmulationEnabled", { enabled: false }, page.sessionId);
 }
 
 test("a live board shares the column with references and context, then returns to the original floating tabs", { timeout: 90_000 }, async t => {

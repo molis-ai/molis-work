@@ -115,5 +115,8 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-island] .assistant-panel[data-max] .assistant-head { padding-inline:14px 6px }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:15px }
   }
+  @media (pointer:coarse) {
+    & .arrival-titlebar [aria-controls=assistant-directory] { min-width:44px; min-height:44px }
+  }
 }
 `.replace(/\n\s*/g, "");

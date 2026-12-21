@@ -77,9 +77,8 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     }
   }
   @media (pointer:coarse) {
-    html body.immersive-workbench [data-workspace] {
-      & [aria-controls=assistant-directory] { min-width:44px; min-height:44px }
-      &:is([data-directory=over],[data-assistant-directory=over]) :is(.settings-directory .mw-dir-row,.assistant-directory button,.assistant-directory a) { min-height:44px }
+    html body.immersive-workbench [data-workspace]:is([data-directory=over],[data-assistant-directory=over]) {
+      & :is(.settings-directory .mw-dir-row,.assistant-directory button,.assistant-directory a) { min-height:44px }
     }
   }
   html body.immersive-workbench.is-tab-dragging [data-workspace][data-directory=over] > :is(.workbench-directory,.immersive-sidebar-scrim) {

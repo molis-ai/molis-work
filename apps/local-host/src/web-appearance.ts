@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WorkbenchAppearance, WorkbenchAppearancePorts } from "@molis-ai/molis-work-ui-host";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,7 +8,6 @@ import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedAppearanceChoices, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { bindLocalWebAction } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
 import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { type WebLocale } from "./web-locale.js";
@@ -42,7 +42,7 @@ export function createWorkbenchAppearancePorts(owner: AppearanceOwner<WebLocale>
  * The Home's appearance over HTTP: read it, or put a choice to use. A change, from here or anywhere else, is said once on the Home's
  * page bus (`platform` frame, topic `appearance`); every top-level page rereads it from `GET /api/ui/appearance`.
  */
-export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: MolisWorkLocalHost, controlToken: string, home: string, assertAccountCurrent?: () => void) {
+export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: HostPersonEntry, controlToken: string, home: string, assertAccountCurrent?: () => void) {
   const ports = createWorkbenchAppearancePorts(owner);
   const unsubscribe = owner.subscribe(() => platformChanged(home, "appearance"));
 

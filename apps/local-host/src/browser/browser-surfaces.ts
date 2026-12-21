@@ -1,7 +1,7 @@
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homePermissionServiceFor } from "../permission-host.js";
-import { browserErrors } from "./errors.js";
+import { browserErrors } from "@molis-ai/molis-work-service-browser";
 
 /**
  * What the Agent Host may attach from the side panel's browser (specs/archive/side-panel P5): one driver per project page,

@@ -142,6 +142,7 @@ test("the narrow Goals toolbar leaves room for help next to the Japanese create 
     if (width !== 390) {
       await b.command("Emulation.setTouchEmulationEnabled", { enabled: true }, b.sessionId);
       await b.setViewport(width, 844);
+      await b.goals.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true });
       await b.goals.waitFor(`matchMedia('(pointer: coarse)').matches && innerWidth <= ${width} && innerWidth >= ${width - 16}`);
     }
     assert.equal(await b.goals.evaluate(`(() => {

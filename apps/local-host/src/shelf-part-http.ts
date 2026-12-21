@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -5,7 +6,6 @@ import { renderHomePluginPage, type WorkbenchAppearancePorts } from "@molis-ai/m
 import { pluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readText, runWithPluginText } from "@molis-ai/molis-work-host-base";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localOwnerContext } from "./local-web-actions.js";
@@ -38,7 +38,7 @@ function unavailableStage(response: ServerResponse, expected?: SurfaceInstallati
  * management operations are not its routes.
  */
 export async function handleShelfHttp(request: IncomingMessage, response: ServerResponse, incomingUrl: URL,
-  host: MolisWorkLocalHost, controlToken: string, csp: string, projectPlugins?: ShelfRouteProjectPlugins, accountRegistration = false, appearance?: WorkbenchAppearancePorts): Promise<boolean> {
+  host: HostPersonEntry, controlToken: string, csp: string, projectPlugins?: ShelfRouteProjectPlugins, accountRegistration = false, appearance?: WorkbenchAppearancePorts): Promise<boolean> {
   const prefixed = /^\/projects\/([^/]+)(\/(?:api\/plugins\/[^/]+\/.*|side\/[^/]+\/[^/]+|plugins\/[^/]+))$/u.exec(incomingUrl.pathname);
   const url = prefixed ? new URL(prefixed[2]! + incomingUrl.search, incomingUrl) : incomingUrl;
   if (request.method === "POST" && /^\/api\/plugins\/[^/]+\/invalidate$/u.test(url.pathname)) return false;

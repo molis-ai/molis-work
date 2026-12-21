@@ -1,10 +1,10 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AutomationRecommender, AutomationScanPorts } from "./automation-recommender/index.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { createHash } from "node:crypto";
@@ -18,7 +18,7 @@ export interface RecommendationEntry {
   readonly source: Pick<AutomationScanPorts, "directories" | "assertCurrent">;
   readonly files: ActionClient;
   readonly candidates: (caller: ActionCallContext) => ReturnType<AutomationScanPorts["candidates"]>;
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   /** The project's plugins that declare they keep a handed-over text as a document, read when the person saves. */
   readonly documentTakers: () => Promise<readonly OnboardingTaker<"documents">[]>;

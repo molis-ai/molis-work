@@ -171,7 +171,7 @@ const productionSources = execFileSync("git", ["ls-files", "--cached", "--others
 /** The files that may build a Host with membersWithoutCatalog (C-09): each Host's Home never has a catalog. */
 const CATALOG_FREE_HOSTS: ReadonlySet<string> = new Set(["apps/local-host/src/local-plugin-development.ts"]);
 /** Where the option is declared: the Host's options and the ports a test starts a platform with. */
-const CATALOG_FREE_DECLARATIONS: ReadonlySet<string> = new Set(["apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts"]);
+const CATALOG_FREE_DECLARATIONS: ReadonlySet<string> = new Set(["apps/local-host/src/project-host-options.ts", "apps/local-host/src/project-plugins.ts"]);
 
 /**
  * Every place in a file that names membersWithoutCatalog, by syntax: an identifier, a string (also one part of a joined name), an element

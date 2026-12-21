@@ -1,13 +1,12 @@
+import { createBrowserSurfaceDriver, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { CloudImClient } from "./cloud-im-client.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import type { Server } from "node:http";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { createLocalImServer } from "./im-server.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { lazyBrowserHost } from "./browser/browser-host.js";
 import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser-surfaces.js";
-import { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
-import { locateBrowser } from "./browser/locate.js";
 import { installComputerDesk } from "./computer/computer-surfaces.js";
 import { startWebProjectSchedulers } from "./web-project-schedulers.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -24,7 +23,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
 /** Shelf's public actions as the person at this computer: the computer panel's records go on the Shelf through them (PG-057). */
-function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
+function homeShelf(localHost: HostPersonEntry): () => ComputerShelf {
   return () => {
     const client = localHost.homeActionClient();
     let caller: ReturnType<typeof localWebActionContext> | undefined;

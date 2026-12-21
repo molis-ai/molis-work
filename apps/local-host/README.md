@@ -56,7 +56,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 
 | File | Purpose |
 | --- | --- |
-| [src/project-host.ts](src/project-host.ts) | Project runtime instance assembly |
+| [src/project-host.ts](src/project-host.ts) | Project runtime instance assembly: the `MolisWorkLocalHost` facade; its parts are the `project-host-*.ts` files beside it, and callers take its narrow faces from [src/project-host-ports.ts](src/project-host-ports.ts) |
 | [src/shelf-part.ts](src/shelf-part.ts) | Mounting and closing, with a fixed identity, of the platform part Shelf (`ShelfPart`) |
 | [src/host-surfaces.ts](src/host-surfaces.ts) | Assembly of the platform frame surfaces (Plugin Studio) |
 | [src/system-agent-service.ts](src/system-agent-service.ts) | The Agent/Git assembly that the Host owns |

@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, isExternalRuntimeClient, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -8,7 +9,6 @@ import { clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
 import { mcpErrors } from "./mcp-errors.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
@@ -23,7 +23,7 @@ export interface PersonalAccessAttention extends PersonalAccessRequest {
 const PERSONAL: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
 
 /** What the card on the person's page lists: the outside clients waiting to use the personal space, named as the person knows them. */
-export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
+export function personalAccessAttention(host: Pick<HostAuthorizationAccess, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
   return () => {
     const clients = integrations.clientDescriptors();
     return (host.permissions?.personalRequests.pending() ?? []).map(request => ({ ...request,
@@ -38,7 +38,7 @@ export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissi
  * The card is taken once, after the request checks and before the first write: an answer to a card that is no longer waiting (answered,
  * expired, raced by a second press) or naming another conversation than the card's is refused and changes nothing.
  */
-export async function answerPersonalAccess(home: string, host: MolisWorkLocalHost, clientId: string, answer: PersonalAccessAnswer,
+export async function answerPersonalAccess(home: string, host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
   conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const service = host.permissions?.service, requests = host.permissions?.personalRequests;
   if (!service || !requests) throw new ActionError("actions.service_unavailable", "Personal access service unavailable", { text_key: "common.error.unavailable" });
@@ -66,7 +66,7 @@ export async function answerPersonalAccess(home: string, host: MolisWorkLocalHos
 
 /** `POST /api/settings/mcp/personal-access`: the person answers the card. Only the local management entry reaches it, never a plugin page. */
 export async function handlePersonalAccessHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
-  host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
+  host: HostAuthorizationAccess & HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/personal-access") return false;
   if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Personal access requires Home", { text_key: "common.error.invalid" })); return true; }
   if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }

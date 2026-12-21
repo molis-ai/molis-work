@@ -4,7 +4,7 @@ import type { HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
 import type { RuntimeIntegrationPlan } from "./runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./web-service.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostProjects } from "../project-host-ports.js";
 import type { MolisWorkWebServicePlan } from "./web-service-contract.js";
 export const UNINSTALL_OWNER = "molis-work-uninstall-v1";
 
@@ -39,7 +39,7 @@ export interface MolisWorkUninstallResult {
 export interface MolisWorkUninstallServiceOptions {
   homeDirectory?: string;
   /** An in-process Host retains its existing ownership until an accepted ordinary uninstall settles. */
-  localHost?: MolisWorkLocalHost;
+  localHost?: HostProjects;
   projects: UninstallProjectAccess;
   runtimeIntegrationService?: RuntimeIntegrationService;
   webServiceManager?: MolisWorkWebServiceManager;

@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-capabilities.js";
@@ -172,7 +173,7 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */
-const services = new WeakMap<MolisWorkLocalHost, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; reports: AssistantTaskReports; workChanges: () => void }>();
+const services = new WeakMap<object, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; reports: AssistantTaskReports; workChanges: () => void }>();
 
 /** The Host owns the shared Assistant; closing a borrowed HTTP transport does not release it. */
 export function closeAssistantService(host: MolisWorkLocalHost): void {
@@ -339,7 +340,7 @@ async function assertPinnedWorkspacePathAllowed(actions: BoundActionClient, ref:
  * (`audience: "agent"`, `principal: { kind: "assistant" }`) so live workspace reads enforce UPS `C-03` while direct
  * human previews in `materials-http.ts` stay untouched. Pinned (`snapshot` / `fixed`) reads also enforce `C-03`.
  */
-function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantServicePorts["readMaterial"]> {
+function personMaterialReader(host: HostPersonEntry): NonNullable<AssistantServicePorts["readMaterial"]> {
   return async (project, ref, signal) => {
     assertPinnedMaterialNotCredential(ref);
     const actions = bindLocalWebProjectAiActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS], { signal });
@@ -885,7 +886,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
 }
 
 /** The one caller the thread routes use; the action gateway still checks the current authority on every call. */
-const threadCaller = (host: MolisWorkLocalHost, reference: LocalHostProjectReference, control?: { signal?: AbortSignal; assertCurrent?: () => void }) =>
+const threadCaller = (host: HostPersonEntry, reference: LocalHostProjectReference, control?: { signal?: AbortSignal; assertCurrent?: () => void }) =>
   localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {});
 
 /** Thread requests keep the page's trusted project and pass through the common action gateway. */

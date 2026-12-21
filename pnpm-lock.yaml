@@ -106,6 +106,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:horizontal/blueprints
+      '@molis-ai/molis-work-service-browser':
+        specifier: workspace:*
+        version: link:horizontal/browser
       '@molis-ai/molis-work-service-code-intelligence':
         specifier: workspace:*
         version: link:horizontal/code-intelligence
@@ -384,6 +387,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
+      '@molis-ai/molis-work-service-browser':
+        specifier: workspace:*
+        version: link:../../horizontal/browser
       '@molis-ai/molis-work-service-code-intelligence':
         specifier: workspace:*
         version: link:../../horizontal/code-intelligence
@@ -585,6 +591,34 @@ importers:
       '@molis-ai/molis-work-sync-journal':
         specifier: workspace:*
         version: link:../../packages/sync-journal
+
+  horizontal/browser:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
 
   horizontal/code-intelligence:
     dependencies:

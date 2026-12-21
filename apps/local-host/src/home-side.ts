@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -11,7 +12,7 @@ import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platfor
 import type { StoredServiceAllows } from "./plugin-service-allow.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
+import type { MolisWorkLocalHostOptions } from "./project-host-options.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -44,8 +45,8 @@ type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginF
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
  * Home's inference once), so there is one entry per Home, and it leaves with its Host.
  */
-const sides = homeBinding<{ host: MolisWorkLocalHost; options: HomeSideOptions; agents: () => AgentHostComposition; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>("home-side");
-const unbinds = new WeakMap<MolisWorkLocalHost, () => void>();
+const sides = homeBinding<{ host: HostAuthorizationAccess & HostPluginReach & HostProjects; options: HomeSideOptions; agents: () => AgentHostComposition; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>("home-side");
+const unbinds = new WeakMap<object, () => void>();
 
 /** An unscoped service call belongs to the personal partition, even before any project page opens. */
 export async function openPersonalPlugins(home: string): Promise<void> {
@@ -57,7 +58,7 @@ export async function openPersonalPlugins(home: string): Promise<void> {
 }
 
 /** Project activations read the same catalog owner that settings commit to. */
-export function bindPluginCatalog(host: MolisWorkLocalHost, home: string, catalog: LocalWebCatalogRunner): void {
+export function bindPluginCatalog(host: HostAuthorizationAccess & HostPluginReach & HostProjects, home: string, catalog: LocalWebCatalogRunner): void {
   const side = sides.get(home);
   if (side?.host === host) side.catalog = catalog;
 }
@@ -89,12 +90,12 @@ export function everyShippedPluginWithoutCatalog(home: string): boolean {
  * Binds a Host to its Home when it is built: what a plugin platform reads of this Host (its model injection, the fixtures it was given)
  * and `agents`, the Host's one Agent service. Platforms read it when they start or when a call needs it, not here.
  */
-export function bindHomeSide(host: MolisWorkLocalHost, homeDirectory: string, options: HomeSideOptions, agents: () => AgentHostComposition): void {
+export function bindHomeSide(host: HostAuthorizationAccess & HostPluginReach & HostProjects, homeDirectory: string, options: HomeSideOptions, agents: () => AgentHostComposition): void {
   unbinds.set(host, sides.bind(homeDirectory, { host, options, agents, startedAt: new Date().toISOString() }));
 }
 
 /** A closing Host leaves the Home side, so its successor can bind before teardown finishes. */
-export function releaseHomeSide(host: MolisWorkLocalHost): void {
+export function releaseHomeSide(host: HostAuthorizationAccess & HostPluginReach & HostProjects): void {
   unbinds.get(host)?.();
   unbinds.delete(host);
 }

@@ -1,9 +1,9 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionGatewayHomeId } from "./action-gateway.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallPreviewResult } from "./plugin-install-service.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -20,7 +20,7 @@ const ref = (action: { capability_id: string }): ActionReference => ({ capabilit
  The gateway's `plugin.install`, reached only after the resident service's Origin/token/one-time-key gate.
  */
 export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
-  host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
+  host: HostPersonEntry, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Plugin install request disconnected", { text_key: "common.error.cancelled" }));
   try {
     const fields = ["operation", "home_id", "project_id", "bundle"];

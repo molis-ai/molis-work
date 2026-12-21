@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,7 +7,6 @@ import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modu
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**
  * The workbench's door to the platform's materials service (Files retirement, materials-ui-contract §4, §5): the side panel's reader
@@ -17,7 +17,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 const posted: Readonly<Record<string, ActionDefinition<unknown, unknown>>> = { open: materialsActions.open, read: materialsActions.read, capture: materialsActions.capture, pinned: materialsActions.pinned };
 
 export async function handleMaterialsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference }): Promise<boolean> {
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/materials", maxBodyBytes: 64_000,
     async handle({ method, pathname, body }) {
       const route = pathname.slice("/api/materials/".length);

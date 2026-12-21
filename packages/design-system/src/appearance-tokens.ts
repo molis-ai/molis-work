@@ -1,4 +1,4 @@
-import type { UiDefinitionRef, UiResourceRegistry } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiDefinitionRef, UiResourceRegistry, UiTokenValue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fontTokenDeclarations, skinTokenDeclarations, type UiResolvedFont, type UiResolvedSkin } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_FONT, BASELINE_SPEC } from "./baseline.js";
 
@@ -11,12 +11,29 @@ const themeTokens = roles.filter(role => role.varies_by === "theme" && role.alia
 const skinAliases = roles.flatMap(role => role.alias_of === undefined ? [] : [`--${role.name}: var(--${role.alias_of});`]).join(" ");
 const baselineFamilies = new Set(BASELINE_FONT.faces.map(face => face.family));
 
+// At 1× WebKit snaps a half-pixel rim off the top and left. Keep the skin's tint and
+// depth, widening only the work line's rim and reducing its opacity to match.
+function workLineShadows(skin: UiResolvedSkin, theme: "light" | "dark"): string {
+  const shadows: Record<string, UiTokenValue> = {};
+  for (const [name, source, opacity] of [["bar-circle-shadow", "shadow-soft", .05], ["bar-input-shadow", "shadow-raised", .075]] as const) {
+    const value = skin[theme][source];
+    shadows[name] = { role: source };
+    if (!value || typeof value === "string" || !("shadow" in value)) continue;
+    const [rim, ...depth] = value.shadow;
+    if (!rim || rim.x || rim.y || rim.blur || rim.spread !== .5 || typeof rim.color === "string" || !("rgba" in rim.color)) continue;
+    const [r, g, b] = rim.color.rgba;
+    shadows[name] = { shadow: [{ ...rim, spread: 1, color: { rgba: [r, g, b, opacity] } }, ...depth] };
+  }
+  const roles = Object.keys(shadows).map(name => ({ name, group: "work-line", varies_by: "theme" as const }));
+  return skinTokenDeclarations({ ...skin, roles, [theme]: shadows }, { theme });
+}
+
 /** One set of inherited tokens for the page and each isolated proof or recovery surface. */
 export function renderSkinScope(skin: UiResolvedSkin, baseline = false): string {
   const target = scope("skin", skin.ref);
   return `
-  ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} }
-  ${baseline ? `${rootDark}, ` : ""}${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"]) { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} }
+  ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} ${workLineShadows(skin, "light")} }
+  ${baseline ? `${rootDark}, ` : ""}${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"]) { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
   `;
 }
 

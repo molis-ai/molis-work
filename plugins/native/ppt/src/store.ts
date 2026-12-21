@@ -5,7 +5,8 @@ import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/pla
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { DEFAULT_PAGE_SIZE, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
+import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
+import { DEFAULT_PAGE_SIZE } from "./outline-helpers.js";
 
 /**
  * PPT's own error codes, every one `ppt.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status

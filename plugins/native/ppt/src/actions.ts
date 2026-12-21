@@ -8,7 +8,8 @@ import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE
 import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
-import { DEFAULT_PAGE_SIZE, outlineDocumentKey, PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptOutline, type PptRecord } from "./contract.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptOutline, type PptRecord } from "./contract.js";
+import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "./outline-helpers.js";
 import { color, createInput, fixedDeckContent, id, identity, outlineSlide, pptErrors, slideFields, text, updateInput, version, type PptStore, type PptStores } from "./store.js";
 
 const indexedTopics = ["self", "search"] as const;

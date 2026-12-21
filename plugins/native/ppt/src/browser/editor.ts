@@ -4,7 +4,7 @@ import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/me
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { DEFAULT_PAGE_SIZE } from "../contract.js";
+import { DEFAULT_PAGE_SIZE } from "../outline-helpers.js";
 import { deckTitle, deckUrl, firstLine, pagePath, textCell, type DirectoryEntry, type Ppt, type PptPage, type Slide } from "./page.js";
 
 const uiText = globalThis.t;

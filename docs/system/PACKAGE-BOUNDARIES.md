@@ -299,7 +299,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `plugins/native/jelly` | plugin | 15 | 3,413 | `browser/client.ts` 593 | 3 | 2 | 0 | Runtime | medium | pending |
 | `plugins/native/lingguang` | plugin | 14 | 2,630 | `store.ts` 473 | 3 | 2 | 0 | Runtime | medium | reviewed |
 | `plugins/native/pages` | plugin | 67 | 20,593 | `styles.ts` 1,114 | 4 | 2 | 0 | Runtime | deep | pending |
-| `plugins/native/ppt` | plugin | 17 | 3,158 | `store.ts` 412 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/ppt` | plugin | 18 | 3,164 | `store.ts` 413 | 3 | 2 | 0 | Runtime | medium | pending |
 | `plugins/native/risk` | plugin | 13 | 2,452 | `browser/client.ts` 681 | 2 | 2 | 0 | Runtime | medium | pending |
 | `plugins/native/schedule` | plugin | 27 | 4,971 | `actions.ts` 445 | 2 | 2 | 0 | Runtime | medium | pending |
 | `plugins/native/todo` | plugin | 29 | 5,990 | `organize.ts` 597 | 3 | 2 | 0 | Runtime | medium | pending |

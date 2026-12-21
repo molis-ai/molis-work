@@ -3,7 +3,8 @@ import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform
 import { compareTupleKeys, createDirectoryState, isAbort, pluginRequest, requiredQuery, textCell, type DirectoryState } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { DEFAULT_PAGE_SIZE, type PptRecord, type PptSlide } from "../contract.js";
+import type { PptRecord, PptSlide } from "../contract.js";
+import { DEFAULT_PAGE_SIZE } from "../outline-helpers.js";
 
 const uiText = globalThis.t;
 

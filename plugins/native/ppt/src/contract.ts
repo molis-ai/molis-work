@@ -43,12 +43,6 @@ export interface OutlineDocument {
   readonly provider_title: string;
 }
 
-export const DEFAULT_PAGE_SIZE = 50;
-
-export function outlineDocumentKey({ id, page_source }: OutlineDocument): string {
-  return JSON.stringify([id, page_source.provider_id, page_source.capability_id]);
-}
-
 export interface PptOutline {
   readonly title: string;
   readonly slides: readonly Pick<PptSlide, "title" | "bullets" | "notes">[];

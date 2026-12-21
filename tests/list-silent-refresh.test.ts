@@ -52,7 +52,7 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.doesNotThrow(() => new Function(script));
   let click!: (event: { target: unknown }) => Promise<void>;
   let opened = "", reloads = 0;
-  const { bindEvents } = browserModule("shell/events", {
+  const { bindEvents } = browserModule("shell/navigation-surfaces", {
     window: {}, document: { addEventListener(type: string, handler: typeof click) { if (type === "click") click = handler; } },
     location: { reload() { reloads++; } },
   });

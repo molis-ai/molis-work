@@ -505,7 +505,7 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
 
 test("evaluation anchored menu delegates to installAnchoredMenu without leaking document pointerdown listeners", async () => {
   const { doc } = installDom("en");
-  const { openMenu } = await import("../apps/workbench/src/browser/evaluation/menu.js");
+  const { openMenu } = await import("../apps/workbench/src/browser/evaluation/question.js");
   const a1 = doc.createElement("button");
   const a2 = doc.createElement("button");
   doc.body.append(a1, a2);
@@ -620,7 +620,7 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
 
 test("onboarding appearance step preserves the exit button in bar.start alongside steps and puts previous in bar.end", async () => {
   const { doc } = installDom("en");
-  const { createWelcome } = await import("../apps/workbench/src/browser/onboarding/welcome.js");
+  const { createWelcome } = await import("../apps/workbench/src/browser/onboarding/parts.js");
   const { createSteps } = await import("../apps/workbench/src/browser/onboarding/parts.js");
   const { Page } = await import("../apps/workbench/src/browser/onboarding/state.js");
 

@@ -2,7 +2,7 @@ import { t as uiText, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/u
 import { renderIconSprite, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { renderWorkbenchDocument } from "./document-shell.js";
-import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./scripts/owner-unavailable-copy.js";
+import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./owner-unavailable-card.js";
 import type { WorkbenchRendererPorts } from "./renderer.js";
 

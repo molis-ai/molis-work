@@ -1666,7 +1666,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
 test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
   const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
-    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/parent-shell.ts"; export { sharedSurfaces } from "./browser/contextual/surfaces.ts";' },
+    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/parent-shell.ts"; export { sharedSurfaces } from "./browser/contextual/api.ts";' },
   bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
   const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
   let failNext = false;

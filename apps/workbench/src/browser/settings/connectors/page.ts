@@ -1,6 +1,6 @@
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { UiRequestFailure, UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createConnectorAuthorizationMonitor as createAuthorizationMonitor } from "../../../scripts/connector-authorization-monitor.js";
+import { createConnectorAuthorizationMonitor as createAuthorizationMonitor } from "../../../scripts/connector-replacement.js";
 import type { connectorSwitchLeft } from "../../../scripts/connector-replacement.js";
 import { setConnectionItemOpen, updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import type { SettingsPage } from "../elements.js";

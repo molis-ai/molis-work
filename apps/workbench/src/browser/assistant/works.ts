@@ -1,8 +1,8 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { historyShortcut } from "../history-shortcuts.js";
-import type { SideShown } from "../side-tools/events.js";
-import type { FilesTarget } from "../side-tools/files/types.js";
+import type { SideShown } from "../side-tools/reviews.js";
+import type { FilesTarget } from "../side-tools/files/sources.js";
 import type { createChoosers } from "./choosers.js";
 import { workLink, type createHead, type createInfo } from "./head.js";
 import { el, isMacPlatform, keyed, moveFocusByArrow, placer, readCursorPages, setText, workApiPath } from "./stage.js";

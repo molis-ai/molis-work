@@ -12,7 +12,7 @@ import { renderInlinePageText, renderLanguageHead, type InlinePageText } from ".
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance, type WorkbenchAppearancePorts } from "../appearance-document.js";
 import { renderAppearanceNotice } from "../settings-appearance.js";
 import { LOGIN_PROVIDER_MARKS } from "./login-provider-marks.js";
-import { LOGIN_ENTRY_STYLES } from "../styles/login-entry.js";
+import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
 
 /**
  * The frame every arrival screen shares: a titlebar, a stage and the resident bottom bar on the desk. A screen is

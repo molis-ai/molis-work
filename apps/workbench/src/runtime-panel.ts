@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-export { RUNTIME_PANEL_CLIENT_SCRIPT } from "./scripts/runtime-panel.js";
+export { RUNTIME_PANEL_CLIENT_SCRIPT } from "./scripts/control.js";
 
 /**
  * Where what runs on its own here is shown (specs/proactive-assistant/resident-runtime-design.md §4): the notice of what was missed at

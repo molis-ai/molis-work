@@ -1,11 +1,12 @@
 import type { FrameHost, FramePack } from "../plugin-frame/types.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { createSidePlace } from "./side-bridge.js";
+import { createSidePlace } from "./side-messages.js";
 import { createPlacement } from "./placement.js";
 
 export function mountHomePlugin(mountPluginClient: FrameHost["mountPluginClient"]) {
-  const config: { route: string; side: boolean; projectId: string; projectTitle: string; pack: FramePack } =
-    JSON.parse(document.querySelector("script[data-home-plugin-config]")!.textContent);
+  const config: { route: string; side: boolean; projectId: string; projectTitle: string; pack: FramePack } = JSON.parse(
+    document.querySelector("script[data-home-plugin-config]")!.textContent,
+  );
   const route = (path: string) => config.route + path;
   const open = (surface: string, id: string) => location.assign(objectLinkAt(config.route, { surface, id }));
   if (window === top)

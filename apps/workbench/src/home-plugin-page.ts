@@ -9,7 +9,7 @@ import { pluginNameWords, type DirectoryViewToolbarAction, type PluginNameWordSo
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument } from "./document-shell.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/home-model-settings.js";
+import { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings.js";
 import { homePluginKeys, homeToolKeysScript } from "./home-plugin-navigation.js";
 import type { WorkbenchRendererPorts } from "./renderer.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";

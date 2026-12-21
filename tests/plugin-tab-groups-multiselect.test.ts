@@ -65,7 +65,7 @@ function tabGroups() {
   const document = { createElement: (tag: string) => new Node(tag), body: new Node("body"), addEventListener() {},
     dispatchEvent: (event: { type: string; detail: unknown }) => { flights.push(event); return true; } };
   class CustomEvent { readonly type: string; readonly detail: unknown; constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } }
-  const { createPluginGroups } = browserModule("shell/plugin-tab-groups", { window, document, CustomEvent });
+  const { createPluginGroups } = browserModule("shell/pane-clones", { window, document, CustomEvent });
   createPluginGroups({ getState: () => state, ops, apply() {}, persist() {}, rows: (plugin: string) => ROWS.find(row => row[0] === plugin) ?? null, editable: () => false, appendTab() {} });
   const press = (target: Node, init: { type: "click" | "auxclick"; metaKey?: boolean; ctrlKey?: boolean; button?: number }) => {
     const event = { button: 0, metaKey: false, ctrlKey: false, ...init, target, prevented: false, stopped: false,

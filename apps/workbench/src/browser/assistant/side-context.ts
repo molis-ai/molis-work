@@ -1,6 +1,6 @@
 import { assistantMaterialVersion, type AssistantMaterial, type AssistantMaterialText, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { citedLineRange, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { Preview as FilePreview } from "../side-tools/files/types.js";
+import type { Preview as FilePreview } from "../side-tools/files/sources.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, type el as element } from "./stage.js";

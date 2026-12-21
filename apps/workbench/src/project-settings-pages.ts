@@ -13,11 +13,11 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldId } from "./project-settings-folds.js";
 import { SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT } from "./browser-assets.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/project-settings.js";
-import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./scripts/settings-reread.js";
-import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/write-checkers-client.js";
+import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
 import { renderProjectDirectoriesSection } from "./project-directories-section.js";
-import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/project-directories-client.js";
+import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
 import { MEMORY_SETTINGS_CLIENT_SCRIPT, renderMemorySettings } from "./settings-memory.js";
 import { knowledgeClientTag, renderKnowledgeSettings } from "./settings-knowledge.js";
 import { PLUGIN_RETAINED_ICONS, renderPluginTrustSettings } from "./settings-plugins.js";

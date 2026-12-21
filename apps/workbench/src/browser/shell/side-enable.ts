@@ -16,6 +16,7 @@ export function bindEnable(space: string, id: string) {
     }
   });
   addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) parent.postMessage({ type: "molis:side-close" }, location.origin);
+    if (event.key === "Escape" && !event.defaultPrevented)
+      parent.postMessage({ type: "molis:side-close" }, location.origin);
   });
 }

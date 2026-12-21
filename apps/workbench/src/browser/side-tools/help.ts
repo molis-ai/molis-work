@@ -1,4 +1,4 @@
-import type { SideShown } from "./events.js";
+import type { SideShown } from "./reviews.js";
 
 interface HelpTopic {
   title?: string;

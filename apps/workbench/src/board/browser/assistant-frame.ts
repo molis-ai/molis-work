@@ -5,7 +5,7 @@ import type { ShellUi } from "../../browser/shell/ports.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../../browser/account-transition.js";
 import { installTaskFloatShell } from "../../browser/task-float-shell.js";
-import type { AssistantBoardSamples } from "../assistant-board-samples.js";
+import type { AssistantBoardSamples } from "../assistant-board-frame.js";
 /**
  * The component board's Assistant frame (apps/workbench/src/assistant-board-frame.ts, specs/visual-ui-experience VUX-39): a
  * stand-in for the Host that answers the shipped island from fixed works, and the frame's two simulated actions.

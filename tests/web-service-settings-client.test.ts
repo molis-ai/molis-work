@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { createUiFailureView, createUiRequest, type UiFetchInit } from "@molis-ai/molis-work-ui-host";
-import { WEB_SERVICE_SETTINGS_SCRIPT } from "../apps/workbench/src/scripts/settings-web-service.js";
+import { WEB_SERVICE_SETTINGS_SCRIPT } from "../apps/workbench/src/scripts/settings-bundles.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 
 // DOM ports exercise the shipped script, not a substitute for the native App test.

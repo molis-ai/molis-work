@@ -1,4 +1,45 @@
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { el, type ActionRef, type CharacterRequest, type FindPart } from "./common.js";
+
+function requirePart<T extends HTMLElement = HTMLElement>(q: FindPart, name: string): T {
+  const node = q<T>(name);
+  if (!node) throw new Error("Characters page part missing: data-character-" + name);
+  return node;
+}
+
+function catalogCheckboxRow(
+  checked: boolean,
+  available: boolean,
+  identityText: string,
+  noTranslate: boolean,
+  description: string,
+  onChange: (checked: boolean) => void,
+): HTMLLabelElement {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  const copy = document.createElement("span");
+  label.className = "mw-check-row";
+  input.type = "checkbox";
+  input.className = "mw-check";
+  input.checked = checked;
+  input.dataset.available = String(available);
+  const identity = el("span", identityText);
+  if (noTranslate) identity.translate = false;
+  copy.append(identity, " — ", el("span", description));
+  input.onchange = () => onChange(input.checked);
+  label.append(input, copy);
+  return label;
+}
+
+function showCatalogError(status: HTMLElement, lead: string, error: unknown): void {
+  const original = el("span");
+  original.translate = false;
+  molisWorkRequest.show(original, error, globalThis.t.text("workbench.characters.request-failed"));
+  status.replaceChildren(el("span", lead), original);
+}
+
+/* ───────── Action catalog client ───────── */
 
 /** A row of the common Agent action catalog (`GET /actions`): only what this view reads. */
 interface ActionRow {
@@ -8,7 +49,7 @@ interface ActionRow {
   availability: { available: boolean; reason: string };
 }
 
-interface Choice { ref: ActionRef; title: string; source: string; available: boolean; description: string }
+interface ActionChoice { ref: ActionRef; title: string; source: string; available: boolean; description: string }
 
 export interface ActionHost { q: FindPart; request: CharacterRequest; changed: () => void }
 
@@ -21,24 +62,31 @@ export interface ActionClient {
   describe(value: ActionRef[] | null | undefined): string;
 }
 
-const key = (ref: ActionRef): string => JSON.stringify([ref.capability_id, ref.provider_id]);
-const exact = (view: ActionRow): ActionRef => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const actionKey = (ref: ActionRef): string => JSON.stringify([ref.capability_id, ref.provider_id]);
+const exactAction = (view: ActionRow): ActionRef => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** What the catalog offers to an Agent, then the selected references the catalog no longer offers (kept, shown unavailable). */
-function choicesOf(rows: ActionRow[], refs: ActionRef[]): Choice[] {
-  const found: Choice[] = rows.filter(row => row.action.audiences.includes("agent")).map(row => ({ ref: exact(row), title: row.action.title, source: row.provider.title,
-    available: row.availability.available, description: row.availability.available ? row.action.description : row.availability.reason }));
+function actionChoicesOf(rows: ActionRow[], refs: ActionRef[]): ActionChoice[] {
+  const found: ActionChoice[] = rows.filter(row => row.action.audiences.includes("agent")).map(row => ({
+    ref: exactAction(row), title: row.action.title, source: row.provider.title,
+    available: row.availability.available, description: row.availability.available ? row.action.description : row.availability.reason,
+  }));
   for (const ref of refs) {
-    if (!found.some(row => key(row.ref) === key(ref))) found.push({ ref, title: globalThis.t.text("workbench.characters.actions-kept-unavailable-short"), source: "", available: false, description: globalThis.t.text("workbench.characters.actions-kept-unavailable") });
+    if (!found.some(row => actionKey(row.ref) === actionKey(ref))) {
+      found.push({
+        ref, title: globalThis.t.text("workbench.characters.actions-kept-unavailable-short"), source: "", available: false,
+        description: globalThis.t.text("workbench.characters.actions-kept-unavailable"),
+      });
+    }
   }
   return found;
 }
 
-function describeRefs(rows: ActionRow[], value: ActionRef[] | null | undefined): string {
+function describeActionRefs(rows: ActionRow[], value: ActionRef[] | null | undefined): string {
   if (value == null) return globalThis.t.text("workbench.characters.actions-inherit-task");
   if (!value.length) return globalThis.t.text("workbench.characters.actions-none");
   return globalThis.format.list.text(value.map(ref => {
-    const row = rows.find(item => key(exact(item)) === key(ref));
+    const row = rows.find(item => actionKey(exactAction(item)) === actionKey(ref));
     return row ? row.action.title + " · " + row.provider.title : globalThis.t.text("workbench.characters.actions-kept-unavailable-short");
   }));
 }
@@ -46,16 +94,11 @@ function describeRefs(rows: ActionRow[], value: ActionRef[] | null | undefined):
 /** The catalog keeps selected references visible while the person edits a Character. */
 export function characterActionClient(host: ActionHost): ActionClient {
   const { q, request, changed } = host;
-  const part = <T extends HTMLElement = HTMLElement>(name: string): T => {
-    const node = q<T>(name);
-    if (!node) throw new Error("Characters page part missing: data-character-" + name);
-    return node;
-  };
-  const inherit = part<HTMLInputElement>("actions-inherit");
-  const container = part("actions-list");
-  const field = part("actions-field");
-  const status = part("actions-status");
-  const refreshButton = part<HTMLButtonElement>("actions-refresh");
+  const inherit = requirePart<HTMLInputElement>(q, "actions-inherit");
+  const container = requirePart(q, "actions-list");
+  const field = requirePart(q, "actions-field");
+  const status = requirePart(q, "actions-status");
+  const refreshButton = requirePart<HTMLButtonElement>(q, "actions-refresh");
   let rows: ActionRow[] = [], refs: ActionRef[] = [], busy = false, reading = false;
 
   const controls = (value: boolean): void => {
@@ -64,34 +107,32 @@ export function characterActionClient(host: ActionHost): ActionClient {
     refreshButton.disabled = busy || reading;
     container.querySelectorAll("input").forEach(input => { input.disabled = busy || (input.dataset.available !== "true" && !input.checked); });
   };
-  const choiceRow = (row: Choice): HTMLLabelElement => {
-    const label = document.createElement("label"), input = document.createElement("input"), copy = document.createElement("span");
-    label.className = "mw-check-row"; input.type = "checkbox"; input.className = "mw-check";
-    input.checked = refs.some(ref => key(ref) === key(row.ref)); input.dataset.available = String(row.available);
-    const identity = el("span", row.source ? row.title + " · " + row.source : row.title); if (row.source) identity.translate = false;
-    copy.append(identity, " — ", el("span", row.description));
-    input.onchange = () => { refs = refs.filter(ref => key(ref) !== key(row.ref)); if (input.checked) refs.push(row.ref); changed(); };
-    label.append(input, copy);
-    return label;
-  };
   const list = (): void => {
-    container.replaceChildren(); field.hidden = inherit.checked;
-    const shown = choicesOf(rows, refs);
-    for (const row of shown) container.append(choiceRow(row));
+    container.replaceChildren();
+    field.hidden = inherit.checked;
+    const shown = actionChoicesOf(rows, refs);
+    for (const row of shown) {
+      container.append(catalogCheckboxRow(
+        refs.some(ref => actionKey(ref) === actionKey(row.ref)),
+        row.available,
+        row.source ? row.title + " · " + row.source : row.title,
+        Boolean(row.source),
+        row.description,
+        checked => { refs = refs.filter(ref => actionKey(ref) !== actionKey(row.ref)); if (checked) refs.push(row.ref); changed(); },
+      ));
+    }
     if (!shown.length) container.textContent = globalThis.t.text("workbench.characters.actions-empty");
     controls(busy);
   };
-  // `announce`: the person pressed 刷新能力目录, so say the catalog was read again; the drawer's own read on opening says nothing once done.
   const refresh = async (announce = false): Promise<void> => {
     if (reading) return;
     reading = true; controls(busy); status.textContent = globalThis.t.text("workbench.characters.actions-reading");
     try {
-      const data = await request<{ actions: ActionRow[] }>("GET", "/actions");
-      rows = data.actions; list(); status.textContent = announce ? globalThis.t.text("workbench.characters.actions-updated") : "";
+      rows = (await request<{ actions: ActionRow[] }>("GET", "/actions")).actions;
+      list();
+      status.textContent = announce ? globalThis.t.text("workbench.characters.actions-updated") : "";
     } catch (error) {
-      const original = el("span"); original.translate = false;
-      molisWorkRequest.show(original, error, globalThis.t.text("workbench.characters.request-failed"));
-      status.replaceChildren(el("span", globalThis.t.text("workbench.characters.actions-failed")), original);
+      showCatalogError(status, globalThis.t.text("workbench.characters.actions-failed"), error);
     } finally {
       reading = false; controls(busy);
     }
@@ -102,6 +143,84 @@ export function characterActionClient(host: ActionHost): ActionClient {
     controls, refresh,
     value: () => inherit.checked ? null : structuredClone(refs),
     render: value => { refs = structuredClone(value || []); inherit.checked = value == null; list(); },
-    describe: value => describeRefs(rows, value),
+    describe: value => describeActionRefs(rows, value),
+  };
+}
+
+/* ───────── Skill catalog client ───────── */
+
+export interface SkillHost { q: FindPart; changed: () => void }
+
+/** The Skills a Character works with (`skills`): listed for its rounds and read when the task needs one. */
+export interface SkillClient {
+  controls(busy: boolean): void;
+  refresh(): Promise<void>;
+  value(): SkillRef[];
+  render(value: SkillRef[] | undefined): void;
+  describe(value: SkillRef[] | undefined): string;
+}
+
+interface SkillChoice { ref: SkillRef; name: string; pack: string; description: string; available: boolean }
+
+const skillKey = (ref: SkillRef): string => JSON.stringify([ref.source.plugin_id, ref.skill_id]);
+const skillRefOf = (entry: SkillCatalogEntry): SkillRef => ({ source: { kind: "plugin", plugin_id: entry.ref.source.plugin_id }, skill_id: entry.ref.skill_id });
+
+function skillChoicesOf(entries: readonly SkillCatalogEntry[], refs: readonly SkillRef[]): SkillChoice[] {
+  const found: SkillChoice[] = entries.map(entry => ({
+    ref: skillRefOf(entry), name: entry.name, pack: entry.pack.title, available: entry.availability.available,
+    description: entry.state === "off" && entry.settings_revision > 0 ? globalThis.t.text("workbench.characters.skills-off") : entry.description,
+  }));
+  for (const ref of refs) {
+    if (!found.some(row => skillKey(row.ref) === skillKey(ref))) {
+      found.push({
+        ref, name: ref.skill_id, pack: ref.source.plugin_id, available: false,
+        description: globalThis.t.text("workbench.characters.skills-kept-unavailable"),
+      });
+    }
+  }
+  return found;
+}
+
+export function characterSkillClient(host: SkillHost): SkillClient {
+  const { q, changed } = host;
+  const container = requirePart(q, "skills-list");
+  const status = requirePart(q, "skills-status");
+  let entries: SkillCatalogEntry[] = [], refs: SkillRef[] = [], busy = false;
+
+  const controls = (value: boolean): void => {
+    busy = value;
+    container.querySelectorAll("input").forEach(input => { input.disabled = busy || (input.dataset.available !== "true" && !input.checked); });
+  };
+  const list = (): void => {
+    container.replaceChildren();
+    const shown = skillChoicesOf(entries, refs);
+    for (const row of shown) {
+      container.append(catalogCheckboxRow(
+        refs.some(ref => skillKey(ref) === skillKey(row.ref)),
+        row.available,
+        row.name + " · " + row.pack,
+        true,
+        row.description,
+        checked => { refs = refs.filter(ref => skillKey(ref) !== skillKey(row.ref)); if (checked) refs.push(row.ref); changed(); },
+      ));
+    }
+    if (!shown.length) container.textContent = globalThis.t.text("workbench.characters.skills-empty");
+    controls(busy);
+  };
+  const refresh = async (): Promise<void> => {
+    try {
+      entries = (await molisWorkRequest<{ skills: SkillCatalogEntry[] }>("/api/skills/list", { body: {} })).skills;
+      status.textContent = "";
+      list();
+    } catch (error) {
+      showCatalogError(status, globalThis.t.text("workbench.characters.skills-failed"), error);
+    }
+  };
+  return {
+    controls, refresh,
+    value: () => structuredClone(refs),
+    render: value => { refs = structuredClone(value ?? []); list(); },
+    describe: value => value?.length ? globalThis.format.list.text(value.map(ref => entries.find(entry => skillKey(skillRefOf(entry)) === skillKey(ref))?.name ?? ref.skill_id))
+      : globalThis.t.text("workbench.characters.skills-none"),
   };
 }

@@ -1,4 +1,4 @@
-import { CONNECTOR_EXPERIENCE_STYLES } from "./settings-connectors.js";
+import { CONNECTOR_EXPERIENCE_STYLES } from "./settings-models.js";
 export const APPEARANCE_NOTICE_STYLES = `
   .appearance-notice.mw-toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 22px; z-index: 31; max-width: min(38em, calc(100vw - 24px)); }
   body.immersive-workbench > .appearance-notice { bottom: calc(var(--dock-h, 0px) + 14px); }
@@ -574,7 +574,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   }
 `;
 
-export const SETTINGS_IA_NAV_STYLES = `
+export const SETTINGS_IA_NAV_STYLES = /* @__PURE__ */ (() => `
   body.settings-page .settings-navigation.settings-navigation--codex {
     min-height: 0;
     padding: 16px 12px 24px;
@@ -654,4 +654,4 @@ export const SETTINGS_IA_NAV_STYLES = `
     body.settings-page .settings-navigation--codex .settings-nav-body > a { min-width: max-content; }
   }
 ${CONNECTOR_EXPERIENCE_STYLES}
-`;
+`)();

@@ -32,12 +32,12 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { ARTIFACT_EMBED_STYLES } from "./artifact-ui.js";
 import { TREE_DOCUMENT_STYLES } from "./styles/base.js";
-import { COMPANION_PANEL_STYLES } from "./styles/companion-panels.js";
-import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
-import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
-import { MORE_STYLES } from "./styles/workbench.js";
-import { PLACEMENT_LINKED_STYLES } from "./styles/placement.js";
-import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
+import { COMPANION_PANEL_STYLES } from "./styles/plugin-stage.js";
+import { DETAIL_READING_STYLES } from "./styles/plugin-stage.js";
+import { FOCUS_SECTION_STYLES } from "./styles/plugin-stage.js";
+import { MORE_STYLES } from "./styles/base.js";
+import { PLACEMENT_LINKED_STYLES } from "./styles/platform-area.js";
+import { SURFACE_LANGUAGE_STYLES } from "./styles/plugin-stage.js";
 
 export interface PlatformFramePack extends Omit<HostSurfaceRegistration["workbench"], "order" | "contributions" | "clientFactory"> {
   readonly plugin_uuid: string;

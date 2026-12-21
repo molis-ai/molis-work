@@ -2,7 +2,7 @@ import { type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../account-transition.js";
 import { toastFailure } from "../failure-toast.js";
-import { setSurfaceState, slowSurface } from "../shell/slow-surface.js";
+import { setSurfaceState, slowSurface } from "../shell/pane-messages.js";
 import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";

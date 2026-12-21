@@ -59,7 +59,7 @@ export {
   RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
   type ReturnTrip, type ReturnOwnerEnv, type ReturnStorage, type ReturnPlaceRoot,
 } from "./browser/return-trips.js";
-export { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/home-model-settings.js";
+export { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings.js";
 export {
   HOME_SETTINGS_QUERY_EXTRAS,
   PROJECT_ID_HASH_SECTION,
@@ -86,7 +86,7 @@ export { INSTALLED_PLUGIN_PAGE_CLASS } from "./installed-plugin/client-asset.js"
 export { assistantTextHtml, assistantTextStream, assistantReviewHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";
 
-export {PERSONAL_ACCOUNT_CLIENT_SCRIPT} from './scripts/personal-account.js';
+export {PERSONAL_ACCOUNT_CLIENT_SCRIPT} from './scripts/control.js';
 export {renderPersonalAccountEntry,renderAccountSameOriginEntry} from './arrival/shell.js';
 export { renderPluginFrameClientScript, renderPlatformFrameSurface, renderPluginFrameSurface } from "./plugin-frame.js";
 export { renderPluginDocumentShell } from "./plugin-document-shell.js";

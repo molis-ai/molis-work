@@ -209,7 +209,7 @@ test("S-30 a side command returns once to the requesting tool, never across copi
     querySelector: (selector: string) => selector === "[data-tab-pane].is-focused" ? pane : null,
     addEventListener(type: string, fn: typeof result) { if (type === "molis:side-context-result") result = fn; },
   };
-  const install = vm.runInNewContext(browserExport("shell/side-panel-context", "bindSideContext"), {
+  const install = vm.runInNewContext(browserExport("shell/pane-messages", "bindSideContext"), {
     document, CSS: { escape: (key: string) => key }, location: { origin: ORIGIN }, CustomEvent, getComputedStyle: () => ({ visibility: "visible" }),
     requestAnimationFrame: (fn: () => void) => fn(), addEventListener(type: string, fn: typeof message) { if (type === "message") message = fn; },
   });

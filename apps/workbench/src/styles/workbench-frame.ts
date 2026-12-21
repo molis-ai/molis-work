@@ -11,12 +11,12 @@
  */
 const PAGE = "html body.immersive-workbench:not(.arrival-page)";
 const NATIVE_PAGE = 'html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page)';
-const TOP = `${PAGE} .workbench-header.immersive-titlebar`;
+const TOP = /* @__PURE__ */ (() => `${PAGE} .workbench-header.immersive-titlebar`)();
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
-const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
-const SETTINGS = `${STAGE} .settings-stage>.settings-content`;
-const READING = `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
-const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
+const STAGE = /* @__PURE__ */ (() => `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`)();
+const SETTINGS = /* @__PURE__ */ (() => `${STAGE} .settings-stage>.settings-content`)();
+const READING = /* @__PURE__ */ (() => `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`)();
+const PANE = /* @__PURE__ */ (() => `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`)();
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
 /** What carries a page: a pane's body, or the cover over the panes. */
@@ -26,7 +26,7 @@ const HOVER = "var(--dur-hover) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
-const SHEET = `
+const SHEET_0 = /* @__PURE__ */ (() => `
 ${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:8px;background:var(--page)}
 @media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
@@ -141,7 +141,8 @@ ${STAGE} .materials-stage-body{max-width:none}
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
 /* The list is as long as its rows and the column scrolls it: the panel's own clip would cut the last rows off a short window. */
 ${PAGE} .settings-directory>.desktop-directory-panel{flex:none;overflow:visible}
-${PAGE} .settings-directory .settings-scope-switch{margin:0 0 8px -8px;width:calc(100% + 8px)}
+`)();
+const SHEET_1 = /* @__PURE__ */ (() => `${PAGE} .settings-directory .settings-scope-switch{margin:0 0 8px -8px;width:calc(100% + 8px)}
 ${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6px}
 ${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
 ${PAGE} .settings-directory .settings-directory-group{margin:0;padding:14px 0 0;color:var(--ink);font-size:13px;font-weight:var(--weight-title,600);line-height:28px;letter-spacing:0;text-transform:none}
@@ -256,7 +257,8 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility
 /* Writing in a page, the frame recedes: the top strip, the directory, the blocks on the right, the circles and the tools, until
    the pointer or the focus comes to one (docs/design/whole-product, contextual/bus.ts). The input stays as it is. */
 :is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:opacity var(--dur-move) var(--ease-quint)}
-html body.immersive-workbench[data-writing]:not(.arrival-page) :is(.workbench-header.immersive-titlebar,.workbench-directory,.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
+`)();
+const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) :is(.workbench-header.immersive-titlebar,.workbench-directory,.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
 .bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
@@ -369,7 +371,130 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   ${STAGE},:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}
+}`)();
+const SHEET = /* @__PURE__ */ (() => SHEET_0 + SHEET_1 + SHEET_2 + "\n")();
+/** The sheet as the page gets it: comments and source indentation stay in source. */
+export const WORKBENCH_FRAME_PAGE_STYLES = /* @__PURE__ */ (() => SHEET.replace(/\/\*[\s\S]*?\*\/\s*/g, "").replace(/\n\s*/g, ""))();
+
+/**
+ * The workbench's navigation parts as the 07-1 layout settled them (docs/design/workbench-navigation, scheme A with zoning 1,
+ * user 2026-11-04), drawn on the component board first (`/__ui/catalog/navigation`) so the slices that move the product onto
+ * them use these rules as they are. Each part is a small step on the tab strip and titlebar the product already draws
+ * (tab-workspace.ts, tab-groups.ts): the group's head and its tabs a weight apart with a hairline between; the current tab of a
+ * pane without the focus keeping only its place; the strip's text buttons (all tabs, one pane only); the menus that open from
+ * the titlebar (＋, all tabs, layout); a tab whose record is gone, whose plugin did not start or was removed; a pinned tab that
+ * widens in place; and the layout button at the titlebar's end. The top strip itself (方案 C) is styles/top-strip.ts; the way in's
+ * glyph row and its count are glyph-tabs.ts. Appended after TAB_GROUP_STYLES.
+ *
+ * Only rules that must win over an existing `body.immersive-workbench` rule (the tab and group rules, the toggle group) carry
+ * that prefix; the new class names have no rule to compete with and are written bare. Written without spaces after `:` and
+ * `;`, since the host only strips comments and indentation from a served sheet.
+ */
+export const WORKBENCH_NAVIGATION_STYLES = /* @__PURE__ */ (() => {
+  const W = "body.immersive-workbench";
+const STRIP_BUTTON = ".tab-strip-button";
+const PINNED_GROWN = /* @__PURE__ */ (() => `${W} .tab-strip .tab-item[data-pinned].is-grown`)();
+const EASE = "var(--dur-hover) var(--ease-quint)";
+  return `
+/* The strip's own text buttons (.tab-strip-button): every tab, once the strip cannot hold them; the way back from one pane only. */
+${STRIP_BUTTON}{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:0;border-radius:var(--r-control,8px);background:none;color:var(--ink-soft);font:inherit;font-size:12px;font-weight:var(--weight-control,500);white-space:nowrap;cursor:pointer;transition:background-color ${EASE},color ${EASE}}
+${STRIP_BUTTON} svg{width:14px;height:14px;flex:none}
+${STRIP_BUTTON}:hover{background:var(--nav-hover);color:var(--ink)}
+${STRIP_BUTTON}:active{background:var(--nav-press,var(--nav-active))}
+${STRIP_BUTTON}:focus-visible{outline:var(--focus-stroke);outline-offset:1px}
+.tab-all-button[aria-expanded="true"]{background:var(--nav-active);color:var(--ink)}
+.tab-all-button>span:not(.tab-all-count){display:none}
+.tab-all-count{color:var(--muted);font-variant-numeric:tabular-nums}
+.tab-solo-chip{background:var(--accent-soft);color:var(--accent-strong,var(--accent))}
+.tab-solo-chip:hover{background:color-mix(in srgb,var(--accent) 18%,var(--paper));color:var(--accent-strong,var(--accent))}
+/* 全部标签 shows only once the strip cannot hold its tabs (tab-workspace-strip.ts); the right side's 独看 chip sits before its glyphs. */
+${STRIP_BUTTON}[hidden]{display:none}
+/* Menus that open from the titlebar: a search field on top, sections, a row's place and its "open beside", the keys at the foot. */
+.mw-menu.tab-menu[hidden]{display:none}
+.mw-menu.tab-menu{--ops-btn:var(--control-h,32px);width:320px;max-width:calc(100vw - 16px);max-height:min(70dvh,560px);overflow:auto;overscroll-behavior:contain}
+.tab-menu-head{padding:6px 12px 4px;font-size:12px;font-weight:600}
+.tab-menu-head,.tab-menu-foot{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The search field is the grouped field (mw-input-group); in a menu it sits at the top, over the rows. */
+.tab-menu-find{margin:0 0 6px}
+.tab-menu-find .mw-input{flex:1}
+.tab-menu .mw-menu__item[aria-current]{background:var(--nav-active)}
+.tab-menu .mw-menu__label{display:flex;align-items:center;gap:6px}
+.tab-menu-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--group-color)}
+.tab-menu .mw-menu__item>svg:first-child{color:var(--group-color,var(--ink-soft))}
+.tab-menu-row{position:relative;display:flex;align-items:center}
+/* A row's place keeps the column of the shortcuts below it, at their size; "open beside" covers it on hover or keyboard focus
+   instead of pushing it. The button is the switcher row's (.plugin-rail-ops > .mw-btn): the floor's size, arriving the same way. */
+.tab-menu-where,.tab-menu-note{flex:none;margin-left:auto;padding-left:8px;color:var(--muted);font-size:12px;white-space:nowrap;transition:opacity ${EASE}}
+.tab-menu-note{color:var(--amber)}
+.tab-menu-row>.tab-menu-beside{position:absolute;right:4px;top:50%;width:var(--ops-btn);min-width:var(--ops-btn);height:var(--ops-btn);min-height:var(--ops-btn);margin-top:calc(var(--ops-btn) / -2);padding:0;opacity:0;transform:translateX(8px) scale(.92);transition:opacity ${EASE},transform var(--dur-move) var(--ease-quint),background-color ${EASE},color ${EASE}}
+.tab-menu-row:is(:hover,:has(:focus-visible))>.tab-menu-beside{opacity:1;transform:none}
+.tab-menu-row:is(:hover,:has(:focus-visible)) :is(.tab-menu-where,.tab-menu-note){opacity:0}
+.tab-menu-foot{margin-top:4px;padding:8px 12px 4px;box-shadow:inset 0 1px 0 var(--line);color:var(--muted);font-size:12px}
+/* A tab whose record is gone is struck through and still opens, so it keeps a readable ink; a plugin that did not start carries the amber point. */
+${W} .tab-item[data-tab-state="gone"] .tab-item-name{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--ink-soft)}
+.tab-item-trigger>.nav-warn-dot{margin-left:-2px}
+.tab-menu .mw-menu__item[data-tab-state="gone"] [data-slot]{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--ink-soft)}
+.tab-group-tag{flex:none;padding:0 6px 0 2px;color:var(--muted);font-size:11px;font-weight:var(--weight-control,500);white-space:nowrap}
+/* A pinned tab widens in place like the right side's glyphs (glyph-tabs.ts). */
+${PINNED_GROWN}{width:max-content;max-width:208px;padding:0 10px 0 8px;background:var(--nav-hover);color:var(--ink)}
+${PINNED_GROWN} .tab-item-name{display:block;animation:craft-fade-in ${EASE} both}
+/* Touch targets on a phone and under a coarse pointer at any width, as the tabs beside them. With no hover to look with,
+   "open beside" stays shown, as the row's own target after the item rather than over its end, so two targets never share a point. */
+@media (max-width:760px),(pointer:coarse){
+${STRIP_BUTTON}{height:44px;min-width:44px}
+.tab-menu .mw-menu__item{min-height:44px}
+.tab-menu-row>.tab-menu-beside{position:static;flex:none;margin:0 4px 0 2px;opacity:1;transform:none}
+.tab-menu-row>.mw-menu__item{flex:1;min-width:0}
+.tab-menu-row:is(:hover,:has(:focus-visible)) :is(.tab-menu-where,.tab-menu-note){opacity:1}
+}
+@media (max-width:760px){
+/* The menus take the phone's width, less the gutters, so the search prompt reads whole. */
+.mw-menu.tab-menu{width:calc(100vw - 32px)}
+}
+@media (prefers-reduced-motion:reduce){
+${PINNED_GROWN} .tab-item-name{animation:none}
+${STRIP_BUTTON},.tab-menu-row>.tab-menu-beside,.tab-menu-where,.tab-menu-note{transition:none}
 }
 `;
-/** The sheet as the page gets it: comments and source indentation stay in source. */
-export const WORKBENCH_FRAME_PAGE_STYLES = SHEET.replace(/\/\*[\s\S]*?\*\/\s*/g, "").replace(/\n\s*/g, "");
+})();
+
+/**
+ * Ways out and ways back (specs/archive/page-interaction-flow). Appended right after the Soft Workbench final layer on the
+ * workbench and settings pages, so it speaks the same tokens and wins over nothing but its own selectors.
+ */
+export const NAVIGATION_FLOW_STYLES = /* @__PURE__ */ (() => {
+  const WORKBENCH = "body.immersive-workbench";
+  return `
+  /* A cover names itself where the tabs are and carries its own close. */
+  ${WORKBENCH} .tab-view-chip.is-exclusive { gap: 6px; padding-right: 3px; cursor: default; }
+  ${WORKBENCH} .tab-view-chip-close {
+    display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; margin: 0; padding: 0;
+    border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer;
+    transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
+  }
+  ${WORKBENCH} .tab-view-chip-close svg { width: 12px; height: 12px; color: currentColor; }
+  ${WORKBENCH} .tab-view-chip-close:hover { background: var(--nav-active); color: var(--ink); }
+  ${WORKBENCH} .tab-view-chip-close:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  @media (max-width: 760px), (pointer: coarse) {
+    ${WORKBENCH} .tab-view-chip-close { width: 44px; height: 44px; }
+  }
+`;
+})();
+
+/** The search palette's content results: scope switch, status line, snippets and "more" (specs/archive/system-search §9). */
+export const GLOBAL_SEARCH_CONTENT_STYLES = `
+  .global-search-scopes { padding: 8px 12px 0; }
+  .global-search-scopes[hidden] { display: none; }
+  .global-search-scope[hidden] { display: none; }
+  .global-search-hit.is-content { align-items: flex-start; }
+  .global-search-hit-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+  .global-search-hit-main .global-search-hit-title { flex: none; }
+  .global-search-hit-snippet { font-size: 12px; line-height: 1.45; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .global-search-hit-snippet mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+  .global-search-more { display: block; margin: 4px auto 8px; font-size: 12px; }
+  .global-search-ask { display: block; margin: -8px 12px 12px; font-size: 13px; }
+`;
+
+/** The background tasks running or waiting, listed in their tab of the right side (side-panel.ts `.side-tasks`). */
+export const BACKGROUND_TASKS_STYLES = `
+`;

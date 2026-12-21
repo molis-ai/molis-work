@@ -5,7 +5,7 @@ import { renderSideBrowser } from "./side-panel-browser.js";
 import { renderSideComputer } from "./side-panel-computer.js";
 import { renderSideFiles } from "./side-panel-files.js";
 import { renderSideHelp } from "./side-panel-help.js";
-import { BACKGROUND_TASKS_STYLES } from "./styles/background-tasks.js";
+import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
 import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
 import { DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
 

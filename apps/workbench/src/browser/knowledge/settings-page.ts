@@ -1,10 +1,283 @@
-import type { KnowledgeCardRecord, KnowledgeCardsResponse, KnowledgeOrganizeResponse, KnowledgeReadReceipt, KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { LOCAL_PERSON_ACTOR_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type {
+  KnowledgeCardRecord, KnowledgeCardsResponse, KnowledgeEditableField, KnowledgeOrganizeResponse, KnowledgeQuota, KnowledgeReadReceipt, KnowledgeReceiptsResponse,
+} from "@molis-ai/molis-work-contracts/services/knowledge";
 import { subscribeShellEvents } from "../shell-event-stream.js";
-import { badge, el, readerOf, request, stateOf, subjectKey, when } from "./common.js";
-import { renderDetail, type KnowledgeDetailHost } from "./detail.js";
-import { drawQuota, drawReceipts, pageNotices } from "./settings-parts.js";
+import { button, el, keywordFields, request } from "./picker.js";
 
-const uiText = globalThis.t;
+/** What the detail needs from its page: the routes, and a way to put a changed card back into the list. */
+export interface KnowledgeDetailHost {
+  api<T>(path: string, body?: unknown): Promise<T>;
+  replaced(card: KnowledgeCardRecord): void;
+  organize(card: KnowledgeCardRecord): Promise<void>;
+  fail(error: unknown): void;
+  toast(text: string, onUndo?: () => Promise<void> | void): void;
+}
+
+const subjectKey = (subject: ActionSubject): string => subject.kind + "\u0000" + subject.id;
+
+/** Where a card stands, in the person's words, with the badge tone the catalog gives it. `changed` and `excluded` are not states. */
+function stateOf(card: KnowledgeCardRecord): { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" } {
+  const uiText = globalThis.t;
+  if (card.state === "pending") return card.excluded ? { label: uiText.text("workbench.common.not-organized"), tone: "neutral" } : { label: uiText.text("workbench.common.waiting"), tone: "info" };
+  if (card.state === "failed") return { label: uiText.text("workbench.common.failed"), tone: "danger" };
+  if (card.state === "over_quota") return { label: uiText.text("workbench.common.over-allowance"), tone: "warning" };
+  if (card.state === "missing") return { label: uiText.text("workbench.common.not-present"), tone: "neutral" };
+  if (card.state === "listed") return { label: uiText.text("workbench.common.title-only"), tone: "neutral" };
+  if (card.suggestion) return { label: uiText.text("workbench.common.new-suggestion"), tone: "warning" };
+  return { label: uiText.text("workbench.common.organized"), tone: "success" };
+}
+
+const badge = (label: string, tone: string): HTMLSpanElement => {
+  const node = el("span", "mw-badge mw-badge--" + tone, label);
+  node.dataset.slot = "badge";
+  return node;
+};
+
+/** Who read a piece: the agent the Host named for the call when it did, otherwise the caller. */
+function readerOf(receipt: KnowledgeReadReceipt): string {
+  const uiText = globalThis.t;
+  const name = receipt.agent || receipt.actor_id;
+  if (receipt.audience === "mcp") return uiText.text("workbench.common.external-ai-clients") + " · " + name;
+  if (receipt.actor_id === LOCAL_PERSON_ACTOR_ID && !receipt.agent) return uiText.text("workbench.common.label");
+  // Only the Host's structured audit id for a local assistant round carries this identity.
+  if (receipt.actor_id === LOCAL_PERSON_ACTOR_ID && receipt.agent?.startsWith("assistant:")) return uiText.text("workbench.common.assistant");
+  return name;
+}
+
+const when = (iso: string | null): string => {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return globalThis.format.date(date.toISOString(), "month-day-time");
+};
+
+const count = (value: number): string => globalThis.format.number(value);
+
+/* ───────── Card detail editor ───────── */
+
+const suggested = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string | null => {
+  const value = card.suggestion?.[field];
+  if (value === undefined) return null;
+  return Array.isArray(value) ? globalThis.format.list.text(value) : value;
+};
+
+/**
+ * What the person typed into a card and has not saved, by piece: the card is drawn again when its exclusion changes, a suggestion
+ * is adopted or the page refreshes, and their words come back with it.
+ */
+const drafts = /* @__PURE__ */ new Map<string, Partial<Pick<KnowledgeCardRecord, KnowledgeEditableField>>>();
+
+function renderDetailBanners(box: HTMLElement, card: KnowledgeCardRecord, host: KnowledgeDetailHost): void {
+  const uiText = globalThis.t;
+  if (card.unstructured_reply) box.append(el("p", "settings-muted", uiText.text("workbench.knowledge-detail.original-reply")));
+  if (card.state === "failed") {
+    const failed = el("div", "knowledge-failed");
+    const retry = button(uiText.text("common.control.retry"), "mw-btn--secondary");
+    retry.addEventListener("click", () => void host.organize(card));
+    failed.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-failed", { reason: card.error || uiText.text("workbench.knowledge-detail.no-reason-given") })), retry);
+    box.append(failed);
+  }
+  if (card.state === "listed") {
+    box.append(el("p", "settings-muted", card.content_policy === "summary"
+      ? uiText.text("workbench.knowledge-detail.piece-s-owner-lets-out-only-its-title")
+      : uiText.text("workbench.knowledge-detail.no-text-could-be-read-piece-image-binary")));
+  }
+  if (card.excluded && card.state === "pending") box.append(el("p", "settings-muted", uiText.text("workbench.knowledge-detail.pieces-kept-agents-not-organized-organized-once-agents")));
+  if (card.state === "missing") box.append(el("p", "settings-muted", uiText.text("workbench.knowledge-detail.piece-not-project-s-catalog-now-moved-switched")));
+}
+
+function renderDetailFooter(box: HTMLElement, card: KnowledgeCardRecord, host: KnowledgeDetailHost): void {
+  const uiText = globalThis.t;
+  if (card.outline.length) {
+    const outline = el("details", "knowledge-outline");
+    outline.append(el("summary", "", uiText.text("workbench.knowledge-detail.section-notes-count", { count: card.outline.length })));
+    const list = el("ol");
+    for (const note of card.outline) {
+      const item = el("li");
+      item.append(el("strong", "", note.title), el("span", "", note.summary));
+      list.append(item);
+    }
+    outline.append(list);
+    box.append(outline);
+  }
+  const used = el("div", "knowledge-detail-receipts", uiText.text("workbench.knowledge-detail.loading-reads"));
+  box.append(used);
+  void host.api<KnowledgeReceiptsResponse>("/receipts?kind=" + encodeURIComponent(card.subject.kind) + "&id=" + encodeURIComponent(card.subject.id)).then(result => {
+    used.textContent = result.total ? uiText.text("workbench.knowledge-detail.read-count-count-lately", { count: result.total }) : uiText.text("workbench.knowledge-detail.no-agent-has-read-its-original-yet");
+    for (const receipt of result.receipts.slice(0, 5)) {
+      used.append(el("span", "knowledge-receipt-inline", readerOf(receipt) + " · " + when(receipt.at) + " · " + uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })));
+    }
+  }, () => { used.textContent = uiText.text("workbench.knowledge-detail.reads-cannot-be-loaded-right-now"); });
+}
+
+/**
+ * One piece's card, opened under its row: the three fields the person may write (marked when they did), the newer writing
+ * organizing put beside a field the person kept, the section notes, why organizing failed, and who read it lately.
+ */
+export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHost): HTMLElement {
+  const uiText = globalThis.t;
+  const box = el("div", "knowledge-detail");
+  box.dataset.knowledgeDetail = "";
+  renderDetailBanners(box, card, host);
+  const key = subjectKey(card.subject);
+  const form = el("form", "knowledge-fields");
+  const inputs = new Map<KnowledgeEditableField, () => string | string[]>();
+  const unsaved = drafts.get(key) ?? {};
+  const dirty = () => {
+    if ([...inputs].some(([field, read]) => JSON.stringify(read()) !== JSON.stringify(card[field]))) box.dataset.knowledgeDirty = "";
+    else delete box.dataset.knowledgeDirty;
+  };
+  const fields: Array<{ field: KnowledgeEditableField; label: string }> = [
+    { field: "title", label: uiText.text("workbench.knowledge-detail.title") },
+    { field: "brief", label: uiText.text("workbench.knowledge-detail.brief") },
+    { field: "keywords", label: uiText.text("workbench.knowledge-detail.keyword") },
+  ];
+  for (const { field, label } of fields) {
+    const row = el(field === "keywords" ? "div" : "label", "knowledge-field");
+    const head = el("span", "knowledge-field-head", label);
+    if (card.edited.includes(field)) head.append(el("span", "knowledge-mark", uiText.text("workbench.knowledge-detail.edited")));
+    row.append(head);
+    const changed = () => {
+      drafts.set(key, { ...drafts.get(key), [field]: inputs.get(field)!() });
+      dirty();
+    };
+    if (field === "keywords") {
+      const words = el("div");
+      inputs.set(field, keywordFields(() => { const input = el("textarea"); words.append(input); return input; }, label, unsaved.keywords ?? card.keywords, changed));
+      row.append(words);
+    } else {
+      const input = field === "brief" ? el("textarea", "mw-textarea") : el("input", "mw-input");
+      if (input instanceof HTMLTextAreaElement) input.rows = 3;
+      input.value = unsaved[field] ?? card[field];
+      input.dataset.knowledgeField = field;
+      input.addEventListener("input", changed);
+      inputs.set(field, () => input.value);
+      row.append(input);
+    }
+    const proposal = suggested(card, field);
+    if (proposal !== null) {
+      const line = el("div", "knowledge-suggestion");
+      const adopt = button(uiText.text("workbench.knowledge-detail.adopt"), "mw-btn--secondary", uiText.text("workbench.knowledge-detail.adopt-new-suggestion", { label }));
+      adopt.dataset.knowledgeAdopt = field;
+      adopt.addEventListener("click", () => void save({ adopt: [field] }, uiText.text("workbench.knowledge-detail.suggestion-adopted")));
+      line.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-suggests", { proposal: proposal || uiText.text("workbench.knowledge-detail.empty") })), adopt);
+      row.append(line);
+    }
+    form.append(row);
+  }
+  const actions = el("div", "knowledge-detail-actions");
+  const saveButton = el("button", "mw-btn mw-btn--primary mw-btn--sm", uiText.text("workbench.knowledge-detail.save-card"));
+  saveButton.type = "submit";
+  const organize = button(uiText.text("workbench.knowledge-detail.organize-again"), "mw-btn--secondary");
+  organize.addEventListener("click", () => void host.organize(card));
+  const keep = el("label", "knowledge-exclude");
+  const toggle = el("input");
+  toggle.type = "checkbox"; toggle.checked = card.excluded; toggle.dataset.knowledgeExcluded = "";
+  toggle.addEventListener("change", () => void exclude(toggle.checked));
+  keep.append(toggle, el("span", "", uiText.text("workbench.knowledge-detail.kept-agents")));
+  organize.hidden = card.excluded || card.state === "listed" || card.state === "missing";
+  actions.append(saveButton, organize, keep);
+  form.append(actions);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const change: Record<string, unknown> = {};
+    for (const [field, read] of inputs) {
+      const raw = read();
+      const value = typeof raw === "string" ? raw.trim() : raw;
+      if (JSON.stringify(value) !== JSON.stringify(card[field])) change[field] = value;
+    }
+    if (!Object.keys(change).length) { host.toast(uiText.text("workbench.knowledge-detail.no-changes")); return; }
+    void save(change, uiText.text("workbench.knowledge-detail.saved"));
+  });
+  box.append(form);
+  dirty();
+  renderDetailFooter(box, card, host);
+
+  async function save(change: Record<string, unknown>, done: string, allowUndo = true) {
+    const previous: Record<string, unknown> = {};
+    for (const k of ["title", "brief", "keywords"] as const) {
+      if (Object.hasOwn(change, k)) previous[k] = k === "keywords" ? [...card.keywords] : card[k];
+    }
+    const submitted = drafts.get(key);
+    try {
+      const saved = await host.api<KnowledgeCardRecord>("/edit", { subject: card.subject, ...change });
+      // What was saved, or given back to organizing, is no longer a draft; what else the person typed stays one.
+      const left = { ...drafts.get(key) };
+      for (const k of [...Object.keys(change), ...(change.adopt as KnowledgeEditableField[] | undefined) ?? []]) {
+        const field = k as KnowledgeEditableField;
+        if (left[field] === submitted?.[field]) delete left[field];
+      }
+      if (Object.keys(left).length) drafts.set(key, left); else drafts.delete(key);
+      host.replaced(saved);
+      host.toast(done, allowUndo && Object.keys(previous).length ? () => save(previous, uiText.text("common.control.undo"), false) : undefined);
+    } catch (error) { host.fail(error); }
+  }
+  async function exclude(excluded: boolean, allowUndo = true) {
+    try {
+      host.replaced(await host.api<KnowledgeCardRecord>("/exclude", { subject: card.subject, excluded }));
+      host.toast(
+        excluded ? uiText.text("workbench.knowledge-detail.agents-will-no-longer-find-read") : uiText.text("workbench.knowledge-detail.agents-can-find-again"),
+        allowUndo ? () => exclude(!excluded, false) : undefined,
+      );
+    } catch (error) { toggle.checked = !excluded; host.fail(error); }
+  }
+  return box;
+}
+
+/* ───────── Settings page parts ───────── */
+
+function pageNotices(errorBox: HTMLElement) {
+  return {
+    toast(text: string, undo?: () => Promise<void> | void) { window.molisToast?.(text, { undo }); },
+    fail(failure: unknown) {
+      request().show(errorBox, failure); errorBox.hidden = false;
+      window.molisToast?.(request().text(failure), { tone: "error" });
+    },
+  };
+}
+
+/** Today's allowance; the confirm button shows only once organizing stopped at it. */
+function drawQuota(root: HTMLElement, quota: KnowledgeQuota, waiting: boolean): void {
+  const uiText = globalThis.t;
+  const bar = root.querySelector<HTMLElement>(".knowledge-quota-bar")!;
+  bar.hidden = quota.limit_pieces === null || quota.limit_chars === null;
+  if (quota.limit_pieces === null || quota.limit_chars === null) {
+    root.querySelector("[data-knowledge-quota-text]")!.textContent = uiText.text("workbench.knowledge.organized-usage", { pieces: quota.used_pieces, chars: count(quota.used_chars) });
+    root.querySelector<HTMLElement>("[data-knowledge-quota-note]")!.hidden = true;
+    root.querySelector<HTMLElement>("[data-knowledge-confirm]")!.hidden = true;
+    return;
+  }
+  const share = Math.min(100, Math.round(100 * Math.max(quota.used_pieces / Math.max(1, quota.limit_pieces), quota.used_chars / Math.max(1, quota.limit_chars))));
+  root.querySelector("[data-knowledge-quota-text]")!.textContent = uiText.text("workbench.settings-parts.pieces-piece-limit-pieces-organized-chars-char-limit", {
+    pieces: quota.used_pieces, pieceLimit: quota.limit_pieces, chars: count(quota.used_chars), charLimit: count(quota.limit_chars),
+  });
+  root.querySelector<HTMLElement>("[data-knowledge-quota-bar]")!.style.width = share + "%";
+  root.querySelector(".knowledge-quota-bar")!.setAttribute("aria-valuenow", String(share));
+  root.querySelector<HTMLElement>("[data-knowledge-quota-note]")!.hidden = !waiting;
+  root.querySelector<HTMLElement>("[data-knowledge-confirm]")!.hidden = !waiting;
+}
+
+/** Who read which piece's original lately, newest first. */
+function drawReceipts(root: HTMLElement, recent: readonly KnowledgeReadReceipt[], cards: readonly KnowledgeCardRecord[], total: number): void {
+  const uiText = globalThis.t;
+  const box = root.querySelector("[data-knowledge-receipts]")!;
+  if (!recent.length) { box.replaceChildren(el("li", "settings-muted", uiText.text("workbench.settings-parts.no-agent-has-read-original-yet"))); return; }
+  const titles = new Map(cards.map(card => [subjectKey(card.subject), card.title]));
+  box.replaceChildren(...recent.map(receipt => {
+    const item = el("li", "knowledge-receipt");
+    const what = titles.get(subjectKey(receipt.subject)) ?? uiText.text("workbench.settings-parts.untitled-item");
+    item.append(
+      el("strong", "", readerOf(receipt)),
+      el("span", "", (receipt.via === "grep" ? uiText.text("workbench.settings-parts.found-lines-title", { title: what }) : uiText.text("workbench.settings-parts.read-title", { title: what })) + " · " + uiText.text("workbench.settings-parts.chars-chars", { chars: count(receipt.chars) })),
+      el("span", "settings-muted", when(receipt.at)),
+    );
+    return item;
+  }));
+  if (total > recent.length) box.append(el("li", "settings-muted", uiText.text("workbench.settings-parts.only-latest-count-listed", { count: recent.length })));
+}
+
+/* ───────── Settings page controller ───────── */
 
 type Overview = KnowledgeCardsResponse & { recent: KnowledgeReceiptsResponse };
 const BACKEND_STATES = ["pending", "ready", "listed", "failed", "over_quota", "missing"];
@@ -28,6 +301,43 @@ function latestReads() {
   };
 }
 
+function renderCardRow(
+  card: KnowledgeCardRecord,
+  selected: Set<string>,
+  isOpen: boolean,
+  lastRead: KnowledgeReadReceipt | undefined,
+  detailHost: KnowledgeDetailHost,
+  onSelect: () => void,
+  onToggleOpen: () => void,
+): HTMLLIElement {
+  const uiText = globalThis.t;
+  const key = subjectKey(card.subject);
+  const item = el("li", "knowledge-row" + (card.excluded ? " is-excluded" : ""));
+  item.dataset.knowledgeSubject = card.subject.kind + ":" + card.subject.id;
+  const pick = el("input");
+  pick.type = "checkbox"; pick.checked = selected.has(key);
+  pick.setAttribute("aria-label", uiText.text("workbench.settings-page.choice") + " " + card.title);
+  pick.addEventListener("change", () => { if (pick.checked) selected.add(key); else selected.delete(key); onSelect(); });
+  const copy = el("div", "knowledge-row-copy");
+  const title = el("button", "knowledge-title", card.title);
+  title.type = "button";
+  title.setAttribute("aria-expanded", String(isOpen));
+  title.addEventListener("click", onToggleOpen);
+  const meta = el("div", "knowledge-meta");
+  const state = stateOf(card);
+  meta.append(badge(state.label, state.tone), el("span", "", card.plugin_title));
+  if (card.excluded) meta.append(el("span", "knowledge-tag", uiText.text("workbench.settings-page.kept-agents")));
+  if (card.edited.length) meta.append(el("span", "knowledge-tag", uiText.text("workbench.settings-page.edited")));
+  if (card.updated_at) meta.append(el("span", "", uiText.text("workbench.settings-page.updated-time", { time: when(card.updated_at) })));
+  if (lastRead) meta.append(el("span", "", uiText.text("workbench.settings-page.read-who-time", { who: readerOf(lastRead), time: when(lastRead.at) })));
+  copy.append(title);
+  if (card.brief) copy.append(el("p", "knowledge-brief", card.brief));
+  copy.append(meta);
+  item.append(pick, copy);
+  if (isOpen) item.append(renderDetail(card, detailHost));
+  return item;
+}
+
 /**
  * Binds one 项目资料 page (a standalone settings page, or the same page placed into the settings cover). Everything is drawn
  * with textContent: nothing a card or a piece says is ever parsed as markup.
@@ -35,23 +345,21 @@ function latestReads() {
 export function bindKnowledgeSettings(root: HTMLElement): void {
   if (root.dataset.knowledgeBound === "1") return;
   root.dataset.knowledgeBound = "1";
+  const uiText = globalThis.t;
   const project = root.dataset.project || "";
   const base = "/projects/" + encodeURIComponent(project) + "/api/knowledge";
   const $ = <T extends Element = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const errorBox = $("[data-knowledge-error]");
-  const list = $("[data-knowledge-list]");
-  const stateFilter = $<HTMLSelectElement>("[data-knowledge-filter=state]");
-  const queryFilter = $<HTMLInputElement>("[data-knowledge-filter=query]");
+  const errorBox = $("[data-knowledge-error]"), list = $("[data-knowledge-list]");
+  const stateFilter = $<HTMLSelectElement>("[data-knowledge-filter=state]"), queryFilter = $<HTMLInputElement>("[data-knowledge-filter=query]");
   let cards: KnowledgeCardRecord[] = [], total = 0, recent: KnowledgeReadReceipt[] = [], open = "", modelReady = true, listing = false, stale = false, lost = false;
   const selected = new Set<string>();
-
   const api = <T>(path: string, body?: unknown) => request()<T>(base + path, body === undefined ? {} : { body, fallback: uiText.text("workbench.settings-page.that-did-not-finish") });
   const { toast, fail } = pageNotices(errorBox);
-
   const backendState = () => BACKEND_STATES.includes(stateFilter.value) ? stateFilter.value : "";
   const reading = latestReads();
-  async function load(more = false): Promise<boolean> {
-    return reading(more, () => api<Overview>("/overview?offset=" + (more ? cards.length : 0) + (backendState() ? "&state=" + backendState() : "")), data => {
+
+  const load = (more = false): Promise<boolean> =>
+    reading(more, () => api<Overview>("/overview?offset=" + (more ? cards.length : 0) + (backendState() ? "&state=" + backendState() : "")), data => {
       cards = more ? [...cards, ...data.cards] : data.cards;
       total = data.total; recent = data.recent.receipts; modelReady = data.model_ready; listing = data.listing;
       $("[data-knowledge-model]").hidden = modelReady || !cards.some(waiting);
@@ -59,8 +367,6 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
       drawQuota(root, data.quota, data.quota.reached || cards.some(card => card.state === "over_quota"));
       drawList(); drawReceipts(root, recent, cards, data.recent.total);
     });
-  }
-  /** Loads again as far as the person had loaded (a refresh does not fold the list back to its first page). */
   async function reload(): Promise<void> {
     stale = false;
     const had = cards.length;
@@ -68,43 +374,41 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     while (cards.length < Math.min(had, total)) if (!await load(true)) break;
   }
   const writing = () => { const detail = list.querySelector?.("[data-knowledge-detail]"); return !!detail && (detail.contains(document.activeElement) || detail.hasAttribute("data-knowledge-dirty")); };
-  // Event-driven updates via the single shell event stream + visibility catch-up (no fixed polling timer).
-  // An open card the person is writing in is not redrawn under them; a deferred refresh runs when they close it or return to the tab.
   const refreshIfIdle = () => {
     if (!root.isConnected) { stopEvents(); return; }
     if (document.hidden || (open && writing())) { stale = true; return; }
     void reload().catch(fail);
   };
   const stream = subscribeShellEvents({
-    frame(frame) {
-      if (frame.kind === "reset" || frame.kind === "platform" || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle();
-    },
-    status(state) {
-      if (state === "lost") lost = true;
-      else if (state === "open" && lost) { lost = false; refreshIfIdle(); }
-    },
+    frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
+    status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
   });
-  const onVisible = () => {
-    if (!root.isConnected) { stopEvents(); return; }
-    if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle();
-  };
-  const stopEvents = () => {
-    stream.close();
-    document.removeEventListener("visibilitychange", onVisible);
-  };
+  const onVisible = () => { if (!root.isConnected) { stopEvents(); return; } if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle(); };
+  const stopEvents = () => { stream.close(); document.removeEventListener("visibilitychange", onVisible); };
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("pagehide", stopEvents, { once: true });
-  // The filters the page applies itself (changed, kept from agents, the words) look at every card, not only the loaded pages.
+
   const whole = async () => { while (cards.length < total) { const had = cards.length; if (!await load(true) || cards.length === had) break; } };
   const local = () => !!queryFilter.value.trim() || stateFilter.value === "changed" || stateFilter.value === "excluded";
-
   const visible = () => {
     const query = queryFilter.value.trim().toLowerCase();
     return cards.filter(card => (stateFilter.value !== "changed" || !!card.suggestion) && (stateFilter.value !== "excluded" || card.excluded)
       && (!query || [card.title, card.plugin_title, card.brief, ...card.keywords].some(text => text.toLowerCase().includes(query))));
   };
   const lastRead = (card: KnowledgeCardRecord) => recent.find(receipt => subjectKey(receipt.subject) === subjectKey(card.subject));
+  const detailHost: KnowledgeDetailHost = {
+    api, fail, toast,
+    replaced: card => { cards = cards.map(item => subjectKey(item.subject) === subjectKey(card.subject) ? card : item); drawList(); },
+    organize: card => organize([card.subject]),
+  };
 
+  function drawBatch() {
+    const keys = new Set(visible().map(card => subjectKey(card.subject)));
+    for (const key of [...selected]) if (!cards.some(card => subjectKey(card.subject) === key)) selected.delete(key);
+    $("[data-knowledge-batch]").hidden = selected.size === 0;
+    $("[data-knowledge-batch-count]").textContent = uiText.text("workbench.settings-page.count-selected", { count: selected.size });
+    $<HTMLInputElement>("[data-knowledge-select-all]").checked = keys.size > 0 && [...keys].every(key => selected.has(key));
+  }
   function drawList() {
     const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
     const focusedRow = active?.closest<HTMLElement>("[data-knowledge-subject]");
@@ -112,61 +416,27 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
       ? { subject: focusedRow.dataset.knowledgeSubject, kind: active?.matches("input[type=checkbox]") ? "checkbox" : active?.matches(".knowledge-title") ? "title" : null }
       : null;
     const shown = visible();
-    const counts = { all: cards.length, ready: 0, pending: 0, failed: 0 };
+    const counts = { ready: 0, pending: 0, failed: 0 };
     for (const card of cards) if (card.state === "ready" || card.state === "failed" || waiting(card)) counts[card.state as "ready" | "pending" | "failed"] += 1;
     $("[data-knowledge-summary]").textContent = !total && listing ? uiText.text("workbench.settings-page.listing-project-s-pieces")
       : !total ? uiText.text("workbench.settings-page.no-pieces-yet-project-s-documents-pages-goals")
       : backendState() ? uiText.text("workbench.settings-page.count", { count: total })
       : uiText.text("workbench.settings-page.total-total-ready-organized-pending-waiting-failed-failed", { total, ready: counts.ready, pending: counts.pending, failed: counts.failed });
-    list.replaceChildren(...(shown.length ? shown.map(row) : [el("li", "settings-muted knowledge-empty", cards.length ? uiText.text("workbench.settings-page.no-pieces-match-filter") : uiText.text("workbench.settings-page.nothing-here-yet"))]));
+    list.replaceChildren(...(shown.length
+      ? shown.map(card => {
+          const key = subjectKey(card.subject);
+          return renderCardRow(card, selected, open === key, lastRead(card), detailHost, drawBatch, () => { open = open === key ? "" : key; drawList(); if (!open && stale) refreshIfIdle(); });
+        })
+      : [el("li", "settings-muted knowledge-empty", cards.length ? uiText.text("workbench.settings-page.no-pieces-match-filter") : uiText.text("workbench.settings-page.nothing-here-yet"))]));
     if (keepFocus?.kind) {
-      const targetRow = list.querySelector?.<HTMLElement>(`[data-knowledge-subject="${CSS.escape(keepFocus.subject)}"]`);
-      targetRow?.querySelector<HTMLElement>(keepFocus.kind === "checkbox" ? "input[type=checkbox]" : ".knowledge-title")?.focus({ preventScroll: true });
+      list.querySelector?.<HTMLElement>(`[data-knowledge-subject="${CSS.escape(keepFocus.subject)}"]`)
+        ?.querySelector<HTMLElement>(keepFocus.kind === "checkbox" ? "input[type=checkbox]" : ".knowledge-title")?.focus({ preventScroll: true });
     }
     $("[data-knowledge-more]").hidden = cards.length >= total;
     $(".knowledge-select-all").hidden = !shown.length;
     $("[data-knowledge-organize-all]").hidden = !cards.some(card => !card.excluded && (card.state === "failed" || card.state === "over_quota"));
     drawBatch();
   }
-
-  function row(card: KnowledgeCardRecord): HTMLLIElement {
-    const key = subjectKey(card.subject);
-    const item = el("li", "knowledge-row" + (card.excluded ? " is-excluded" : ""));
-    item.dataset.knowledgeSubject = card.subject.kind + ":" + card.subject.id;
-    const pick = el("input");
-    pick.type = "checkbox"; pick.checked = selected.has(key);
-    pick.setAttribute("aria-label", uiText.text("workbench.settings-page.choice") + " " + card.title);
-    pick.addEventListener("change", () => { if (pick.checked) selected.add(key); else selected.delete(key); drawBatch(); });
-    const copy = el("div", "knowledge-row-copy");
-    const title = el("button", "knowledge-title", card.title);
-    title.type = "button";
-    title.setAttribute("aria-expanded", String(open === key));
-    title.addEventListener("click", () => { open = open === key ? "" : key; drawList(); if (!open && stale) refreshIfIdle(); });
-    const meta = el("div", "knowledge-meta");
-    const state = stateOf(card);
-    meta.append(badge(state.label, state.tone), el("span", "", card.plugin_title));
-    if (card.excluded) meta.append(el("span", "knowledge-tag", uiText.text("workbench.settings-page.kept-agents")));
-    if (card.edited.length) meta.append(el("span", "knowledge-tag", uiText.text("workbench.settings-page.edited")));
-    if (card.updated_at) meta.append(el("span", "", uiText.text("workbench.settings-page.updated-time", { time: when(card.updated_at) })));
-    const read = lastRead(card);
-    if (read) meta.append(el("span", "", uiText.text("workbench.settings-page.read-who-time", { who: readerOf(read), time: when(read.at) })));
-    copy.append(title);
-    if (card.brief) copy.append(el("p", "knowledge-brief", card.brief));
-    copy.append(meta);
-    item.append(pick, copy);
-    if (open === key) item.append(renderDetail(card, detailHost));
-    return item;
-  }
-
-  function drawBatch() {
-    const keys = new Set(visible().map(card => subjectKey(card.subject)));
-    for (const key of [...selected]) if (!cards.some(card => subjectKey(card.subject) === key)) selected.delete(key);
-    $("[data-knowledge-batch]").hidden = selected.size === 0;
-    $("[data-knowledge-batch-count]").textContent = uiText.text("workbench.settings-page.count-selected", { count: selected.size });
-    const all = $<HTMLInputElement>("[data-knowledge-select-all]");
-    all.checked = keys.size > 0 && [...keys].every(key => selected.has(key));
-  }
-
   async function organize(subjects: KnowledgeCardRecord["subject"][] | undefined, confirm = false) {
     try {
       const result = await api<KnowledgeOrganizeResponse>("/organize", { ...(subjects ? { subjects } : {}), ...(confirm ? { confirm_over_quota: true } : {}) });
@@ -174,12 +444,6 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
       await reload();
     } catch (error) { fail(error); }
   }
-  const detailHost: KnowledgeDetailHost = {
-    api, fail, toast,
-    replaced: card => { cards = cards.map(item => subjectKey(item.subject) === subjectKey(card.subject) ? card : item); drawList(); },
-    organize: card => organize([card.subject]),
-  };
-
   async function batch(action: string) {
     const picked = cards.filter(card => selected.has(subjectKey(card.subject)));
     if (action === "clear") { selected.clear(); drawList(); return; }
@@ -200,8 +464,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     for (const card of visible()) if (on) selected.add(subjectKey(card.subject)); else selected.delete(subjectKey(card.subject));
     drawList();
   });
-  root.querySelectorAll<HTMLButtonElement>("[data-knowledge-batch-action]").forEach(control =>
-    control.addEventListener("click", () => void batch(control.dataset.knowledgeBatchAction || "")));
+  root.querySelectorAll<HTMLButtonElement>("[data-knowledge-batch-action]").forEach(control => control.addEventListener("click", () => void batch(control.dataset.knowledgeBatchAction || "")));
   root.querySelector<HTMLButtonElement>("[data-knowledge-refresh]")?.addEventListener("click", () => void reload().catch(fail));
   $("[data-knowledge-organize-all]").addEventListener("click", () => void organize(undefined));
   $("[data-knowledge-confirm]").addEventListener("click", () => void organize(undefined, true));

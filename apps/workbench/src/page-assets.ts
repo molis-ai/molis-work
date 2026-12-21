@@ -1,12 +1,12 @@
 import { ASSISTANT_WORKSPACE_STYLES } from "./styles/assistant-workspace.js";
-import { ASSISTANT_BOARD_STYLES } from "./styles/assistant-board.js";
+import { ASSISTANT_BOARD_STYLES } from "./styles/assistant-workspace.js";
 import { KIT_SETTINGS_LOADER_SCRIPT } from "./settings-kit.js";
 import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "./characters/client-asset.js";
-import { SKILL_SETTINGS_STYLES } from "./styles/settings-skills.js";
+import { SKILL_SETTINGS_STYLES } from "./styles/project-settings-page.js";
 import {SYNC_INDICATOR_SCRIPT} from './sync-indicator.js';
 import { PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
-import { CONNECTION_NEED_AREA_STYLES } from "./styles/connection-need-area.js";
-import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
+import { CONNECTION_NEED_AREA_STYLES } from "./styles/platform-area.js";
+import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/platform-area.js";
 import {readFileSync} from 'node:fs';
 import { appearanceClientSource } from "./appearance-document.js";
 import { FUNCTIONS_STYLES } from "./judgment-rules/styles.js";
@@ -17,14 +17,14 @@ import { SIDE_COMPUTER_STYLES, SIDE_COMPUTER_SCRIPT } from "./side-panel-compute
 import { SIDE_FILES_STYLES } from "./side-panel-files.js";
 import { SIDE_HELP_SCRIPT } from "./side-panel-help.js";
 import { MATERIALS_STAGE_STYLES } from "./materials-stage.js";
-import { MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-models.js";
+import { MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
 import { AGENT_REVIEW_STYLES } from "./agent-review-surface.js";
 import { MODEL_SETTINGS_STYLES } from "./styles/settings-models.js";
 import { WEB_SEARCH_SETTINGS_STYLES } from "./settings-web-search.js";
-import { CONNECTOR_EXPERIENCE_STYLES } from "./styles/settings-connectors.js";
-import { MEMORY_SETTINGS_STYLES } from "./styles/settings-memory.js";
-import { KNOWLEDGE_PICKER_STYLES, KNOWLEDGE_SETTINGS_STYLES } from "./styles/settings-knowledge.js";
-import { PLUGIN_TRUST_SETTINGS_STYLES } from "./styles/settings-plugins.js";
+import { CONNECTOR_EXPERIENCE_STYLES } from "./styles/settings-models.js";
+import { MEMORY_SETTINGS_STYLES } from "./styles/project-settings-page.js";
+import { KNOWLEDGE_PICKER_STYLES, KNOWLEDGE_SETTINGS_STYLES } from "./styles/project-settings-page.js";
+import { PLUGIN_TRUST_SETTINGS_STYLES } from "./styles/project-settings-page.js";
 import {
   CONTEXT_TOOLBAR_STYLES,
   COSS_CONTROL_STYLES,
@@ -86,43 +86,43 @@ import {
   STYLES,
   WEB_SERVICE_SETTINGS_SCRIPT,
 } from "./browser-assets.js";
-import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/project-settings.js";
-import { SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT } from "./scripts/settings-view-height.js";
-import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./scripts/settings-reread.js";
-import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/write-checkers-client.js";
-import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/project-directories-client.js";
-import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
+import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { DETAIL_READING_STYLES } from "./styles/plugin-stage.js";
 import { APPEARANCE_NOTICE_STYLES } from "./styles/settings.js";
-import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
+import { FOCUS_SECTION_STYLES } from "./styles/plugin-stage.js";
 import { PLUGIN_STAGE_FINISH_STYLES, PLUGIN_STAGE_LAYER_STYLES, PLUGIN_STAGE_STYLES } from "./styles/plugin-stage.js";
-import { IMMERSIVE_DIRECTORY_STYLES } from "./styles/immersive-directory.js";
+import { IMMERSIVE_DIRECTORY_STYLES } from "./styles/immersive-navigation.js";
 import { ARRIVAL_STYLES } from "./styles/arrival.js";
 import { IMMERSIVE_NAVIGATION_STYLES } from "./styles/immersive-navigation.js";
-import { GLOBAL_SEARCH_CONTENT_STYLES } from "./styles/global-search-content.js";
-import { PLACEMENT_SLOT_STYLES, PLACEMENT_STYLES } from "./styles/placement.js";
-import { LINEAR_DENSITY_STYLES } from "./styles/linear-density.js";
-import { PROJECT_HOME_STYLES } from "./styles/project-home.js";
+import { GLOBAL_SEARCH_CONTENT_STYLES } from "./styles/workbench-frame.js";
+import { PLACEMENT_SLOT_STYLES, PLACEMENT_STYLES } from "./styles/platform-area.js";
+import { LINEAR_DENSITY_STYLES } from "./styles/immersive-navigation.js";
+import { PROJECT_HOME_STYLES } from "./styles/platform-area.js";
 import { PROJECT_SETTINGS_PAGE_STYLES } from "./styles/project-settings-page.js";
-import { PROJECT_DIRECTORIES_STYLES } from "./styles/project-directories.js";
-import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
+import { PROJECT_DIRECTORIES_STYLES } from "./styles/project-settings-page.js";
+import { SURFACE_LANGUAGE_STYLES } from "./styles/plugin-stage.js";
 import { TAB_WORKSPACE_STYLES } from "./styles/tab-workspace.js";
-import { CAPABILITIES_STYLES } from "./styles/capabilities.js";
-import { NAVIGATION_FLOW_STYLES } from "./styles/navigation-flow.js";
-import { TAB_GROUP_STYLES } from "./styles/tab-groups.js";
-import { GLYPH_TAB_STYLES } from "./styles/glyph-tabs.js";
-import { WORKBENCH_NAVIGATION_STYLES } from "./styles/workbench-navigation.js";
-import { TASK_FLOAT_STYLES } from "./styles/task-float.js";
+import { CAPABILITIES_STYLES } from "./styles/settings-models.js";
+import { NAVIGATION_FLOW_STYLES } from "./styles/workbench-frame.js";
+import { TAB_GROUP_STYLES } from "./styles/tab-workspace.js";
+import { GLYPH_TAB_STYLES } from "./styles/tab-workspace.js";
+import { WORKBENCH_NAVIGATION_STYLES } from "./styles/workbench-frame.js";
+import { TASK_FLOAT_STYLES } from "./styles/work-line.js";
 import { WORK_LINE_STYLES } from "./styles/work-line.js";
 import { WORKBENCH_FRAME_PAGE_STYLES } from "./styles/workbench-frame.js";
-import { MAINLINE_WORKBENCH_STYLES } from "./styles/mainline-workbench.js";
+import { MAINLINE_WORKBENCH_STYLES } from "./styles/work-line.js";
 import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "./settings-memory.js";
 import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "./settings-work-records.js";
 import { EVALUATION_SETTINGS_LOADER_SCRIPT } from "./settings-evaluation.js";
-import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./scripts/settings-update.js";
+import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
 import { AUTHORIZATION_LAYOUT_STYLES } from "./assistant-permissions.js";
 import { AUTHORIZATION_SETTINGS_STYLES } from "./settings-authorizations.js";
 import { AUTOMATION_STYLES } from "./automation-recommendations.js";
-import { AUTOMATION_RECOMMENDATIONS_LOADER, CAPABILITY_ASSET_LOADER } from "./scripts/client/automation-recommendations.js";
+import { AUTOMATION_RECOMMENDATIONS_LOADER, CAPABILITY_ASSET_LOADER } from "./scripts/control.js";
 import { SESSIONS_SURFACE_STYLES } from "./sessions/styles.js";
 
 /** Coss/texture/primitive/typeface overlay. Appended after page CSS so mw-* wins; source comments stay in source. */

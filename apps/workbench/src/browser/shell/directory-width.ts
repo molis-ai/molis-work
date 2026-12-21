@@ -14,7 +14,9 @@ export function directoryWidth(
 export function restoreWidth(projectId: string, collection: string) {
   if (matchMedia("(max-width:600px)").matches) return;
   try {
-    const scope = pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
+    const scope = pageSessionScope(
+      document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content,
+    );
     const key = (scope ? accountCachePrefix(scope) : "") + "molis-work-ui:" + projectId;
     const raw = sessionStorage.getItem(key + ":" + collection);
     if (!raw) return;

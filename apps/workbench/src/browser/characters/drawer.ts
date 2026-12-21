@@ -1,15 +1,60 @@
 import type {
-  CharacterMemberEntry, CharacterRole, CharacterRoleCatalog, CharacterRoleContent, CharacterRoleSection, CharacterSectionPatch,
+  CharacterMemberEntry,
+  CharacterRole,
+  CharacterRoleCatalog,
+  CharacterRoleContent,
+  CharacterRoleSection,
+  CharacterSectionPatch,
 } from "@molis-ai/molis-work-contracts/modules/characters";
 import { escapeHtml as esc, icon, renderAvatar, renderButton, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ActionClient } from "./action-client.js";
-import type { SkillClient } from "./skill-client.js";
-import { type ActionRef, type CharacterRecord, type CharacterRequest, type Part } from "./common.js";
-import { WindowDrafts } from "./drafts.js";
-import { memberKey, originalOf, sameRoleCapabilities } from "./view.js";
+import type { ActionClient, SkillClient } from "./action-client.js";
+import {
+  ROLE_SECTIONS as SECTIONS,
+  memberKey,
+  originalOf,
+  sameRoleCapabilities,
+  type ActionRef,
+  type CharacterRecord,
+  type CharacterRequest,
+  type Part,
+} from "./common.js";
 
-const uiText = globalThis.t;
-const say = (key: string, values?: Record<string, unknown>): string => uiText.text(key, values as Record<string, string | number>);
+const say = (key: string, values?: Record<string, string | number>): string => globalThis.t.text(key, values);
+
+/* ───────── Session-scoped unsaved role drafts (RAC-1607) ───────── */
+
+interface StoredDraft { content: CharacterRoleContent }
+
+function isStoredDraft(value: unknown): value is StoredDraft {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const content = (value as Record<string, unknown>).content;
+  if (typeof content !== "object" || content === null || Array.isArray(content)) return false;
+  const draft = content as Record<string, unknown>;
+  return typeof draft.title === "string" && typeof draft.instructions === "string"
+    && (draft.host_tools === null || Array.isArray(draft.host_tools) && draft.host_tools.every(tool => typeof tool === "string"));
+}
+
+function createWindowDrafts(key: string) {
+  const all = (): Record<string, StoredDraft> => {
+    try {
+      const stored: unknown = JSON.parse(sessionStorage.getItem(key) || "{}");
+      if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return {};
+      return Object.fromEntries(Object.entries(stored).filter(([, value]) => isStoredDraft(value))) as Record<string, StoredDraft>;
+    } catch {
+      return {};
+    }
+  };
+  return {
+    get: (role: string): StoredDraft | undefined => all()[role],
+    set: (role: string, draft: StoredDraft | null): boolean => {
+      const next = all();
+      if (draft) next[role] = draft; else delete next[role];
+      try { sessionStorage.setItem(key, JSON.stringify(next)); return true; }
+      catch { return false; }
+    },
+  };
+}
+type WindowDrafts = ReturnType<typeof createWindowDrafts>;
 
 /** What the drawer edits: one of the person's originals, a member of this project, or a role not written yet (maybe copied). */
 export type DrawerTarget = { kind: "original"; id: string } | { kind: "member"; id: string } | { kind: "new"; from?: CharacterRoleContent };
@@ -22,23 +67,18 @@ type MemberRole = Extract<CharacterRole, { layer: "project" }>;
 export interface DrawerHost {
   q: Part;
   scope: "project" | "personal";
-  /** Where this page keeps a window's unsaved edits (session storage). */
   storage: string;
   request: CharacterRequest;
   actions: ActionClient;
   skills: SkillClient;
   catalog(): CharacterRoleCatalog | null;
-  /** Reads the catalog again and redraws the page under the drawer. */
   reload(): Promise<void>;
   note(text: string): void;
   failure(error: unknown): void;
-  /** The row a newly written role landed on, to flash and to take focus when the drawer closes. */
   landed(rowKey: string): void;
-  /** What an imported original shows: its source files, trying it now and its native runs. */
   imported(record: CharacterRecord | null, runnable: boolean): void;
 }
 
-const SECTIONS: readonly CharacterRoleSection[] = ["work_style", "capabilities"];
 const button = (options: MwButtonOptions): string => renderButton({ size: "sm", variant: "secondary", ...options });
 const state = (tone: "neutral" | "warning", text: string): string => `<span class="settings-state settings-state--${tone}">${esc(text)}</span>`;
 
@@ -47,20 +87,17 @@ const state = (tone: "neutral" | "warning", text: string): string => `<span clas
  * the field losing focus (`change`, on the press of a footer button) would otherwise swap the button out between press and release,
  * so the click would never land.
  */
-const painted = new WeakMap<HTMLElement, string>();
+const painted = /* @__PURE__ */ new WeakMap<HTMLElement, string>();
 function paint(part: HTMLElement, html: string): void {
   if (painted.get(part) === html) return;
   part.innerHTML = html;
   painted.set(part, html);
 }
 
-/**
- * The role drawer in three layers: what it is editing (here), how it is drawn (`RoleDrawerView`) and what it does (`RoleDrawer`).
- */
+/** The role drawer in three layers: what it is editing (here), how it is drawn (`RoleDrawerView`) and what it does (`RoleDrawer`). */
 class RoleDrawerState {
   protected readonly dialog: HTMLDialogElement;
   protected target: DrawerTarget | null = null;
-  /** The member's original as it is now, to show what following means and to save a section to it. */
   protected original: CharacterRoleContent | null = null;
   protected baseline: CharacterRoleContent = { title: "", instructions: "", host_tools: null };
   protected phase: Phase = "clean";
@@ -74,7 +111,7 @@ class RoleDrawerState {
   protected readonly drafts: WindowDrafts;
   constructor(protected readonly host: DrawerHost) {
     this.dialog = host.q<HTMLDialogElement>("drawer");
-    this.drafts = new WindowDrafts(host.storage);
+    this.drafts = createWindowDrafts(host.storage);
   }
 
   protected part<T extends HTMLElement = HTMLElement>(name: string): T { return this.host.q<T>(name); }
@@ -93,13 +130,15 @@ class RoleDrawerState {
     if (this.target?.kind === "new") return this.values().title.trim() || say("workbench.roles.new-role");
     return this.member()?.title ?? this.originalEntry()?.title ?? "";
   }
-
-  /** The fields as they are now: what saving would write. */
   protected values(): CharacterRoleContent {
     const inherit = this.part<HTMLInputElement>("inherit").checked;
-    return { title: this.part<HTMLInputElement>("title").value, instructions: this.part<HTMLTextAreaElement>("instructions").value,
+    return {
+      title: this.part<HTMLInputElement>("title").value,
+      instructions: this.part<HTMLTextAreaElement>("instructions").value,
       host_tools: inherit ? null : this.part<HTMLInputElement>("tools").value.split(",").map(tool => tool.trim()).filter(Boolean),
-      action_tools: this.host.actions.value() as CharacterRoleContent["action_tools"], skills: this.host.skills.value() };
+      action_tools: this.host.actions.value() as CharacterRoleContent["action_tools"],
+      skills: this.host.skills.value(),
+    };
   }
   protected fill(content: CharacterRoleContent): void {
     this.part<HTMLInputElement>("title").value = content.title;
@@ -112,8 +151,7 @@ class RoleDrawerState {
   }
   protected edited(): { way: boolean; tools: boolean; title: boolean } {
     const now = this.values(), base = this.baseline;
-    return { way: now.instructions !== base.instructions, title: now.title !== base.title,
-      tools: !sameRoleCapabilities(now, base) };
+    return { way: now.instructions !== base.instructions, title: now.title !== base.title, tools: !sameRoleCapabilities(now, base) };
   }
   protected dirty(): boolean { return this.phase === "dirty"; }
   protected isReading(): boolean { return this.loadingSeq !== 0 && this.loadingSeq === this.readSeq; }
@@ -122,25 +160,14 @@ class RoleDrawerState {
   protected clearNotice(): void { this.drawerNotice()?.replaceChildren(); }
   protected showNote(text: string): void {
     const box = this.drawerNotice();
-    if (box && this.dialog.open) {
-      box.dataset.tone = "info";
-      box.setAttribute("role", "status");
-      box.textContent = text;
-      return;
-    }
+    if (box && this.dialog.open) { box.dataset.tone = "info"; box.setAttribute("role", "status"); box.textContent = text; return; }
     this.host.note(text);
   }
   protected showFailure(error: unknown): void {
     const box = this.drawerNotice();
-    if (box && this.dialog.open) {
-      delete box.dataset.tone;
-      box.setAttribute("role", "alert");
-      molisWorkRequest.show(box, error, say("workbench.characters.failure-kept"));
-      return;
-    }
+    if (box && this.dialog.open) { delete box.dataset.tone; box.setAttribute("role", "alert"); molisWorkRequest.show(box, error, say("workbench.characters.failure-kept")); return; }
     this.host.failure(error);
   }
-  /** Keeps this window's unsaved edit of the role, or forgets it once it is saved or dropped. */
   protected keep(): void {
     const key = this.roleKey();
     if (!key) return;
@@ -157,11 +184,8 @@ class RoleDrawerView extends RoleDrawerState {
     this.dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button")
       .forEach(control => { control.disabled = locked || control.dataset.rolesDisabled === "true"; });
   }
-
   protected syncImported(): void {
     if (!this.target) return;
-    // An imported original shows its source; it can be tried in a project's folder when this project uses it as it is
-    // (an original from Settings has no folder to run in, and a member that changed a section is not the original any more).
     const entry = this.originalEntry(), member = this.member();
     const content = this.target.kind === "original" ? this.baseline
       : member && SECTIONS.every(name => member.role.sections[name].mode === "follow") ? this.original ?? undefined : undefined;
@@ -171,14 +195,10 @@ class RoleDrawerView extends RoleDrawerState {
     const runnable = Boolean(record && this.host.scope === "project" && entry?.state === "active" && !(this.target.kind === "member" && this.dirty()));
     this.host.imported(record, runnable);
   }
-
-  // ---------- drawing ----------
   protected render(): void {
     if (!this.target) return;
-    this.renderHead(); this.renderSections(); this.renderFoot(); this.controls();
-    this.syncImported();
+    this.renderHead(); this.renderSections(); this.renderFoot(); this.controls(); this.syncImported();
   }
-
   protected caption(): string {
     const target = this.target!, entry = this.originalEntry();
     if (target.kind === "new") return say(this.host.scope === "project" ? "workbench.roles.new-caption-project" : "workbench.roles.new-caption");
@@ -188,47 +208,34 @@ class RoleDrawerView extends RoleDrawerState {
     const changed = SECTIONS.filter(name => member.role.sections[name].mode === "override");
     return say(!changed.length ? "workbench.roles.member-caption-follow" : changed.length === 2 ? "workbench.roles.member-caption-both" : changed[0] === "work_style" ? "workbench.roles.member-caption-way" : "workbench.roles.member-caption-tools");
   }
-
   protected renderHead(): void {
     const title = this.title();
     paint(this.part("drawer-head"), `<div class="roles-drawer__title">${renderAvatar({ label: title })}<div><h2 id="roles-drawer-title" translate="no">${esc(title)}</h2><p>${esc(this.caption())}</p></div></div>`
       + renderButton({ variant: "ghost", size: "sm", iconOnly: true, icon: "x", label: say("common.control.close"), className: "mw-dialog__close", attrs: { "data-roles-drawer": "close" } }));
   }
-
-  /** Whether each section follows the original or is this project's, with the way back to following. */
   protected sectionState(name: CharacterRoleSection): string {
     const member = this.member();
     if (!member) return "";
-    const status = member.role.sections[name];
-    return status.mode === "override"
+    return member.role.sections[name].mode === "override"
       ? state("warning", say("workbench.roles.changed-here")) + button({ variant: "ghost", label: say("workbench.roles.follow-again"), attrs: { "data-roles-drawer": "follow", "data-roles-section": name } })
       : state("neutral", say("workbench.roles.follows-all"));
   }
-
   protected renderSections(): void {
     this.part("title-field").hidden = this.target?.kind === "member";
     paint(this.part("way-state"), this.sectionState("work_style"));
     paint(this.part("tools-state"), this.sectionState("capabilities"));
   }
-
-  /** Where this save lands and what it changes, said before it happens. */
   protected impact(): string {
     const target = this.target!;
     if (target.kind === "new") return say(this.host.scope === "project" ? "workbench.roles.impact-new-project" : "workbench.roles.impact-new");
     if (target.kind === "member" && this.where === "project") return say("workbench.roles.impact-project");
     return say("workbench.roles.impact-original");
   }
-
-  /**
-   * Whether what is in the fields can be saved. Being busy is not part of it: `controls()` disables every button while busy, and a
-   * footer drawn during a read (a kept edit brought back on opening, RAC-1607) must still offer saving once the read is done.
-   */
   protected canSave(): boolean {
     const now = this.values();
     if (this.target?.kind === "new") return Boolean(now.title.trim());
     return this.phase === "dirty" && (this.target?.kind !== "original" || Boolean(now.title.trim()));
   }
-
   protected renderFoot(): void {
     const foot = this.part("drawer-foot");
     foot.classList.toggle("is-asking", Boolean(this.ask));
@@ -254,14 +261,11 @@ export class RoleDrawer extends RoleDrawerView {
     this.bind();
   }
 
-  /** Opens over the page; `opener` gets focus back when it closes. */
   async open(target: DrawerTarget, opener: HTMLElement | null): Promise<void> {
     const seq = ++this.readSeq;
-    this.loadingSeq = 0;
-    this.pendingOriginal = null;
+    this.loadingSeq = 0; this.pendingOriginal = null;
     this.target = target; this.opener = opener; this.focusRow = null;
-    this.phase = "clean"; this.ask = null; this.where = "project";
-    this.original = null;
+    this.phase = "clean"; this.ask = null; this.where = "project"; this.original = null;
     this.clearNotice();
     const blank: CharacterRoleContent = { title: "", instructions: "", host_tools: null };
     this.baseline = target.kind === "new" ? target.from ? { ...target.from, title: say("workbench.roles.copy-title", { name: target.from.title }) } : blank : blank;
@@ -274,33 +278,23 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   private async loadOpen(seq: number): Promise<void> {
-    this.loadingSeq = seq;
-    this.controls();
+    this.loadingSeq = seq; this.controls();
     try { await this.read(true, true, seq); }
-    catch (error) {
-      if (seq === this.readSeq) this.showFailure(error);
-    } finally {
-      if (this.loadingSeq === seq) {
-        this.loadingSeq = 0;
-        this.controls();
-      }
-    }
+    catch (error) { if (seq === this.readSeq) this.showFailure(error); }
+    finally { if (this.loadingSeq === seq) { this.loadingSeq = 0; this.controls(); } }
   }
 
-  /** Reopen the current role with any edits this window kept. */
   private async read(refill: boolean, restore = false, expectedSeq?: number): Promise<void> {
     const target = this.target, seq = expectedSeq ?? ++this.readSeq;
     if (!target || target.kind === "new") return;
-    const stale = () => this.target !== target || this.readSeq !== seq;
     const role = target.kind === "original" ? { kind: "personal", character_id: target.id } : { kind: "project", member_id: target.id };
     const original = this.member()?.role.current.original;
     const [current, source] = await Promise.all([
       this.host.request<CharacterRoleContent>("POST", "/roles/content", { role }),
       original ? this.host.request<CharacterRoleContent>("POST", "/roles/content", { role: original }) : null,
     ]);
-    if (stale()) return;
-    this.original = source;
-    this.baseline = current;
+    if (this.target !== target || this.readSeq !== seq) return;
+    this.original = source; this.baseline = current;
     if (refill) this.fill(current);
     const kept = restore ? this.drafts.get(this.roleKey() ?? "") : undefined;
     if (kept) { this.fill(kept.content); this.phase = "dirty"; this.showNote(say("workbench.characters.draft-restored")); }
@@ -310,13 +304,9 @@ export class RoleDrawer extends RoleDrawerView {
   private async guard(action: () => Promise<void>): Promise<void> {
     if (this.busy || this.isReading()) return;
     this.busy = true; this.clearNotice(); this.controls();
-    try { await action(); }
-    catch (error) {
-      this.showFailure(error);
-    } finally { this.busy = false; this.controls(); }
+    try { await action(); } catch (error) { this.showFailure(error); } finally { this.busy = false; this.controls(); }
   }
 
-  // ---------- acting ----------
   private bind(): void {
     const onEdit = (event: Event) => {
       if (!(event.target instanceof Element) || !event.target.closest("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools]")) return;
@@ -337,16 +327,13 @@ export class RoleDrawer extends RoleDrawerView {
     });
   }
 
-  /** The fields moved: the draft is dirty (the head of a new role follows its name), and the footer says what saving would do. */
   changed(): void {
     if (!this.target || this.busy || this.isReading()) return;
     const moved = this.target.kind === "new" ? true : this.edited().way || this.edited().tools || this.edited().title;
     this.phase = moved ? "dirty" : this.phase === "saved" ? "saved" : "clean";
     this.keep();
     if (this.target.kind === "new") this.renderHead();
-    this.renderFoot();
-    this.controls();
-    this.syncImported();
+    this.renderFoot(); this.controls(); this.syncImported();
   }
 
   private askOrClose(): void {
@@ -359,11 +346,8 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   private close(): void {
-    this.readSeq++;
-    this.loadingSeq = 0;
-    this.pendingOriginal = null;
-    this.target = null; this.ask = null;
-    this.clearNotice();
+    this.readSeq++; this.loadingSeq = 0; this.pendingOriginal = null;
+    this.target = null; this.ask = null; this.clearNotice();
     this.host.imported(null, false);
     this.dialog.close();
     const row = this.focusRow ? document.getElementById(this.focusRow) : null;
@@ -374,11 +358,7 @@ export class RoleDrawer extends RoleDrawerView {
     switch (name) {
       case "close": this.askOrClose(); return;
       case "ask-keep": this.ask = null; this.render(); this.part("instructions").focus(); return;
-      case "ask-drop": {
-        this.ask = null; this.phase = "clean"; this.fill(this.baseline); this.keep();
-        this.close();
-        return;
-      }
+      case "ask-drop": this.ask = null; this.phase = "clean"; this.fill(this.baseline); this.keep(); this.close(); return;
       case "where": this.where = control.dataset.rolesWhere === "mine" ? "mine" : "project"; this.renderFoot(); this.controls(); return;
       case "save": await this.guard(() => this.save()); return;
       case "follow": await this.guard(() => this.follow(control.dataset.rolesSection as CharacterRoleSection)); return;
@@ -425,8 +405,7 @@ export class RoleDrawer extends RoleDrawerView {
     const data = { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
       ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }), ...(values.skills?.length ? { skills: values.skills } : {}) };
     const content = JSON.stringify(data);
-    const id = this.pendingOriginal?.id ??
-      (await this.host.request<{ character: { character_id: string } }>("POST", "/originals", data)).character.character_id;
+    const id = this.pendingOriginal?.id ?? (await this.host.request<{ character: { character_id: string } }>("POST", "/originals", data)).character.character_id;
     if (this.target !== creating) return;
     if (this.pendingOriginal && this.pendingOriginal.content !== content) {
       await this.host.request("PUT", "/originals/" + encodeURIComponent(id), data);
@@ -455,33 +434,23 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   private done(undo: () => Promise<unknown>, created = false): void {
-    this.phase = "saved";
-    this.keep();
+    this.phase = "saved"; this.keep();
     const target = this.target, message = say("workbench.roles.saved");
     if (!window.molisToast) { this.showNote(message); return; }
     window.molisToast(message, { tone: "success", undo: async () => {
       try {
-        await undo();
-        await this.host.reload();
-        if (target === this.target) {
-          if (created) this.close(); else await this.read(true);
-        }
+        await undo(); await this.host.reload();
+        if (target === this.target) { if (created) this.close(); else await this.read(true); }
       } catch (error) {
-        if (this.dialog.open && target === this.target) this.showFailure(error);
-        else this.host.failure(error);
+        if (this.dialog.open && target === this.target) this.showFailure(error); else this.host.failure(error);
       }
     } });
   }
 
-  /** Whether an edit is open with unsaved changes (imports ask before rescanning over it). */
   isDirty(): boolean { return this.dirty(); }
-  /** Saves what is in the drawer for an import that needs the latest saved content. */
   async saveNow(): Promise<boolean> {
     let ok = false;
-    await this.guard(async () => {
-      await this.save();
-      ok = true;
-    });
+    await this.guard(async () => { await this.save(); ok = true; });
     return ok;
   }
 }

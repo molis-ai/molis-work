@@ -31,7 +31,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
-const ARTIFACT_HANDOFF_CLIENT_SCRIPT = browserExport("shell/handoff-client", "createHandoff");
+const ARTIFACT_HANDOFF_CLIENT_SCRIPT = browserExport("shell/plugin-clients", "createHandoff");
 
 const ARTIFACT_VERSION_UUID = "95d5179e-6d8d-4906-96d9-9dc5a07788a1";
 const EXT_EXECUTOR_ID = "9b21e80b-95e0-4d34-9c44-4a31e75d6d11";

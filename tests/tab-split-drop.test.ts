@@ -70,7 +70,7 @@ test("a proposed directory drop respects the available room and neighbours witho
 });
 
 test("the split sash retains its handle, hit width and quiet focus treatment", () => {
-  assert.equal(typeof browserModule("shell/tab-sash").bindSash, "function");
+  assert.equal(typeof browserModule("shell/tab-workspace-drag").bindSash, "function");
   assert.match(TAB_WORKSPACE_STYLES, new RegExp(`--tab-sash-gutter: ${TAB_SASH_GUTTER}px;`));
   assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 12px;/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-sash-handle \{/);

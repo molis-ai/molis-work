@@ -21,8 +21,8 @@ export { type ConnectionProgressState, renderConnectionCard, renderConnectionIte
 export { renderConnectorMark } from "./settings-connectors.js";
 export { renderPersonalMenuItems } from "./settings-directory.js";
 export { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
-export { CONNECTION_NEED_AREA_STYLES } from "./styles/connection-need-area.js";
-export { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
+export { CONNECTION_NEED_AREA_STYLES } from "./styles/platform-area.js";
+export { PACKAGE_INSTALL_AREA_STYLES } from "./styles/platform-area.js";
 export { PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
 export { subtaskConversationLabels } from "./subtask-conversation-labels.js";
 export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";

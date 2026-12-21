@@ -344,7 +344,7 @@ test("P2-24 disabled character rows keep their remaining menu actions (remove fo
   const realm = makeRealm({
     format: { list: { text: (items: string[]) => items.join(", ") } },
   });
-  const view = browserModule("characters/view", realm);
+  const view = browserModule("characters/client", realm);
   const catalog: CharacterRoleCatalog = {
     defaults: { personal: null, project: null },
     effective: { kind: "assistant", source: "assistant" },

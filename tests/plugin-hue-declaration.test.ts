@@ -66,7 +66,7 @@ test("Decision 102 plugin tab groups use neutral gray while workbench surfaces k
   const element = () => ({ className: "", setAttribute() {}, append() {}, style: { setProperty() {} } });
   const window = { addEventListener() {} };
   const document = { createElement: element, body: element(), addEventListener() {} };
-  const groups = browserModule("shell/plugin-tab-groups", { window, document }).createPluginGroups({
+  const groups = browserModule("shell/pane-clones", { window, document }).createPluginGroups({
     getState: () => ({}), ops: {}, apply() {}, persist() {}, rows: () => null, editable: () => false, appendTab() {},
   }) as { hueOf(plugin: string): string };
   assert.deepEqual(["home", "characters", "workspace", "settings"].map(groups.hueOf), ["gray", "purple", "slate", "steel"], "the workbench's own surfaces");

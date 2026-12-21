@@ -33,13 +33,13 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["project-settings entry", "browser/settings/project/entry.ts"],
   ["project-settings identity", "browser/settings/project/entry.ts"],
   ["project-settings delete", "browser/settings/project/entry.ts"],
-  ["discussion-unified", "browser/side-tools/discussion/model.ts"],
+  ["discussion-unified", "browser/side-tools/discussion/room.ts"],
   ["discussion connection", "browser/side-tools/discussion/room.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.
   ["side-panel-browser", "browser/side-tools/browser/entry.ts"],
-  ["browser approvals", "browser/side-tools/browser/reviews.ts"],
-  ["browser sites", "browser/side-tools/browser/sites.ts"],
+  ["browser approvals", "browser/side-tools/browser/chrome.ts"],
+  ["browser sites", "browser/side-tools/browser/chrome.ts"],
   ["side-panel-files", "browser/side-tools/files/entry.ts"],
   ["knowledge card", "browser/side-tools/files/card.ts"],
   ["settings-directory", "browser/shell/settings-directory.ts"],
@@ -81,7 +81,7 @@ for (const [name, file] of PROGRAMS) {
 // The settings form submits to its parent frame, notifications open the market and the side panel delegates to the discussion client.
 for (const [name, file] of [
   ["plugin settings form", "browser/settings/editor.ts"],
-  ["plugin-notifications", "browser/shell/plugin-notifications.ts"],
+  ["plugin-notifications", "browser/shell/pane-messages.ts"],
   ["side-panel", "side-panel.ts"],
 ] as const) {
   test(`${name} sends no request of its own`, () => {

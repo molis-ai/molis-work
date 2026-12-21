@@ -362,7 +362,7 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
 
 test("knowledge editing retains newer drafts, punctuation in a keyword and the external reader identity", async t => {
   const b = await openImport(t, "en"); if (!b) return;
-  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/detail.ts", import.meta.url));
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/settings-page.ts", import.meta.url));
   const bundle = buildSync({ entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "editor" }).outputFiles[0]!.text;
   const result = await b.evaluate<{ sent: unknown[]; title: string; brief: string; readers: string }>(`(async () => {
     ${bundle}

@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CONTEXT_ONBOARDING_CLIENT } from "./scripts/context-onboarding.js";
-import { ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT } from "./scripts/onboarding-recovery-primitives.js";
+import { ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT } from "./scripts/context-onboarding.js";
 import { ARRIVAL_CLIENT_TAGS, createArrivalShell } from "./arrival/shell.js";
 import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives } from "./onboarding-renderer.js";
 

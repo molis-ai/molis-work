@@ -407,6 +407,16 @@ test("a stacked sheet keeps the upper sheet's shadow on three sides and fades on
   await b.setViewport(1440, 1000);
   await b.settle();
   assert.equal((await b.box(content)).bottom, top.bottom, "no space for the bar in the upper pane");
+
+  // A 44px button can still be clipped by the lower strip or hand a touch to the sash.
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, b.sessionId);
+  await b.waitFor("matchMedia('(pointer: coarse)').matches");
+  await b.settle();
+  assert.ok(await b.evaluate(`(() => {
+    const close = document.querySelector('${lower} .tab-item.is-active .tab-item-close');
+    const r = close.getBoundingClientRect();
+    return r.height >= 44 && [r.top + 2, r.bottom - 2].every(y => close.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+  })()`), "the lower close button owns both touch edges");
 });
 
 test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {

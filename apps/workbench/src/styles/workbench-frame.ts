@@ -355,7 +355,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
 @media (pointer:coarse){
-  ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
+  ${TOP} .mw-btn,${PANE}>.tab-strip,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}
   ${TOP} :is(.titlebar-start,.titlebar-layout) .mw-btn{width:44px;height:44px}
   .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}

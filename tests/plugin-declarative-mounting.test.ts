@@ -405,6 +405,28 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts and Sessions are the platform's own).
   // Git and Diff take no object by id (no `molis-work:select-item`, no row to click), so they declare none.
   assert.deepEqual(new Set(objectTabs(pagePluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo", "issues", "form", "dataset", "ppt", "images", "jelly", "cognia"].map(builtinPluginUuid)]));
+  // UXP-17: exercise the declarations the frame receives, not a second list of plugins.
+  // A direct open-record route (for instance a brief) needs no clickable directory row.
+  const { pluginFrameDeclarations } = await import("../apps/workbench/dist/client-directory.js");
+  const pages = pagePluginDirectory();
+  const entries = clientPluginDirectory(pages);
+  for (const page of pages) {
+    const entry = entries.find(candidate => candidate.id === page.plugin_id);
+    assert.ok(entry, page.plugin_id);
+    if (!entry.accepts_objects) continue;
+    const { recordRow, searchRow } = pluginFrameDeclarations(entry);
+    const manifest = PAGE_REGISTRATIONS.find(p => p.manifest.plugin_uuid === page.plugin_id)?.manifest.ui;
+    for (const [declared, delivered] of [[manifest?.record_row, recordRow], [manifest?.search_row, searchRow]] as const) {
+      if (declared) assert.deepEqual(delivered, { selector: declared.selector, idDataset: declared.id_dataset }, page.name);
+    }
+    const row = recordRow ?? searchRow;
+    if (row) {
+      assert.ok(row.selector && row.idDataset, entry.id);
+    } else {
+      assert.ok(page.ui.views.some(view => view.accepts_objects && view.record_kinds?.some(kind =>
+        entry.record_views?.[kind] === view.view_id)), `${page.name} must locate a row or accept the record directly`);
+    }
+  }
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
   const zh = runWithLocale("zh", () => pluginTabTitles(pagePluginDirectory())), en = runWithLocale("en", () => pluginTabTitles(pagePluginDirectory()));
   assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流程"]);
@@ -456,4 +478,46 @@ test("RISK-04 an item open lands in a plugin's opens_items side view; plugins wi
     entry("side-only", ["workbench.side"], [{ view_id: "pad", slot: "side", opens_items: true }]),
   ]), { [testPluginUuid("risk")]: `plugin:${testPluginUuid("risk")}/detail` }, "a side-only plugin already opens everything in its side tab (sideOpenedPlugins)");
   assert.deepEqual(sideOpenedItemPlugins([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES]), { [builtinPluginUuid("risk")]: `plugin:${builtinPluginUuid("risk")}/record` }, "the shipped Risk plugin opens one risk in its side view first");
+});
+
+test("UXP-17 selecting a Feed entry opens the entry even when a search toggle shares its id", async () => {
+  const { clientPluginDirectory, pluginFrameDeclarations } = await import("@molis-ai/molis-work-app-workbench");
+  const feed = clientPluginDirectory(pagePluginDirectory()).find(page => page.id === builtinPluginUuid("feed"));
+  assert.ok(feed);
+  const { recordRow, searchRow } = pluginFrameDeclarations(feed);
+  const clicks: string[] = [];
+  const root = Object.assign(new EventTarget(), {
+    ownerDocument: new EventTarget(), getAttribute: () => null,
+    querySelectorAll(selector: string) {
+      if (selector === "[data-feed-entry-id]") return [{ dataset: { feedEntryId: "id" }, click: () => clicks.push("entry") }];
+      if (selector === "[data-feed-task-toggle]") return [{ dataset: { feedTaskToggle: "id" }, click: () => clicks.push("toggle") }];
+      return [];
+    },
+  });
+  const { pageSelection } = browserModule("plugin-frame/view", {
+    MutationObserver: class { observe() {} disconnect() {} }, CustomEvent, queueMicrotask, setTimeout, clearTimeout,
+  });
+  const select = pageSelection(root, { alive: true, own() {}, listen() {}, signal: new AbortController().signal }, searchRow);
+  assert.equal(await select({ itemId: "id" }, undefined, recordRow), true);
+  assert.deepEqual(clicks, ["entry"]);
+});
+
+test("BLIND-27 component board and nested specimens are served only in development", async t => {
+  const { serveHomeRuntime } = await import("./fixtures/home-runtime.js");
+  const previous = process.env.MOLIS_WORK_DEVELOPER_MODE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MOLIS_WORK_DEVELOPER_MODE;
+    else process.env.MOLIS_WORK_DEVELOPER_MODE = previous;
+  });
+  delete process.env.MOLIS_WORK_DEVELOPER_MODE;
+  const host = await serveHomeRuntime(t);
+  for (const suffix of ["", "/bar", "/conditions", "/assistant", "/work-line"]) {
+    const response = await host.request("/__ui/catalog" + suffix);
+    assert.equal(response.status, 404, suffix);
+    await response.text();
+  }
+  process.env.MOLIS_WORK_DEVELOPER_MODE = "1";
+  const response = await host.request("/__ui/catalog");
+  assert.equal(response.status, 200);
+  assert.ok((await response.text()).includes("mw-catalog"));
 });

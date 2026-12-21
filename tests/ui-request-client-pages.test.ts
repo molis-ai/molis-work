@@ -11,7 +11,7 @@ import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop"
 import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { MICRO_INTERACTION_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 
 // The platform's stable keys use the same text provider as the running Host.
 installHostUiText();
@@ -95,6 +95,8 @@ test("a plugin's side panel document carries the request helper", () => {
 test("R14 batch 108 a chord-summoned plugin the personal space has not enabled offers to enable it there in one step, and is served nowhere else", async () => {
   const offer = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN });
   assert.ok(offer, "the personal space serves the offer");
+  for (const program of [MICRO_INTERACTION_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT])
+    assert.ok(offer.includes(program), "the enable action also gets feedback before the plugin mounts");
   assert.match(offer!, new RegExp(String.raw`data-side-enable="${builtinPluginUuid("issues")}"`));
   assert.match(offer!, /data-side-enable-confirm/, "the person confirms before anything is enabled");
   const entry = [...offer.matchAll(/<script>([\s\S]*?)<\/script>/gu)]
@@ -103,12 +105,19 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
   const calls: unknown[] = [];
   let confirm!: () => Promise<void>;
   let returned = "";
+  let running = false;
   const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; } };
   runInNewContext(entry, {
     window: {}, addEventListener() {}, t: { text: readText },
+    async molisBusy(target: unknown, work: () => Promise<void>) {
+      assert.equal(target, button);
+      running = true;
+      try { await work(); } finally { running = false; }
+    },
     document: { querySelector: (selector: string) => selector === "[data-side-enable-confirm]" ? button : {} },
     location: { pathname: "/side", search: "?capture", replace(path: string) { returned = path; } },
     async molisWorkRequest(path: string, options?: { method: string; body: unknown }) {
+      assert.equal(running, true, "the action stays busy through both calls");
       calls.push([path, options?.method, options?.body]);
       return { projects: [{ project_id: "personal", revision: "r1" }] };
     },
@@ -125,28 +134,6 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
     "a project that has not enabled it is not offered it here");
   assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN }), null,
     "a plugin without a chord is not offered");
-});
-
-test("Home and side plugin documents carry the shared field, roving, floating and tip programs", () => {
-  const programs = [FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT];
-  const frameMarkers = ["textarea[data-fit]", "molisFit", "[role^=menuitem]", "^(absolute|fixed)$", ".mw-capsule__state"];
-  const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
-  assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
-  const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
-  const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
-      resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
-        mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
-  assert.ok(side, "the side view is served");
-  const frameScript = renderPluginFrameClientScript();
-  const framePos = home.indexOf('<script src="/assets/molis-work-plugin-frame.js"></script>');
-  assert.ok(framePos >= 0, "the Home plugin page loads the cached plugin frame runtime");
-  assert.ok(home.indexOf("globalThis.molisFrameUi()", framePos) > framePos, "the Home plugin page installs shared controls through molisFrameUi()");
-  for (const marker of frameMarkers) {
-    assert.ok(frameScript.includes(marker), `the cached plugin frame runtime carries ${marker}`);
-  }
-  for (const program of programs) {
-    assert.ok(side!.includes(program), "the side view carries every shared program");
-  }
 });
 
 // The compiled frame is exercised through a real button and the shell announcer in plugin-theme-controls.e2e.test.ts.

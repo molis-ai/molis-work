@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "postcss";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -11,6 +12,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const HOST_RUNTIME_CSS_VARS = new Set(["mw-bar-column", "mw-bar-left", "plugin-tint", "dir-row-h"]);
 
 function collectDefinedVars(source) {
+  source = source.replace(/\/\*[\s\S]*?\*\//gu, "");
   return new Set([
     ...[...source.matchAll(/--([a-z0-9-]+)\s*:/gi)].map(match => match[1]),
     ...[...source.matchAll(/setProperty\(\s*["'`]--([a-z0-9-]+)["'`]/gi)].map(match => match[1]),
@@ -79,4 +81,124 @@ test("all shipping plugin stylesheets reference only defined CSS tokens and defi
     }
   }
   assert.deepEqual(failures, []);
+});
+
+const assets = await import("../apps/workbench/dist/page-assets.js");
+const { pluginWorkbenchPacks, pluginFrameServedStylesheet } = await import("../apps/workbench/dist/plugin-workbench.js");
+const { PLUGIN_FRAME_STYLE_FEATURES } = await import("@molis-ai/molis-work-contracts/platform/ui");
+const { CHARACTERS_STYLES } = await import("../apps/workbench/dist/characters/styles.js");
+const { SESSIONS_SURFACE_STYLES } = await import("../apps/workbench/dist/sessions/styles.js");
+const { ARTIFACT_WORKBENCH_STYLES } = await import("../apps/workbench/dist/artifact-ui.js");
+const { DETAIL_READING_STYLES } = await import("../apps/workbench/dist/styles/detail-reading.js");
+const { PREINSTALLED_LIST, preinstalledFile } = await import("../apps/local-host/dist/preinstalled-packages.js");
+const { PLUGIN_PACKAGE_FILES } = await import("@molis-ai/molis-work-contracts/platform/plugin");
+const { WORKSPACE_PACKAGES } = await import("../scripts/workspace-packages.mjs");
+const packs = pluginWorkbenchPacks();
+const panes = [
+  ...PREINSTALLED_LIST.map(entry => [entry.plugin_uuid, preinstalledFile(entry, PLUGIN_PACKAGE_FILES.style)?.toString("utf8"),
+    collectDefinedVars(preinstalledFile(entry, PLUGIN_PACKAGE_FILES.client)?.toString("utf8") ?? "")]),
+  ...packs.map(pack => [pack.plugin_uuid, pack.stylesheet]),
+  ["sessions", SESSIONS_SURFACE_STYLES], ["characters", CHARACTERS_STYLES], ["artifacts", ARTIFACT_WORKBENCH_STYLES],
+];
+
+// Component values supplied by their renderers, outside the shared sheet itself:
+// progress markup, presentation-form, measured diff, assistant layout/reading,
+// craft sparks, workspace-frame and the composer dock. round-heights.ts sets
+// --run-h on measured turns (setProperty is renamed in the release bundle).
+const runtimeVars = new Set(["run-h", "tree-progress", "presentation-soft", "presentation-hue", "diff-width",
+  "reading-extent", "side-lift", "x", "y", "r", "group", "capsule-radius", ...HOST_RUNTIME_CSS_VARS]);
+
+function missingTokens(sheet, inherited = runtimeVars) {
+  const defined = new Set(inherited), needed = new Set();
+  parse(sheet).walkDecls(({ prop, value }) => {
+    if (prop.startsWith("--")) defined.add(prop.slice(2));
+    for (const [, name] of value.matchAll(/var\(\s*--([\w-]+)\s*\)/gu)) needed.add(name);
+  });
+  return [...needed].filter(name => !defined.has(name)).sort();
+}
+
+test("UXP-12 each shipped page resolves its own CSS tokens, including the fallback of a nested var()", async () => {
+  assert.deepEqual(missingTokens("/* --gone:1 */ .a{color:var(--local, var(--gone));height:var(--ok)}.b{--ok:2em}"), ["gone"]);
+  const frame = assets.renderMolisWorkPluginBaseStylesheet();
+  const sheets = { frame, workbench: assets.renderMolisWorkWorkbenchStylesheet(),
+    arrival: assets.renderMolisWorkArrivalStylesheet(), settings: assets.renderMolisWorkSettingsStylesheet() };
+  for (const [name, css] of Object.entries(sheets)) assert.deepEqual(missingTokens(css), [], name);
+  const base = new Set([...runtimeVars, ...collectDefinedVars(frame)]);
+  for (const [name, css, inline = []] of panes) if (css) assert.deepEqual(missingTokens(css, new Set([...base, ...inline])), [], name);
+  for (const feature of PLUGIN_FRAME_STYLE_FEATURES) {
+    const css = pluginFrameServedStylesheet("feature-" + feature);
+    assert.ok(css, feature);
+    assert.deepEqual(missingTokens(css, base), [], feature);
+  }
+});
+
+// Only the pane's own width predicts how much room a page has. Ignore media
+// queries limited to input, motion or paint and declarations on top-layer UI.
+function viewportLayouts(css, include = () => true) {
+  const problems = new Set(), fixed = new Set();
+  const tree = parse(css);
+  tree.walkDecls("position", decl => {
+    const rule = decl.parent;
+    if (decl.value === "fixed" && rule.type === "rule" && rule.parent?.type === "root") {
+      for (const selector of rule.selectors) fixed.add(selector);
+    }
+  });
+  tree.walkAtRules(/^media$/i, media => {
+    if (!/\b(?:(?:min|max)-)?(?:device-)?width\b/i.test(media.params)) return;
+    media.walkDecls(decl => {
+      if (!/^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|display|grid|flex|gap|(?:row|column)-gap|align|justify|place|inset|top|left|right|bottom|position|margin|padding|overflow|font|line-height|white-space|columns?|order|float|aspect-ratio)(?:-|$)/i.test(decl.prop)) return;
+      const ancestors = [];
+      for (let node = decl.parent; node; node = node.parent) {
+        if (node.type !== "rule") continue;
+        if (node.selectors.every(selector => /^(?:dialog\b|\[popover\])/.test(selector) || fixed.has(selector))) return;
+        if (node.nodes.some(child => child.type === "decl" && child.prop === "position" && child.value === "fixed")) return;
+        ancestors.unshift(node.selector);
+      }
+      const selector = ancestors.join(" ") || media.params;
+      if (include(selector)) problems.add(selector);
+    });
+  });
+  return [...problems];
+}
+
+test("UXP-12 pane layout follows its container in shipped views, including platform pages", () => {
+  assert.deepEqual(viewportLayouts(".veil{position:fixed} @media(max-width:440px){dialog.x{width:90vw}.veil{width:95vw}.x{transition:none;color:red}}"
+    + "dialog.x{@media(width < 450px){padding:4px}} @media (pointer:coarse){.x{padding:8px}} @media(prefers-reduced-motion:reduce){.x{animation:none}}"
+    + "@container stage (width < 40em) { .x {display:grid} }"), []);
+  assert.deepEqual(viewportLayouts("@media (max-width : 620px), (pointer:coarse) { .n {display:block} } .x{@media (500px <= width){gap:0}}"), [".n", ".x"]);
+  for (const [name, css] of panes) if (css) assert.deepEqual(viewportLayouts(css), [], name);
+  // Detail reading also serves viewport-bound documents. Its Artifacts stage belongs to the pane.
+  assert.deepEqual(viewportLayouts(DETAIL_READING_STYLES, selector => selector.includes("artifact-")), []);
+});
+
+// Private names belong only to the owning frame. Shared form and diff primitives
+// have neutral names that predate the plugins and are also used outside their pages.
+const sharedNames = new Set(["form-disclosure", "form-actions", "form-error", "data-diff-sized", "data-diff-measure"]);
+const owners = ["goal", "issue", "frame-goal", "is-editing-goal", "functions", "trash", "shelf", "studio", "rk", "wb", "wf",
+  ...WORKSPACE_PACKAGES.filter(pkg => pkg.kind === "plugin").map(pkg => pkg.name.split("-plugin-").at(-1))];
+const ownerIds = new Set([...PREINSTALLED_LIST.map(entry => entry.plugin_uuid), ...packs.map(pack => pack.plugin_uuid)]);
+function privateSelectors(css) {
+  const found = new Set();
+  parse(css).walkRules(rule => {
+    for (const match of rule.selector.matchAll(/[.#]([\w-]+)|\[\s*(data-[\w-]+)(?:\s*[~|^$*]?=\s*["']?([\w-]+))?/gu)) {
+      const name = match[1] ?? match[2];
+      const key = name.replace(/^data-/, "");
+      if (sharedNames.has(name) || (name === "data-diff" && (match[3] === "insert" || match[3] === "delete"))) continue;
+      if (key.startsWith("mw-catalog") || ownerIds.has(match[3] ?? "")
+          || owners.some(owner => key === owner || key.startsWith(owner + "-"))) found.add(match[0]);
+    }
+  });
+  return [...found].sort();
+}
+
+test("UXP-19 shared pages ship neither private plugin selectors nor the development catalog", async () => {
+  const system = await import("@molis-ai/molis-work-design-system");
+  assert.equal("CATALOG_PRIMITIVE_STYLES" in system, false);
+  assert.deepEqual(privateSelectors(".form-error,.form-actions,.form-disclosure,[data-diff-measure]{color:red}"), []);
+  assert.deepEqual(privateSelectors("@layer a{.pages-head:is([data-goal-row]){color:red}} .mw-catalog{}"), [".mw-catalog", ".pages-head", "[data-goal-row"]);
+  assert.equal(privateSelectors(".frame-goal-heading,[data-frame-goal-status],.is-editing-goal,[data-issue-source]{}").length, 4);
+  for (const [name, css] of Object.entries({
+    workbench: assets.renderMolisWorkWorkbenchStylesheet(), settings: assets.renderMolisWorkSettingsStylesheet(),
+    arrival: assets.renderMolisWorkArrivalStylesheet(), frame: assets.renderMolisWorkPluginBaseStylesheet(),
+  })) assert.deepEqual(privateSelectors(css), [], name);
 });

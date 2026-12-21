@@ -1,6 +1,6 @@
 {
   "revision": "3572182975d304c311b37589b928d548a9adc650",
-  "generatedAt": "2026-12-21T11:17:09Z",
+  "generatedAt": "2026-12-21T12:07:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10016,6 +10016,10 @@
     {
       "number": 3633,
       "title": "build(sdk): 接入 Prologue #264 的子任务执行与恢复能力"
+    },
+    {
+      "number": 3638,
+      "title": "fix(test): Pages 侧栏触屏检查给侧栏插件框也开触屏模拟"
     }
   ]
 }

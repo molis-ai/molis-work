@@ -772,7 +772,8 @@ test("protected GET sends the page control token only to its own origin", async 
 });
 
 test("UXP-12 Home, side and independent pages carry appearance, feedback and keyboard handling", async () => {
-  const { installHostUiText, runWithLocale, createLocalHostWorkbenchRenderer, pagePluginDirectory, htmlLang, readText } = await import("@molis-ai/molis-work-app-local-host");
+  const { installHostUiText, createLocalHostWorkbenchRenderer, pagePluginDirectory, htmlLang } = await import("@molis-ai/molis-work-app-local-host");
+  const { runWithLocale, readText } = await import("@molis-ai/molis-work-host-base");
   const { desktopWorkbenchRendererPorts } = await import("@molis-ai/molis-work-app-desktop");
   const { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript } = await import("@molis-ai/molis-work-app-workbench");
   const { SERVER_SNAPSHOT } = await import("./fixtures/ui-files-samples.js");

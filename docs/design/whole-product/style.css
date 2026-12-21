@@ -70,7 +70,16 @@ h1,h2{text-wrap:balance}.num{font-variant-numeric:tabular-nums}.low{color:var(--
 .li .rw .nm{flex:0 1 auto}.li .rw .r{margin-left:0;gap:4px;font-size:11.5px}.li .st{width:10px;height:10px}.li .st::before{width:9px;height:9px;border-width:1.5px}.li .st.you::before{width:5.5px;height:5.5px}.li .rw .ck{width:14px;height:14px}.li .gh{padding:0;margin:14px 0 2px}
 .dgh{display:flex;align-items:center;gap:7px;height:28px;margin-top:20px;font-size:13px;font-weight:560;position:relative}.dgh:first-child{margin-top:0}.dgh button:first-child{display:flex;align-items:center;gap:7px;min-width:0;border-radius:5px}.dgh svg.i{width:14px;height:14px;color:var(--tint,var(--low))}:root.dark .dgh svg.i{color:color-mix(in srgb,var(--tint,var(--low)) 62%,#fff)}.dgh .ib{width:24px;height:24px;opacity:0;margin-left:auto}.dgh .ib svg.i{color:inherit!important}.dgh:hover .ib,.dgh .ib:focus-visible{opacity:1}
 /* 放不下时，目录浮在正文上：正文虚化变淡，目录的字一行行清楚起来 */
-.nolist .li,.nar:not(.pin) .li{display:none}.nar.peek:not(.pin)>.li{display:flex;position:absolute;z-index:4;left:var(--gl,0);top:0;bottom:0;width:min(280px,100%)}.nar.peek:not(.pin)>.ct{cursor:default}.nar.peek:not(.pin)>.ct>*{filter:blur(14px);opacity:.22;pointer-events:none;animation:haze .26s ease-out}.nar.peek:not(.pin)>.li .sc>*{animation:clear .3s var(--ease) backwards;animation-delay:calc(min(var(--n,0),16)*14ms)}@keyframes haze{from{filter:blur(0);opacity:1}}@keyframes clear{from{filter:blur(6px);opacity:0;transform:translateY(5px)}}
+.nolist .li,.nar:not(.pin) .li{display:none}
+.dov{position:absolute;inset:0;z-index:30}.dgl{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:0;cursor:default;background:color-mix(in srgb,var(--paper) 42%,transparent);-webkit-backdrop-filter:blur(16px) saturate(130%);backdrop-filter:blur(16px) saturate(130%);animation:glass .26s var(--ease) backwards}.dvx{position:absolute;color:var(--ink)}
+.dvl{position:absolute;bottom:0;width:min(280px,calc(100% - 24px));pointer-events:none}.dvl .sc{flex:0 1 auto;min-height:0;overflow:auto;pointer-events:auto}.dov:not(.again) .dvl .sc>*{animation:dline .3s var(--ease) backwards;animation-delay:calc(28ms*(1 + min(var(--n,0),12)/4))}
+@keyframes glass{from{opacity:0}}@keyframes dline{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
+.strip,.ft,.lay{transition:opacity .2s,visibility .2s}.app.over :is(.strip,.ft,.lay){opacity:0;visibility:hidden;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.dgl,.dov .dvl .sc>*{animation:none}}
+/* 目录并排时和正文是同一块面（#3628，用户 2026-12-20）：目录底下也是纸色，相接那一侧没有线、影子、圆角和明暗差；分屏之间和右边的块照旧靠影子分层 */
+.app.dside{--bg:var(--paper)}.app .main .pn .paper.dside>.ct{border-top-left-radius:0;border-bottom-left-radius:0}.paper.dside>.ct{clip-path:inset(-60px -60px -60px 0)}
+/* 最上面几行带一个灰色小图标；插件分组里的条目缩进到组名的文字下面，设置的小标题下缩 12（#3570） */
+.li .rw.top>svg.i{width:14px;height:14px;flex:none;margin-right:1px;color:var(--low)}.li .rw.top.cur>svg.i{color:var(--ink)}.li:not(.own) .dgh~.rw{margin-left:21px;max-width:calc(100% - 21px)}.li.own .gh~.rw{margin-left:12px;max-width:calc(100% - 12px)}
 .pgr{display:none;align-items:center;margin-right:8px}.pgr .ib{width:27px;height:27px}.nolist .pgr,.nar:not(.pin) .pgr{display:flex}
 .ct>.sc:has(>.lh){padding:8px var(--pr,36px) 44px var(--pl,48px)}.ct>.sc:has(>.lh)>*{max-width:var(--mw,874px)}
 .lh{display:flex;align-items:center;gap:10px;margin-top:26px;min-height:44px}.lh .pg{margin:0}.lh .num{font-size:15px;font-weight:450;color:var(--low);letter-spacing:0;margin-left:10px}

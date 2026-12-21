@@ -20,6 +20,7 @@ import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import { platformChanged } from "./platform-changes.js";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { homeBinding, homeTablesKey } from "./home-tables.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -67,7 +68,7 @@ export const ATTENTION_OVERVIEW_SOURCE = "system.attention";
 
 /** The partition's "waiting on you" entries as an overview library: `notification` rows, read-only, waking nothing. */
 export function attentionOverviewLibrary(home: string, partitionId: string): OverviewLibrary {
-  const realHome = realpathSync(home);
+  const realHome = homeTablesKey(home);
   const file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
   return { partition_id: partitionId, install_id: ATTENTION_OVERVIEW_SOURCE, plugin_id: ATTENTION_OVERVIEW_SOURCE,
     path: file, kinds: ["notification"], table: "attention" };
@@ -171,12 +172,11 @@ export interface PartitionPlatformServicesOptions {
   readonly now?: () => Date;
 }
 
-const running = new Map<string, PartitionPlatformServices>();
-const canonical = (home: string) => { try { return realpathSync(home); } catch { return home; } };
+const running = homeBinding<PartitionPlatformServices>("partition-platform-services");
 
 /** The services the Host runs for this Home now, if it runs them: a plugin's own due entry then arms the timer at once. */
 export function runningPartitionPlatformServices(home: string): PartitionPlatformServices | undefined {
-  return running.get(canonical(home));
+  return running.get(home);
 }
 
 /** Persist a wake before or after the timer starts. A running timer immediately observes the committed entry. */
@@ -199,7 +199,7 @@ export class PartitionPlatformServices {
   private readonly home: string;
 
   constructor(options: PartitionPlatformServicesOptions) {
-    this.home = canonical(options.home);
+    this.home = homeTablesKey(options.home);
     const now = options.now ?? (() => new Date());
     this.resolveLibraries = options.libraries;
     this.due = openDueRegistry(options.home, { now });
@@ -238,7 +238,7 @@ export class PartitionPlatformServices {
       },
     });
     this.timer.arm();
-    running.set(this.home, this);
+    running.bind(this.home, this);
   }
 
   private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
@@ -337,7 +337,7 @@ export class PartitionPlatformServices {
   }
 
   close(): void {
-    if (running.get(this.home) === this) running.delete(this.home);
+    running.drop(this.home, this);
     this.timer.close();
     this.due.close();
     this.overviewIndex.close();

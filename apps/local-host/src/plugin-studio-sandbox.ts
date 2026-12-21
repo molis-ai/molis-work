@@ -20,7 +20,7 @@ import { pluginHoldsNow, pluginLocaleReader } from "@molis-ai/molis-work-plugin-
 import { carriedPermissions } from "./plugin-service-permissions.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -35,6 +35,7 @@ import type { InstalledRelease } from "./installed-release.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { actionErrorTextArgs, pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
 import { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
+import { homeBinding } from "./home-tables.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
@@ -532,53 +533,32 @@ class StudioSandbox implements StudioSandboxPort {
   }
 }
 
-/** Each Home's sandbox, by the Home's path as given (resolved) and by its real path, so closing finds it even once the Home is gone. */
-const sandboxes = new Map<string, StudioSandbox>();
+/** Each Home's sandbox. The container remembers the Home's real path, so closing finds it even once the Home is gone. */
+const sandboxes = homeBinding<StudioSandbox>("studio-sandbox");
 
 /**
  * The Home's sandbox. The first call in a Host (its start) removes what an earlier run left; `closePluginStudioSandbox` removes it all
  * when the Host closes.
  */
 export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptions = {}): StudioSandboxPort {
-  const given = resolve(home);
-  let sandbox = sandboxes.get(given);
-  if (!sandbox) {
-    const real = realpathSync(home);
-    sandbox = sandboxes.get(real);
-    if (!sandbox) {
-      sandbox = new StudioSandbox(real, options);
-      sandbox.clearLeftovers();
-      sandboxes.set(real, sandbox);
-    }
-    sandboxes.set(given, sandbox);
-  }
+  const existing = sandboxes.get(home);
+  if (existing) return existing;
+  const sandbox = new StudioSandbox(realpathSync(home), options);
+  sandbox.clearLeftovers();
+  sandboxes.bind(home, sandbox);
   return sandbox;
 }
 
 /** Returns the active sandbox preview handle for a Home (if a sandbox has been created), without mutating or creating one. */
-export function studioSandboxPreviewHandle(home: string): StudioSandboxPreviewHandle | undefined {
-  const direct = sandboxes.get(resolve(home));
-  if (direct) return direct;
-  try { return sandboxes.get(realpathSync(home)); }
-  catch { return undefined; }
-}
+export const studioSandboxPreviewHandle = (home: string): StudioSandboxPreviewHandle | undefined => sandboxes.get(home);
 
 /**
  * Stops the Home's sandboxes and removes what they left, as the Host closes. A Home whose folder is already gone has nothing of its own
  * left to remove: closing never fails for that (the temporary partitions outside it are still removed). Any other error is the caller's.
  */
 export async function closePluginStudioSandbox(home: string): Promise<void> {
-  let sandbox = sandboxes.get(resolve(home));
-  if (!sandbox) {
-    let real: string;
-    try { real = realpathSync(home); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
-    sandbox = sandboxes.get(real);
-  }
+  const sandbox = sandboxes.get(home);
   if (!sandbox) return;
-  for (const [key, value] of sandboxes) if (value === sandbox) sandboxes.delete(key);
+  sandboxes.drop(home, sandbox);
   await sandbox.close();
 }

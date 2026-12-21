@@ -1,6 +1,6 @@
-import { homeKey } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { homeListeners } from "./home-tables.js";
 
 /**
  * A reminder a per-partition plugin's due entry raised (batch 108): its overview table's reminder time, or an entry it registered, fell due,
@@ -25,25 +25,17 @@ export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"
 export const REMINDER_LATE_MS = 10 * 60 * 1000;
 
 type Listener = (reminder: PartitionReminder) => void | Promise<void>;
-const listeners = new Map<string, Set<Listener>>();
+const listeners = homeListeners<Listener>("partition-reminders");
 
 /** The Assistant of this Home takes the reminders from now on; answers how to stop. */
-export function onPartitionReminder(home: string, listener: Listener): () => void {
-  const key = homeKey(home), set = listeners.get(key) ?? new Set<Listener>();
-  set.add(listener);
-  listeners.set(key, set);
-  return () => {
-    set.delete(listener);
-    if (set.size === 0 && listeners.get(key) === set) listeners.delete(key);
-  };
-}
+export const onPartitionReminder = (home: string, listener: Listener): (() => void) => listeners.add(home, listener);
 
 /**
  * Hands a reminder to whoever takes them here. Refused while nobody does (the Assistant is not attached yet): the due entry stays and is
  * tried again, so a reminder that fell due while the Host was starting is not lost.
  */
 export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {
-  const set = listeners.get(homeKey(home));
-  if (!set?.size) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
+  const set = listeners.of(home);
+  if (!set.length) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
   await Promise.all(Array.from(set, listener => listener(reminder)));
 }

@@ -6,6 +6,7 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { endLeftoverMcpProcessGroups } from "./connectors/mcp-process-groups.js";
 import { hostErrors } from "./host-errors.js";
 import { hostLog } from "./host-log.js";
+import { releaseHomeTables } from "./home-tables.js";
 
 /** A synchronous failed initializer still hands its caller the actual resource cleanup attempt. */
 export interface HomeInitializationFailure extends Error { close(): Promise<void> }
@@ -159,6 +160,8 @@ export function closeHomeStorageLifetime(host: object, state: CleanupAttempt & {
 /**
  * Called only after every actual business resource has closed. Failed or still-borrowed releases remain retryable. The store connections
  * this process held for the Home (`heldHomeSqlite`) go with the ownership: nothing may write the Home's files once the lock is given back.
+ * What the process kept in memory for the Host's Home goes with it too (`releaseHomeTables`), after the lock is given back, so a Home
+ * opened again starts with none of it.
  */
 export function releaseHomeStorageOwner(host: object): void {
   const held = owners.get(host);
@@ -166,6 +169,7 @@ export function releaseHomeStorageOwner(host: object): void {
   releaseHeldHomeSqlite(held.home);
   held.owner.release();
   held.released = true;
+  releaseHomeTables(held.home);
 }
 
 /** Try every independent close step and propagate failures; an outer entry may own the final diagnostic. */

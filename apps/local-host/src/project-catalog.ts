@@ -22,6 +22,7 @@ import { notifySessionsDirectoriesChanged } from "./sessions-live.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { exists } from "./file-reads.js";
 import { type CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
+import { homeSlot, homeTable } from "./home-tables.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog } from "./catalog-schema.js";
 import { PluginTerminalPanels } from "./plugin-terminal-panels.js";
@@ -533,14 +534,11 @@ function terminalContextBinder(runtimeContexts: ReturnType<typeof createRuntimeC
 let nextCatalogInstance = 0;
 
 /** Display membership version per Home for the N44 short cache; a successful membership write bumps it for every catalog of that Home. */
-const membershipEpochs = new Map<string, number>();
-const membershipEpochKey = (catalog: MolisWorkProjectCatalog) => path.resolve(catalog.homeDirectory);
-export function projectPluginEpoch(catalog: MolisWorkProjectCatalog): number {
-  return membershipEpochs.get(membershipEpochKey(catalog)) ?? 0;
-}
+// It never goes back while a cache stamped with an earlier one may still be read, so it outlives a Host (user decision 2026-12-21).
+const membershipEpochs = homeSlot("membership-epoch", () => ({ value: 0 }), { lifetime: "process" });
+export const projectPluginEpoch = (catalog: MolisWorkProjectCatalog): number => homeTable(catalog.homeDirectory, membershipEpochs).value;
 function bumpProjectPluginEpoch(catalog: MolisWorkProjectCatalog): void {
-  const key = membershipEpochKey(catalog);
-  membershipEpochs.set(key, (membershipEpochs.get(key) ?? 0) + 1);
+  homeTable(catalog.homeDirectory, membershipEpochs).value += 1;
 }
 function bumpAnd<T>(catalog: MolisWorkProjectCatalog, run: () => T): T {
   const result = run();

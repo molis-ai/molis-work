@@ -20,7 +20,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { homeKey, createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -38,6 +38,7 @@ import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
 import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
 import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant, tokenParts } from "./oauth.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
 
 // ---------------------------------------------------------------------------
 // connector-access.ts
@@ -293,23 +294,26 @@ function queryCredential(url: URL, field: string, token: string): Record<string,
 }
 
 // Only saved connections can reuse a tenant token. The credential and its exchange reply stay in this process.
-const tenantTokens = new Map<string, { home: string; url: string; token: string; until: number; drop(): void }>();
-onConnectorResourcesClose(async home => {
-  for (const entry of tenantTokens.values()) if (entry.home === home) entry.drop();
+type TenantToken = { url: string; token: string; until: number; drop(): void };
+const tenantTokens = homeSlot("connector-tenant-tokens", () => new Map<string, TenantToken>(), {
+  release: held => { for (const entry of [...held.values()]) entry.drop(); },
 });
+onConnectorResourcesClose(async home => { dropHomeTable(home, tenantTokens); });
 
-function holdTenantToken(home: string, id: string, key: string, url: string, token: string, until: number) {
-  tenantTokens.get(key)?.drop();
+function holdTenantToken(home: string, id: string, url: string, token: string, until: number) {
+  const held = homeTable(home, tenantTokens);
+  held.get(id)?.drop();
   const drop = () => {
     clearTimeout(timer);
     unsubscribe();
     revoke();
-    tenantTokens.delete(key);
+    if (held.get(id) === entry) held.delete(id);
   };
   const timer = setTimeout(drop, until - Date.now()).unref();
   const unsubscribe = subscribeConnectorChanges(home, changed => { if (changed === id) drop(); });
   const revoke = onHomePermissionRevoked(home, drop);
-  tenantTokens.set(key, { home, url, token, until, drop });
+  const entry: TenantToken = { url, token, until, drop };
+  held.set(id, entry);
 }
 
 /** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
@@ -317,9 +321,7 @@ async function exchangeCredential(home: string, connectionId: string | undefined
   username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("Credential exchange origin mismatch", { key: "workbench.connectors.error.site-mismatch" });
-  const name = homeKey(home);
-  const key = connectionId && JSON.stringify([name, connectionId]);
-  const stored = key ? tenantTokens.get(key) : undefined;
+  const stored = connectionId ? existingHomeTable(home, tenantTokens)?.get(connectionId) : undefined;
   const start = Date.now();
   if (stored && stored.url === exchange.url && stored.until > start) return { token: stored.token };
   const fields = { [exchange.username]: username, [exchange.secret]: secret };
@@ -341,8 +343,8 @@ async function exchangeCredential(home: string, connectionId: string | undefined
   dispatch.current();
   const seconds = result[exchange.expires_in];
   // Leave a minute for clock skew and transit. No reported lifetime means no reuse.
-  if (key && connectionId && Number.isFinite(seconds) && seconds > 60) {
-    holdTenantToken(name, connectionId, key, exchange.url, token, start + (seconds - 60) * 1000);
+  if (connectionId && Number.isFinite(seconds) && seconds > 60) {
+    holdTenantToken(home, connectionId, exchange.url, token, start + (seconds - 60) * 1000);
   }
   return { token };
 }

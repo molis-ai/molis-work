@@ -8,7 +8,7 @@ import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/p
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
-import { refuseCall, type ActionSelection } from "@molis-ai/molis-work-kernel";
+import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import type { DeclaredSceneRule } from "@molis-ai/molis-work-module-judgment-rules";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { ActionCallLog } from "./action-call-log.js";
@@ -37,7 +37,7 @@ import { admitProviderRules, SystemFunctionsActions } from "./judgment-rules-act
 import { completeSceneRuleTargets, registeredSubjectOffers, resolveJoinedRule, seedSceneRules, type SubjectOfferSource } from "./judgment-rules-host.js";
 import type { HostActionClient, HostSceneClient } from "./local-host-project-line.js";
 import { LocalHost, type HostCapabilityHandler } from "./local-host.js";
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext, registerPreparedHostClient } from "./local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { mainlinePresentations } from "./mainline-actions.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { createHostObservation, hostObservationPorts, type HostObservation } from "./observation-host.js";
@@ -47,7 +47,7 @@ import { actionPermission, servicePermission, type EnabledPlugins, type HostPerm
 import type { PlacementHost } from "./placement-actions.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
 import { onPlatformChange } from "./platform-sync-catalog.js";
-import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
+import { homePluginActions } from "./plugin-actions-client.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { retainHostPluginPages } from "./plugin-page-authority.js";
 import { releasePluginStudioPageActivation } from "./plugin-page-http.js";
@@ -271,7 +271,6 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         this.placement.settlePublishing();
         startPartitionServices(services);
       }
-      registerPreparedHostClient(this, reference => withPreparedActions(reference ? this.host.actionClient(reference) : this.host.homeActionClient(), async () => { this.assertRunning(); }, (caller, action, error) => refuseCall(this.callReports, caller, action, error)));
     } catch (error) { throw retainInitializationCleanup(error, () => this.close(), "initialization_cleanup_failed"); }
   }
 

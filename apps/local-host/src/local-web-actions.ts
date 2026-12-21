@@ -496,38 +496,16 @@ export function bindWebEntryActions(host: HostPersonEntry, reference: LocalHostP
   return bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS, { user_action: () => entryUserAction("web", reference.project_id, message) });
 }
 
-const preparedHostClients = new WeakMap<object, (reference?: LocalHostProjectReference) => ReturnType<HostPersonEntry["homeActionClient"]>>();
-
-/** Internal hook allowing `MolisWorkLocalHost` to supply an already-prepared action client without widening its public method signatures. */
-export function registerPreparedHostClient(
-  host: object,
-  factory: (reference?: LocalHostProjectReference) => ReturnType<HostPersonEntry["homeActionClient"]>,
-): void {
-  preparedHostClients.set(host, factory);
-}
-
 function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectReference | undefined, builtinPermissions: readonly string[],
   entry: LocalWebEntry & { readonly signal?: AbortSignal }, narrow: (caller: ActionCallContext) => ActionCallContext, single?: ActionDefinition): LocalWebActionClient {
-  let client: ReturnType<HostPersonEntry["homeActionClient"]> | undefined;
-  let preparedClient: ReturnType<HostPersonEntry["homeActionClient"]> | undefined;
-  let preparedOnce = false;
-  const activeClient = () => {
-    if (preparedOnce) {
-      preparedOnce = false;
-      return preparedClient ??= preparedHostClients.get(host)?.(reference) ?? (reference ? host.actionClient(reference) : host.homeActionClient());
-    }
-    return client ??= reference ? host.actionClient(reference) : host.homeActionClient();
-  };
+  const client = reference ? host.actionClient(reference) : host.homeActionClient();
   // A bound client serves one request: its calls share one authority snapshot instead of inspecting the whole directory per call.
   // A grant revoked meanwhile is still refused, because every call re-reads its owner (validate_authority) and the dispatcher re-checks availability.
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
   const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
   const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, single)
-    .then(snapshot => {
-      preparedOnce = true;
-      return { caller: narrow(snapshot.caller), catalog: snapshot.catalog };
-    })
+    .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });
   const entrance = (caller: ActionCallContext, action: ActionReference) => {
     if (action.capability_id !== single?.capability_id) return false;
@@ -538,16 +516,16 @@ function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectR
     // What is available can depend on where the act came from (a tree decision needs the page's own provenance), so a discovery carries it too.
     discover: async () => {
       entry.stage_read?.assertCurrent();
-      const { caller } = await current(), actionCaller = asEntry(caller), bound = activeClient();
-      const views = await (entry.stage_read ? matchingActions(bound, actionCaller,
-        (definition, provider) => entrance(caller, { ...definition, provider_id: provider.provider_id })) : bound.discover(actionCaller));
+      const { caller } = await current(), actionCaller = asEntry(caller);
+      const views = await (entry.stage_read ? matchingActions(client, actionCaller,
+        (definition, provider) => entrance(caller, { ...definition, provider_id: provider.provider_id })) : client.discover(actionCaller));
       entry.stage_read?.assertCurrent();
       return entry.stage_read ? views.filter(view => entrance(caller, { ...view, provider_id: view.provider.provider_id })) : views;
     },
     // The one view `discover` would list, under the same entrance rule.
     discoverOne: async action => {
       entry.stage_read?.assertCurrent();
-      const { caller } = await current(), view = await activeClient().discoverOne(asEntry(caller), action);
+      const { caller } = await current(), view = await client.discoverOne(asEntry(caller), action);
       entry.stage_read?.assertCurrent();
       return view && (!entry.stage_read || entrance(caller, { ...view, provider_id: view.provider.provider_id })) ? view : undefined;
     },
@@ -566,7 +544,7 @@ function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectR
       const { caller } = await current();
       entry.stage_read?.assertCurrent();
       if (entry.stage_read && !entrance(caller, definition)) throw new ActionError("actions.forbidden", "Stage entry or provider differs from page binding", { text_key: "common.error.forbidden" });
-      const result = await invokeWithLocalWebAuthority(activeClient(), asEntry(caller), definition, input, control, transport);
+      const result = await invokeWithLocalWebAuthority(client, asEntry(caller), definition, input, control, transport);
       entry.stage_read?.onRead?.(() => caller.assert_authority_current?.(definition));
       return result;
     },

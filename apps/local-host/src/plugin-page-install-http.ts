@@ -8,12 +8,13 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
+import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
+import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 // 原处的安装单的宿主路由 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet). Only the trusted shell calls it, with the outer
 // document's `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). A page hands the shell a package;
@@ -36,28 +37,17 @@ interface Sheet {
   project_id: string;
   home: boolean;
 }
-const homeSheets = new Map<string, Map<string, Sheet>>();
+const homeSheets = homeSlot("plugin-install-sheets", () => new Map<string, Sheet>());
 const homelessSheets = new WeakMap<object, Map<string, Sheet>>();
-onHeldHomeSqliteReleased((covers) => {
-  for (const key of homeSheets.keys()) {
-    if (covers(key)) homeSheets.delete(key);
-  }
-});
+onHeldHomeSqliteReleased(covers => dropHomeTablesWhere(homeSheets, covers));
 
 function sheetsForContext(context: WebRequestContext, create: boolean): { sheets: Map<string, Sheet> | undefined; dropIfEmpty(): void } {
   const configuredHome = context.serverOptions.homeDirectory;
   if (configuredHome) {
-    const key = homeKey(configuredHome);
-    let bucket = homeSheets.get(key);
-    if (!bucket && create) {
-      bucket = new Map();
-      homeSheets.set(key, bucket);
-    }
+    const bucket = create ? homeTable(configuredHome, homeSheets) : existingHomeTable(configuredHome, homeSheets);
     return {
       sheets: bucket,
-      dropIfEmpty: () => {
-        if (bucket && bucket.size === 0 && homeSheets.get(key) === bucket) homeSheets.delete(key);
-      },
+      dropIfEmpty: () => { if (bucket?.size === 0) dropHomeTable(configuredHome, homeSheets, bucket); },
     };
   }
   let bucket = homelessSheets.get(context.localHost);

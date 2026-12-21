@@ -8,7 +8,6 @@ import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, we
 import { PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { realpathSync } from "node:fs";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -23,6 +22,7 @@ import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
 import { projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
 export { installedPageRelease };
 
 interface PageOwner {
@@ -163,7 +163,6 @@ interface Page {
 }
 const refused = () => new ActionError("actions.forbidden", "Plugin page authority expired or does not cover this entry", { text_key: "workbench.plugin-page.error.access" });
 const cancelled = () => new ActionError("actions.cancelled", "Request cancelled when the plugin page closed", { text_key: "workbench.plugin-page.error.closed" });
-const homes = new Map<string, { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void }>();
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
@@ -179,11 +178,13 @@ function pageTextSources(id: string, page: Page): PageTextSource[] {
 }
 
 
+const homes = homeSlot("plugin-pages", openPluginPages, { release: ({ pages, stopRevocations }) => { stopRevocations(); pages.events.close(); } });
+
 /** Authority stays in the trusted outer document. The embedded document receives only a MessagePort. */
-export function pluginPagesFor(home: string): PluginPageAuthority {
-  const key = realpathSync(home);
-  const known = homes.get(key);
-  if (known) return known.pages;
+export const pluginPagesFor = (home: string): PluginPageAuthority => homeTable(home, homes).pages;
+
+function openPluginPages(home: string): { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void } {
+  const key = homeTablesKey(home);
   const space = readStorageSpace(key);
   const storageScope = createHash("sha256").update(JSON.stringify([key, space?.spaceId ?? null])).digest("hex");
   const pages = new PluginPageAuthority(storageScope, space?.kind === 'team');
@@ -193,17 +194,16 @@ export function pluginPagesFor(home: string): PluginPageAuthority {
     if (!event.subjectKey.startsWith("plugin:")) return;
     pages.revokeRefresh(event.subjectKey.slice("plugin:".length), event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
   });
-  homes.set(key, { pages, stopRevocations });
-  return pages;
+  return { pages, stopRevocations };
 }
 
 /** Deletion hooks and the Home's live page registry have the same lifetime as their Host. */
 export function retainHostPluginPages(home: string) {
-  const key = realpathSync(home), pages = pluginPagesFor(key);
+  const pages = pluginPagesFor(home);
   hostBindings.set(pages, (hostBindings.get(pages) ?? 0) + 1);
-  const detach = [...new Set([home, key])].map(path => projectDeletedRegistrar(path).register({
+  const detach = [projectDeletedRegistrar(home).register({
     id: "plugin-pages", label: null, survivesRebuild: true, clear: project => pages.clearProject(project),
-  }));
+  })];
   return { pages, release() {
     if (!detach.length) return;
     for (const stop of detach.splice(0)) stop();
@@ -211,9 +211,8 @@ export function retainHostPluginPages(home: string) {
     if (remaining) hostBindings.set(pages, remaining);
     else {
       hostBindings.delete(pages);
-      homes.get(key)?.stopRevocations();
-      homes.delete(key);
-      pages.events.close();
+      const entry = existingHomeTable(home, homes);
+      if (entry?.pages === pages) dropHomeTable(home, homes, entry);
     }
   } };
 }

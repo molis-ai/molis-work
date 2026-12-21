@@ -25,7 +25,7 @@ import { persistProjectReview, prepareProjectReview, recordConsumedDecision } fr
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "./attention-changes.js";
-import { dropHomeTable, existingHomeTable, homeSlot, homeTable, homeTableEntries, homeTablesKey } from "./home-tables.js";
+import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
 const PARTITION_LIBRARY_IDLE_MS = 30_000;
@@ -106,9 +106,7 @@ function isIdleEntryFresh(home: string, file: string, library: PartitionLibrary,
   }
 }
 
-onHeldHomeSqliteReleased(covers => {
-  for (const [home] of homeTableEntries(partitionPools)) if (covers(home)) dropHomeTable(home, partitionPools);
-});
+onHeldHomeSqliteReleased(covers => dropHomeTablesWhere(partitionPools, covers));
 
 function canonicalDirectory(directory: string): string {
   const resolved = resolve(directory);

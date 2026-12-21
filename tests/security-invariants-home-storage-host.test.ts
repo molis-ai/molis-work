@@ -210,7 +210,7 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
   };
   if (borrowed) borrowedHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Web core's late fault: the first of its sockets (the side panel's browser) refuses to attach, after the transport holds the Home.
-  WebSocketServer.prototype.on = function (this: WebSocketServer, event: string, listener: (...args: never[]) => void) {
+  WebSocketServer.prototype.on = function (this: WebSocketServer, event: string, listener: (...args: unknown[]) => void) {
     if (event === "connection" && !state.upgradeRefused) { state.upgradeRefused = true; throw reason; }
     return EventEmitter.prototype.on.call(this, event, listener);
   } as WebSocketServer["on"];

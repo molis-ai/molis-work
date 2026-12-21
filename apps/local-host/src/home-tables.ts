@@ -72,11 +72,9 @@ export function dropHomeTable<T>(home: string, slot: HomeSlot<T>, value?: T): vo
   slot.release?.(current);
 }
 
-/** Every Home with a value in `slot`, with that value: for an owner that ends its tables on a broader event (stores released, a sweep). */
-export function homeTableEntries<T>(slot: HomeSlot<T>): Array<readonly [string, T]> {
-  const entries: Array<readonly [string, T]> = [];
-  for (const [home, slots] of homes) if (slots.has(slot as HomeSlot<unknown>)) entries.push([home, slots.get(slot as HomeSlot<unknown>) as T]);
-  return entries;
+/** Drops `slot` in every Home `covers` takes in: for an owner whose table ends on a broader event (the Home's held stores released). */
+export function dropHomeTablesWhere<T>(slot: HomeSlot<T>, covers: (home: string) => boolean): void {
+  for (const [home, slots] of [...homes]) if (slots.has(slot as HomeSlot<unknown>) && covers(home)) dropHomeTable(home, slot);
 }
 
 /** One live value per Home (a running service, the owner it was bound to), kept in a slot of its own. */

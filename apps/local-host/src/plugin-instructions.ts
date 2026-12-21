@@ -1,6 +1,5 @@
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { sceneRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -14,13 +13,15 @@ import type { PluginPlatformHome } from "./home-side.js";
 import { pluginPackageText } from "./ui-text-provider.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 /** An installId identifies one plugin UUID. Even content declaring nothing can become the newest one still running. */
 type Hold = { pendingGeneration?: string };
 type HeldVersion = { order: number; holds: Set<Hold>; registration: AgentDefinitionRegistration | null };
 type Installation = { owner: string; nextOrder: number; versions: Map<string, HeldVersion>; remembered?: HeldVersion };
-const holders = new Map<string, Installation>();
-const installationKey = (home: PluginPlatformHome, installId: string) => `${resolveHomeDirectory(home.directory)}\0${installId}`;
+// Each installation's holds are its running instances': they leave with them, whether or not a Host still serves the Home.
+const holders = homeSlot("plugin-instruction-holds", () => new Map<string, Installation>(), { lifetime: "process" });
+const heldInstallation = (home: PluginPlatformHome, installId: string) => existingHomeTable(home.directory, holders)?.get(installId);
 let hostOwners: ReadonlySet<string> | undefined;
 
 // Re-enabling a disabled project can still be cancelled. Runtime also starts disabled records to restore a failed upgrade.
@@ -57,7 +58,7 @@ function newestHeld(installation: Installation): HeldVersion | undefined {
 function showDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
   const registry = homeAgentDefinitions(home.directory);
   const concurrent: PromptDefinition[] = [];
-  for (const content of holders.get(installationKey(home, installId))?.versions.values() ?? []) {
+  for (const content of heldInstallation(home, installId)?.versions.values() ?? []) {
     if (content.registration && content.registration !== registration && [...content.holds].some(hold => hold.pendingGeneration === undefined)) {
       concurrent.push(...content.registration.prompts);
     }
@@ -123,8 +124,8 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
     throw pluginErrors.declaration_invalid(`Agent definitions for ${owner} are registered by the platform`, { key: "common.error.invalid" });
   }
 
-  const key = installationKey(home, installId);
-  const installation = holders.get(key) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
+  const byInstall = homeTable(home.directory, holders);
+  const installation = byInstall.get(installId) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
   const previous = newestHeld(installation);
   const revision = contentOf(definition);
   const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
@@ -132,14 +133,17 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const firstActive = hold.pendingGeneration === undefined && ![...row.holds].some(h => h.pendingGeneration === undefined);
   row.holds.add(hold);
   installation.versions.set(revision, row);
-  holders.set(key, installation);
+  byInstall.set(installId, installation);
   if (firstActive && previous && previous !== row && !newerThan(row, previous)) showDeclaration(home, owner, installId, previous.registration);
 
   return () => {
     const before = newestHeld(installation);
     if (!row.holds.delete(hold)) return;
     if (!row.holds.size) installation.versions.delete(revision);
-    if (!installation.versions.size) holders.delete(key);
+    if (!installation.versions.size && byInstall.get(installId) === installation) {
+      byInstall.delete(installId);
+      if (!byInstall.size) dropHomeTable(home.directory, holders, byInstall);
+    }
     const remaining = newestHeld(installation);
     if (remaining === before) {
       // An older content's last running instance has left. Its default can no longer stand in for the survivor.
@@ -192,7 +196,7 @@ function pluginDefinitionSource(definition: PluginDefinition): AgentDefinitionSo
 /** A lifecycle refresh confirms this version without acquiring a hold. Other projects keep their running versions, even during rollback. */
 export function updatePluginAgentDefinitions(home: PluginPlatformHome, definition: PluginDefinition, installId: string, state: "enabled" | "disabled", generation?: string): void {
   const { plugin_uuid: owner } = definition.manifest;
-  const installation = holders.get(installationKey(home, installId));
+  const installation = heldInstallation(home, installId);
   if (installation) {
     const row = installation.versions.get(contentOf(definition));
     if (row && state === "enabled" && generation) {
@@ -245,7 +249,7 @@ export function declaredOnlyHolds(home: PluginPlatformHome | null | undefined) {
 /** An uninstallation's declarations leave the register and the Home (PG-051 Q1 b), unless it still runs somewhere. */
 export function forgetPluginAgentDefinitions(home: PluginPlatformHome | null | undefined, installId: string): void {
   if (!home) return;
-  const installation = holders.get(installationKey(home, installId));
+  const installation = heldInstallation(home, installId);
   if (installation) {
     const remaining = newestHeld(installation);
     if (remaining) { rememberHeld(home, installId, installation, remaining); return; }

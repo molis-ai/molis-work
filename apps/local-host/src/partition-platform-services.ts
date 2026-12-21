@@ -1,7 +1,7 @@
 import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -102,7 +102,7 @@ function readAttentionLibrary(home: string, library: OverviewLibrary, request: {
 function onPartitionMainDatabase(home: string, partitionId: string, work: (db: ReturnType<typeof openHomeSqliteFile>) => void): void {
   let file: string;
   try {
-    const realHome = realpathSync(home);
+    const realHome = homeTablesKey(home);
     file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
   } catch {
     return;
@@ -151,7 +151,7 @@ export function forgetPartitionAttentionHandling(home: string, partitionId: stri
  */
 export function forgetAttentionHandlingEverywhere(home: string, ownerPluginUuid: string): void {
   let partitions: string[];
-  try { partitions = partitionIdsOnDisk(realpathSync(home)); } catch { return; }
+  try { partitions = partitionIdsOnDisk(homeTablesKey(home)); } catch { return; }
   for (const partitionId of partitions) forgetPartitionAttentionHandling(home, partitionId, ownerPluginUuid);
 }
 

@@ -1,10 +1,14 @@
 import { homeBinding, homeTablesKey } from "./home-tables.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
+import { hostLog } from "./host-log.js";
 
 // Which Homes have a partition plugin host running now. A leaf: whoever only asks for the running host reads it here, and nothing here can
 // start one (`partitionPluginHostFor` does).
 
-const hosts = homeBinding<PartitionPluginHost>("partition-plugin-host");
+// Its Host closes it first; one still running when the Home is let go is closed here, not left running.
+const hosts = homeBinding<PartitionPluginHost>("partition-plugin-host", {
+  release: host => { void host.close().catch(error => hostLog.warn("plugins", "partition_host_close_failed", error)); },
+});
 
 /**
  * The Home's real path, as the container names it: a running host's own paths are built from it, so every spelling of the Home (a link

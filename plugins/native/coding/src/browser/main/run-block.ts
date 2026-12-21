@@ -14,6 +14,7 @@ import type { ActivityView, RunView } from "./shapes.js";
 import { planProposalCard } from "../plans.js";
 import { planKey } from "../shapes.js";
 import { subtaskDescription } from "../subtask-words.js";
+import { shownChildStep } from "../../shown-round.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Where a round's plan stands among the rounds that came after it. */
@@ -63,7 +64,11 @@ function stepsNode(page: Page, block: HTMLElement, run: RunView, all: readonly R
   const { s } = page, { timeline, turnChanges } = page.refs, fold = foldOf(block, "coding-activity", "codingActivity", run), last = run === all.at(-1);
   const list = fold.querySelector<HTMLElement>(":scope > .coding-tool-list") ?? fold, children = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.children ?? [];
   const childOf = (item: ActivityView) => item.name === "subagent" ? children.find(child => item.call_id === "subagent-" + child.subagent_id) : undefined;
-  const steps = group.values.map(item => item.name === "subagent" ? { ...item, target: subtaskDescription(childOf(item)?.task).trim().split("\n")[0]! } : item);
+  const steps = group.values.map(item => {
+    if (item.name !== "subagent") return item;
+    const child = childOf(item);
+    return { ...item, ...shownChildStep(item, child), target: subtaskDescription(child?.task).trim().split("\n")[0]! };
+  });
   const rewindable = isTerminalOrReconcilingAgentPhase(run.phase) && last && !s.recovery && !s.checkpointBusy;
   timeline.renderProcess(fold, steps, run, last, [
     ...(rewindable ? group.changes : []).map(changes => ({ sequence: changes.sequence, node: changesRow(turnChanges.place(changesBlock(list), changes, run)) })),

@@ -9,6 +9,7 @@ import type {
   AgentMaterialDeliveryMode,
   AgentRunCodeIntelligence,
   AgentRunInstructions,
+  AgentRunRef,
   AgentRunUsage,
   AgentMcpServerView as McpServer,
   AgentMcpSourceRef as McpSourceRef,
@@ -86,6 +87,7 @@ export interface TurnView {
 /** One tool call of a round. */
 export interface ActivityView {
   readonly call_id: string;
+  readonly child_run?: AgentRunRef;
   readonly name: string;
   readonly activity_kind?: AgentActivityKind;
   readonly target: string;

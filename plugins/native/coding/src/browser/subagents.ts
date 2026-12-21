@@ -34,7 +34,7 @@ export interface Child {
   readonly model_failure?: FailureFacts["model_failure"];
   readonly integration_available?: boolean;
   /** The run the subagent is executing (while it runs). */
-  readonly child_run?: { readonly run_id: string };
+  readonly child_run?: AgentSubagentView["child_run"];
   readonly retry_of?: string;
   readonly budget?: AgentSubagentBudgetView;
   readonly verdict?: { readonly status: string; readonly notes?: string; readonly revision?: number };

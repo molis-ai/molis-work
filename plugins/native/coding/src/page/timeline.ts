@@ -335,6 +335,8 @@ export function createCodingTimeline(
       : waiting ? (REVIEWED.has(item.name) ? { tone: "waiting", label: uiText.text("coding.timeline.approve") } : { tone: "held", label: uiText.text("coding.timeline.held") })
       : { tone: "running", label: uiText.text("coding.filter.running") };
     if (item.name === "subagent") {
+      if (item.state === "queued") return { tone: "held", label: uiText.text("coding.subtask.phase.queued") };
+      if (item.state === "running") return { tone: "running", label: uiText.text("coding.subtask.phase.running") };
       const tone = item.state === "completed" ? "ok" : item.state !== "failed" ? "unknown"
         : item.error_code === "CANCELLED" ? "quiet" : "failed";
       return { tone, label: childStepLabel(item) };

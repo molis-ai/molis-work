@@ -26,6 +26,8 @@ function handsOut(answer: string, child: () => Promise<string>) {
   };
 }
 
+const endedActivity = (run: string) => `[data-run="${run}"]:not([data-live]) [data-coding-activity]`;
+
 for (const narrow of [false, true]) test("a queued Coding subtask opens from the board and can be stopped before any child request, narrow=" + narrow, { timeout: 120_000 }, async t => {
   let calls = 0;
   const { home, page, frame, read, work } = await openConversation(t, handsOut("I assigned the checklist.", async () => {
@@ -35,9 +37,14 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   const prefs = home.host.assistantStore!().preferences;
   const limits = prefs.budgets(LOCAL_PERSON_ACTOR_ID);
   prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
-  const { side } = await work("Ask a subtask to count the steps of the release checklist.");
+  const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
   const queued = "[data-coding-tasks] button[data-task][data-state=queued]:not([data-task-fold])";
   await side.waitFor(`document.querySelector(${JSON.stringify(queued)})?.textContent.includes('Count the steps')`, 30_000);
+  await home.ended(ref);
+  const activity = endedActivity(ref.run_id);
+  await frame.waitFor(`document.querySelector('${activity} [data-kind=subagent] [data-mw-state=waiting]')`, 30_000);
+  assert.equal(await frame.evaluate(`!!document.querySelector('${activity} [data-mw-state=verify]')`), false,
+    "a confirmed queue entry is not an unknown result when the parent's reply ends");
   if (narrow) {
     await page.viewport(600, 900);
     await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
@@ -55,6 +62,26 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   if (!narrow) await side.waitFor(`!document.querySelector(${JSON.stringify(queued)})`, 30_000);
   assert.equal((await read()).status, 200);
   assert.equal(calls, 0);
+});
+
+test("the same finished reply follows its child from queue to running to completion without a reload", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const { home, frame, work } = await openConversation(t, handsOut("I assigned the checklist.", async () => {
+    await held.promise;
+    return "The checklist has three steps.";
+  }));
+  const prefs = home.host.assistantStore!().preferences, limits = prefs.budgets(LOCAL_PERSON_ACTOR_ID);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
+  const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
+  await home.ended(ref);
+  const child = endedActivity(ref.run_id) + " [data-kind=subagent]";
+  await frame.waitFor(`document.querySelector('${child} [data-mw-state=waiting]')`, 30_000);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify(limits));
+  await side.waitFor("document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
+  await frame.waitFor(`document.querySelector('${child} [data-mw-state=running]')`, 30_000);
+  held.resolve();
+  await frame.waitFor(`document.querySelector('${child} [data-mw-state=done]')`, 30_000);
 });
 
 test("the task board opens beside the conversation when work is handed out, and in a tab where there is no room", { timeout: 240_000 }, async t => {

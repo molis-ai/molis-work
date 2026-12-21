@@ -1,4 +1,4 @@
-import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSubagentView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -8,6 +8,18 @@ import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** What the timeline shows of a step's output; the rest is counted, or said to be cut, and not sent. */
 const SHOWN_LINES = 24, THOUGHT_LINES = 120, SHOWN_CHARS = 6_000;
+
+/** The parent can finish before its child. Only the same attempt can fill in a still-open step for display. */
+export function shownChildStep(step: Pick<AgentToolActivity, "child_run" | "name"> & { state: string },
+  child?: Pick<AgentSubagentView, "child_run" | "queued" | "queue_unconfirmed"> & { state: string }) {
+  const ref = step.child_run, current = child?.child_run;
+  if (step.name !== "subagent" || step.state !== "started" || !ref || !current
+    || ref.session_id !== current.session_id || ref.run_id !== current.run_id) return;
+  if (child.queue_unconfirmed || child.state === "reconcile-required") return { state: "unknown" };
+  if (child.state === "running") return { state: child.queued ? "queued" : "running" };
+  if (child.state === "cancelled") return { state: "failed", error_code: "CANCELLED" };
+  if (child.state === "completed" || child.state === "failed") return { state: child.state };
+}
 
 /** The round's steps with their output as the timeline shows it: the beginning of what a tool returned, the end of what the model thought. */
 export function shownActivity(activity: readonly AgentToolActivity[]): AgentToolActivity[] {

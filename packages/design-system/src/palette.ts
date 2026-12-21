@@ -159,8 +159,5 @@ export function renderPluginTintBindings(): string {
     "[data-market-plugin]", "[data-market-focus]", "[data-work-surface]", "[data-record-owner]", ".tab-item[data-plugin]",
     "[data-settings-section=\"project-settings\"]",
   ];
-  return [
-    `body.immersive-workbench :is(${surfaces.join(", ")}) { --plugin-tint: var(--ink-soft); }`,
-    ".mw-catalog [data-plugin-id] { --plugin-tint: var(--ink-soft); }",
-  ].join("\n  ");
+  return `body.immersive-workbench :is(${surfaces.join(", ")}) { --plugin-tint: var(--ink-soft); }`;
 }

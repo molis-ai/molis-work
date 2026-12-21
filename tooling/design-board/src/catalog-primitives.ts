@@ -3,11 +3,11 @@
  * Kept out of `PRIMITIVE_STYLES` and `PRIMITIVE_PLUGIN_STYLES` so production workbench and plugin bundles
  * never ship design-board layout or specimen CSS; consumed exclusively by `@molis-ai/molis-work-design-board`.
  */
-import { CONTAINED_FOCUS } from "./buttons.js";
-import { layoutShellStyles } from "./primitives-plugin.js";
+import { CONTAINED_FOCUS, layoutShellStyles } from "@molis-ai/molis-work-design-system";
 
 export const CATALOG_PRIMITIVE_STYLES = `
 ${layoutShellStyles(".mw-catalog")}
+  .mw-catalog [data-plugin-id] { --plugin-tint: var(--ink-soft); }
   .mw-catalog-shell {
     display: grid; grid-template-columns: 48px 240px minmax(0, 1fr);
     height: 440px; width: 100%; overflow: hidden;

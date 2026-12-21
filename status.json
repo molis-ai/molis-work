@@ -1,26 +1,24 @@
 {
   "revision": "a17468b7bcc0b45b6b00956a58f296944ff5d539",
-  "generatedAt": "2026-12-21T03:31:35Z",
+  "generatedAt": "2026-12-21T03:33:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
-    "next": 1,
-    "ready": 2,
+    "active": 1,
+    "next": 0,
+    "ready": 3,
     "design": 13,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
-      "91B-3",
       "131-1"
     ],
-    "next": [
-      "91B-4"
-    ],
+    "next": [],
     "ready": [
       "62-4B-2",
-      "65-0"
+      "65-0",
+      "91B-4"
     ],
     "design": [
       "118-1",
@@ -5220,27 +5218,43 @@
       "batch": "91B",
       "title": "创作、知识与开发工具十个插件逐个打磨",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3514",
         "3573",
         "3550",
         "3570"
       ],
-      "openPrs": [
-        "3550",
-        "3570"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3550 lane/91b-3-cognia、#3570 lane/91b-3-git。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿；#3573 补齐 #3514 的 Pages 评论与备注侧栏，区分文档批注与项目讨论，补测引用回复、草稿保留和加载期间切换标签。其余插件进度不变。",
+      "who": "",
+      "note": "十个插件打磨全部落地：Form、Dataset、PPT、Images、灵光、Jelly、Diff、Pages（#3514）、Cognia（#3550）、Git（本 PR）；UXP-28 图表组合在组件板核对过；Jelly 列表多选随 125-4",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
       "scope": "按单插件推进；已随 129-2 迁完页面的插件可先开工。"
+    },
+    "91B-4": {
+      "code": "91B-4",
+      "anchor": "batch-91b-item-4",
+      "batch": "91B",
+      "title": "全站样式与核心操作回归",
+      "kind": "收口与门禁",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
     },
     "92-1": {
       "code": "92-1",
@@ -7145,27 +7159,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "91B-4": {
-      "code": "91B-4",
-      "anchor": "batch-91b-item-4",
-      "batch": "91B",
-      "title": "全站样式与核心操作回归",
-      "kind": "收口与门禁",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 91B-3",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "91B-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "114-3": {
       "code": "114-3",
       "anchor": "batch-114-item-3",
@@ -7197,7 +7190,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-1、65-0 等 3 项",
+      "condition": "等 115-1、65-0",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7206,8 +7199,7 @@
       "note": "",
       "waiting": [
         "115-1",
-        "65-0",
-        "91B-3"
+        "65-0"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7220,7 +7212,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-1、91B-3",
+      "condition": "等 115-1",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7228,8 +7220,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-1",
-        "91B-3"
+        "115-1"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7256,6 +7247,28 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "117-3": {
+      "code": "117-3",
+      "anchor": "batch-117-item-3",
+      "batch": "117",
+      "title": "日报与接续工作的技能包",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-1、91B-4",
+      "group": "personal",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-1",
+        "91B-4"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "118-2": {
       "code": "118-2",
       "anchor": "batch-118-item-2",
@@ -7277,6 +7290,104 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "119-2": {
+      "code": "119-2",
+      "anchor": "batch-119-item-2",
+      "batch": "119",
+      "title": "快速创建和任务准备声明",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 119-1、91B-4",
+      "group": "personal",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "119-1",
+        "91B-4"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "119-3": {
+      "code": "119-3",
+      "anchor": "batch-119-item-3",
+      "batch": "119",
+      "title": "置物架轮盘与快捷键",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 119-1、91B-4",
+      "group": "personal",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "119-1",
+        "91B-4"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "120-2": {
+      "code": "120-2",
+      "anchor": "batch-120-item-2",
+      "batch": "120",
+      "title": "离线语音输入和可选转写",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 120-1、65-0 等 3 项",
+      "group": "personal",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "120-1",
+        "65-0",
+        "91B-4"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "120-3": {
+      "code": "120-3",
+      "anchor": "batch-120-item-3",
+      "batch": "120",
+      "title": "消息、任务和材料能追到对应的回执",
+      "kind": "实现",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "等 120-1、91B-4 等 3 项",
+      "group": "personal",
+      "prs": [
+        "2193"
+      ],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "原53-1小件 BL-959 随 #2193 合入 main；对象关联回执主体未做",
+      "waiting": [
+        "120-1",
+        "91B-4"
+      ],
+      "partial": [],
+      "externalPrereqs": [
+        {
+          "contract": "W0-P",
+          "status": "待合入",
+          "summary": "按路线书首选 P0-A 的 ReceiptPresenter 回执槽位。助理与 Coding 已共用 host.receipts，可沿用它把系统归因挂到任务格或消息。外部仍等该槽位的公开合同。跨会话保留 origins/inputs 的归因由 120-3 验收。若改走备选，由 assistant 单一负责人给出承接的父 PR，再串行接入。",
+          "url": "https://github.com/molis-ai/molis-work/blob/a17468b7bcc0b45b6b00956a58f296944ff5d539/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-120-3"
+        }
+      ]
+    },
     "123-2": {
       "code": "123-2",
       "anchor": "batch-123-item-2",
@@ -7285,7 +7396,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 123-1、91B-3",
+      "condition": "等 123-1",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7293,8 +7404,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "123-1",
-        "91B-3"
+        "123-1"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7307,7 +7417,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 123-1、91B-3",
+      "condition": "等 123-1",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -7315,8 +7425,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "123-1",
-        "91B-3"
+        "123-1"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7329,7 +7438,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-1、62-4B-2f 等 3 项",
+      "condition": "等 124-1、62-4B-2f",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7338,8 +7447,7 @@
       "note": "",
       "waiting": [
         "124-1",
-        "62-4B-2",
-        "91B-3"
+        "62-4B-2"
       ],
       "partial": [
         "124-3"
@@ -7354,7 +7462,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-1、91B-3",
+      "condition": "等 124-1",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7362,8 +7470,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "124-1",
-        "91B-3"
+        "124-1"
       ],
       "partial": [
         "125-4"
@@ -7378,7 +7485,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-1、91B-3",
+      "condition": "等 124-1",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7386,8 +7493,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "124-1",
-        "91B-3"
+        "124-1"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7400,7 +7506,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 125-1、91B-3",
+      "condition": "等 125-1",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7408,8 +7514,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "125-1",
-        "91B-3"
+        "125-1"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7422,7 +7527,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 125-1、91B-3 等 3 项",
+      "condition": "等 125-1、W0-P",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7430,8 +7535,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "125-1",
-        "91B-3"
+        "125-1"
       ],
       "partial": [],
       "externalPrereqs": [
@@ -7451,7 +7555,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 125-1、91B-3",
+      "condition": "等 125-1",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7459,11 +7563,39 @@
       "who": "",
       "note": "",
       "waiting": [
-        "125-1",
-        "91B-3"
+        "125-1"
       ],
       "partial": [],
       "externalPrereqs": []
+    },
+    "126-2": {
+      "code": "126-2",
+      "anchor": "batch-126-item-2",
+      "batch": "126",
+      "title": "定制外观、改进可读性、助理制作皮肤",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 126-1、91B-4 等 3 项",
+      "group": "proactive",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "126-1",
+        "91B-4"
+      ],
+      "partial": [],
+      "externalPrereqs": [
+        {
+          "contract": "W0-P",
+          "status": "待合入",
+          "summary": "工作台已有子词包，部分插件自带提示词。外观需要的词典拆域和按包登记提示词仍缺完整交付，宿主和登记测试还从集中清单取数。",
+          "url": "https://github.com/molis-ai/molis-work/blob/a17468b7bcc0b45b6b00956a58f296944ff5d539/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-126-2"
+        }
+      ]
     },
     "132-2": {
       "code": "132-2",
@@ -7528,6 +7660,28 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "114-2": {
+      "code": "114-2",
+      "anchor": "batch-114-item-2",
+      "batch": "114",
+      "title": "从新界面写出一个可运行插件",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 114-1、120-3",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "114-1",
+        "120-3"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "115-2A": {
       "code": "115-2A",
       "anchor": "batch-115-item-2a",
@@ -7536,7 +7690,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-2、91B-3",
+      "condition": "等 115-2",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7544,8 +7698,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-2",
-        "91B-3"
+        "115-2"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7558,7 +7711,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-1、124-2 等 3 项",
+      "condition": "等 115-1、124-2",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7567,8 +7720,7 @@
       "note": "",
       "waiting": [
         "115-1",
-        "124-2",
-        "91B-3"
+        "124-2"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7602,29 +7754,6 @@
         }
       ]
     },
-    "117-3": {
-      "code": "117-3",
-      "anchor": "batch-117-item-3",
-      "batch": "117",
-      "title": "日报与接续工作的技能包",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-1、91B-3 等 3 项",
-      "group": "personal",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-1",
-        "91B-3",
-        "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "117-10": {
       "code": "117-10",
       "anchor": "batch-117-item-10",
@@ -7633,7 +7762,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-6、117-1 等 4 项",
+      "condition": "等 115-6、117-1 等 3 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7643,7 +7772,6 @@
       "waiting": [
         "115-6",
         "117-1",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -7698,96 +7826,45 @@
         }
       ]
     },
-    "119-2": {
-      "code": "119-2",
-      "anchor": "batch-119-item-2",
+    "119-4": {
+      "code": "119-4",
+      "anchor": "batch-119-item-4",
       "batch": "119",
-      "title": "快速创建和任务准备声明",
+      "title": "跨窗格拖放与撤销",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-1、91B-3 等 3 项",
-      "group": "personal",
+      "condition": "等 119-2、91B-4",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "119-1",
-        "91B-3",
+        "119-2",
         "91B-4"
       ],
       "partial": [],
       "externalPrereqs": []
     },
-    "119-3": {
-      "code": "119-3",
-      "anchor": "batch-119-item-3",
+    "119-5": {
+      "code": "119-5",
+      "anchor": "batch-119-item-5",
       "batch": "119",
-      "title": "置物架轮盘与快捷键",
+      "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-1、91B-3 等 3 项",
-      "group": "personal",
+      "condition": "等 119-3、91B-4 等 3 项",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "119-1",
-        "91B-3",
-        "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "120-2": {
-      "code": "120-2",
-      "anchor": "batch-120-item-2",
-      "batch": "120",
-      "title": "离线语音输入和可选转写",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 120-1、65-0 等 4 项",
-      "group": "personal",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "120-1",
-        "65-0",
-        "91B-3",
-        "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "120-3": {
-      "code": "120-3",
-      "anchor": "batch-120-item-3",
-      "batch": "120",
-      "title": "消息、任务和材料能追到对应的回执",
-      "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "等 120-1、91B-3 等 4 项",
-      "group": "personal",
-      "prs": [
-        "2193"
-      ],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "原53-1小件 BL-959 随 #2193 合入 main；对象关联回执主体未做",
-      "waiting": [
-        "120-1",
-        "91B-3",
+        "119-3",
         "91B-4"
       ],
       "partial": [],
@@ -7795,8 +7872,8 @@
         {
           "contract": "W0-P",
           "status": "待合入",
-          "summary": "按路线书首选 P0-A 的 ReceiptPresenter 回执槽位。助理与 Coding 已共用 host.receipts，可沿用它把系统归因挂到任务格或消息。外部仍等该槽位的公开合同。跨会话保留 origins/inputs 的归因由 120-3 验收。若改走备选，由 assistant 单一负责人给出承接的父 PR，再串行接入。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a17468b7bcc0b45b6b00956a58f296944ff5d539/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-120-3"
+          "summary": "现行 services.materials.extract 接收文件名和字节，宿主已接线。仍缺用 BlobHandle 调用的公开签名，Shelf 的提取用例覆盖的是既有输入。",
+          "url": "https://github.com/molis-ai/molis-work/blob/a17468b7bcc0b45b6b00956a58f296944ff5d539/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-119-5"
         }
       ]
     },
@@ -7808,7 +7885,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 122-1、125-3a 等 4 项",
+      "condition": "等 122-1、125-3a 等 3 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7818,7 +7895,6 @@
       "waiting": [
         "122-1",
         "125-3",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -7832,7 +7908,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 123-1、123-2 等 4 项",
+      "condition": "等 123-1、123-2 等 3 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -7842,8 +7918,7 @@
       "waiting": [
         "123-1",
         "123-2",
-        "124-3",
-        "91B-3"
+        "124-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7856,7 +7931,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 123-2、123-3 等 4 项",
+      "condition": "等 123-2、123-3 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -7866,8 +7941,7 @@
       "waiting": [
         "123-2",
         "123-3",
-        "125-2",
-        "91B-3"
+        "125-2"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -7880,7 +7954,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 125-2、125-3 等 4 项",
+      "condition": "等 125-2、125-3 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -7890,41 +7964,10 @@
       "waiting": [
         "125-2",
         "125-3",
-        "125-4",
-        "91B-3"
+        "125-4"
       ],
       "partial": [],
       "externalPrereqs": []
-    },
-    "126-2": {
-      "code": "126-2",
-      "anchor": "batch-126-item-2",
-      "batch": "126",
-      "title": "定制外观、改进可读性、助理制作皮肤",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 126-1、91B-3 等 4 项",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "126-1",
-        "91B-3",
-        "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": [
-        {
-          "contract": "W0-P",
-          "status": "待合入",
-          "summary": "工作台已有子词包，部分插件自带提示词。外观需要的词典拆域和按包登记提示词仍缺完整交付，宿主和登记测试还从集中清单取数。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a17468b7bcc0b45b6b00956a58f296944ff5d539/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-126-2"
-        }
-      ]
     },
     "132-3": {
       "code": "132-3",
@@ -7947,28 +7990,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "114-2": {
-      "code": "114-2",
-      "anchor": "batch-114-item-2",
-      "batch": "114",
-      "title": "从新界面写出一个可运行插件",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-1、120-3",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "114-1",
-        "120-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "115-3": {
       "code": "115-3",
       "anchor": "batch-115-item-3",
@@ -7977,7 +7998,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-2A、91B-3",
+      "condition": "等 115-2A",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -7985,8 +8006,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-2A",
-        "91B-3"
+        "115-2A"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8014,59 +8034,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "119-4": {
-      "code": "119-4",
-      "anchor": "batch-119-item-4",
-      "batch": "119",
-      "title": "跨窗格拖放与撤销",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 119-2、91B-3 等 3 项",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "119-2",
-        "91B-3",
-        "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "119-5": {
-      "code": "119-5",
-      "anchor": "batch-119-item-5",
-      "batch": "119",
-      "title": "置物架暂存、材料提取和输入框接入",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 119-3、91B-3 等 4 项",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "119-3",
-        "91B-3",
-        "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": [
-        {
-          "contract": "W0-P",
-          "status": "待合入",
-          "summary": "现行 services.materials.extract 接收文件名和字节，宿主已接线。仍缺用 BlobHandle 调用的公开签名，Shelf 的提取用例覆盖的是既有输入。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a17468b7bcc0b45b6b00956a58f296944ff5d539/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-119-5"
-        }
-      ]
-    },
     "121-2": {
       "code": "121-2",
       "anchor": "batch-121-item-2",
@@ -8075,7 +8042,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 121-1、122-2 等 5 项",
+      "condition": "等 121-1、122-2 等 4 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8085,7 +8052,6 @@
       "waiting": [
         "121-1",
         "122-2",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8106,7 +8072,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 123-5、91B-3",
+      "condition": "等 123-5",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8114,12 +8080,33 @@
       "who": "",
       "note": "",
       "waiting": [
-        "123-5",
-        "91B-3"
+        "123-5"
       ],
       "partial": [
         "123-4"
       ],
+      "externalPrereqs": []
+    },
+    "124-5": {
+      "code": "124-5",
+      "anchor": "batch-124-item-5",
+      "batch": "124",
+      "title": "Gmail 全文和附件、YouTube 字幕",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 124-2、119-5",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "124-2",
+        "119-5"
+      ],
+      "partial": [],
       "externalPrereqs": []
     },
     "124-6": {
@@ -8130,7 +8117,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-2、124-3 等 6 项",
+      "condition": "等 124-2、124-3 等 5 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8141,8 +8128,7 @@
         "124-2",
         "124-3",
         "125-4",
-        "123-5",
-        "91B-3"
+        "123-5"
       ],
       "partial": [],
       "externalPrereqs": [
@@ -8183,7 +8169,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-3、91B-3",
+      "condition": "等 115-3",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8191,8 +8177,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-3",
-        "91B-3"
+        "115-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8227,7 +8212,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-1、62-4B-2e 等 6 项",
+      "condition": "等 117-1、62-4B-2e 等 5 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8238,7 +8223,6 @@
         "117-1",
         "62-4B-2",
         "121-2",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8259,7 +8243,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 121-2、91B-3 等 3 项",
+      "condition": "等 121-2、91B-4",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8268,7 +8252,6 @@
       "note": "",
       "waiting": [
         "121-2",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8282,7 +8265,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 122-2、121-2 等 4 项",
+      "condition": "等 122-2、121-2 等 3 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8292,21 +8275,20 @@
       "waiting": [
         "122-2",
         "121-2",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
       "externalPrereqs": []
     },
-    "124-5": {
-      "code": "124-5",
-      "anchor": "batch-124-item-5",
+    "124-7": {
+      "code": "124-7",
+      "anchor": "batch-124-item-7",
       "batch": "124",
-      "title": "Gmail 全文和附件、YouTube 字幕",
-      "kind": "实现",
+      "title": "连接与资料整体验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-2、119-5 等 3 项",
+      "condition": "等 124-4、124-5 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8314,9 +8296,9 @@
       "who": "",
       "note": "",
       "waiting": [
-        "124-2",
-        "119-5",
-        "91B-3"
+        "124-4",
+        "124-5",
+        "124-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8372,7 +8354,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-4、91B-3 等 3 项",
+      "condition": "等 115-4、W0-P",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8380,8 +8362,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-4",
-        "91B-3"
+        "115-4"
       ],
       "partial": [],
       "externalPrereqs": [
@@ -8401,7 +8382,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、125-4 等 4 项",
+      "condition": "等 117-2、125-4 等 3 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8411,7 +8392,6 @@
       "waiting": [
         "117-2",
         "125-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8425,7 +8405,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 122-3、91B-3 等 3 项",
+      "condition": "等 122-3、91B-4",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8434,32 +8414,7 @@
       "note": "",
       "waiting": [
         "122-3",
-        "91B-3",
         "91B-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "124-7": {
-      "code": "124-7",
-      "anchor": "batch-124-item-7",
-      "batch": "124",
-      "title": "连接与资料整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 124-4、124-5 等 4 项",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "124-4",
-        "124-5",
-        "124-6",
-        "91B-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8496,7 +8451,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、118-2 等 11 项",
+      "condition": "等 117-2、118-2 等 10 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8513,7 +8468,6 @@
         "120-3",
         "121-2",
         "122-2",
-        "91B-3",
         "91B-4"
       ],
       "partial": [
@@ -8623,7 +8577,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-5、91B-3 等 3 项",
+      "condition": "等 115-5、W0-P",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8631,8 +8585,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-5",
-        "91B-3"
+        "115-5"
       ],
       "partial": [],
       "externalPrereqs": [
@@ -8652,7 +8605,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-6、117-10 等 4 项",
+      "condition": "等 115-6、117-10 等 3 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8662,8 +8615,7 @@
       "waiting": [
         "115-6",
         "117-10",
-        "117-4",
-        "91B-3"
+        "117-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8676,7 +8628,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-3、117-4 等 4 项",
+      "condition": "等 117-3、117-4 等 3 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8686,7 +8638,6 @@
       "waiting": [
         "117-3",
         "117-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8747,7 +8698,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-7、91B-3",
+      "condition": "等 115-7",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8755,8 +8706,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-7",
-        "91B-3"
+        "115-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8769,7 +8719,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-5、91B-3 等 3 项",
+      "condition": "等 117-5、91B-4",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8778,7 +8728,6 @@
       "note": "",
       "waiting": [
         "117-5",
-        "91B-3",
         "91B-4"
       ],
       "partial": [
@@ -8817,7 +8766,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-1、57 等 7 项",
+      "condition": "等 119-1、57 等 6 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8830,7 +8779,6 @@
         "119-5",
         "120-2",
         "125-3",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8844,7 +8792,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 120-3、117-5 等 5 项",
+      "condition": "等 120-3、117-5 等 4 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8855,7 +8803,6 @@
         "120-3",
         "117-5",
         "116-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -8920,7 +8867,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-8、91B-3",
+      "condition": "等 115-8",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8928,8 +8875,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-8",
-        "91B-3"
+        "115-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8942,7 +8888,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-6、115-6 等 5 项",
+      "condition": "等 117-6、115-6 等 4 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8953,7 +8899,6 @@
         "117-6",
         "115-6",
         "125-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [
@@ -8990,7 +8935,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-4、119-5 等 6 项",
+      "condition": "等 119-4、119-5 等 5 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9002,7 +8947,6 @@
         "119-5",
         "119-6",
         "125-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9016,7 +8960,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 120-4、114-4 等 6 项",
+      "condition": "等 120-4、114-4 等 5 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9028,7 +8972,6 @@
         "114-4",
         "114-7",
         "125-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9088,7 +9031,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-10、91B-3",
+      "condition": "等 115-10",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9096,8 +9039,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-10",
-        "91B-3"
+        "115-10"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9110,7 +9052,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-7、91B-3 等 3 项",
+      "condition": "等 117-7、91B-4",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9119,7 +9061,6 @@
       "note": "",
       "waiting": [
         "117-7",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9133,7 +9074,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-7、91B-3 等 3 项",
+      "condition": "等 119-7、91B-4",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9142,7 +9083,6 @@
       "note": "",
       "waiting": [
         "119-7",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9156,7 +9096,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 120-2、120-5 等 4 项",
+      "condition": "等 120-2、120-5 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9166,7 +9106,6 @@
       "waiting": [
         "120-2",
         "120-5",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9180,7 +9119,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 121-2、121-3 等 6 项",
+      "condition": "等 121-2、121-3 等 5 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9192,7 +9131,6 @@
         "121-3",
         "114-8",
         "73-B",
-        "91B-3",
         "91B-4"
       ],
       "partial": [
@@ -9208,7 +9146,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-4、115-5 等 8 项",
+      "condition": "等 115-4、115-5 等 7 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9222,8 +9160,7 @@
         "115-9",
         "115-10",
         "115-11",
-        "115-12",
-        "91B-3"
+        "115-12"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9236,7 +9173,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-8、117-10 等 4 项",
+      "condition": "等 117-8、117-10 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9246,7 +9183,6 @@
       "waiting": [
         "117-8",
         "117-10",
-        "91B-3",
         "91B-4"
       ],
       "partial": [
@@ -9262,7 +9198,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 121-4、91B-3 等 3 项",
+      "condition": "等 121-4、91B-4",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9271,7 +9207,6 @@
       "note": "",
       "waiting": [
         "121-4",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9342,7 +9277,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-13、91B-3",
+      "condition": "等 115-13",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9350,8 +9285,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-13",
-        "91B-3"
+        "115-13"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9364,7 +9298,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-14、91B-3",
+      "condition": "等 115-14",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9372,8 +9306,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-14",
-        "91B-3"
+        "115-14"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9386,7 +9319,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 126-2、114-4 等 15 项",
+      "condition": "等 126-2、114-4 等 14 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9407,7 +9340,6 @@
         "123-6",
         "124-7",
         "125-5",
-        "91B-3",
         "91B-4"
       ],
       "partial": [],
@@ -9421,7 +9353,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、62-4B-2 等 105 项",
+      "condition": "等 57、62-4B-2 等 104 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9435,7 +9367,6 @@
         "73-B",
         "76",
         "89-C",
-        "91B-3",
         "91B-4",
         "114-1",
         "114-2",

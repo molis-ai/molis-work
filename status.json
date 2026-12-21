@@ -1,6 +1,6 @@
 {
   "revision": "d3257521ed57abdd1427d4f3bf6240b4d788eb29",
-  "generatedAt": "2026-12-21T17:53:01Z",
+  "generatedAt": "2026-12-21T18:12:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10075,6 +10075,10 @@
     {
       "number": 3655,
       "title": "docs(roadmap): 单列第 134 批个人助理与 Coding 对话内体验优化"
+    },
+    {
+      "number": 3656,
+      "title": "fix(storage): 两个进程首次保存时核实同一份本机密钥登记"
     }
   ]
 }

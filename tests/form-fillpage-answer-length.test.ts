@@ -214,7 +214,6 @@ const runFillPage = (form: FormRecord) => {
   return { html, input, error: page.byId("e"), form: page.byId("f") };
 };
 
-/** Mount the same browser module in an empty document and open a form from its list. */
 /** The slice of UiClientScope the Form page scripts use: `own` hands back the release that fill-page.ts calls when its tab closes. */
 const fakeScope = (lifetime: AbortController) => ({
   get alive() { return !lifetime.signal.aborted; },
@@ -224,6 +223,7 @@ const fakeScope = (lifetime: AbortController) => ({
     return () => lifetime.signal.removeEventListener("abort", cleanup);
   },
 });
+/** Mount the same browser module in an empty document and open a form from its list. */
 const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortController) => {
   const bench = new FakeElement("section");
   const requests: Array<{ method: string; path: string }> = [];

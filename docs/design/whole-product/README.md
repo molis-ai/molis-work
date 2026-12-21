@@ -2,7 +2,7 @@
 
 打开 [index.html](index.html)，点「按批次看」。每一批是一排屏，能前后翻；网址后面加 `#屏名` 直接到那一屏，例如 `index.html#mem-one`。
 
-**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
+**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20），124-1 资料与连接已定稿（用户 2026-12-21）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
 
 **怎么接着用**：各批开工时从这里对应的一组接着细化，不另起一版。对照实码，补全状态、键盘和三语；要改这里的做法可以改，在该批写清改了什么、为什么。
 
@@ -41,7 +41,7 @@
 | 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
 | 122-1 主线 | 事项和对话同一张表；一次只提一条发现，点了才连；轻事项能变待办、日程、Issue，也能变回来 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` |
 | 123-1 文稿与数据 | 问卷自动进表；图表旧了只提示，点了才刷新，定稿后冻结；AI 写的段落左边一道细线，改过就没了，来源一直查得到 | `data` `data-rows` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `flow` |
-| 124-1 资料与连接 | 一张表写清每个服务能看、找、写、盯着，断了的那个在表上方说清停了哪几处；判断没连就用默认模型；自己接 MCP 先试再用；附件读了哪个、没读哪个、为什么写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方。细节见 [124-1 怎么做](#sources-124) | `links` `links-empty` `links-load` `service-on` `service-old` `service-off` `service-rate` `remove` `search` `mcp` `mcp-try` `mcp-bad` `mcp-ok` `nolink` `judge` `judge-key` `judge-clash` `judge-nomodel` `flow-unknown` `attach` `captions` `no-captions` `recheck` `recheck-none` |
+| 124-1 资料与连接 | 资料与连接只有一页：每个服务两行字，看、找、写、盯着写成一句话；判断与搜索两句话；一个框连新的；要你做什么的只在那一行亮橙点。附件读了哪个、没读哪个、为什么写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方。细节见 [124-1 怎么做](#sources-124) | `links` `links-empty` `links-load` `service-off` `service-rate` `service-menu` `remove` `judge-key` `judge-clash` `judge-nomodel` `search-key` `nolink` `mcp` `mcp-try` `mcp-bad` `mcp-ok` `flow-unknown` `attach` `captions` `no-captions` `recheck` `recheck-none` |
 | 125-1 日程、待办与提醒 | 重复用人话写，并列出接下来三次；同一个人的几件一封信催；通知四档，按平台和插件分；角标只算待确认的和 @ 你的 | `repeat` `todos` `nudge` `notify` `bell` `later` `dock-badge` |
 | 126-1 外观与语言 | 点一下就换；六个颜色边改边看；太淡只提醒不拦；跟助理说感觉，给三种试 | `look` `palette` `palette-faint` `palette-ask` |
 | 128-1 空间传递 | 原样轻抬，走弧线收成一枚，落点接一下。推荐 440 毫秒、弧度 20%、收到 32 像素。只在你正看着的时候飞 | `motion` `motion-shelf` |
@@ -184,7 +184,7 @@
 
 ## 124-1 怎么做
 
-**待用户确认。** `b-sources-124.js` 一组 24 屏，从初版接着改；日文写全了。连接、判断、附件、字幕和工作流的运行都是模拟的。体检结论在 [124.md](../../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-review)。
+**已确认（用户 2026-12-21）。** `b-sources-124.js` 一组 22 屏，从初版接着改；日文写全了。连接、判断、附件、字幕和工作流的运行都是模拟的。体检结论在 [124.md](../../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-review)。
 
 | 在哪 | 做法 | 补上的状态 |
 | --- | --- | --- |

@@ -280,7 +280,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/sync-replication` | module | 26 | 1,858 | `index.ts` 679 | 2 | 3 | 1 | in use | deep | pending |
 | `packages/contracts` | foundation | 229 | 34,205 | `platform/ui.ts` 849 | 100 | 0 | 66 | in use | deep | pending |
 | `packages/design-system` | foundation | 124 | 16,361 | `styles/craft-finish.ts` 1,947 | 8 | 2 | 4 | in use | deep | reviewed |
-| `packages/host-base` | foundation | 9 | 2,157 | `ui-error-words.ts` 521 | 1 | 6 | 1 | in use | medium | pending |
+| `packages/host-base` | foundation | 12 | 2,217 | `ui-error-words.ts` 521 | 1 | 6 | 1 | in use | medium | pending |
 | `packages/kernel` | foundation | 21 | 4,073 | `action-service.ts` 1,256 | 2 | 2 | 1 | in use | deep | reviewed |
 | `packages/plugin-runtime` | foundation | 66 | 9,849 | `supervisor.ts` 679 | 2 | 2 | 2 | in use | deep | pending |
 | `packages/plugin-sdk` | foundation | 173 | 20,879 | `browser.ts` 447 | 19 | 1 | 57 | in use | medium | pending |

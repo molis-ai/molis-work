@@ -69,7 +69,7 @@ interface TextConfiguration { base_url: string; api_format: ModelApiFormat; mode
 const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is
-// filled at exit time in the viewer's locale (`ui-error-words.ts`), never baked at raise time (Decision 97).
+// filled at exit time in the viewer's locale (`@molis-ai/molis-work-host-base`'s error wording), never baked at raise time (Decision 97).
 // The only place that names it; the person, the panel and the model all read this reason (handbook 13.4).
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
 

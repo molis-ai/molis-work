@@ -12,22 +12,26 @@ export interface PlatformText {
   readonly hostTextInstalled: () => boolean;
 }
 
-let provided: PlatformText | undefined;
+let provided: { readonly text: PlatformText; readonly locales: readonly UiLanguageTag[] } | undefined;
 
 export function providePlatformText(text: PlatformText): void {
-  provided = text;
+  const { languages } = text;
+  // The platform's languages, its default first, worked out once: `activeLocale` checks against them on every read.
+  const locales = Object.freeze([languages.default, ...languages.languages.map(language => language.tag).filter(tag => tag !== languages.default)]);
+  provided = { text, locales };
 }
 
-export function platformText(): PlatformText {
+function current() {
   if (!provided) throw new Error("Platform text is not provided: the Host provides it when its text tools load (ui-text-provider)");
   return provided;
 }
 
+export function platformText(): PlatformText {
+  return current().text;
+}
+
 /** The platform's languages, its default first. */
-export const platformLocales = (): readonly UiLanguageTag[] => {
-  const { languages } = platformText();
-  return [languages.default, ...languages.languages.map(language => language.tag).filter(tag => tag !== languages.default)];
-};
-export const defaultPlatformLocale = (): UiLanguageTag => platformText().languages.default;
-export const platformLanguage = (tag: UiLanguageTag) => platformText().languages.languages.find(language => language.tag === tag);
-export const isPlatformLocale = (value: unknown): value is UiLanguageTag => platformLocales().some(tag => tag === value);
+export const platformLocales = (): readonly UiLanguageTag[] => current().locales;
+export const defaultPlatformLocale = (): UiLanguageTag => current().text.languages.default;
+export const platformLanguage = (tag: UiLanguageTag) => current().text.languages.languages.find(language => language.tag === tag);
+export const isPlatformLocale = (value: unknown): value is UiLanguageTag => current().locales.some(tag => tag === value);

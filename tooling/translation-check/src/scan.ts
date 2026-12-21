@@ -428,8 +428,10 @@ function exportingModule(source: ts.SourceFile, name: string, readModule: ReadMo
     if (!statement.exportClause) { stars.push(statement.moduleSpecifier.text); continue; }
     if (!ts.isNamedExports(statement.exportClause)) continue;
     const item = statement.exportClause.elements.find(item => item.name.text === name);
-    const from = item && readModule(source.fileName, statement.moduleSpecifier.text);
-    if (from) return exportingModule(from, item.propertyName?.text ?? name, readModule, seen);
+    if (!item) continue;
+    // A name re-exported from a module the scan cannot read is that module's, not a same-named export behind an `export *`.
+    const from = readModule(source.fileName, statement.moduleSpecifier.text);
+    return from ? exportingModule(from, item.propertyName?.text ?? name, readModule, seen) : undefined;
   }
   for (const specifier of stars) {
     const from = readModule(source.fileName, specifier);

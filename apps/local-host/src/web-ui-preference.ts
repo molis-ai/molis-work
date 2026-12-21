@@ -4,7 +4,6 @@ import { isWebLocale, localePreference, localeSetCookie, resolveWebLocaleChoice,
 import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, writeLocalJson, sendLocalWebRefusal } from "./web-http.js";
 import { captureWebSessionAuthority, UI_LANGUAGE_PREVIEW_HEADER, WEB_PAGE_SESSION_HEADER, webRequestAuthenticated } from "@molis-ai/molis-work-host-base";
 
-
 function shell(request: IncomingMessage, control: string): boolean {
   const { headers } = request;
   return typeof headers[WEB_PAGE_SESSION_HEADER] === "string" && webRequestAuthenticated(request, control)

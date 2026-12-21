@@ -34,7 +34,6 @@ export function resolveWebControlToken(options: {
   return token;
 }
 
-/** Constant-time check of a supplied control token. It comes from a header or page JSON: anything but a string is a failed login. */
 /** SYS-14: a fresh challenge authenticates these exact health bytes without disclosing the Home key. */
 export function webHealthProof(token: string, challenge: string, body: Buffer | string): Buffer {
   return createHmac("sha256", token).update(challenge + "\n").update(body).digest();

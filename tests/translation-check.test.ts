@@ -230,7 +230,9 @@ test("62-4B-2e a word read through a platform package's entry is checked like on
       'export function refuse({ key }: { key: AlphaKey | "" }) { return new ActionError("x", "y", { text_key: key }); }',
     ].join("\n"),
     [kit + "/package.json"]: JSON.stringify({ name: "@molis-ai/molis-work-alpha-kit" }),
-    [kit + "/src/index.ts"]: 'export * from "./words.js";\nexport { ALPHA_KEYS as KEYS, type AlphaKey } from "./keys.js";',
+    // `cycle.ts` re-exports the entry back: the search stops there instead of going round.
+    [kit + "/src/index.ts"]: 'export * from "./cycle.js";\nexport * from "./words.js";\nexport { ALPHA_KEYS as KEYS, type AlphaKey } from "./keys.js";',
+    [kit + "/src/cycle.ts"]: 'export * from "./index.js";',
     [kit + "/src/words.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = key => t.text(key);',
     [kit + "/src/keys.ts"]: 'export const ALPHA_KEYS = ["workbench.alpha.open", "workbench.alpha.close"] as const; export type AlphaKey = (typeof ALPHA_KEYS)[number];',
   };

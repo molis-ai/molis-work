@@ -27,7 +27,7 @@ providePlatformText({ languages: WORKBENCH_LANGUAGES, words: workbenchPlatformTe
 export type AgentDisplayModel = NonNullable<MolisWorkSettingsView["agent_display_model"]>;
 
 // The text context of this process (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): what `t`, `say` and `format` find on the global. The
-// language is the scope's (`web-locale.ts`), which ends with the request or the run that opened it; plugin words come only from the exact activation. It does
+// language is the scope's (`request-locale.ts` in `@molis-ai/molis-work-host-base`), which ends with the request or the run that opened it; plugin words come only from the exact activation. It does
 // not depend on one Host: a process often opens several, and installing the same provider again changes nothing.
 
 type TextProblem = Parameters<NonNullable<UiTextProvider["problem"]>>[0];
@@ -37,7 +37,7 @@ const PROBLEM_LIMIT = 200;
 const problems: TextProblem[] = [];
 /**
  * What the log already has, by code, owner and key: a word missing on a page, or a timer's `t` with no language, comes back on every render or round,
- * and is written once (as `host-log.ts`'s `repeatingFailure` does). Bounded: past the limit it starts again, so a line may come back, never grow without end.
+ * and is written once (as the Host log's `repeatingFailure` does). Bounded: past the limit it starts again, so a line may come back, never grow without end.
  */
 const LOGGED_LIMIT = 1000;
 const logged = new Set<string>();

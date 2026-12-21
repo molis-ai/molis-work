@@ -33,6 +33,8 @@ import { installedRepairStage, installedWithdrawnStage } from "./installed-stage
 import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchAppearancePorts } from "./web-appearance.js";
+import { appearanceForHome } from "./ui-locale-memory.js";
 import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
@@ -424,6 +426,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     const main = projectHomeStageLocation(owner.entry.manifest, owner.view);
     const mount = panel?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
     return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
+      appearance: createWorkbenchAppearancePorts(appearanceForHome(options.homeDirectory)).current(),
       title: releaseDirectoryWords(release).name, mount, query: !panel && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
       project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));

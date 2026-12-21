@@ -125,6 +125,8 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
 });
 
 class CommentNode {
+  scrollTargets: string[] = [];
+  scrollIntoView(options: { block: string }): void { this.scrollTargets.push(options.block); }
   value = ""; textContent = ""; hidden = false; disabled = false; checked = false;
   private handlers = new Map<string, (event: { preventDefault(): void }) => void>();
   setAttribute(): void {}
@@ -195,6 +197,7 @@ test("RAC-916-L1 decision 91: a long comment with a long unsaved draft is saved 
   // Past what the frame bridge once capped (100000 serialized units), with characters JSON escapes.
   const body = "c".repeat(19000) + "尾", draft = '"\n'.repeat(60000) + "x".repeat(85000) + "末";
   const side = await commentSide();side.ai();side.body(body);side.draft(draft);
+  assert.deepEqual(side.node("unsaved").scrollTargets, ["nearest"], "the new draft choice is brought into view once");
   await side.send();
   assert.equal(side.saves, 1, "the comment is saved once");
   assert.equal(side.framed.sent.length, 1, "the offer crosses the bridge");
@@ -216,7 +219,10 @@ test("RAC-916-L2: an ordinary comment beside a long draft reads no draft and off
   const side = await commentSide();side.savedDocument();side.body("c".repeat(20000));side.draft('"\n'.repeat(50000));await side.send();
   assert.deepEqual([side.saves, side.draftReads, side.raw.length], [1, 0, 0]);
   assert.equal(side.node("run").textContent, "");
-  side.ai();side.body("请助理回复");await side.send();
+  side.ai();side.body("请助理回复");
+  assert.deepEqual(side.node("scope").scrollTargets, ["nearest"], "a saved page brings the scope hint into view");
+  assert.deepEqual(side.node("unsaved").scrollTargets, []);
+  await side.send();
   assert.equal(side.node("run").textContent, HANDED);
   assert.equal(side.draftReads, 0, "a saved document has no draft to attach");
 });

@@ -36,6 +36,7 @@ export const DATASET_STYLES = `
   .dataset-identity > * { box-sizing: border-box; inline-size: calc(100% + 16px); max-height: none; margin-inline: -8px; padding-inline: 8px; overflow: hidden; }
   .dataset-identity .dataset-title { height: auto; min-height: 40px; padding-block: 4px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
   .dataset-identity .dataset-description { height: auto; min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
+  @media (pointer: coarse) { .dataset-identity > .mw-input { min-height: 44px; } }
   .dataset-toolbar { display: flex; }
   .dataset-filter { flex: 0 1 20rem; min-width: 0; }
 
@@ -90,6 +91,7 @@ export const DATASET_STYLES = `
     > * { padding: 8px 0; box-shadow: inset 0 1px 0 var(--hairline, var(--line)); }
     > details > summary {
       display: flex; align-items: center; gap: 4px; inline-size: fit-content; min-height: 32px; cursor: pointer; list-style: none; color: var(--ink-soft); font-size: 13px;
+      @media (pointer: coarse) { min-height: 44px; }
       &::-webkit-details-marker { display: none; }
       &:hover { color: var(--ink); }
       svg { width: 14px; height: 14px; color: var(--muted); transition: transform var(--dur-move) var(--ease-quint); }

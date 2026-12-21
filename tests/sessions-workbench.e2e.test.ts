@@ -452,9 +452,14 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
     "revoking AI access must not clear the person's authorized transcript");
   await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
   await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
+  // The person comes back to the first window. A window in the background is not painted, and the Assistant's context strip follows the
+  // page on its next frame, so what this window shows is read once it is in front again.
+  await ctx.harness.command("Page.bringToFront", {}, ctx.sessionId);
   await waitFor("!!document.querySelector('[data-first-read]')");
-  assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')"), false);
-  assert.equal(await evaluate("document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')"), false);
+  // The other window's save reaches this one as an event: the list, the reader and the Assistant's context strip each repaint on it,
+  // not necessarily in one frame. Each must end up without the revoked session.
+  await waitFor("!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')");
+  await waitFor("!document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')");
 });
 
 for (const entry of ["paging", "list-search", "system-search"] as const) {

@@ -729,6 +729,7 @@ export const PAGES_STYLES = `
     cursor: pointer;
     transition: background-color 130ms var(--ease-quint);
   }
+  :is(.pages-card, .pages-mention):focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-card:hover { background: var(--content-hover, color-mix(in srgb, var(--ink) 6%, var(--paper))); }
   .pages-card-mark {
     display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px; color: var(--muted);

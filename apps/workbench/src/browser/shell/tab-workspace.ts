@@ -1191,7 +1191,8 @@ export function createTabWorkspace(host: TabHost) {
     if (applying || !plugin || !itemId) return;
     const side = state.side.blocks.find((block) => block.kind === "pane" && block.id === paneTab);
     if (side) {
-      if (side.plugin === plugin && side.item === itemId && title && side.title !== title) {
+      if (side.plugin === plugin && side.item && title && (side.item !== itemId || side.title !== title)) {
+        side.item = itemId;
         side.title = title;
         sidePane!.restore();
         panes.persist();

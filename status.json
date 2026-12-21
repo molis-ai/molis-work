@@ -1,6 +1,6 @@
 {
   "revision": "eda3b2ffc3268a3085f42f264aca153e40a0bfb7",
-  "generatedAt": "2026-12-21T13:32:15Z",
+  "generatedAt": "2026-12-21T15:22:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10017,6 +10017,10 @@
     {
       "number": 3639,
       "title": "62-4B-2e · 拆开 project-host.ts（2e 第二步）"
+    },
+    {
+      "number": 3640,
+      "title": "fix(test): 给 Goals 窄屏工具栏所在的独立插件框开启触屏模拟"
     }
   ]
 }

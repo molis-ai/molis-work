@@ -609,7 +609,11 @@
       case "auto": s.auto = !s.auto; break;
       case "receive": s.incoming = true; if (s.auto && s.target === "existing") deliver(); break;
       case "fill": deliver(); target = control("go-" + table); break;
-      case "weekly": s.weekly = [...(queued() ? [newResponse()] : []), ...s.rows.map(r => ({ ...r }))]; target = '[data-choice="target"]'; break;
+      case "weekly":
+        // 问卷保有原始答卷。目标表可以另有编辑、手工追加和官网加映。
+        s.weekly = [...(s.incoming ? [newResponse()] : []), ...records()];
+        target = '[data-choice="target"]';
+        break;
       case "refresh": s.chart = snapshot(); target = control("final"); break;
       case "moreSignups":
         s.rows.push({ id: ++s.nextId, name: "李明", qty: "1", date: "2026-12-18", group: 1 });

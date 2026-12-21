@@ -1,44 +1,46 @@
 /* 119-1 情境浮条、拖放、置物架、从别的应用送进来
    2026-12-20 第 ① 步细化：对照 main 实码补全加载、空、出错、没模型、没权限这些状态，键盘走通，日文写全。
    模拟的部分：推荐由模型判断（这里按文字的样子假装），起草、做法运行和桌面上的几种样子 */
-const K119 = ["nomodel", "khint", "mk", "mk2", "mkst", "many", "rowon", "shs", "sout", "sa", "sb", "sc", "rnew", "rct", "rcp", "rco", "tkatt", "dropv", "drop", "svcd", "svcm", "mv", "qcv", "qcd", "wv", "pickt", "sugv", "rng"];
+const K119 = ["nomodel", "khint", "mk", "mk2", "mkst", "many", "rowon", "shs", "sout", "sa", "sb", "sc", "rnew", "rct", "rcp", "rco", "tkatt", "dropv", "drop", "svcd", "svcm", "mv", "qcv", "qcd", "wv", "pickt", "rng"];
 const fresh = (o = {}) => { K119.forEach(k => delete S.f[k]); Object.assign(S.f, o); $(".khint")?.remove(); $(".ghost")?.remove(); };
 /* 两个按钮的提示：撤销在前，第二个是「改放到」这类补救 */
 const toast2 = (t, btns) => { toast(t, btns[0]?.[1], btns[0]?.[0]); const d = $(".toast"); btns.slice(1).forEach(([n, f]) => { const b = document.createElement("button"); b.textContent = n; b.onclick = () => { d.remove(); f(); }; d.append(b); }); };
 const keys = k => `<span class="keys">${k}</span>`;
 
 /* ---- 划选浮条 ----
-   插件自己的工具在左（文稿才有：加粗、斜体、批注）；平台的五个在右：问一句、引用、建…、推荐、⋯。
-   前三个和最后一个一直在原位，只有第四个跟着内容换：先占着位置，判断回来才淡入，不挤别人。
+   照现行产品的排法（用户 2026-12-20 定，保留最多 3 个推荐）：左边是这页插件自己的工具（文稿是加粗、斜体、批注），
+   中间最多 3 个推荐（窄处 2 个），然后「⋯」，最后「问一句」。推荐先按规则淡淡地占着位置，判断回来只加重、不挪位置。
    原型里按文字的样子假装推荐；产品里由你的默认模型判断，没选模型时按选区的样子排 */
-const GUESS = t => /\d{1,2}[:：]\d{2}|周[一二三四五六日]|本周|Saturday|Friday|土曜/.test(t) && t.length < 24 ? ["cal", L("放进日历", "Add to calendar", "カレンダーに入れる")] : /https?:|www\./.test(t) ? ["link", L("打开链接", "Open link", "リンクを開く")] : ["short", L("改短一些", "Shorten", "短くする")];
+const GUESS = t => F().nomodel ? [["short", L("改短一些", "Shorten", "短くする")], ["todo", L("记成待办", "Make a to-do", "ToDo にする")]]
+  : /\d{1,2}[:：]\d{2}|周[一二三四五六日]|本周|Saturday|Friday|土曜/.test(t) && t.length < 24 ? [["cal", L("放进日历", "Add to calendar", "カレンダーに入れる")], ["todo", L("记成待办", "Make a to-do", "ToDo にする")], ["copy", L("带出处复制", "Copy with source", "出典付きでコピー")]]
+  : /https?:|www\./.test(t) ? [["link", L("打开链接", "Open link", "リンクを開く")], ["shelf", L("收好", "Put it away", "しまう")], ["copy", L("带出处复制", "Copy with source", "出典付きでコピー")]]
+  : [["todo", L("记成待办", "Make a to-do", "ToDo にする")], ["short", L("改短一些", "Shorten", "短くする")], ["tr", L("翻译成…", "Translate to…", "翻訳する…")]];
 const TOOLS = () => [["b", "B", L("加粗", "Bold", "太字")], ["i", "<i>I</i>", L("斜体", "Italic", "斜体")], ["note", I("chat"), L("批注", "Comment", "コメント")]];
-const VERB3 = () => [["ask", L("问一句", "Ask", "聞く")], ["quote", L("引用", "Quote", "引用")], ["make", L("建…", "Make…", "作る…")]];
 bar = function (r, keep) {
   const a = $(".app").getBoundingClientRect(), s = getSelection(), t = keep || s.toString().trim(), d = document.createElement("div"), edit = !!s.anchorNode?.parentElement?.closest?.(".doc");
   S.f.pickt = t; S.f.rng = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
-  const rec = F().nomodel ? ["short", L("改短一些", "Shorten", "短くする")] : GUESS(t); S.f.sugv = rec[0];
+  const phone = kind() === "phone", tools = phone ? [["fmt", "Aa", L("格式", "Format", "書式")]] : TOOLS(), recs = GUESS(t).slice(0, phone ? 2 : 3);
   d.className = "sel"; d.setAttribute("role", "toolbar"); d.setAttribute("aria-label", L("选中的这段", "Selected text", "選んだ部分"));
-  const phone = kind() === "phone", tools = phone ? [["fmt", "Aa", L("格式", "Format", "書式")]] : TOOLS();
   d.innerHTML = (edit ? tools.map(([v, x, n]) => `<button class="tl" data-a="tl" data-v="${v}" aria-pressed="false" aria-label="${n}" title="${n}">${x}</button>`).join("") + `<span class="gap" aria-hidden="true"></span>` : "")
-    + VERB3().map(([v, x]) => `<button data-a="picked" data-v="${v}">${x}</button>`).join("")
-    + `<button class="sug" data-a="picked" data-v="sug" aria-label="${L("推荐，正在想", "Suggested, thinking", "おすすめ、考え中")}"><span class="low">…</span></button><button data-a="picked" data-v="more" aria-label="${L("更多", "More", "その他")}" aria-haspopup="menu">⋯</button>`;
+    + recs.map(([v, x], i) => `<button class="rec ${F().nomodel ? "" : "pend"}" data-a="picked" data-v="${v}" data-i="${i}">${x}</button>`).join("")
+    + `<button data-a="picked" data-v="more" aria-label="${L("更多", "More", "その他")}" aria-haspopup="menu">⋯</button><span class="gap" aria-hidden="true"></span><button data-a="picked" data-v="ask">${L("问一句", "Ask", "聞く")}</button>`;
   $(".app").append(d);
   const top = r.top - a.top - 48; d.style.left = Math.max(8, Math.min(r.left - a.left, a.width - d.offsetWidth - 30)) + "px"; d.style.top = (top < 8 || phone ? r.bottom - a.top + 8 : top) + "px";
   d.addEventListener("mousedown", e => e.preventDefault());
   d.addEventListener("keydown", e => { const bs = $$("button", d), i = bs.indexOf(document.activeElement); if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); bs[(i + (e.key === "ArrowRight" ? 1 : -1) + bs.length) % bs.length].focus(); } else if (e.key === "Home" || e.key === "End") { e.preventDefault(); (e.key === "Home" ? bs[0] : bs.at(-1)).focus(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); unbar(); } });
-  const fill = () => { const x = $(".sug", d); if (!x) return; x.innerHTML = `<span class="sgin">${rec[1]}</span>`; x.setAttribute("aria-label", L("推荐：", "Suggested: ", "おすすめ：") + rec[1]); };
-  F().nomodel ? fill() : setTimeout(fill, 500);
+  /* 判断回来：按规则排着的几个只是变实，把握大的那个加重；谁也不挪位置 */
+  if (!F().nomodel) setTimeout(() => $$(".rec", d).forEach((x, i) => { x.classList.remove("pend"); if (i === 0) x.classList.add("key"); }), 500);
 };
 /* 收起浮条，选区留在原处，焦点回到正文。手机上浮条在选区下方，让开系统的选区菜单，格式收成一个「Aa」 */
 const unbar = () => { $(".sel")?.remove(); $(".khint")?.remove(); const g = F().rng; if (!g) return; const p = g.startContainer.parentElement?.closest("[contenteditable]") || g.startContainer.parentElement; p?.focus?.({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(g); };
-document.addEventListener("keydown", e => { if (!$(".sel")) return; if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); $(".sel button[data-a=picked]")?.focus(); } else if (e.key === "Escape" && !S.pop && !$(".sel").contains(document.activeElement)) { e.preventDefault(); unbar(); } });
+document.addEventListener("keydown", e => { if (!$(".sel")) return; if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); $(".sel .rec, .sel button[data-a=picked]")?.focus(); } else if (e.key === "Escape" && !S.pop && !$(".sel").contains(document.activeElement)) { e.preventDefault(); unbar(); } });
 A.tl = (v, el) => el.setAttribute("aria-pressed", el.getAttribute("aria-pressed") !== "true");
 const picked0 = A.picked;
 A.picked = (v, el) => {
-  if (v === "sug") v = F().sugv;
+  if (v === "todo" && el?.closest?.(".sel")) { F().mk = "todo"; S.pop = "at|make"; return pops(); }
   if (v === "ask") { S.att.push({ n: L("「", "“", "「") + F().pickt.slice(0, 12) + L("…」", "…”", "…」"), i: "chat" }); S.when = "btw"; $(".sel")?.remove(); foot(); return $("#say").focus(); }
-  if (v === "make" || v === "more") { S.pop = "at|" + (v === "make" ? "make" : "verbs"); return pops(); }
+  if (v === "more") { S.pop = "at|verbs"; return pops(); }
+  if (v === "hand") { S.pop = null; pops(); S.att.push({ n: L("「", "“", "「") + F().pickt.slice(0, 12) + L("…」", "…”", "…」"), i: "chat" }); $(".sel")?.remove(); foot(); return $("#say").focus(); }
   if (v === "cal") { $(".sel")?.remove(); return toast2(L("放进日历了：周六 18:30，河岸露台", "On the calendar: Saturday 18:30, riverside terrace", "カレンダーに入れました：土曜 18:30、川辺のテラス"), [[L("撤销", "Undo", "元に戻す"), () => {}], [L("打开日历", "Open calendar", "カレンダーを開く"), () => {}]]); }
   if (v === "link") { $(".sel")?.remove(); return toast(L("在浏览器那一块打开了", "Opened in the Browser view", "ブラウザで開きました")); }
   if (v === "me") { S.pop = null; pops(); $(".sel")?.remove(); return toast2(L("记到个人空间了，带着出处", "Saved to Personal with its source", "個人スペースに出典付きで保存しました"), [[L("撤销", "Undo", "元に戻す"), () => {}]]); }
@@ -49,11 +51,13 @@ A.picked = (v, el) => {
   if (v === "mem" || v === "shelf" || v === "short") { picked0(v, el); S.pop = null; return pops(); }
   picked0(v, el);
 };
-POPS.verbs = () => ({ at: ".sel", w: 268, c: "vb", h:
-  gh(L("改这段", "Change it", "この部分を直す")) + [["short", L("改短一些", "Shorten", "短くする")], ["polish", L("理顺一点", "Smooth it out", "読みやすくする")], ["tr", L("翻译成…", "Translate to…", "翻訳する…")]].map(([v, n]) => rw({ i: "edit", n, a: "picked", v })).join("")
-  + gh(L("留着", "Keep it", "取っておく")) + rw({ i: "note", n: L("让 AI 记住", "Have AI remember", "AI に覚えさせる"), r: L("以后会用到", "used later", "後で使う"), a: "picked", v: "mem" }) + rw({ i: "shelf", n: L("收好", "Put it away", "しまう"), r: L("只放着", "just kept", "置くだけ"), a: "picked", v: "shelf" }) + rw({ i: "home", n: L("记到个人空间", "Save to Personal", "個人スペースに保存"), r: L("只有你能看到", "only you", "自分だけ"), a: "picked", v: "me" }) + rw({ i: "clipb", n: L("带出处复制", "Copy with source", "出典付きでコピー"), a: "picked", v: "copy" })
+/* 「⋯」里不重复浮条上已经有的那几个 */
+POPS.verbs = () => { const on = GUESS(F().pickt || "").map(x => x[0]), no = v => !on.includes(v), edits = [["short", L("改短一些", "Shorten", "短くする")], ["polish", L("理顺一点", "Smooth it out", "読みやすくする")], ["tr", L("翻译成…", "Translate to…", "翻訳する…")]].filter(([v]) => no(v)); return { at: ".sel", w: 268, c: "vb", h:
+  (edits.length ? gh(L("改这段", "Change it", "この部分を直す")) + edits.map(([v, n]) => rw({ i: "edit", n, a: "picked", v })).join("") : "")
+  + gh(L("留着", "Keep it", "取っておく")) + rw({ i: "note", n: L("让 AI 记住", "Have AI remember", "AI に覚えさせる"), r: L("以后会用到", "used later", "後で使う"), a: "picked", v: "mem" }) + (no("shelf") ? rw({ i: "shelf", n: L("收好", "Put it away", "しまう"), r: L("只放着", "just kept", "置くだけ"), a: "picked", v: "shelf" }) : "") + rw({ i: "home", n: L("记到个人空间", "Save to Personal", "個人スペースに保存"), r: L("只有你能看到", "only you", "自分だけ"), a: "picked", v: "me" }) + (no("copy") ? rw({ i: "clipb", n: L("带出处复制", "Copy with source", "出典付きでコピー"), a: "picked", v: "copy" }) : "")
+  + gh(L("交给助理", "Give to the assistant", "アシスタントに渡す")) + rw({ i: "chat", n: L("带到输入框", "Bring to the message box", "入力欄に入れる"), r: L("你说了才动手", "waits for you", "指示を待つ"), a: "picked", v: "hand" })
   + gh(L("拿去用", "Use it", "使う")) + rw({ i: "tag", n: L("划线批注", "Underline and note", "線を引いてメモ"), a: "picked", v: "mark" }) + rw({ i: "spark", n: L("用这段跑工作流", "Run a workflow on it", "これでワークフローを実行"), r: I("chev"), a: "picked", v: "flow" })
-  + `<div class="vft">${F().nomodel ? `${L("还没选模型，推荐按这段的样子排", "No model chosen, so suggestions follow the selection's shape", "モデル未選択のため、選んだ部分の形で並べています")}<button data-a="open" data-v="set:links">${L("去选", "Choose", "選ぶ")}</button>` : L("推荐是 AI 看了这段和这页的标题排的", "AI ranked these from this passage and the page title", "この部分とページの見出しから AI が並べました")}</div>` });
+  + `<div class="vft">${F().nomodel ? `${L("还没选模型，推荐按这段的样子排", "No model chosen, so suggestions follow the selection's shape", "モデル未選択のため、選んだ部分の形で並べています")}<button data-a="open" data-v="set:links">${L("去选", "Choose", "選ぶ")}</button>` : L("推荐是 AI 看了这段和这页的标题排的", "AI ranked these from this passage and the page title", "この部分とページの見出しから AI が並べました")}</div>` }; };
 POPS.flows = () => ({ at: ".sel", w: 268, h: gh(L("用这段跑", "Run on this", "これで実行")) + [[L("快满时写提醒", "Nearly full reminder", "満席が近いときの知らせ"), L("上周用过", "used last week", "先週使用")], [L("翻成三种语言的通知", "Notice in three languages", "3 か国語のお知らせ"), ""]].map(([n, r]) => rw({ i: "spark", n, r, a: "toast", v: L("填好了，开跑前给你看一眼", "Filled in. You'll see it before it runs", "入力しました。実行前に確認できます") })).join("") });
 
 /* ---- 一句话建：先说会建成什么、动手前缺什么；不用 AI 也能直接建 ----
@@ -155,13 +159,13 @@ A.edged = v => { const t = WHEEL()[+v]; S.dsk = false; pops(); toast2(L("放进�
 document.addEventListener("mouseover", e => { const g = e.target.closest?.(".dsk .wh g"); if (!g || +g.dataset.i === +(F().wv ?? 2)) return; F().wv = +g.dataset.i; pops(); });
 document.addEventListener("keydown", e => { const g = e.target.closest?.(".dsk .wh g"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); A.edged(g.dataset.v); } });
 
-const selAt = (f, then, doc = "doc:guide") => { one(doc, {}); S.f.short = false; draw(); const go = () => { const p = $(".doc p.ai"); if (!p) return; const r = document.createRange(), n = p.firstChild; if (f) { const i = p.textContent.indexOf(f); r.setStart(n, i); r.setEnd(n, i + f.length); } else r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $(".sel")?.remove(); bar(r.getBoundingClientRect(), f || p.textContent); then?.(); }; setTimeout(go, 60); };
+const selAt = (f, then, doc = "doc:guide") => { one(doc, {}); S.f.short = false; draw(); const go = () => { const p = $(".doc p.ai"); if (!p) return; const r = document.createRange(), n = p.firstChild; const i = f ? p.textContent.indexOf(f) : -1; if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + f.length); } else r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $(".sel")?.remove(); bar(r.getBoundingClientRect(), i >= 0 ? f : p.textContent); then?.(); }; setTimeout(go, 60); };
 const desk = (k, o = {}) => { one("doc:guide"); fresh(o); S.dsk = k; pops(); };
 batch("119-1", () => ({ n: L("情境与置物架", "Context and Shelf", "コンテキストとシェルフ"), s: [
-  ["pick", L("划选", "Select", "選択"), L("五个位置固定；停半秒，第四个换成它猜你想要的", "Five fixed places. After half a second the fourth suggests", "5 つの位置は固定。半秒止まると 4 つ目がおすすめに"), () => { fresh(); selAt(""); }],
+  ["pick", L("划选", "Select", "選択"), L("最多 3 个推荐，先按规则占着，判断回来只加重、不挪位置", "Up to 3 suggestions. Rules first; the judgment only adds weight, nothing moves", "おすすめは最大 3 つ。判断が来ても位置は動かない"), () => { fresh(); selAt(""); }],
   ["pick-key", L("用键盘", "By keyboard", "キーボードで"), L("⌘. 进去，← → 换，Esc 回到原文，选区还在", "⌘. to enter, ← → to move, Esc back to the text with the selection kept", "⌘. で入り、← → で移動、Esc で本文へ。選択は残る"), () => { fresh(); selAt("", () => setTimeout(() => { const b = $$(".sel button[data-a=picked]")[1]; b?.focus(); const s = $(".sel"); if (s) s.insertAdjacentHTML("afterend", `<div class="khint" style="left:${s.offsetLeft + s.offsetWidth + 12}px;top:${s.offsetTop + 10}px">${keys("⌘.")} ${L("进去", "enter", "入る")}　${keys("← →")} ${L("换一个", "move", "移動")}　${keys("Esc")} ${L("回到原文", "back to text", "本文へ")}</div>`); }, 520)); }],
-  ["pick-date", L("认得出时间", "It spots dates", "日時を見つける"), L("选中的是时间，推荐就变成放进日历", "Pick a date and it offers the calendar", "日時を選ぶとカレンダーをすすめる"), () => { fresh(); selAt(L("本周六", "Saturday", "土曜")); }],
-  ["pick-more", L("更多动作", "More", "その他"), L("「让 AI 记住」进记忆，「收好」只放着；改这段的来自这页的插件", "“Remember” goes to Memory, “put away” just keeps it", "「覚えさせる」は記憶へ、「しまう」は置くだけ"), () => { fresh(); selAt("", () => { S.pop = "at|verbs"; pops(); }); }],
+  ["pick-date", L("认得出时间", "It spots dates", "日時を見つける"), L("选中的是时间，第一个推荐就是放进日历", "Pick a date and the first suggestion is the calendar", "日時を選ぶと最初のおすすめがカレンダーに"), () => { fresh(); selAt(L("本周六", "Saturday")); }],
+  ["pick-more", L("更多动作", "More", "その他"), L("「让 AI 记住」进记忆，「收好」只放着；也能带到输入框交给助理", "“Remember” goes to Memory, “put away” just keeps it", "「覚えさせる」は記憶へ、「しまう」は置くだけ"), () => { fresh(); selAt("", () => { S.pop = "at|verbs"; pops(); }); }],
   ["pick-nomodel", L("没选模型", "No model", "モデルなし"), L("推荐照样有，按选区的样子排；在「更多」底下说一句，能去选", "Suggestions still come, ranked by shape. One line under More says so", "形でおすすめを出し、「その他」の下で一言知らせる"), () => { fresh({ nomodel: 1 }); selAt("", () => { S.pop = "at|verbs"; pops(); }); }],
   ["make", L("一句话建", "Make from a line", "一言で作成"), L("说清会建成什么、动手前缺什么；也能原话直接建", "Says what it becomes and what is missing", "何ができて何が足りないかを示す"), () => { fresh({ mk: "todo" }); selAt("", () => { S.pop = "at|make"; pops(); }); }],
   ["make-many", L("一次建几条", "Several at once", "まとめて作成"), L("一段里有几件事就列几行，能去掉、能改", "One row per thing in the passage, each editable", "1 件 1 行で、外したり直したりできる"), () => { fresh({ many: 1 }); selAt("", () => { S.pop = "at|make"; pops(); }, "doc:vol"); }],

@@ -272,7 +272,7 @@ export { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
 export { readProjectReference } from "./project-file-reference.js";
 export { createLocalProjectPagesHttp } from "./web-project-pages.js";
 export { createLocalWebCoreFactory, createLocalWebServerFactory } from "./web-server.js";
-export type { WebServerOptions } from "./web-types.js";
+export type { WebCoreAttachments, WebServerOptions } from "./web-types.js";
 export type { LocalWebPlatform } from "./web-composition.js";
 export { createLocalUninstallService } from "./local-uninstall.js";
 export { LocalMcpServer } from "./mcp-server.js";
@@ -484,6 +484,7 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 
 /** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
+export { singleHomeWebServer } from "./single-home-web-server.js";
 
 
 export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";

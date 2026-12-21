@@ -1,19 +1,17 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_POLICY_DENIED, type TeamCatalogAbilities, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { homeBinding } from "./home-tables.js";
 
 interface TeamCatalogAuthority {
   assertCurrent(): void;
   readStatus(): Promise<TeamSpaceStatus>;
 }
 
-const authorities = new Map<string, TeamCatalogAuthority>();
+const authorities = homeBinding<TeamCatalogAuthority>("team-catalog-access");
 
 /** Only the resident Home's selected account can bind a team replica to live Auth policy. */
-export function bindTeamCatalogAuthority(home: string, authority: TeamCatalogAuthority): () => void {
-  authorities.set(home, authority);
-  return () => { if (authorities.get(home) === authority) authorities.delete(home); };
-}
+export const bindTeamCatalogAuthority = (home: string, authority: TeamCatalogAuthority): (() => void) => authorities.bind(home, authority);
 
 export function teamReadOnlyError(): ActionError {
   return new ActionError("host.team_sync_read_only", "Team space is read-only", { kind: "conflict", text_key: "common.error.sync-read-only" });

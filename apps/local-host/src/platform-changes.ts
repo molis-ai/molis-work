@@ -1,4 +1,4 @@
-import { homeKey } from "@molis-ai/molis-work-storage";
+import { homeListeners } from "./home-tables.js";
 import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 /**
@@ -7,20 +7,15 @@ import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform
  * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic.
  */
 type Listener = (topic: PlatformShellTopic) => void;
-/** By `homeKey`: one Home, however its path is spelled. */
-const LISTENERS = new Map<string, Set<Listener>>();
+/** One Home, however its path is spelled. */
+const LISTENERS = homeListeners<Listener>("platform-changes");
 
 /** `topic` may have changed in `home`. Said synchronously after the owner's own write; the bus does the rest. */
 export function platformChanged(home: string, topic: PlatformShellTopic): void {
-  for (const listener of LISTENERS.get(homeKey(home)) ?? []) {
+  for (const listener of LISTENERS.of(home)) {
     try { listener(topic); } catch { /* one listener's fault stays its own; the write stands */ }
   }
 }
 
 /** Hear `home`'s platform changes; the returned function stops it. */
-export function onPlatformChange(home: string, listener: Listener): () => void {
-  const key = homeKey(home), listeners = LISTENERS.get(key) ?? new Set<Listener>();
-  LISTENERS.set(key, listeners);
-  listeners.add(listener);
-  return () => { listeners.delete(listener); if (!listeners.size && LISTENERS.get(key) === listeners) LISTENERS.delete(key); };
-}
+export const onPlatformChange = (home: string, listener: Listener): (() => void) => LISTENERS.add(home, listener);

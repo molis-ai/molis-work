@@ -1,8 +1,8 @@
-import { homeKey } from "@molis-ai/molis-work-storage";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginManifestRevision } from "./plugin-manifest-changes.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
+import { homeSlot, homeTable } from "./home-tables.js";
 
 export { ProjectDeletedDeferred };
 type CommittedDeletion = Readonly<Pick<ProjectDeletionRecord, "deletion_id" | "project_id">>;
@@ -204,15 +204,11 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
   }
 }
 
-const registries = new Map<string, ProjectDeletedHooks>();
+// A catalog opened without a Host (the CLI, an MCP call) runs the owners a Host added while it ran (user decision 2026-12-21).
+const registries = homeSlot("project-deleted-owners", () => new ProjectDeletedHooks(), { lifetime: "process" });
 
 /** One Home's registry in this process, as `project-deleted-owners.ts` completes it. It outlives a Host and needs no per-Home listener. */
-export function projectDeletedRegistry(homeDirectory: string): ProjectDeletedHooks {
-  const key = homeKey(homeDirectory);
-  let hooks = registries.get(key);
-  if (!hooks) registries.set(key, hooks = new ProjectDeletedHooks());
-  return hooks;
-}
+export const projectDeletedRegistry = (homeDirectory: string): ProjectDeletedHooks => homeTable(homeDirectory, registries);
 
 /**
  * For a service that only adds what it clears itself. It cannot read or run the owners: the Home's own may not be in yet, and a deletion

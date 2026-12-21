@@ -1,6 +1,6 @@
 import { bindWebSocketAuthority } from "../socket-authority.js";
-import type http from "node:http";
 import type { IncomingMessage } from "node:http";
+import type { WebCoreAttachments } from "../web-types.js";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,9 +24,9 @@ interface BrowserSocketOptions {
 
 const send = (ws: WebSocket, message: BrowserServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
 
-export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
+export function attachMolisWorkBrowserSocket(core: WebCoreAttachments, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  core.onUpgrade((request: IncomingMessage, socket: Duplex, head: Buffer) => {
     let pathname = "";
     try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
     if (pathname !== BROWSER_SOCKET_PATH) return;

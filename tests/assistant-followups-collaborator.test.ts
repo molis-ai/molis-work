@@ -13,6 +13,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 /**
  * W4-05: the Assistant's reminders and follow-ups are a collaborator of their own, shaped like a package. These run it on
@@ -356,7 +357,7 @@ test("a scheduler that becomes ready long after startup attaches, then stops ret
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let available = false, attempts = 0, attached = false;
   const notices = { hasTimedWork: () => true, attachSchedule: async () => { attempts++; attached = available; return attached; }, scanNewMaterial: async () => 0 };
-  attachWebAssistant(server, directory, () => ({ notices }) as never, { ready: Promise.resolve(), started: started.promise }, () => "ja");
+  attachWebAssistant(listenerAttachments(server).closed, directory, () => ({ notices }) as never, { ready: Promise.resolve(), started: started.promise }, () => "ja");
   const turn = () => new Promise<void>(resolve => setImmediate(resolve));
   await turn();
   for (let i = 0; i < 51; i++) { t.mock.timers.tick(60_000); await turn(); }

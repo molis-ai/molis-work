@@ -46,11 +46,23 @@ export interface WebServerOptions {
   isNativeAccountRequest?: (request: import("node:http").IncomingMessage) => boolean;
   /** Test-only deterministic local Web control token. Production persists one per Molis Work home. */
   controlToken?: string;
-  /** Test/host injection. Production starts a private Codex app-server lazily on first read/resume. */
   /** Shared Local Host fixture or embedding owner. Production Web owns one when omitted. */
   localHost?: MolisWorkLocalHost;
   /** How often (milliseconds, default one minute) the server finishes project deletions that other processes left pending. */
   deletionSweepMs?: number;
+  /**
+   * The listener that hands this Home's web core its requests. A core does not listen itself (`SpaceWebSurface`): what it says about its own
+   * address (the discussion page's host check, the plugin terminal's page address, the studio preview) is this listener's. `close` is given
+   * by a listener of the core's own (`singleHomeWebServer`): it runs once the core's streams have stopped and before anything else closes,
+   * so the requests under way on it finish first, whoever closes first, the core or its Host.
+   */
+  listener?: { address(): ReturnType<import("node:http").Server["address"]>; close?(): Promise<void> };
+}
+
+/** What a Home's web core lends what it attaches: the upgrades it is handed, in the order attached, and the signal that it has closed. */
+export interface WebCoreAttachments {
+  onUpgrade(handler: (request: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void): void;
+  readonly closed: AbortSignal;
 }
 
 export interface ResolvedWebBoardOptions {

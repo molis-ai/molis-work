@@ -1,6 +1,5 @@
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolveConfiguredHome } from "./product-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
@@ -9,6 +8,7 @@ import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { registerPartitionDue, runningPartitionPlatformServices } from "./partition-platform-services.js";
+import { dropHomeTable, homeListeners, homeSlot, homeTable } from "./home-tables.js";
 
 /**
  * The two services a plugin reaches through the unified partitions (specs/unified-partition-plugins §4.1, §4.2 第 4 条, batch 108): the person
@@ -30,18 +30,20 @@ function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsC
   return scope.caller;
 }
 
-const settingsListeners = new Map<string, Set<() => void | Promise<void>>>();
-const pendingSettings = new Set<string>();
-const settingsKey = (home: string, installId: string) => JSON.stringify([resolveConfiguredHome(home), installId]);
+// Each installation's subscribers leave with them, never with a Host; a notice waiting for them is the Host's.
+const settingsListeners = homeListeners<{ readonly installId: string; readonly notify: () => void | Promise<void> }>("person-settings-listeners");
+const pendingSettings = homeSlot("person-settings-pending", () => new Set<string>());
 
 /** Read after the owner's transaction has returned, including the sync receiver's surrounding transaction. */
 export function personSettingsChanged(home: string, installId: string): void {
-  const key = settingsKey(home, installId);
-  if (!settingsListeners.has(key) || pendingSettings.has(key)) return;
-  pendingSettings.add(key);
+  if (!settingsListeners.of(home).some(listener => listener.installId === installId)) return;
+  const pending = homeTable(home, pendingSettings);
+  if (pending.has(installId)) return;
+  pending.add(installId);
   queueMicrotask(() => {
-    pendingSettings.delete(key);
-    for (const listener of settingsListeners.get(key) ?? []) {
+    pending.delete(installId);
+    if (!pending.size) dropHomeTable(home, pendingSettings, pending);
+    for (const { notify: listener } of settingsListeners.of(home).filter(listener => listener.installId === installId)) {
       try { void Promise.resolve(listener()).catch(() => {}); } catch { /* A subscriber cannot prevent another instance from refreshing. */ }
     }
   });
@@ -76,7 +78,6 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
     onChange(listener) {
       assertActive();
       if (currentPluginInvocation()) throw new ActionError("actions.forbidden", "Personal settings subscriptions must be registered at startup", { text_key: "common.error.forbidden" });
-      const key = settingsKey(home, owner.install_id), listeners = settingsListeners.get(key) ?? new Set<() => void | Promise<void>>();
       // A remote apply can roll back after writing its business row. Compare committed records once its transaction ends.
       const stamp = () => useRead((store, caller) => JSON.stringify(store.list(caller, owner.install_id)));
       let previous = stamp();
@@ -86,13 +87,11 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
         previous = current;
         return listener();
       });
+      const leave = settingsListeners.add(home, { installId: owner.install_id, notify });
       const stop = () => {
         lifetime.removeEventListener("abort", stop);
-        listeners.delete(notify);
-        if (!listeners.size && settingsListeners.get(key) === listeners) settingsListeners.delete(key);
+        leave();
       };
-      listeners.add(notify);
-      settingsListeners.set(key, listeners);
       lifetime.addEventListener("abort", stop, { once: true });
       return stop;
     },

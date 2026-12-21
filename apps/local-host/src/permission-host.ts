@@ -23,6 +23,7 @@ import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-se
 import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import type { LocalProjectDatabase } from "./project-database.js";
+import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "./home-tables.js";
 
 /**
  * A supervisor's in-memory set of the plugins it counts as enabled (active, not revoked, not blocked), and for each of them its Manifest and
@@ -242,14 +243,16 @@ export interface HostPermissions {
   close(): void;
 }
 
-const activeHomePermissions = new Map<string, LocalPermissionService>();
-const standaloneHomePermissions = new Map<string, { readonly service: LocalPermissionService; readonly invalidate: () => void }>();
+const activeHomePermissions = homeBinding<LocalPermissionService>("permissions");
+// Used where no Host serves the Home (the CLI, an MCP call), so it outlives a Host (user decision 2026-12-21).
+const standaloneHomePermissions = homeBinding<{ readonly service: LocalPermissionService; readonly invalidate: () => void }>("standalone-permissions", { lifetime: "process" });
 type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
-const homeRevocationListeners = new Map<string, Set<RevocationListener>>();
+// A subscription leaves with its subscriber, never with a Host: one still listening must hear every revocation (C-09).
+const homeRevocationListeners = homeSlot("permission-revocation-listeners", () => new Set<RevocationListener>(), { lifetime: "process" });
 
 function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<RevocationListener>): void {
   invalidateExecutorOffers(key);
-  const listeners = homeRevocationListeners.get(key);
+  const listeners = existingHomeTable(key, homeRevocationListeners);
   if (!listeners || listeners.size === 0) return;
   for (const listener of [...listeners]) {
     try { listener(...notice); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
@@ -261,15 +264,11 @@ function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<Revoca
  * `plugin:` subjects — covers `operate:computer`, `desktop_app:*`, `mcp_client:*`, `browser:*`, `space:*`, `plugin:*`, etc., `C-09`).
  */
 export function onHomePermissionRevoked(home: string, listener: RevocationListener): () => void {
-  const key = homeKey(home);
-  let set = homeRevocationListeners.get(key);
-  if (!set) homeRevocationListeners.set(key, set = new Set());
+  const set = homeTable(home, homeRevocationListeners);
   set.add(listener);
   return () => {
-    const current = homeRevocationListeners.get(key);
-    if (!current) return;
-    current.delete(listener);
-    if (current.size === 0) homeRevocationListeners.delete(key);
+    set.delete(listener);
+    if (set.size === 0) dropHomeTable(home, homeRevocationListeners, set);
   };
 }
 
@@ -285,14 +284,13 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
 
 /** The active `UnifiedPermissionService` registered for `home` by its running Host, if any. */
 export function activePermissionService(home: string): LocalPermissionService | undefined {
-  return activeHomePermissions.get(homeKey(home));
+  return activeHomePermissions.get(home);
 }
 registerActivePermissionServiceReader(activePermissionService);
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {
-  const key = homeKey(home);
-  return activeHomePermissions.has(key) || existsSync(homeSqlitePath(key, "home"));
+  return activeHomePermissions.get(home) !== undefined || existsSync(homeSqlitePath(homeKey(home), "home"));
 }
 
 /**
@@ -301,9 +299,9 @@ export function hasHomePermissionStore(home: string): boolean {
  */
 export function homePermissionServiceFor(home: string): LocalPermissionService {
   const key = homeKey(home);
-  const live = activeHomePermissions.get(key);
+  const live = activeHomePermissions.get(home);
   if (live) return live;
-  const cached = standaloneHomePermissions.get(key);
+  const cached = standaloneHomePermissions.get(home);
   if (cached) return cached.service;
   registerHomeTables(PERMISSIONS_HOME_TABLES);
   const directory = resolveHomeDirectory(home);
@@ -323,7 +321,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
   service.onRevoked((event, waitUntil) => {
     if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
-  standaloneHomePermissions.set(key, { service, invalidate: () => markStale?.() });
+  standaloneHomePermissions.bind(home, { service, invalidate: () => markStale?.() });
   return service;
 }
 
@@ -379,14 +377,14 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
   const registered = Boolean(home && options?.register !== false);
   if (registered && key) {
-    activeHomePermissions.set(key, service);
+    activeHomePermissions.bind(key, service);
     standaloneHomePermissions.get(key)?.invalidate();
   }
   const personalRequests = createPersonalAccessRequests();
   const close = () => {
     personalRequests.close();
     if (registered && key && activeHomePermissions.get(key) === service) {
-      activeHomePermissions.delete(key);
+      activeHomePermissions.drop(key, service);
       standaloneHomePermissions.get(key)?.invalidate();
     }
     storedAllows.close();

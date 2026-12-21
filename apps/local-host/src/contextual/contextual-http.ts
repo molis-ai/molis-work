@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { draftReferenceActions } from "./draft-references.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import path from "node:path";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { ActionError, type ActionReference, type ActionView, type FragmentActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,6 +28,7 @@ import { contextualErrors, invalid, readJudgeRequest, readString } from "./conte
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fragmentOffersInput, prepareSubjectOffer, sameReference } from "./contextual-service.js";
 import { createContextualJudgmentService, type ContextualJudgmentService } from "./judgment-service.js";
+import { homeSlot, homeTable } from "../home-tables.js";
 
 /**
  * Workbench transport for context-driven interaction (specs/archive/contextual-interaction §4, §7). Candidates and their
@@ -68,7 +68,9 @@ interface Directory {
 type Caller = { readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
 
 const DIRECTORY_TTL_MS = 3_000;
-const services = new Map<string, ContextualJudgmentService<Caller>>();
+/** One service per Home: per-pane cancellation and the judgment cache outlive a single request, and go with the Home's Host. */
+const services = homeSlot("contextual-judgment", (home: string) => createJudgmentService(home));
+let homeless: ContextualJudgmentService<Caller> | undefined;
 const directories = new Map<string, { at: number; load: Promise<Directory> }>();
 const actionKey = (provider: string, capability: string) => JSON.stringify([provider, capability]);
 
@@ -214,12 +216,12 @@ function prepareQuestions(home: string, focus?: SurfaceFocus) {
 
 export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
 
-/** One service per Home: per-pane cancellation and the judgment cache outlive a single request. */
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {
-  const key = home ? path.resolve(home) : "";
-  let service = services.get(key);
-  if (service) return service;
-  service = createContextualJudgmentService<Caller>({
+  return home ? homeTable(home, services) : homeless ??= createJudgmentService(undefined);
+}
+
+function createJudgmentService(home: string | undefined): ContextualJudgmentService<Caller> {
+  return createContextualJudgmentService<Caller>({
     directory,
     ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
       wording: { revision: () => judgmentWordingRevision(home), text: focus => prepareQuestions(home, focus) },
@@ -227,8 +229,6 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
     recall: async (focus, caller, signal) => recallForJudgment(focus, await directory(caller), caller.actions.invoke, signal),
     screen: screenModelMaterial,
   });
-  services.set(key, service);
-  return service;
 }
 
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */

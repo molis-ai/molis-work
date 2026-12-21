@@ -11,6 +11,7 @@ import { hostTextOrigin, observeHostTextUsage, promptIdFromKey } from "./host-te
 import { liveObservation } from "./observation-live.js";
 import { requestTeamJson } from "./team-cloud-request.js";
 import { accountReplicaHome, accountSpace } from "./team-spaces.js";
+import { homeBinding } from "./home-tables.js";
 
 export function recordTeamInference(home: string, user: string, label: string, requestId: string, track: "byok" | "managed") {
   liveObservation(home)?.sink("agent").bind({kind:"background", entry:"agent", actor_id:user, project_id:null, call_id:requestId})
@@ -72,12 +73,8 @@ export function memberModelHome(installation: string, authority: TeamAiAuthority
 }
 
 // The selected account owns the binding. A retained team directory alone cannot start a call.
-const owners = new Map<string, { installation: string; authority: TeamAiAuthority }>();
-export function bindTeamAi(home: string, installation: string, authority: TeamAiAuthority) {
-  const owner = { installation, authority };
-  owners.set(home, owner);
-  return () => { if (owners.get(home) === owner) owners.delete(home); };
-}
+const owners = homeBinding<{ installation: string; authority: TeamAiAuthority }>("team-ai");
+export const bindTeamAi = (home: string, installation: string, authority: TeamAiAuthority): (() => void) => owners.bind(home, { installation, authority });
 
 /** Plugin Runtime supplies the page/action authority separately through `beforeDispatch` and its signal. */
 export function teamPluginModelHome(home: string) {

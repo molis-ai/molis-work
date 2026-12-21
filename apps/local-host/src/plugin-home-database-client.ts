@@ -25,6 +25,7 @@ import { persistProjectReview, prepareProjectReview, recordConsumedDecision } fr
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "./attention-changes.js";
+import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
 const PARTITION_LIBRARY_IDLE_MS = 30_000;
@@ -43,9 +44,16 @@ interface PoolEntryMeta {
   readonly schemas: Set<string>;
 }
 
-const partitionPools = new Map<string, LibraryPool<string, PartitionLibrary>>();
-const partitionPoolFiles = new Map<string, Set<string>>();
-const partitionPoolMetas = new Map<string, Map<string, PoolEntryMeta>>();
+/** A Home's pooled partition libraries, the files they hold and what was seen of each, gone with the Home's held stores. */
+interface PartitionPools {
+  readonly pool: LibraryPool<string, PartitionLibrary>;
+  readonly files: Set<string>;
+  readonly metas: Map<string, PoolEntryMeta>;
+}
+const partitionPools = homeSlot<PartitionPools>("partition-library-pools", home => ({
+  pool: createLibraryPool<string, PartitionLibrary>({ homeDirectory: homeTablesKey(home), idleMs: PARTITION_LIBRARY_IDLE_MS }),
+  files: new Set(), metas: new Map(),
+}), { release: ({ pool }) => pool.dispose() });
 const poolEntryMeta = new WeakMap<PartitionLibrary, PoolEntryMeta>();
 
 function spaceFileStamp(home: string): string {
@@ -98,27 +106,7 @@ function isIdleEntryFresh(home: string, file: string, library: PartitionLibrary,
   }
 }
 
-function partitionPoolOf(realHome: string): LibraryPool<string, PartitionLibrary> {
-  let pool = partitionPools.get(realHome);
-  if (pool === undefined) {
-    pool = createLibraryPool<string, PartitionLibrary>({
-      homeDirectory: realHome,
-      idleMs: PARTITION_LIBRARY_IDLE_MS,
-    });
-    partitionPools.set(realHome, pool);
-  }
-  return pool;
-}
-
-onHeldHomeSqliteReleased(covers => {
-  for (const [home, pool] of [...partitionPools]) {
-    if (!covers(home)) continue;
-    partitionPools.delete(home);
-    partitionPoolFiles.delete(home);
-    partitionPoolMetas.delete(home);
-    pool.dispose();
-  }
-});
+onHeldHomeSqliteReleased(covers => dropHomeTablesWhere(partitionPools, covers));
 
 function canonicalDirectory(directory: string): string {
   const resolved = resolve(directory);
@@ -137,38 +125,34 @@ function canonicalDirectory(directory: string): string {
  *   leases (e.g. concurrent `passivePartitionSync`) to close as soon as their lease count hits 0.
  */
 export function closePartitionLibraries(home: string, partitionDirectory: string, options?: { readonly force?: boolean }): void {
-  const realHome = canonicalDirectory(home);
-  const pool = partitionPools.get(realHome);
-  const files = partitionPoolFiles.get(realHome);
-  if (!pool || !files || files.size === 0) return;
-  const metas = partitionPoolMetas.get(realHome);
+  const pools = existingHomeTable(home, partitionPools);
+  if (!pools || pools.files.size === 0) return;
+  const { pool, files, metas } = pools;
   const force = options?.force !== false;
   const realTarget = canonicalDirectory(partitionDirectory);
   for (const file of [...files]) {
     if (!isPathInsideRoot(realTarget, file) && !isPathInsideRoot(partitionDirectory, file)) continue;
-    const meta = metas?.get(file);
+    const meta = metas.get(file);
     if (!force && meta && meta.activeLeases > 0) {
       meta.closeOnZero = true;
       continue;
     }
     files.delete(file);
-    metas?.delete(file);
+    metas.delete(file);
     pool.close(file);
   }
 }
 
 /** Close every pooled library for `pluginUuid` across all partitions of `home` before unlinking its files. */
 export function closePluginLibraries(home: string, pluginUuid: string): void {
-  const realHome = canonicalDirectory(home);
-  const pool = partitionPools.get(realHome);
-  const files = partitionPoolFiles.get(realHome);
-  if (!pool || !files || files.size === 0) return;
-  const metas = partitionPoolMetas.get(realHome);
+  const pools = existingHomeTable(home, partitionPools);
+  if (!pools || pools.files.size === 0) return;
+  const { pool, files, metas } = pools;
   const targetName = `${pluginUuid}.db`;
   for (const file of [...files]) {
     if (basename(file) !== targetName) continue;
     files.delete(file);
-    metas?.delete(file);
+    metas.delete(file);
     pool.close(file);
   }
 }
@@ -200,18 +184,7 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
     initialize: db => applySqliteBaseline(db, file, declaration),
   });
   if (realHome === null) return openDirect();
-  const pool = partitionPoolOf(realHome);
-  let trackedFiles = partitionPoolFiles.get(realHome);
-  if (trackedFiles === undefined) {
-    trackedFiles = new Set<string>();
-    partitionPoolFiles.set(realHome, trackedFiles);
-  }
-  let trackedMetas = partitionPoolMetas.get(realHome);
-  if (trackedMetas === undefined) {
-    trackedMetas = new Map<string, PoolEntryMeta>();
-    partitionPoolMetas.set(realHome, trackedMetas);
-  }
-  const metas = trackedMetas;
+  const { pool, files: trackedFiles, metas } = homeTable(realHome, partitionPools), trackedMetas = metas;
   const acquire = (): { lease: LibraryLease<PartitionLibrary>; fresh: boolean } => {
     let fresh = false;
     const lease = pool.acquire(file, () => {
@@ -281,11 +254,11 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
       }
       heldLease.release();
       if (heldMeta.activeLeases === 0 && heldMeta.closeOnZero) {
-        const currentMetas = partitionPoolMetas.get(realHome);
-        if (currentMetas?.get(file) === heldMeta) {
-          currentMetas.delete(file);
-          partitionPoolFiles.get(realHome)?.delete(file);
-          partitionPools.get(realHome)?.close(file);
+        const current = existingHomeTable(realHome, partitionPools);
+        if (current?.metas.get(file) === heldMeta) {
+          current.metas.delete(file);
+          current.files.delete(file);
+          current.pool.close(file);
         }
       }
     },
@@ -316,7 +289,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`Plugin ${manifest.plugin_uuid} has no partition database declaration`);
   authorize("storage:private");
-  const realHome = home === null ? null : realpathSync(home);
+  const realHome = home === null ? null : homeTablesKey(home);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
   const path = scope.libraryPath();
   scope.assertOwnPath(path);

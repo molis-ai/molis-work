@@ -306,12 +306,12 @@ async function exited(pid: number, ms: number): Promise<boolean> {
   }
 }
 
-/** A browser host started on first use, forbidding the loopback origin of the server that owns it. Its getter also
+/** A browser host started on first use, forbidding the loopback origin the installation's listener answers on. Its getter also
  * exposes the started instance (or null) so a shutdown can close it without starting one. */
-export function lazyBrowserHost(homeDirectory: string, server: () => { address(): unknown }): (() => BrowserHost) & { current(): BrowserHost | null } {
+export function lazyBrowserHost(homeDirectory: string, listening: () => unknown): (() => BrowserHost) & { current(): BrowserHost | null } {
   let instance: BrowserHost | null = null;
   const getter = () => instance ??= new BrowserHost({ homeDirectory, forbiddenOrigins: () => {
-    const address = server().address();
+    const address = listening();
     const port = address && typeof address === "object" ? (address as { port?: number }).port ?? 0 : 0;
     return port ? LOOPBACK_HOSTNAMES.map(hostname => loopbackOrigin(port, { hostname })) : [];
   } });

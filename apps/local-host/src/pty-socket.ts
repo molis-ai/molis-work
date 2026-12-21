@@ -1,6 +1,6 @@
 import { bindWebSocketAuthority } from "./socket-authority.js";
 import type { IncomingMessage } from "node:http";
-import type http from "node:http";
+import type { WebCoreAttachments } from "./web-types.js";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -90,7 +90,7 @@ export function activePtyCount(host: MolisWorkPtyHost | null | undefined): numbe
 }
 
 export function attachMolisWorkPtySocket(
-  server: http.Server,
+  core: WebCoreAttachments,
   controlToken: string,
   homeDirectory?: string,
 ): MolisWorkPtyHost {
@@ -152,7 +152,7 @@ export function attachMolisWorkPtySocket(
   ptyActiveCounters.set(host, () => activePanels.size);
   const wss = new WebSocketServer({ noServer: true, maxPayload: PTY_MESSAGE_MAX_BYTES });
 
-  server.on("upgrade", (request, socket, head) => upgradeTerminal(wss, request, socket, head));
+  core.onUpgrade((request, socket, head) => upgradeTerminal(wss, request, socket, head));
 
   wss.on("connection", (ws, request) => {
     const socketLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
@@ -252,7 +252,7 @@ export function attachMolisWorkPtySocket(
     ws.on("message", raw => { receiving = receiving.then(() => receive(raw)); });
   });
 
-  server.on("close", () => {
+  core.closed.addEventListener("abort", () => {
     host.killAll();
     ownership.clear();
     for (const socket of sockets) socket.close();

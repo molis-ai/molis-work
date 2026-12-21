@@ -1,5 +1,4 @@
 import path from "node:path";
-import { homeKey } from "@molis-ai/molis-work-storage";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -16,6 +15,7 @@ import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-ho
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import { homeBinding } from "./home-tables.js";
 
 /**
  * What a plugin platform is given of the Home it runs in. A platform that reaches no Home in this process is given `null`
@@ -44,11 +44,12 @@ type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginF
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
  * Home's inference once), so there is one entry per Home, and it leaves with its Host.
  */
-const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; agents: () => AgentHostComposition; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>();
+const sides = homeBinding<{ host: MolisWorkLocalHost; options: HomeSideOptions; agents: () => AgentHostComposition; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>("home-side");
+const unbinds = new WeakMap<MolisWorkLocalHost, () => void>();
 
 /** An unscoped service call belongs to the personal partition, even before any project page opens. */
 export async function openPersonalPlugins(home: string): Promise<void> {
-  const side = sides.get(homeKey(home));
+  const side = sides.get(home);
   if (!side?.catalog || existingPartitionPluginHost(home)?.isPartitionOpen(PERSONAL_SPACE_PROJECT_ID)) return;
   const space = await side.catalog({ homeDirectory: home }, catalog => catalog.ensurePersonalSpace());
   const reference = molisWorkHostProjectReference({ projectId: space.project_id, databasePath: space.database_path });
@@ -57,12 +58,12 @@ export async function openPersonalPlugins(home: string): Promise<void> {
 
 /** Project activations read the same catalog owner that settings commit to. */
 export function bindPluginCatalog(host: MolisWorkLocalHost, home: string, catalog: LocalWebCatalogRunner): void {
-  const side = sides.get(homeKey(home));
+  const side = sides.get(home);
   if (side?.host === host) side.catalog = catalog;
 }
 
 export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefined {
-  return sides.get(homeKey(home))?.catalog;
+  return sides.get(home)?.catalog;
 }
 
 /**
@@ -70,17 +71,17 @@ export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefine
  * undefined where no Host with a catalog serves the Home. A judge's `undefined` means the directory has no project verdict for that provider.
  */
 export function partitionPluginReachNow(home: string, partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
-  return sides.get(homeKey(home))?.host.currentProjectPluginReach(partitionId);
+  return sides.get(home)?.host.currentProjectPluginReach(partitionId);
 }
 
 /** The Home's one permission service (`UnifiedPermissionService`), as its Host holds it now; undefined where no Host serves the Home in this process. */
 export function homePermissionServiceNow(home: string): UnifiedPermissionService | undefined {
-  return sides.get(homeKey(home))?.host.permissions?.service;
+  return sides.get(home)?.host.permissions?.service;
 }
 
 /** True while this Home's Host has no catalog bound and was built with `membersWithoutCatalog` (a Host whose Home never has a catalog: a test's, the demo seed's, the development door's). */
 export function everyShippedPluginWithoutCatalog(home: string): boolean {
-  const side = sides.get(homeKey(home));
+  const side = sides.get(home);
   return side !== undefined && side.catalog === undefined && side.options.membersWithoutCatalog === "every shipped plugin";
 }
 
@@ -89,37 +90,38 @@ export function everyShippedPluginWithoutCatalog(home: string): boolean {
  * and `agents`, the Host's one Agent service. Platforms read it when they start or when a call needs it, not here.
  */
 export function bindHomeSide(host: MolisWorkLocalHost, homeDirectory: string, options: HomeSideOptions, agents: () => AgentHostComposition): void {
-  sides.set(homeKey(homeDirectory), { host, options, agents, startedAt: new Date().toISOString() });
+  unbinds.set(host, sides.bind(homeDirectory, { host, options, agents, startedAt: new Date().toISOString() }));
 }
 
 /** A closing Host leaves the Home side, so its successor can bind before teardown finishes. */
 export function releaseHomeSide(host: MolisWorkLocalHost): void {
-  for (const [directory, side] of sides) if (side.host === host) sides.delete(directory);
+  unbinds.get(host)?.();
+  unbinds.delete(host);
 }
 
 /** The Home for a platform to be given: what it reads of the Host is looked up on each call. */
 export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
-  const directory = path.resolve(homeDirectory), key = homeKey(directory);
-  const side = sides.get(key);
+  const directory = path.resolve(homeDirectory);
+  const side = sides.get(directory);
   if (side?.platformHome?.directory === directory) return side.platformHome;
-  const home = { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(key)?.options.completeText,
-    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory, key),
-    storedServiceAllows: () => sides.get(key)?.host.permissions?.storedAllows };
+  const home = { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText,
+    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory),
+    storedServiceAllows: () => sides.get(directory)?.host.permissions?.storedAllows };
   if (side) side.platformHome = home;
   return home;
 }
 
-function homeStorageAssertion(directory: string, key: string): () => StorageOwner {
-  const host = sides.get(key)?.host;
+function homeStorageAssertion(directory: string): () => StorageOwner {
+  const host = sides.get(directory)?.host;
   return () => {
-    if (!host || sides.get(key)?.host !== host) throw pluginErrors.grant_denied("Original plugin Home storage lease expired", { key: "common.error.invalid" });
+    if (!host || sides.get(directory)?.host !== host) throw pluginErrors.grant_denied("Original plugin Home storage lease expired", { key: "common.error.invalid" });
     return assertCurrentHomeStorageOwner(host, directory);
   };
 }
 
 /** The existing, single Agent runtime of this Home; never creates a second runtime for a plugin. */
 export function pluginAgentRuntime(home: PluginPlatformHome) {
-  return sides.get(homeKey(home.directory))?.agents();
+  return sides.get(home.directory)?.agents();
 }
 
 /**
@@ -154,17 +156,17 @@ export function fixtureAdmission(entries: readonly PluginPlatformEntry[], instal
 
 /** The set of definitions the test Host bound to this Home was told it would install by hand. */
 export function installedFixturesFor(homeDirectory: string | undefined): ReadonlySet<PluginDefinition> | undefined {
-  return homeDirectory ? sides.get(homeKey(homeDirectory))?.options.pluginFixtures?.installed : undefined;
+  return homeDirectory ? sides.get(homeDirectory)?.options.pluginFixtures?.installed : undefined;
 }
 
 /** The bundled folder the Host bound to this Home was given (a test's), or none: the release's own (`bundledPackagesDirectory`). */
 export function bundledDirectoryFor(homeDirectory: string | undefined): string | undefined {
-  return homeDirectory ? sides.get(homeKey(homeDirectory))?.options.bundledPluginsDirectory : undefined;
+  return homeDirectory ? sides.get(homeDirectory)?.options.bundledPluginsDirectory : undefined;
 }
 
 /** A Host's test fixtures run in each partition beside the built-ins (batch 109-3): there is no Home start list for them. */
 export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PartitionPluginEntry[] {
-  return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(homeKey(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);
+  return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(homeDirectory)?.options.pluginFixtures?.project ?? [] : []);
 }
 
 /** Both scopes use the same in-process fixture declarations, which the Host does not own. */

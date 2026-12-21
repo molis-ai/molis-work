@@ -3,7 +3,9 @@ import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { EventEmitter } from "node:events";
 import { Server } from "node:http";
+import { WebSocketServer } from "ws";
 import { MolisWorkLocalHost, LocalHost, ShelfPart, ensureSystemAgentService, captureHostLog, hostLog, molisWorkHostProjectReference, runningPluginPlatform, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -165,13 +167,14 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
   const originalHostClose = MolisWorkLocalHost.prototype.close, originalPluginsClose = ShelfPart.prototype.close;
   const originalConfigure = MolisWorkLocalHost.prototype.configurePersonalPlanning;
   const originalRegistry = LocalHost.prototype.actionRegistry;
-  const originalKernelClose = LocalHost.prototype.close, originalOn = Server.prototype.on, originalServerClose = Server.prototype.close;
+  const originalKernelClose = LocalHost.prototype.close, originalServerClose = Server.prototype.close;
+  const restoreSocketAttach = () => { Reflect.deleteProperty(WebSocketServer.prototype, "on"); };
   const teardownOnly = new Set<MolisWorkLocalHost>();
   let failure: HomeInitializationFailure | undefined, borrowedHost: MolisWorkLocalHost | undefined;
   const state = { pluginCloses: 0, kernelCloses: 0, serverCloses: 0, hostCloses: 0, registrationFaults: 0, upgradeRefused: false, rejectRemaining: pending ? 0 : 2 };
   const cleanupFailure = new Error("temporary actual Home plugin cleanup refusal");
   t.after(async () => {
-    state.rejectRemaining = 0; gate.resolve(); Server.prototype.on = originalOn;
+    state.rejectRemaining = 0; gate.resolve(); restoreSocketAttach();
     try {
       if (typeof failure?.close === "function") await failure.close();
       // This is test teardown after assertion failure, never the API used to prove product recovery.
@@ -206,10 +209,11 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
     return originalPluginsClose.call(this);
   };
   if (borrowed) borrowedHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  Server.prototype.on = function (event: string, listener: (...args: never[]) => void) {
-    if (event === "upgrade" && !state.upgradeRefused) { state.upgradeRefused = true; throw reason; }
-    Reflect.apply(originalOn, this, [event, listener]); return this;
-  };
+  // The Web core's late fault: the first of its sockets (the side panel's browser) refuses to attach, after the transport holds the Home.
+  WebSocketServer.prototype.on = function (this: WebSocketServer, event: string, listener: (...args: unknown[]) => void) {
+    if (event === "connection" && !state.upgradeRefused) { state.upgradeRefused = true; throw reason; }
+    return EventEmitter.prototype.on.call(this, event, listener);
+  } as WebSocketServer["on"];
   Server.prototype.close = function (...args: Parameters<typeof Server.prototype.close>) { state.serverCloses++; originalServerClose.apply(this, args); return this; };
   try {
     if (mode === "host") new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -222,7 +226,7 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
   assert.equal(state.registrationFaults, mode === "host" ? 1 : 0, "the late Host registration fault must be reached exactly once");
   assert.ok(failure);
   return { home, root: join(home, "agent-runtime"), peers, failure, state, cleanupFailure, gate, entered,
-    borrowedHost, restoreUpgrade: () => { Server.prototype.on = originalOn; } };
+    borrowedHost, restoreUpgrade: restoreSocketAttach };
 }
 
 for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pending: true }, { mode: "web", pending: false }, { mode: "web", pending: true }, { mode: "web", pending: false, configureFailure: true }] as const) {
@@ -252,7 +256,7 @@ for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pendin
     }
     assert.equal(f.state.pluginCloses, pending ? 1 : 3);
     assert.equal(f.state.kernelCloses, 1, "successfully closed real Kernel resources are not closed again on retry");
-    if (mode === "web") assert.equal(f.state.serverCloses, beforeTransport ? 0 : 1, "only the HTTP listener that actually existed was closed, exactly once");
+    if (mode === "web") assert.equal(f.state.serverCloses, beforeTransport ? 0 : 1, "the listener closes only when the core it serves stops, exactly once");
     f.restoreUpgrade();
     const next = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
     assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "the same process can reopen immediately after cleanup, and excludes the peer again");

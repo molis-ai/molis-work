@@ -9,6 +9,7 @@ import { PRODUCT_VERSION } from "../product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { evaluationBench } from "./bench.js";
 import { evaluationJudge } from "./judge.js";
+import { homeBinding } from "../home-tables.js";
 
 export interface HostEvaluationOwner {
   readonly service: EvaluationService;
@@ -27,7 +28,7 @@ export interface EvaluationHostPorts {
   readonly completion?: HostCompleteText | null;
 }
 
-const owners = new Map<string, HostEvaluationOwner>();
+const owners = homeBinding<HostEvaluationOwner>("evaluation");
 
 /** Whether a Host starts with the evaluation mounted (BLIND-26): its own option, else the development switch `MOLIS_WORK_ENABLE_EVALUATION=1`. */
 export function evaluationEnabled(options: { readonly evaluation?: boolean }): boolean {
@@ -78,11 +79,11 @@ export function evaluationForHome(homeDirectory: string, ports: EvaluationHostPo
       if (closed) return;
       closed = true;
       disposeProjectOwner();
-      owners.delete(home);
+      unbind();
       await service.close();
     },
   };
-  owners.set(home, owner);
+  const unbind = owners.bind(home, owner);
   return owner;
 }
 

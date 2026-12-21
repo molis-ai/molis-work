@@ -20,12 +20,13 @@ import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.j
 import { LocalActionGatewayClient } from '@molis-ai/molis-work-app-local-host';
 import { attachMolisWorkPtySocket } from '@molis-ai/molis-work-app-local-host';
 import { MolisWorkPtyHost } from '@molis-ai/molis-work-service-runtime-host';
+import { listenerAttachments } from './fixtures/web-core-attachments.js';
 
 test('terminal jobs receive the Host space, not a caller-selected Home', async t => {
   let received:Record<string,unknown>|undefined;
   t.mock.method(MolisWorkPtyHost.prototype,'spawn',(request: Parameters<MolisWorkPtyHost['spawn']>[0])=>{received=request as unknown as Record<string,unknown>;return {attached:false,started:true,replay:''};});
   const server=createServer();
-  const host=attachMolisWorkPtySocket(server,'synthetic-control-token','/trusted/space');
+  const host=attachMolisWorkPtySocket(listenerAttachments(server),'synthetic-control-token','/trusted/space');
   host.spawn({panelId:'test',command:'/bin/cat',args:[],cwd:tmpdir(),env:{MOLIS_WORK_HOME:'/wrong/space',CUSTOM:'retained'}});
   assert.deepEqual(received!.env,{MOLIS_WORK_HOME:'/trusted/space',CUSTOM:'retained'});
   await close(server);

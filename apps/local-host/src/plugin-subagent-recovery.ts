@@ -2,7 +2,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { sessionSubagentExecution, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
-import { repeatingFailure } from "./host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed");
 

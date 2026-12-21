@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { CloudImClient } from "./cloud-im-client.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import type { Server } from "node:http";
@@ -24,7 +25,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
 /** Shelf's public actions as the person at this computer: the computer panel's records go on the Shelf through them (PG-057). */
-function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
+function homeShelf(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects): () => ComputerShelf {
   return () => {
     const client = localHost.homeActionClient();
     let caller: ReturnType<typeof localWebActionContext> | undefined;

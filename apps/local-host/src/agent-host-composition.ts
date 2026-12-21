@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-executor-input.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-changes.js";
@@ -693,7 +694,7 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
  * Holds a command's folder for a lasting reuse: the read-write folder `id` of the project (or, with `worktree`, one of the Host's worktrees
  * of it). Bound to stable workspace identity and canonical realpath (`C-03`), never volatile inode/birthtime hashes (Decision 70).
  */
-async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, id: string, directory: string, worktree?: string) {
+async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginReach, project: string, id: string, directory: string, worktree?: string) {
   const original = host.readAuthorizationFolder(project, id);
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);

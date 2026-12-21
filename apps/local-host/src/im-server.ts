@@ -1,3 +1,4 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
@@ -6,7 +7,6 @@ import { join } from "node:path";
 import { ImError, openServerDatabase, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
 import { platformChanged } from "./platform-changes.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,7 +17,7 @@ const imErrors = defineErrorCodes("im", { stopping: "unavailable" });
 const serverErrors = defineErrorCodes("im.server", { host_denied: "forbidden", catalog_unavailable: "internal" });
 
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
-export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: MolisWorkLocalHost, cloud?: CloudImClient, teamSpace=false) {
+export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: HostHomeParts, cloud?: CloudImClient, teamSpace=false) {
   let resources: ReturnType<typeof initialize> | null = null;
   let stopping = false;
 

@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess } from "./project-host-ports.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -292,7 +293,7 @@ async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<Collect
 }
 
 /** Other attention sources can still be pending after the task providers answered. Apply live access at delivery. */
-function currentBackgroundTasks(host: MolisWorkLocalHost, result: CollectedBackgroundTasks): HomeBackgroundTasksReadResult {
+function currentBackgroundTasks(host: HostAuthorizationAccess, result: CollectedBackgroundTasks): HomeBackgroundTasksReadResult {
   const { issues, refreshing = [] } = result, tasks = result.currentTasks?.() ?? result.tasks;
   const ids = new Set([...refreshing, ...[...tasks, ...issues].map(row => row.project_id)]);
   if (!ids.size) return { tasks, issues };

@@ -6,9 +6,9 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposeRead } from "./composition.js";
-import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
+import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource, type Projected } from "./objects.js";
 import { directoryAction, ownsView } from "./operations.js";
-import { subjectKey, viewKey, viewRef, viewRevision, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "./ports.js";
+import { isValidTimestamp, readFailureReason, subjectKey, viewKey, viewRef, viewRevision, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "./ports.js";
 
 type HomePlugin = SurfacePlugin & { home: SurfaceHomePlugin };
 const isHomePlugin = (plugin: SurfacePlugin): plugin is HomePlugin => plugin.home !== undefined;
@@ -33,7 +33,7 @@ function ledeOf(answer: PresentationOverview, owner: TextOwner): SurfaceLede | u
   const lede = answer.lede, label = lede && tryOwnedTextRef(lede.label, owner);
   if (!lede || !label) return undefined;
   const text = lede.invite && tryOwnedTextRef(lede.invite.text, owner), action = lede.invite && tryOwnedTextRef(lede.invite.action, owner);
-  return { label, ...(lede.as_of && !Number.isNaN(Date.parse(lede.as_of)) ? { as_of: lede.as_of } : {}), sentences: lede.sentences.map(({ text, sources, mark }) => ({ text, ...(sources?.length ? { sources: [...sources] } : {}), ...(mark ? { mark } : {}) })),
+  return { label, ...(isValidTimestamp(lede.as_of) ? { as_of: lede.as_of } : {}), sentences: lede.sentences.map(({ text, sources, mark }) => ({ text, ...(sources?.length ? { sources: [...sources] } : {}), ...(mark ? { mark } : {}) })),
     ...(text && action ? { invite: { text, action } } : {}) };
 }
 
@@ -41,7 +41,6 @@ const installation = (plugin: HomePlugin): SurfaceInstallationRef => {
   const { scope, install_id, home: { installation_generation, manifest_digest } } = plugin;
   return { scope, install_id, installation_generation, manifest_digest };
 };
-const refOf = (target: { capability_id: string }) => target.capability_id;
 const matchesReference = (target: ExactActionReference, view: ActionView) =>
   target.capability_id === view.capability_id && target.provider_id === view.provider.provider_id;
 const usable = (view: ActionView) => view.availability.available && actionReachesAudience(view.action, "user");
@@ -72,7 +71,7 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
     for (const plugin of entries) {
       const declaration = plugin.presentation?.overview;
       if (plugin.state !== "running" || plugin.home.unavailable || !declaration) continue;
-      for (const view of scopedViews(read.views, plugin, refOf(declaration))) {
+      for (const view of scopedViews(read.views, plugin, declaration.capability_id)) {
         considered.add(view);
         if (view.availability.available && actionReachesAudience(view.action, read.ports.caller.audience) && isPresentationOverviewReader(view)) matches.push({ plugin, declaration, view });
       }
@@ -93,7 +92,7 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
       }
     }
     const reason = "error" in result
-      ? (typeof (result.error as { code?: unknown })?.code === "string" ? String((result.error as { code: string }).code) : result.error instanceof Error ? result.error.name : "error")
+      ? readFailureReason(result.error)
       : `invalid:${presentationOverviewProblems(job.declaration, result.value).slice(0, 3).join(",") || "summary"}`;
     read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view), reason });
   });
@@ -111,9 +110,8 @@ function startsFor(overview: OverviewAnswer, read: ComposeRead, home: SurfaceHom
   const { job: { plugin, declaration }, answer } = overview;
   const starts: SurfaceHomeStart[] = [];
   for (const target of answer.start) {
-    const ref = refOf(target);
-    const declared = declaration.start?.find(item => refOf(item) === ref);
-    if (!declared) continue;
+    const ref = target.capability_id;
+    if (!declaration.start?.some(item => item.capability_id === ref)) continue;
     const view = authorizedView(scopedViews(read.views, plugin, ref), considered);
     if (!view) continue;
     // The form to open is the start intake's own (contract-design §2.4), on the action as the catalog lists it.
@@ -183,8 +181,7 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
  * A plugin's outline as its own group: the nodes the caller can read, in the owner's order, and as items the ones no other group shows. A child whose parent is not shown rises to
  * the top level, so nothing hangs under an object that is not there; an outline with nothing readable makes no group.
  */
-function outlineGroup(owner: string, overview: OverviewAnswer | undefined, visible: Awaited<ReturnType<typeof composeObjects>>["visible"],
-  displayed: Array<Awaited<ReturnType<typeof composeObjects>>["visible"][number]>): SurfaceGroup[] {
+function outlineGroup(owner: string, overview: OverviewAnswer | undefined, visible: readonly Projected[], displayed: Projected[]): SurfaceGroup[] {
   const outline = overview?.answer.outline, title = outline && tryOwnedTextRef(outline.title, overview.job.plugin.text_owner);
   if (!outline || !title) return [];
   const rows = new Map(visible.filter(row => row.inOutline && row.item.owner_plugin_id === owner).map(row => [subjectKey(row.item.subject), row]));

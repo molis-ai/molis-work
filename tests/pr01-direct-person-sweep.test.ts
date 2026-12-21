@@ -136,7 +136,7 @@ test("PR-01 isDirectPerson sites reject plugin_install_id, calling_install_id, h
     );
   }
 
-  // 7. horizontal/surfaces/src/corrections.ts (createSurfaceCorrections)
+  // 7. horizontal/surfaces/src/stores.ts (createSurfaceCorrections)
   const db = new LocalProjectDatabase(join(dir, "surfaces.db"));
   t.after(() => db.close());
   const slot = { kind: "plugin-slot" as const, plugin_id: "owner", slot_id: "main" };

@@ -6,8 +6,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, ty
 import { codePackageFiles, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
-import { studioErrors } from "./errors.js";
+import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
 
 // Drafts belong to the person, not a project (113 K-line look-ahead ④, decision 71). A draft is one future plugin: its `plugin_uuid` is
 // fixed when it is created, so installing the same draft again replaces the same plugin. Deleting a draft is the person's call and is never
@@ -60,10 +59,25 @@ const row = (value: unknown): StudioDraft => {
   return { build_uuid, plugin_uuid, title, created_at, updated_at };
 };
 
+type WriteCall = Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void };
+const checkCall = (call?: WriteCall) => {
+  call?.signal?.throwIfAborted();
+  call?.assertCurrent?.();
+};
+const beforeWrite = async (call?: WriteCall) => {
+  checkCall(call);
+  await call?.beforeEffect?.();
+  checkCall(call);
+};
+
 /** The person's drafts: rows only through `home.db`'s one entry, files only under the Studio's owner folder in the personal partition. */
 export class StudioDrafts {
   /** `partitionRoot` is the personal partition's canonical root, resolved by the Host (the partition's owner is modules/projects). */
   constructor(private readonly home: string, private readonly partitionRoot: () => string, private readonly now: () => Date = () => new Date()) {}
+
+  private db<T>(fn: Parameters<typeof withHomeDatabase<T>>[2]): T {
+    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, fn);
+  }
 
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string } {
@@ -77,28 +91,21 @@ export class StudioDrafts {
     return folders;
   }
 
-  async create(title: string, call?: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void }): Promise<StudioDraft> {
-    call?.signal?.throwIfAborted();
-    call?.assertCurrent?.();
-    await call?.beforeEffect?.();
-    call?.signal?.throwIfAborted();
-    call?.assertCurrent?.();
+  async create(title: string, call?: WriteCall): Promise<StudioDraft> {
+    await beforeWrite(call);
     const at = this.now().toISOString();
     const draft: StudioDraft = { build_uuid: randomUUID(), plugin_uuid: randomUUID(), title, created_at: at, updated_at: at };
     const { draft: root } = this.folders(draft.build_uuid);
     try {
       for (const [path, content] of Object.entries(skeleton(draft.plugin_uuid, title))) {
-        call?.signal?.throwIfAborted();
-        call?.assertCurrent?.();
+        checkCall(call);
         await mkdir(dirname(join(root, path)), { recursive: true, mode: 0o700 });
         await writeFile(join(root, path), content, { mode: 0o600, flag: "wx" });
       }
-      call?.signal?.throwIfAborted();
-      call?.assertCurrent?.();
+      checkCall(call);
       await call?.beforeEffect?.();
-      withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => {
-        call?.signal?.throwIfAborted();
-        call?.assertCurrent?.();
+      this.db(db => {
+        checkCall(call);
         db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
           .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at);
       });
@@ -110,12 +117,11 @@ export class StudioDrafts {
   }
 
   list(): StudioDraft[] {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`)
-      .all().map(row));
+    return this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
   }
 
   get(buildUuid: string): StudioDraft {
-    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
+    const found = this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
     if (!found) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     return row(found);
   }
@@ -192,37 +198,34 @@ export class StudioDrafts {
   }
 
   private exists(buildUuid: string): boolean {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
+    return this.db(db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 
   /** The draft's conversation with the Studio's builder, once its first round started one. */
   session(buildUuid: string): string | null {
-    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
+    const found = this.db(db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
       { session_id: string } | undefined;
     return found?.session_id ?? null;
   }
 
   /** Records the conversation a draft's first round started; a draft deleted meanwhile keeps none. */
   rememberSession(buildUuid: string, sessionId: string): void {
-    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+    this.db(db => db.writer.prepare(
       "INSERT INTO plugin_studio_sessions (build_uuid, session_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?) ON CONFLICT(build_uuid) DO NOTHING",
     ).run(buildUuid, sessionId, this.now().toISOString(), buildUuid));
   }
 
   /** Removes the draft, its files, its build and its conversation record; one already gone is not an error (the person's intent is met). */
-  async remove(buildUuid: string, call?: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void }): Promise<{ removed: boolean }> {
-    call?.signal?.throwIfAborted();
-    call?.assertCurrent?.();
+  async remove(buildUuid: string, call?: WriteCall): Promise<{ removed: boolean }> {
+    checkCall(call);
     await call?.beforeEffect?.();
-    const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => {
-      call?.signal?.throwIfAborted();
-      call?.assertCurrent?.();
+    const result = this.db(db => {
+      checkCall(call);
       db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {
-      call?.signal?.throwIfAborted();
-      call?.assertCurrent?.();
+      checkCall(call);
       const folders = this.folders(buildUuid);
       await rm(folders.draft, { recursive: true, force: true });
       await rm(folders.build, { recursive: true, force: true });

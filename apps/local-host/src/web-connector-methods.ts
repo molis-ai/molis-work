@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { handleConnectorLocalHttp } from "./web-connector-local.js";
 import { mcpToolTarget } from "@molis-ai/molis-work-service-agent-host";
 import { mcpToolEffect, type AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -12,14 +13,13 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readConnectorMcpSeen, connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
 import { EXTERNAL_MCP_PERMISSION } from "./connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { bindLocalWebActions, localPersonCaller } from "./local-web-actions.js";
 
 const PREFIX = "/api/settings/connectors/methods/mcp";
 const CONNECTION = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)\/mcp$/u;
 
-export async function handleConnectorMethodsHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string | undefined, localHost: MolisWorkLocalHost, assertAccountCurrent?: () => void): Promise<boolean> {
+export async function handleConnectorMethodsHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string | undefined, localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, assertAccountCurrent?: () => void): Promise<boolean> {
   const directory = localHost.connectorMcp;
   if (!home || !directory) return false;
   // Whenever the person lists a connection's tools, the shared directory follows what the server offers now.
@@ -128,7 +128,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
 }
 
 /** POST /trust reads without enabled. The authenticated settings entry supplies the person, never the body. */
-async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Record<string, unknown>, assertCurrent: () => void) {
+async function mcpTrustSetting(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, home: string, body: Record<string, unknown>, assertCurrent: () => void) {
   const caller = localPersonCaller(undefined, []), permissions = host.permissions?.service;
   const { server_id: serverId, project_id: projectId, enabled, revoke } = body;
   if (!permissions || !isDirectHuman(caller) || (enabled !== undefined || revoke !== undefined) && caller.allowed_effects) {
@@ -199,7 +199,7 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
 }
 
 /** A connection never listed before is listed once, then used through the directory like any other. */
-async function runThroughDirectory(localHost: MolisWorkLocalHost, directory: ConnectorMcpDirectory, home: string, connectionId: string, capabilityId: string,
+async function runThroughDirectory(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, directory: ConnectorMcpDirectory, home: string, connectionId: string, capabilityId: string,
   input: Record<string, unknown>, missing: () => ActionError, control: { signal: AbortSignal; beforeDispatch: () => void; assertCurrent: () => void }): Promise<unknown> {
   const actions = bindLocalWebActions(localHost, undefined, [EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION], { signal: control.signal, assertCurrent: control.assertCurrent });
   let reference = directory.reference(connectionId, capabilityId);

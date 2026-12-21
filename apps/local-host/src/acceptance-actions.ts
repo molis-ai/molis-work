@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -10,7 +11,6 @@ import { assertReadsSubject, speaksForSubject, withProjectAcceptance } from "./a
 import { attentionChanged } from "./attention-changes.js";
 import { commitProjectReview } from "./project-review-commit.js";
 import { projectReviewForSystemWrite } from "./project-review-effect.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 
@@ -64,7 +64,7 @@ function evidencePorts(caller: ActionExecutionContext, client: ActionClient): Ac
  */
 export function acceptanceProvider(
   clientFor: (caller: ActionCallContext) => ActionClient,
-  localHost: MolisWorkLocalHost,
+  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   resolveProject: (projectId: string) => Promise<LocalHostProjectReference | null>,
 ): ActionProviderRegistration {
   const projectOf = async (projectId: string): Promise<LocalHostProjectReference> => {

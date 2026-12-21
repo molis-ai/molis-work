@@ -1,7 +1,7 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "../project-host-ports.js";
 import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { connectorManagementActions } from "../connectors/actions.js";
 import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
@@ -23,7 +23,7 @@ export type AssistantConnectionCardView = { state: "link" }
  * prepared it through: another session's request id draws no card (the page keeps the 「继续接入」 link) and cannot be cancelled. The
  * id comes from the card the Host kept, never from the request. Expired or failed, the card gives way to the link too.
  */
-export async function assistantConnectionCard(host: MolisWorkLocalHost, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
+export async function assistantConnectionCard(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
   const id = card.status === "done" ? card.presentation?.pending_connection?.authorization_id : undefined;
   if (!id) throw assistantErrors.not_found("Card has no pending connection", { key: "workbench.assistant.error.no-connection" });
   const reference = workReference(work);

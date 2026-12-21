@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -13,7 +14,6 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 
 // 服务连接 › 插件用的账号 (BL-350, S0b-2b): the installation slots that the Home's plugins and the chosen project's declare, each with
@@ -98,13 +98,13 @@ export function connectionChoice(connection: import("@molis-ai/molis-work-contra
 }
 
 /** List slots from the same scope and installed declaration used by the binding action. */
-async function installationsHere(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined): Promise<Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>> {
+async function installationsHere(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, reference: LocalHostProjectReference | undefined): Promise<Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>> {
   const rows = reference ? await host.withProject(reference, runtime => installedPluginEntries(runtime.store.db))
     : (host.shelf?.records() ?? []).map(record => ({ record, manifest: host.shelf?.manifestOf(record.plugin_id) }));
   return rows.flatMap(({ record, manifest }) => record.state !== "uninstalled" && installedManifestMatches(record, manifest) ? [{ record, manifest }] : []);
 }
 
-export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, home?: string): Promise<PluginSlotRow[]> {
+export async function pluginSlotRows(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, reference: LocalHostProjectReference | undefined, home?: string): Promise<PluginSlotRow[]> {
   const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS), rows: PluginSlotRow[] = [];
   for (const { record, manifest } of await installationsHere(host, reference)) {
     for (const slot of manifest.connections?.slots ?? []) {
@@ -121,7 +121,7 @@ export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalH
  * Binds or unbinds one installation slot as the person. `?project=` names the project whose installations the page listed, as every
  * settings page names its context; the Host resolves it to the project's reference, and the action checks that installation there.
  */
-export async function handlePluginSlotsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
+export async function handlePluginSlotsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   projectReference: (projectId: string) => Promise<LocalHostProjectReference | null>): Promise<boolean> {
   if (url.pathname === RECORD_PATH) return await handleRecordSlotHttp(request, response, url, host, projectReference);
   if (url.pathname !== SLOTS_PATH) return false;
@@ -154,7 +154,7 @@ const invalidBody = () => new ActionError("actions.input_invalid", "Invalid conn
  * the request as unavailable. Two live installations of the same plugin there are refused rather than one picked, since the page cannot
  * say which record it showed.
  */
-async function recordSlotInstallation(host: MolisWorkLocalHost, reference: LocalHostProjectReference, plugin_id: string): Promise<string> {
+async function recordSlotInstallation(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, reference: LocalHostProjectReference, plugin_id: string): Promise<string> {
   const live = (record: PluginInstanceRecord) => record.plugin_id === plugin_id && record.state !== "uninstalled";
   const found = await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list(plugin_id).filter(live));
   if (found.length > 1) throw new ActionError("actions.conflict", "Multiple plugin installations match the record slot", { text_key: "workbench.plugin-slots.error.duplicate-installation" });
@@ -167,7 +167,7 @@ async function recordSlotInstallation(host: MolisWorkLocalHost, reference: Local
  * to that record's `per_record` slot, through `connectors.plugin_slot.record.read@1` / `connectors.plugin_slot.record.bind@1` as the person. `?project=` names the project the
  * page is in; the installation is the Host's to find there, never the page's to say. The actions check the slot's declaration again.
  */
-async function handleRecordSlotHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
+async function handleRecordSlotHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   projectReference: (projectId: string) => Promise<LocalHostProjectReference | null>): Promise<true> {
   if (request.method !== "GET" && request.method !== "POST") {
     sendJson(response, 405, { error: "Method not allowed" });

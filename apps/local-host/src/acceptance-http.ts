@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,7 +15,6 @@ import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
 import { projectReviewPerson } from "./project-review-entry.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** The decide body as the action declares it: an undeclared field is dropped here, as on the action chain (batch 113 W1-b). */
 function acceptanceDecideInput(value: unknown): AcceptanceDecideRequest {
@@ -37,7 +37,7 @@ export function resolveHostProjectReference(
   });
 }
 
-async function attachReviewReference(host: MolisWorkLocalHost, project: LocalHostProjectReference, view: AcceptanceView, entry: ProtectedReviewEntry): Promise<AcceptanceView> {
+async function attachReviewReference(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, project: LocalHostProjectReference, view: AcceptanceView, entry: ProtectedReviewEntry): Promise<AcceptanceView> {
   if (!view.requirements.length || view.version === null) return view;
   try {
     const review = await readProjectReview(host, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: acceptanceRequestId(view.subject) }, entry);
@@ -47,7 +47,7 @@ async function attachReviewReference(host: MolisWorkLocalHost, project: LocalHos
   }
 }
 
-async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
+async function submitAcceptanceDecision(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
   const requestId = acceptanceRequestId(input.subject);
   if (input.returns.length === 0 && input.accepts.length > 0) {
     const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
@@ -76,7 +76,7 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
 }
 
 /** The workbench's own doors to requirements and acceptance in one project, as the person (S-acceptance-person-decides, S-work-line-person-doors). */
-export async function handleAcceptanceHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
+export async function handleAcceptanceHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   project: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/acceptance/")) return false;
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));

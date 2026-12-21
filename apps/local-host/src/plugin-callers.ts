@@ -14,7 +14,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionView, questionErrors } from "./agent-question-card.js";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "./host-log.js";
 import { hostLog } from "./host-log.js";
 import { readText } from "./web-locale.js";
 

@@ -1,4 +1,4 @@
-import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
+import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../directory-access.js";
 import { crc32, inflateRawSync } from "node:zlib";
 
 /**

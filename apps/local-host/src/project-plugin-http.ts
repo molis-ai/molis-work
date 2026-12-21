@@ -10,7 +10,7 @@ import { isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
-import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
+import { describePluginTablesRefusal } from "./home-stores.js";
 import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";

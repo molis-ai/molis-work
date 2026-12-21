@@ -27,7 +27,7 @@ import {
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT, selectChevronSvg } from "@molis-ai/molis-work-design-system";
 import type { PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
-import { appearanceSheet } from "./appearance-sheet.js";
+import { appearanceSheet } from "./shelf-part-http.js";
 import { tightenServedCss, tightenServedJs } from "./served-page-text.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";

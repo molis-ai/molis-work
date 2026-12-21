@@ -14,15 +14,15 @@ import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-ru
 import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, replicaSchemaSql, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
-import { withAttentionExtras } from "./attention-sync.js";
+import { withAttentionExtras } from "./attention-reader.js";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { projectApprovalSyncSelection } from "./platform-sync-catalog.js";
-import { hasApprovalOutcomes, verifyPluginApprovalLinks } from "./project-approval-sync-links.js";
-import { createProjectChunkedContent } from "./project-chunked-content.js";
+import { hasApprovalOutcomes, verifyPluginApprovalLinks } from "./project-replication-content.js";
+import { createProjectChunkedContent } from "./project-replication-content.js";
 import { createProjectEvidenceContent } from "./project-replication-content.js";
-import { replicaError } from "./project-replication-errors.js";
-import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "./project-review-commit.js";
-import { databaseStamp, passiveSyncRevisions } from "./sync-status-revision.js";
+import { replicaError } from "./project-replication-content.js";
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "./project-review-commands.js";
+import { databaseStamp, passiveSyncRevisions } from "./sync-owner-connections.js";
 
 export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
 

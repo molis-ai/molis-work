@@ -4,7 +4,7 @@ import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/serv
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { type AfterCommit, type JournalSqliteDatabase, type LibraryTransactionHooks, type LocalSqliteJournal, readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
 import { hostLog } from "./host-log.js";
-import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-effect.js";
+import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-commands.js";
 
 /**
  * What the project's journal is made of for one installation (PG-094 S9-0): the project and the actor the Host runs its plugins as

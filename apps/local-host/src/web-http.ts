@@ -5,9 +5,9 @@ import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } fro
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { withRecordedCallId } from "./call-id-response.js";
+import { withRecordedCallId } from "./native-plugin-http.js";
 import { hostLog } from "./host-log.js";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "./host-log.js";
 import { localizeActionErrorResponse, localizeWebErrorBody } from "./ui-error-words.js";
 import { activeLocale, resolveWebLocale } from "./web-locale.js";
 

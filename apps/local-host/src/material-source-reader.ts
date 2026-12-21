@@ -7,8 +7,8 @@ import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugi
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
-import { isHostEndpointPort } from "./host-endpoints.js";
-import { pinnedHttpOptions } from "./pinned-http.js";
+import { isHostEndpointPort } from "./host-endpoint.js";
+import { pinnedHttpOptions } from "./public-https.js";
 import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
 import { readEncodedBody } from "./public-https.js";

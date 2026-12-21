@@ -1,7 +1,80 @@
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
 import { PARTITION_ENABLEMENT_SYNC_KIND } from "@molis-ai/molis-work-contracts/modules/sync-replication";
+import { PLATFORM_ID_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
+import type { SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
+import { studioSurface } from "@molis-ai/molis-work-plugin-studio/surface";
+import { homeKey } from "@molis-ai/molis-work-storage";
+import { bindPlatformFrames } from "@molis-ai/molis-work-ui-host/platform-surfaces";
+
+// ── Host framed surfaces & hosted platform part routes ───────────────────────────────────────────────────────────────
+
+const { framed } = bindPlatformFrames(studioSurface, shelfSurface);
+export type HostSurface = HostSurfaceRegistration & { readonly package_name: string };
+export const HOST_SURFACE_REGISTRATIONS: readonly HostSurface[] = framed.map(({ registration, package_name }) => ({
+  ...registration, package_name,
+}));
+
+/** ShelfPart needs its shipped Manifest and sync binding before the plugin catalog is checked. */
+export const SHELF_SURFACE = HOST_SURFACE_REGISTRATIONS.find(entry => entry.manifest === shelfSurface.manifest)!;
+
+/** The platform parts the Host mounts itself and serves under `/api/platform/<name>/…`: Shelf (`ShelfPart`). */
+const HOSTED_NAMES = new Set([SHELF_SURFACE.manifest.plugin_uuid.slice(PLATFORM_ID_PREFIX.length)]);
+
+function decoded(segment: string): string {
+  try { return decodeURIComponent(segment); } catch { return segment; }
+}
+
+/**
+ * A platform part the Host mounts (Shelf, 第 44B 批, 113-4) is addressed as `/api/platform/<name>/…`, under a project's path too; inside, the
+ * Host routes it as its own id (`/api/plugins/system.<name>/…`). The inner spelling is not an address: from outside it is refused
+ * (`null`), so a part is reached one way only. Every other path is returned unchanged.
+ */
+export function platformPartUrl(url: URL): URL | null {
+  const inner = /^(\/projects\/[^/]+)?\/api\/plugins\/([^/]+)(?:\/|$)/u.exec(url.pathname);
+  if (inner && decoded(inner[2]!).startsWith(PLATFORM_ID_PREFIX)) return null;
+  const outer = /^(\/projects\/[^/]+)?\/api\/platform\/([a-z0-9-]+)(\/.*)$/u.exec(url.pathname);
+  if (!outer || !HOSTED_NAMES.has(outer[2]!)) return url;
+  const rewritten = new URL(url);
+  rewritten.pathname = `${outer[1] ?? ""}/api/plugins/${PLATFORM_ID_PREFIX}${outer[2]}${outer[3]}`;
+  return rewritten;
+}
+
+/** A platform part is in every project: no project adds, hides or removes it, so each project's route reaches it (S-34). */
+export function isHostedPlatformPart(pluginId: string): boolean {
+  return pluginId.startsWith(PLATFORM_ID_PREFIX) && HOSTED_NAMES.has(pluginId.slice(PLATFORM_ID_PREFIX.length));
+}
+
+// ── Home-wide shell change bus ───────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * That Home-wide state the shell itself shows may have changed: the Home's appearance, its sync status, a connection authorization
+ * a page is waiting for. The owner says so here; the Host that holds the Home's page bus passes it to `GET /api/events` as one
+ * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic.
+ */
+type Listener = (topic: PlatformShellTopic) => void;
+/** By `homeKey`: one Home, however its path is spelled. */
+const LISTENERS = new Map<string, Set<Listener>>();
+
+/** `topic` may have changed in `home`. Said synchronously after the owner's own write; the bus does the rest. */
+export function platformChanged(home: string, topic: PlatformShellTopic): void {
+  for (const listener of LISTENERS.get(homeKey(home)) ?? []) {
+    try { listener(topic); } catch { /* one listener's fault stays its own; the write stands */ }
+  }
+}
+
+/** Hear `home`'s platform changes; the returned function stops it. */
+export function onPlatformChange(home: string, listener: Listener): () => void {
+  const key = homeKey(home), listeners = LISTENERS.get(key) ?? new Set<Listener>();
+  LISTENERS.set(key, listeners);
+  listeners.add(listener);
+  return () => { listeners.delete(listener); if (!listeners.size && LISTENERS.get(key) === listeners) LISTENERS.delete(key); };
+}
+
+// ── Platform sync collection catalog ─────────────────────────────────────────────────────────────────────────────────
 
 /** Platform-owned stores retain their consent identities without impersonating Runtime plugins. */
 export interface PlatformSyncCollection {
@@ -9,10 +82,11 @@ export interface PlatformSyncCollection {
   readonly title: string;
   readonly title_key: string;
   readonly owner: "artifacts" | "publishing" | "characters" | "project-approvals" | "project-guidance" | "acceptance"
-    | 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings' | 'attention';
+    | "appearance" | "surfaces" | "home-layouts" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
   readonly store: "library" | "publishing" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
-    | 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings' | 'attention';
+    | "appearance" | "surfaces" | "home-layouts" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
 }
+
 /**
  * The project catalog. The Host declares `cascade_children` here, and only here: when the server permanently purges a
  * project's key it also purges every other collection's key filed under it. Plugin manifests cannot declare this.
@@ -25,10 +99,14 @@ export const projectApprovalSyncSelection = { plugin_uuid: "system.project-appro
 export const publishingSyncSelection = { plugin_uuid: "system.publishing", collection_id: "publications" } satisfies SyncSelection;
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */
 export const attentionSyncSelection = { plugin_uuid: "system.attention", collection_id: "attention" } satisfies SyncSelection;
-function personalConfiguration(owner: 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings',
-  id: string, title: string, title_key: string): PlatformSyncCollection {
-  return { owner, store: owner, title, title_key, selection: { plugin_uuid: 'system.' + owner, collection_id: id } };
+
+function personalConfiguration(
+  owner: "appearance" | "surfaces" | "home-layouts" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings",
+  id: string, title: string, title_key: string,
+): PlatformSyncCollection {
+  return { owner, store: owner, title, title_key, selection: { plugin_uuid: "system." + owner, collection_id: id } };
 }
+
 export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
   { owner: "artifacts", store: "library", title: "Artifacts and pinned versions", title_key: "workbench.settings-sync.collection.artifacts-library", selection: { plugin_uuid: "system.artifacts", collection_id: "versions" } },
   { owner: "artifacts", store: "process", title: "Working materials and pinned versions", title_key: "workbench.settings-sync.collection.artifacts-process", selection: { plugin_uuid: "system.artifacts", collection_id: "process_items" } },
@@ -41,14 +119,14 @@ export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
   // The platform's requirements and acceptance (contract-design §10.5): Goals carried a Goal's requirements in `project_goals` until batch 44.
   // It needs the approvals collection too: a decision made through the trusted-decision entry counts only once its record is here.
   { owner: "acceptance", store: "acceptance", title: "Requirements and approvals", title_key: "workbench.settings-sync.collection.acceptance", selection: { plugin_uuid: "system.acceptance", collection_id: "acceptance" } },
-  personalConfiguration('appearance', 'appearance', 'Appearance preferences', 'workbench.settings-sync.collection.appearance'),
-  personalConfiguration('surfaces', 'surfaces', 'Surface compositions and layouts', 'workbench.settings-sync.collection.surfaces'),
-  personalConfiguration('home-layouts', 'home_layouts', 'My home layout', 'workbench.settings-sync.collection.home-layouts'),
-  personalConfiguration('prompt-overrides', 'prompt_overrides', 'My prompt overrides', 'workbench.settings-sync.collection.prompt-overrides'),
-  personalConfiguration('blueprints', 'blueprints', 'Personal blueprint drafts', 'workbench.settings-sync.collection.blueprints'),
-  personalConfiguration('judgment-rules', 'judgment_rules', 'Personal judgment rules', 'workbench.settings-sync.collection.judgment-rules'),
-  personalConfiguration('person-settings', 'person_settings', 'Portable plugin preferences', 'workbench.settings-sync.collection.person-settings'),
-  { owner: 'attention', store: 'attention', title: 'Attention items and history', title_key: 'workbench.settings-sync.collection.attention', selection: attentionSyncSelection },
+  personalConfiguration("appearance", "appearance", "Appearance preferences", "workbench.settings-sync.collection.appearance"),
+  personalConfiguration("surfaces", "surfaces", "Surface compositions and layouts", "workbench.settings-sync.collection.surfaces"),
+  personalConfiguration("home-layouts", "home_layouts", "My home layout", "workbench.settings-sync.collection.home-layouts"),
+  personalConfiguration("prompt-overrides", "prompt_overrides", "My prompt overrides", "workbench.settings-sync.collection.prompt-overrides"),
+  personalConfiguration("blueprints", "blueprints", "Personal blueprint drafts", "workbench.settings-sync.collection.blueprints"),
+  personalConfiguration("judgment-rules", "judgment_rules", "Personal judgment rules", "workbench.settings-sync.collection.judgment-rules"),
+  personalConfiguration("person-settings", "person_settings", "Portable plugin preferences", "workbench.settings-sync.collection.person-settings"),
+  { owner: "attention", store: "attention", title: "Attention items and history", title_key: "workbench.settings-sync.collection.attention", selection: attentionSyncSelection },
 ];
 
 /** Authoritative grouping of sync collections: platform-owned stores and project catalog vs plugin collections. */

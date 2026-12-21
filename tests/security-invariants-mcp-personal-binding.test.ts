@@ -14,7 +14,7 @@ import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
 import { authorizeMcpAction, authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { answerPersonalAccess } from "../apps/local-host/dist/personal-access-http.js";
-import { createPersonalAccessRequests, REQUEST_TTL_MS } from "../apps/local-host/dist/personal-access-requests.js";
+import { createPersonalAccessRequests, REQUEST_TTL_MS } from "../apps/local-host/dist/personal-space.js";
 import { forwardMcpContext } from "../apps/local-host/dist/mcp-context-gateway.js";
 import { settingsReader } from "../apps/local-host/dist/web-mcp-action-settings.js";
 import { homeProbe } from "./fixtures/home-runtime.js";

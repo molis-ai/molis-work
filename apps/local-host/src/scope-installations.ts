@@ -1,23 +1,27 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
-import { installedHomePlugins, installedPluginsInProject, personalSpacePluginRows, type ProjectPluginHost } from "./project-plugin-ports.js";
-import { pluginInstallRecords } from "./plugin-install-records.js";
-import { installedPluginEntries } from "./installed-stage-identity.js";
-import type { InstalledPluginEntry } from "./installed-stage-identity.js";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import {
+  OVERVIEW_KINDS, OVERVIEW_PROVIDER_ID, OVERVIEW_SUMMARY_FIELDS, overviewReadAction,
+  type OverviewKind, type OverviewReadResult, type PluginInstanceRecord, type PluginManifest,
+} from "@molis-ai/molis-work-contracts/platform/plugin";
+import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { overviewReaderKind, type OverviewGrant } from "@molis-ai/molis-work-service-search";
+import { pluginNameWords, pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { overviewRowsFor, type HomeOverviewPartition, type HomeOverviewSource } from "./home-overview.js";
+import { hasPackage, isPersonalSkillPack, sameInstalledRelease } from "./installed-release.js";
+import { activationMatchesInstallation, installedPluginEntries, type InstalledPluginEntry } from "./installed-stage-identity.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { activePermissionService } from "./permission-host.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
+import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-state.js";
+import { installedHomePlugins, installedPluginsInProject, personalSpacePluginRows, readHomeInstallRecords, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
-import { hasPackage, isPersonalSkillPack, sameInstalledRelease } from "./installed-release.js";
-import { activationMatchesInstallation } from "./installed-stage-identity.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
-import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import { readHomeInstallRecords } from "./project-plugin-ports.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
@@ -36,7 +40,9 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
   const expected = identity(record);
   return () => {
     const now = current();
-    if (!now || !isDeepStrictEqual(identity(now), expected)) throw skillErrors.read_refused("Skill installation changed", { key: "workbench.unavailable-plugin-stage.installation-changed" }, { reason: "not_current" });
+    if (!now || !isDeepStrictEqual(identity(now), expected)) {
+      throw skillErrors.read_refused("Skill installation changed", { key: "workbench.unavailable-plugin-stage.installation-changed" }, { reason: "not_current" });
+    }
   };
 }
 
@@ -89,8 +95,12 @@ function livePartitionRecord(source: ProjectPluginHost, reference: LocalHostProj
   catch { return null; }
 }
 
-async function collectInstallations(source: ProjectPluginHost, homeRows: InstalledPluginEntry[], reference?: LocalHostProjectReference,
-  preparedProjectRows?: InstalledPluginEntry[]): Promise<ScopeSnapshot> {
+async function collectInstallations(
+  source: ProjectPluginHost,
+  homeRows: InstalledPluginEntry[],
+  reference?: LocalHostProjectReference,
+  preparedProjectRows?: InstalledPluginEntry[],
+): Promise<ScopeSnapshot> {
   const project = reference ? await source.host.withExistingRuntime(reference, async runtime => {
     // Built-in and installed plugins run on the project's one platform (47-1 B).
     const platforms = await runningProjectPluginPlatforms(runtime.store, runtime.project_id);
@@ -101,7 +111,9 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   const homeDir = source.options.homeDirectory;
   // A personal Skill pack runs in the partition as a member of every partition, and is the person's (user decision 2026-11-28): its scope is the Home's.
   const projectInstallations: ScopeInstallation[] = (project?.rows ?? []).map((row): ScopeInstallation => ({
-    ...row, scope: isPersonalSkillPack(row.manifest) ? "home" : "project", kitEnabled: row.record.state === "running",
+    ...row,
+    scope: isPersonalSkillPack(row.manifest) ? "home" : "project",
+    kitEnabled: row.record.state === "running",
     readLocalePacks: () => currentWords(row.record, project!.supervisors, homeDir),
     assertCurrent: currentInstallation(row.record, () => livePartitionRecord(source, reference, row.record.install_id)),
   }));
@@ -209,12 +221,121 @@ export async function keptUninstalled(source: ProjectPluginHost, reference: Loca
 
 /** The install record supplies the identity and publisher shown in the kit. */
 export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
-  return { kind: "plugin", plugin_id: record.plugin_id, title, install_id: record.install_id,
-    publisher_label: manifest?.publisher?.publisher_id ?? record.publisher_id };
+  return {
+    kind: "plugin",
+    plugin_id: record.plugin_id,
+    title,
+    install_id: record.install_id,
+    publisher_label: manifest?.publisher?.publisher_id ?? record.publisher_id,
+  };
 }
 
 // An installation that does not run here (the Home row of a plugin that runs in the partitions) has no live Manifest; it is named by the declaration it was installed with, which the build
 // registered when the digests match (the same source its words come from), and by its UUID only when neither is there.
 export function kitPluginWords({ manifest, record, readLocalePacks }: ScopeInstallation, locale?: string): { name: string; summary?: string } {
   return manifest ? pluginNameWords(manifest, directoryWordResolver(readLocalePacks(), locale)) : { name: record.plugin_id };
+}
+
+/** Where the overview read looks: the Home and its partitions now, with Personal Space cross-space permissions read live on every call. */
+export interface OverviewReadPorts {
+  source(): HomeOverviewSource | undefined;
+  partitions(): Promise<readonly HomeOverviewPartition[]>;
+  /** Optional fallback when no Home `UnifiedPermissionService` is registered (unit tests). */
+  grants?(): readonly OverviewGrant[];
+}
+
+const privateOverview = {
+  available: false,
+  code: "actions.forbidden",
+  reason: "Overview requires the person or their authorized assistant",
+  text_key: "workbench.overview.error.private",
+} as const;
+const PERSONAL_SCOPE_KEY = permissionScopeKey({ kind: "partition", partitionId: ACTION_PERSONAL_SPACE_ID });
+const PERSONAL_SUBJECT_KEY = `space:${ACTION_PERSONAL_SPACE_ID}`;
+
+/** Who may read: the person, or the assistant acting for them; a project Agent, MCP client, workflow, plugin or delegated call may not. */
+function overviewAvailability(caller: ActionCallContext) {
+  if (overviewReaderKind(caller) !== null) return { available: true } as const;
+  return privateOverview;
+}
+
+/**
+ * Computes the partitions the personal assistant may read right now from `UnifiedPermissionService` (D-13, C-11):
+ * - Personal space's own partition is same-space.
+ * - Any other project requires `space:cross` AND (`space:use:<projectId>` OR `space:use:all`) on `partition:personal`.
+ * - Tick grants all summary fields permanently until the person revokes it (`C-09`).
+ */
+function assistantCrossSpaceGrants(
+  permissions: UnifiedPermissionService,
+  caller: ActionCallContext,
+  partitions: readonly HomeOverviewPartition[],
+): readonly OverviewGrant[] {
+  const grants: OverviewGrant[] = [];
+  for (const partition of partitions) {
+    const decision = permissions.check({
+      scope: { kind: "partition", partitionId: partition.project_id },
+      subject: { kind: "assistant" },
+      caller: { principal: { kind: "assistant" }, project_id: ACTION_PERSONAL_SPACE_ID, call_id: caller.call_id },
+      capability: capability.action(overviewReadAction.capability_id),
+      effect: "read",
+    });
+    if (decision.verdict === "allow") grants.push({ partition_id: partition.project_id, fields: OVERVIEW_SUMMARY_FIELDS });
+  }
+  return grants;
+}
+
+/**
+ * `overview.read@1` (specs/unified-partition-plugins §6.1, D-13): the person reads every partition's overview; the personal
+ * assistant only what the person ticked under Personal Space › Space Settings (`space:cross` + `space:use:<id|all>` in
+ * `UnifiedPermissionService`), intersected with the partitions readable now. Checked before the read and again before delivery,
+ * and turning off the cross-space switch aborts an in-flight read immediately (C-09). Dormant partitions stay closed.
+ */
+export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRegistration {
+  return {
+    provider: { provider_id: OVERVIEW_PROVIDER_ID, kind: "system", title: "跨项目总览", title_text: { owner: "workbench", key: "workbench.provider.overview" } },
+    definitions: [overviewReadAction],
+    handlers: [{
+      ...bindActionHandler(overviewReadAction, async (input, caller): Promise<OverviewReadResult> => {
+        const reader = overviewReaderKind(caller);
+        if (reader === null) throw actionErrorFromAvailability(privateOverview);
+        const source = ports.source();
+        if (!source) return { items: [], next_cursor: null };
+        const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
+        const permissions = activePermissionService(source.home);
+        const revocation = reader === "assistant" && permissions ? new AbortController() : undefined;
+        const stopRevoked = reader === "assistant" && permissions
+          ? permissions.onRevoked(event => {
+            if (event.scopeKey === PERSONAL_SCOPE_KEY && event.subjectKey === PERSONAL_SUBJECT_KEY && event.capability === capability.spaceCross) {
+              revocation?.abort(new ActionError("actions.forbidden", "Personal cross-space access disabled", { text_key: "workbench.overview.error.cross-space" }));
+            }
+          })
+          : undefined;
+        const effectiveSignal = revocation
+          ? (caller.signal ? AbortSignal.any([caller.signal, revocation.signal]) : revocation.signal)
+          : caller.signal;
+        const effectiveCaller: ActionCallContext = effectiveSignal ? { ...caller, signal: effectiveSignal } : caller;
+        try {
+          effectiveCaller.signal?.throwIfAborted();
+          const partitions = await ports.partitions();
+          effectiveCaller.signal?.throwIfAborted();
+          const read = await overviewRowsFor(
+            source,
+            effectiveCaller,
+            partitions,
+            () => reader === "assistant"
+              ? (permissions ? assistantCrossSpaceGrants(permissions, effectiveCaller, partitions) : (ports.grants?.() ?? []))
+              : [],
+            { cursor: input.cursor, page_size: input.page_size, kinds },
+            { recheckPartitions: () => ports.partitions() },
+          );
+          effectiveCaller.signal?.throwIfAborted();
+          const items = read?.items ?? [];
+          return { items, next_cursor: read?.next_cursor ?? null, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+        } finally {
+          stopRevoked?.();
+        }
+      }),
+      availability: overviewAvailability,
+    }],
+  };
 }

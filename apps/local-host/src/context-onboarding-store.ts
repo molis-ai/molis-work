@@ -1,9 +1,59 @@
-import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream, renameSync } from "node:fs";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Transform, type Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { rollbackPreservingError, withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
-import { contextOnboardingErrors, type ContextFailure } from "./context-onboarding-errors.js";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
+
+/**
+ * What the onboarding summary raises itself when the model's answer cannot be used. The failure screen sorts these by code
+ * (`classifyContextModelFailure`), never by re-reading the message.
+ */
+export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
+  /** A round of notes came back no shorter than what it read, so another round would not end. */
+  notes_not_shorter: "upstream",
+  /** A step of onboarding the journey's state or the given input does not allow: the text key says why. */
+  invalid: "invalid",
+  disk_full: "unavailable",
+});
+
+/** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
+export interface ContextFailure {
+  code: string;
+  text_key: string;
+  text_args?: ActionError["text_args"];
+}
+
+export function contextFailure(error: unknown): ContextFailure {
+  if (error instanceof ActionError) {
+    const key = error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "internal"];
+    return { code: error.code, text_key: key, ...(error.text_args ? { text_args: error.text_args } : {}) };
+  }
+  if (error instanceof Error && error.name === "AbortError") return { code: "actions.cancelled", text_key: "common.error.cancelled" };
+  return { code: "actions.execution_failed", text_key: "common.error.internal" };
+}
+
+/** What the person chose for one held file: its staged digest, how it may be sent, and whether the round organizes again at once. */
+export const secretDecision = {
+  type: "object",
+  required: ["key", "decision"],
+  properties: {
+    key: { type: "string", minLength: 1, maxLength: 500 },
+    decision: { enum: ["strip", "exclude"] },
+    reorganize: { type: "boolean" },
+  },
+} as const;
+export type SecretDecision = InferActionInput<typeof secretDecision>;
 
 /** Where one part of a material, or the summary, went: the `documents` taker's object and where it opens (contract-design §2.5). */
 export type ContextDocumentPart = OnboardingDocumentsResult["parts"][number];
@@ -38,7 +88,7 @@ export interface ContextSkippedReasons {
 export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string; failure?: ContextFailure }
 export interface ContextReadIssue { path: string; failure: ContextFailure; reason?: string }
 export interface ContextFileMetadata { path: string; size: number; modified_ms: number; identity: string }
-/** A read material: its text and its original are staged in the journey (context-onboarding-staging.ts), named here by digest. */
+/** A read material: its text and its original are staged in the journey, named here by digest. */
 export interface ContextReference {
   source_id: string; /** @record-revision First revision of an immutable staged source. */ version: 1; label: string; title: string; path: string;
   text: { sha256: string; bytes: number; chars: number };
@@ -163,6 +213,15 @@ export interface ContextJourney {
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }
+
+/** A model call, its time added to the phase's: the page divides the rest by the calls done to say how long it may take. */
+export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  const result = await call();
+  timing.ms += Date.now() - started; timing.calls++;
+  return result;
+}
+
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
@@ -184,6 +243,7 @@ export function contextJourneyId(value: unknown): string {
   if (!isUuid(value)) throw contextOnboardingErrors.invalid("Invalid onboarding journey id", { key: "common.error.invalid" });
   return value;
 }
+
 /** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */
 export const CONTEXT_ONBOARDING_HOME_TABLES: HomeTables = {
   block: "home",
@@ -194,9 +254,11 @@ export const CONTEXT_ONBOARDING_HOME_TABLES: HomeTables = {
     db.prepare("DELETE FROM context_onboarding_journeys WHERE json_extract(body, '$.project_id') = ?").run(projectId);
   } },
 };
+
 export function withContextJourneys<T>(home: string, run: (store: ContextJourneyStore) => HomeDatabaseResult<T>): T {
   return withHomeDatabase<T>(home, CONTEXT_ONBOARDING_HOME_TABLES, library => run(new ContextJourneyStore(library.writer)));
 }
+
 class ContextJourneyStore {
   constructor(private readonly db: PartitionLibrary["writer"]) {}
   get(id: string): ContextJourney {
@@ -255,3 +317,185 @@ class ContextJourneyStore {
 
 /** The journeys' staged files in the Home's store registry (W4-11): `context-onboarding/journeys/<id>/`; the journeys' rows are in `home.db`. */
 export const CONTEXT_ONBOARDING_HOME_STORE: HomeStoreDeclaration = { path: "context-onboarding" };
+
+/**
+ * What one round of onboarding keeps on disk until its project is adopted (no limits, user 2026-10-22): the files the person handed
+ * in, the text read out of each, and the batch notes the summary is built from, each under its content digest. The journey's row
+ * names them by digest only, so its checkpoints stay small however many and however large the materials are. The directory goes
+ * when the journey completes.
+ */
+export interface StagedText { sha256: string; bytes: number; chars: number }
+
+const DIGEST = /^[0-9a-f]{64}$/u;
+export const isStagedDigest = (value: unknown): value is string => typeof value === "string" && DIGEST.test(value);
+
+function journeyDirectory(home: string, id: string): string {
+  return join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys", contextJourneyId(id));
+}
+function staged(home: string, id: string, kind: "files" | "texts" | "notes", sha256: string): string {
+  if (!isStagedDigest(sha256)) throw new ActionError("actions.input_invalid", "Invalid staging digest", { text_key: "common.error.invalid" });
+  return join(journeyDirectory(home, id), kind, sha256);
+}
+
+/** No room left on the disk: a failure of the machine, not of the file, so reading stops there and goes on at that file later. */
+export function diskFull(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOSPC" || code === "EDQUOT";
+}
+
+/** Why a file the Host could not hold whole was not read, in the person's words rather than Node's; null for any other failure. */
+export function unreadableReason(error: unknown): ContextFailure | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === "ERR_FS_FILE_TOO_LARGE") return { code, text_key: "workbench.context-onboarding.error.file-size" };
+  if (code === "ERR_STRING_TOO_LONG") return { code, text_key: "workbench.context-onboarding.error.text-size" };
+  return null;
+}
+
+/**
+ * Streams one file into the journey's staging under its digest; the same bytes twice are one file. No size limit. `assertCurrent` is asked
+ * right before the file is published: a call that stopped counting leaves nothing under the digest, and takes nothing away that was there (C-09).
+ */
+export async function stageContextUpload(home: string, id: string, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ sha256: string; size_bytes: number }> {
+  const directory = join(journeyDirectory(home, id), "files");
+  await mkdir(directory, { recursive: true });
+  const temporary = join(directory, `.incoming-${randomUUID()}`), hash = createHash("sha256");
+  let size = 0;
+  try {
+    if (Buffer.isBuffer(body)) { hash.update(body); size = body.length; await writeFile(temporary, body, { flag: "wx" }); }
+    else await pipeline(body, new Transform({ transform(chunk: Buffer, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk); } }), createWriteStream(temporary, { flags: "wx" }));
+    const sha256 = hash.digest("hex");
+    assertCurrent?.();
+    renameSync(temporary, join(directory, sha256));
+    return { sha256, size_bytes: size };
+  } finally { await rm(temporary, { force: true }); }
+}
+
+/** Where a staged file is, for a reader that offers it on (the 成果库's import); throws when it is not there. */
+export async function stagedFilePath(home: string, id: string, sha256: string): Promise<string> {
+  const path = staged(home, id, "files", sha256);
+  if (!(await stat(path).catch(() => null))?.isFile()) throw contextOnboardingErrors.invalid("Staged file missing", { key: "workbench.context-onboarding.error.select-again" });
+  return path;
+}
+/** A staged file's size; 0 when it is not there (reading it says so). */
+export async function stagedFileSize(home: string, id: string, sha256: string): Promise<number> {
+  return (await stat(staged(home, id, "files", sha256)).catch(() => null))?.size ?? 0;
+}
+export async function readStagedFile(home: string, id: string, sha256: string): Promise<Buffer> {
+  return readFile(await stagedFilePath(home, id, sha256));
+}
+
+/** The text read out of a file, under its digest; `assertCurrent` is asked right before it is published, as for an upload. */
+export async function stageContextText(home: string, id: string, text: string, assertCurrent?: () => void): Promise<StagedText> {
+  const bytes = Buffer.from(text, "utf8"), sha256 = createHash("sha256").update(bytes).digest("hex");
+  const path = staged(home, id, "texts", sha256);
+  await mkdir(join(journeyDirectory(home, id), "texts"), { recursive: true });
+  const temporary = path + "." + randomUUID();
+  try {
+    await writeFile(temporary, bytes, { flag: "wx" });
+    assertCurrent?.();
+    renameSync(temporary, path);
+  } finally { await rm(temporary, { force: true }); }
+  return { sha256, bytes: bytes.length, chars: text.length };
+}
+export async function readStagedText(home: string, id: string, text: StagedText): Promise<string> {
+  return readFile(staged(home, id, "texts", text.sha256), "utf8");
+}
+export async function hasStagedText(home: string, id: string, text: StagedText): Promise<boolean> {
+  const item = await stat(staged(home, id, "texts", text.sha256)).catch(() => null);
+  return !!item?.isFile() && item.size === text.bytes;
+}
+
+/** The answer and its output status are published together, including across a restart. */
+interface StagedNote { body: string; truncated: boolean }
+export async function readStagedNote(home: string, id: string, key: string): Promise<StagedNote | null> {
+  const raw = await readFile(staged(home, id, "notes", key), "utf8").catch(() => null);
+  return raw === null ? null : JSON.parse(raw) as StagedNote;
+}
+export async function stageNote(home: string, id: string, key: string, note: StagedNote, beforePublish: () => Promise<void>): Promise<void> {
+  const path = staged(home, id, "notes", key), directory = join(journeyDirectory(home, id), "notes");
+  await mkdir(directory, { recursive: true });
+  const temporary = join(directory, `.incoming-${randomUUID()}`);
+  try {
+    await writeFile(temporary, JSON.stringify(note), { flag: "wx" });
+    await beforePublish();
+    renameSync(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+/** The rounds that have staging on disk, by journey id. */
+export async function stagedJourneyIds(home: string): Promise<{ id: string; modified_ms: number }[]> {
+  const root = join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys");
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  return Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => ({ id: entry.name, modified_ms: (await stat(join(root, entry.name))).mtimeMs })));
+}
+
+/** The round is adopted: what it staged goes. */
+export async function removeJourneyStaging(home: string, id: string): Promise<void> {
+  await rm(journeyDirectory(home, id), { recursive: true, force: true });
+}
+
+/**
+ * A text in parts of at most `size` characters or UTF-16 units (`unit`), cut after a line end where there is one in the second half of
+ * the part, and never inside a surrogate pair. A 🟢 is one character and two units. Todo's organizer reads whole characters, so its
+ * parts are counted in characters; Pages limits what a body encodes to, so its parts are counted in units. Pages and Todo each take a
+ * bounded text per call; a material of any length goes as several.
+ */
+export function textParts(text: string, size: number, unit: "characters" | "units"): string[] {
+  const parts: string[] = [];
+  for (let offset = 0; offset < text.length;) {
+    const end = unit === "characters" ? partEndByCharacters(text, offset, size) : partEndByUnits(text, offset, size);
+    parts.push(text.slice(offset, end)); offset = end;
+  }
+  return parts;
+}
+function partEndByUnits(text: string, offset: number, size: number): number {
+  let end = Math.min(offset + size, text.length);
+  const line = end < text.length ? text.lastIndexOf("\n", end - 1) : -1;
+  if (line >= offset + size / 2) end = line + 1;
+  else end = cutHead(text, end).length;
+  return end;
+}
+function partEndByCharacters(text: string, offset: number, size: number): number {
+  let end = offset, count = 0, line = -1;
+  while (count < size && end < text.length) {
+    const code = text.codePointAt(end)!;
+    if (code === 10 && count >= size / 2) line = end + 1;
+    end += code > 0xFFFF ? 2 : 1;
+    count += 1;
+  }
+  return end < text.length && line >= 0 ? line : end;
+}
+/**
+ * A part's title: the name, cut to fit, then which part it is, so the cut never takes the part number. `max` counts whole characters
+ * (a 🙂 is one, though two UTF-16 units), the way Todo and Pages count a title, so a cut never ends inside a character.
+ */
+export function partTitle(title: string, part: number, parts: number, max: number): string {
+  const suffix = parts > 1 ? uiText.text("workbench.context-onboarding-service.part-k-n", { k: part, n: parts }) : "";
+  const characters = [...title], room = max - [...suffix].length;
+  return (characters.length <= room ? title : characters.slice(0, room - 1).join("") + "…") + suffix;
+}
+
+/** Adapt the Home SQLite handle to the Ledger, joining an existing transaction. */
+export function ledgerDatabase(db: ReturnType<typeof openHomeSqliteDatabase>): ContextLedgerDatabase {
+  const run = <T>(operation: () => T): T => {
+    if (db.isTransaction) return operation();
+    db.exec("BEGIN IMMEDIATE");
+    try { const value = operation(); db.exec("COMMIT"); return value; }
+    catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+  };
+  return {
+    exec: sql => db.exec(sql),
+    prepare: sql => {
+      const statement = db.prepare(sql);
+      return {
+        run: (...values) => statement.run(...values as Parameters<typeof statement.run>),
+        get: (...values) => statement.get(...values as Parameters<typeof statement.get>),
+        all: (...values) => statement.all(...values as Parameters<typeof statement.all>),
+      };
+    },
+    transaction: <T>(operation: () => T) => Object.assign(() => run(operation), { immediate: () => run(operation) }),
+  };
+}

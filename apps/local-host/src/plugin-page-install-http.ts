@@ -20,7 +20,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlAc
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
+import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { WebRequestContext } from "./web-routing.js";

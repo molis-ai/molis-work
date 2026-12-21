@@ -23,8 +23,8 @@ import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system
 import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
-import { modelRoundLocale } from "../reply-language.js";
-import { typeSafeSource } from "../typesafe-connection.js";
+import { modelRoundLocale } from "../product-home.js";
+import { typeSafeSource } from "../configured-models.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import { activeLocale } from "../web-locale.js";

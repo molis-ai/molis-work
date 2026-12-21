@@ -11,7 +11,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
-import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-offer-actions.js";
+import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-actions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 

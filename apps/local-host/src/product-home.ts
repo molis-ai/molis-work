@@ -1,7 +1,12 @@
-import { resolveHomeDirectory, resolveMolisWorkHome, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { createAppearanceOwner, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
+import { resolveHomeDirectory, resolveMolisWorkHome, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { packagedDesktopHome } from "./active-release-profile.js";
+import { hostLog, repeatingFailure } from "./host-log.js";
+import { activeLocale, DEFAULT_WEB_LOCALE, isWebLocale, runBackgroundWork, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
+
+export { UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 
 /**
  * An explicit Home, otherwise the product Home, as its real path. Every place a Home enters (`--home`, the Host, an installer or
@@ -23,7 +28,65 @@ export function installationDataRoot(homeDirectory: string): string {
   const home = resolveHomeDirectory(homeDirectory);
   const spaces = dirname(home);
   const teams = dirname(spaces);
-  if (basename(teams) === TEAM_REPLICAS_DIRECTORY && [home, spaces].every(directory => /^space_[a-f0-9]{64}$/u.test(basename(directory))))
+  if (basename(teams) === TEAM_REPLICAS_DIRECTORY && [home, spaces].every(directory => /^space_[a-f0-9]{64}$/u.test(basename(directory)))) {
     return dirname(teams);
+  }
   return basename(spaces) === ACCOUNT_SPACES_DIRECTORY ? dirname(spaces) : home;
+}
+
+const owners = new Map<string, AppearanceOwner<WebLocale>>();
+const readFailures = repeatingFailure("ui_locale", "read_failed");
+const writeFailures = repeatingFailure("ui_locale", "write_failed");
+
+/** The composition root and its transports share one owner for the canonical Home. */
+export function appearanceForHome(homeDirectory: string): AppearanceOwner<WebLocale> {
+  const home = resolveConfiguredHome(homeDirectory);
+  const existing = owners.get(home);
+  if (existing) return existing;
+  const appearance = createAppearanceOwner(home, {
+    locale: {
+      defaultLocale: DEFAULT_WEB_LOCALE,
+      isSupported: isWebLocale,
+      readFailed: readFailures.failed,
+      writeFailed: writeFailures.failed,
+      writeSucceeded: writeFailures.worked,
+    },
+    listenerFailed: error => hostLog.warn("appearance", "listener_failed", error),
+  });
+  owners.set(home, appearance);
+  return appearance;
+}
+
+/** The caller supplies the canonical Home bound at startup, even if it has since moved. */
+export function closeHomeAppearance(home: string | undefined): void {
+  if (!home) return;
+  owners.get(home)?.close();
+  owners.delete(home);
+}
+
+/** The narrow Home-language entry also used by golden replay and Host diagnostics. */
+export const readUiLocale = (home: string): WebLocale | null => appearanceForHome(home).locale.read();
+export const lastUsedLocale = (home: string): WebLocale => appearanceForHome(home).locale.lastUsed();
+export const rememberUiLocale = (home: string, locale: unknown): void => appearanceForHome(home).locale.remember(locale);
+
+/** One new background operation reads this Home's preference once, independent of any initiating page. */
+export function runBackgroundWorkIn<T>(home: string, operation: (locale: WebLocale) => T): T {
+  const locale = lastUsedLocale(home);
+  return runBackgroundWork(locale, () => operation(locale));
+}
+
+const LOCALE_NAMES: ReadonlyMap<string, string> = new Map(WORKBENCH_LANGUAGES.languages.map(({ tag, name }) => [tag, name]));
+
+/** The current call's language, or this Home's most recent language when a round did not come from a page. */
+export function modelRoundLocale(home: string | undefined): WebLocale {
+  return activeLocale() ?? (home ? lastUsedLocale(home) : DEFAULT_WEB_LOCALE);
+}
+
+/**
+ * The language a round or a direct call replies in, as the Agent Host and the prompt register take it: its tag, for the record, and its own
+ * name (`languages.json`). The sentence that says so is one fixed English text (`replyLanguageLine`, horizontal/prompts).
+ */
+export function replyLanguage(locale: WebLocale): { locale: WebLocale; name: string } {
+  const name = LOCALE_NAMES.get(locale);
+  return name ? { locale, name } : { locale: DEFAULT_WEB_LOCALE, name: LOCALE_NAMES.get(DEFAULT_WEB_LOCALE)! };
 }

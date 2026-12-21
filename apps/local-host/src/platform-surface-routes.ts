@@ -2,13 +2,13 @@ import { PLACEMENT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/servic
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { homePermissionServiceNow } from "./home-side.js";
 import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
-import { handleCharactersHttp, hostCharactersInvoke } from "./characters-http.js";
-import { projectArtifactDeclaration } from "./declared-types.js";
+import { handleCharactersHttp, hostCharactersInvoke } from "./characters-host.js";
+import { projectArtifactDeclaration } from "./version-bodies.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
 import { matchesNativePluginPrefix } from "./native-plugin-http.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { handleSessionsHttp } from "./sessions-http.js";
+import { handleSessionsHttp } from "./sessions-actions.js";
 import { handleShelfHttp } from "./shelf-part-http.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { homeRouteProjectPlugins, type ProjectRuntimeContext } from "./web-project-context.js";

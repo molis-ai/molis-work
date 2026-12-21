@@ -16,7 +16,7 @@ import { captureMcpOperationSource, completeMcpAuthorization, inspectMcpConnecti
 import { activateConnectorConnection, ApiOAuthError, cancelConnectorAuthorization, checkConnectorSetupSubmission, completeApiOAuth, connectorAuthorizationEnded, connectorAuthorizationStatus, declaredMethod, isOAuthCallback, mcpEndpointFor, mcpServerFor, oauthEndpointFingerprint, oauthReturnLocation, pollDeviceOAuth, requestedOAuthReturn, saveConnectorAuthorizationPresentation, startApiOAuth, startConnectorSetupSubmission, startDeviceOAuth, type ConnectorActivation, type OAuthConfiguration } from "./connectors/oauth.js";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, EXTERNAL_MCP_PERMISSION, readConnectorMcpSeen, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
 import { normalizeConnectorTokenInput, withConnectorConnections, withConnectorProtocols } from "./connectors/store.js";
-import { connectorMethodsOf } from "./host-connector-methods.js";
+import { connectorMethodsOf } from "./agent-connector-ports.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { bindLocalWebActions, localPersonCaller } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";

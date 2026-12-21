@@ -12,7 +12,7 @@ import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_DRAFT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextRequestOptions } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 
 /**

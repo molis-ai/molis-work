@@ -1,20 +1,33 @@
 import { randomUUID } from "node:crypto";
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentOnDemandTextMaterial, type AgentDraftTextRequest, type AgentDraftTextResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
-import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
+import {
+  JUDGMENT_ANSWER,
+  judgmentInput,
+  judgmentResult,
+  judgmentStructure,
+  reportedTokenTotal,
+  type AgentJudgment,
+} from "@molis-ai/molis-work-service-agent-host";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
-import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { pluginPrompts } from "./plugin-instructions.js";
+import { homeAgentDefinitions, preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { DRAFT_RESULT } from "./prologue-inference-host.js";
+import {
+  hostTextGeneration,
+  hostTextOrigin,
+  mergeHostTextReceipts,
+  observeHostTextUsage,
+  textModelRequired,
+  type HostTextGeneration,
+  type HostTextOptions,
+  type HostTextRequestOptions,
+} from "./host-complete-text.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
-
-import { DRAFT_RESULT } from "./draft-instructions.js";
+import { pluginPrompts } from "./plugin-instructions.js";
 
 /** Texts for one call: a short one goes in as it is, a long one whole as a material the model reads on demand. */
 export function draftMaterials() {
@@ -69,4 +82,26 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     return { text: result.value, truncated: result.kept === "truncated", ...pluginModelValue(structured, result.structured),
       usage: used !== undefined && output !== undefined ? { input: used, output } : null };
   } finally { lifetime.dispose(); }
+}
+
+/**
+ * The Host's short structured judgment (62-4B-1c): agent-host's `AgentJudgment` on the person's default text model. It is one
+ * `hostTextGeneration` call, the path every Host model call takes, and adds nothing of its own: no retry, no other model, no clock.
+ * A material too long for the window goes there whole, read on demand (decision 91). A judgment service the person connected
+ * stays its callers' own optional route.
+ */
+export function hostJudgment(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentJudgment {
+  return async ({ questions, material, signal, beforeDispatch, onReceipt }) => {
+    const generate = generation();
+    if (!generate) throw textModelRequired();
+    const input = judgmentInput({ questions, material });
+    const prompt = preparePrompt(homeDirectory, { ...JUDGMENT_ANSWER, data: input.text, material_notice_offsets: input.material_notice_offsets });
+    const observe = observeHostTextUsage(homeDirectory, hostTextOrigin(), JUDGMENT_ANSWER.prompt_id);
+    const mergedReceipt = mergeHostTextReceipts(observe, onReceipt);
+    const reply = await generate(prompt.user, promptRequest(prompt, { structured: judgmentStructure(questions),
+      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(mergedReceipt ? { onReceipt: mergedReceipt } : {}) }));
+    // A withdrawn model or connection, or the caller's cancel, drops the answer (C-09).
+    reply.validateResult();
+    return judgmentResult(questions, reply);
+  };
 }

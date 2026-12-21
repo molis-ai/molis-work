@@ -16,7 +16,7 @@ import { homeKey, openHomeSqliteDatabase, resolveHomeDirectory } from "@molis-ai
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
 import { pickLocalDirectory } from "./directory-picker.js";
-import { type GrantChangedBy, recordGrantChanges } from "./observation-grants.js";
+import { type GrantChangedBy, recordGrantChanges } from "./observation-host.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { readWorkbenchText } from "./ui-error-words.js";

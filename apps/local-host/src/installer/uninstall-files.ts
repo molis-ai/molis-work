@@ -5,10 +5,10 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import { exists, readTextOrNull } from "../file-reads.js";
+import { agentRuntimeDirectory } from "../host-log.js";
+import { exists, readTextOrNull } from "../directory-access.js";
 import { acquireHomeOwner, ensureHomeStorageOwner, retainHomeStorageResources } from "../home-storage-lifetime.js";
-import { hostErrors } from "../host-errors.js";
+import { hostErrors } from "../host-log.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../web-sessions.js";

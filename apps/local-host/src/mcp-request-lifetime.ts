@@ -6,12 +6,12 @@ import type { MolisWorkRuntimeConnection } from "@molis-ai/molis-work-contracts/
 import { newCallId, recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { responseWords } from "@molis-ai/molis-work-plugin-sdk";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { molisWorkHostProjectReference } from "./host-log.js";
 import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions } from "./management-action-client.js";
 import { mcpErrorKind, mcpErrors } from "./mcp-authority.js";
 import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { namedDatabasePath, prepareLocalProjectStorage } from "./project-storage.js";
+import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
 import { modelUncertainDelivery } from "./resident-host-request.js";
 import { localizeWebErrorMessage, resolveActionErrorText } from "./ui-error-words.js";
 

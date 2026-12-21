@@ -5,7 +5,7 @@ import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
@@ -243,7 +243,7 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
 });
 
 test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
-  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-checks.js");
+  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-setup.js");
   const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
   let requests = 0, authorization: string | undefined;
   const server = createServer((request, response) => {

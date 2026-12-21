@@ -9,7 +9,7 @@ import { localSearchPath, type MolisWorkPtyHost, resolveLocalExecutable } from "
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { pluginCatalogFor } from "./home-side.js";
 import { hostLog } from "./host-log.js";
-import { assertPassiveProjectAvailable } from "./passive-sync-execution.js";
+import { assertPassiveProjectAvailable } from "./directory-access.js";
 import { type StoredServiceAllowsOf, TERMINAL_RUN_PERMISSION, whileStoredServiceAllowed } from "./plugin-callers.js";
 
 /** The coding runtimes a terminal can run by name (S-103 ⑤): the register's rows with a `terminal`, also read by onboarding and the Desktop launch. */

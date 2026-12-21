@@ -1,6 +1,6 @@
 import { promises as fs, type Stats } from "node:fs";
 import path from "node:path";
-import { lstatOrNull, readTextOrNull } from "../file-reads.js";
+import { lstatOrNull, readTextOrNull } from "../directory-access.js";
 import { digest, installerErrors, replaceTextFile, textWriteMatches, unboundConfirmation, type ConfirmationAuthority } from "./errors.js";
 import {
   commandError,

@@ -1,21 +1,28 @@
-import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { PLACEMENT_LEDGER_ACCESS, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import {
+  ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionHandler, requireSynchronous,
+  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { PLACEMENT_LEDGER_ACCESS, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
-import { openAssetBlob } from "./asset-reader.js";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { keptVersionIn, withdrawKeptVersion } from "./kept-version-index.js";
-import { publisherOf } from "./fixed-local-refs.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
+import { pluginRouteControl } from "./plugin-actions-client.js";
 import { assetRefOf } from "./plugin-fixed-versions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
-import { readPartitionReachSync } from "./partition-plugin-scope.js";
-import { withPartitionLibrary } from "./publishing-record.js";
+import { keptVersionIn, publisherOf, withdrawKeptVersion, withPartitionLibrary } from "./publishing-record.js";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { openAssetBlob } from "./version-bodies.js";
+import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
+
+// ---- Publishing host service & action handlers ----
 
 export interface PublishingHostPorts {
   readonly homeDirectory: string;
@@ -23,11 +30,9 @@ export interface PublishingHostPorts {
   readonly scope: PublishingPorts["scope"];
   readonly projects: PublishingPorts["projects"];
   readonly ledger: ContextLedgerApi;
-  /** Keeps a record of what the Assistant published and tells the person. */
   readonly published?: PublishingPorts["published"];
 }
 
-/** Host wiring of publishing (batch 111-1): where its tables, the owners' versions, the grants and the plugins are. Nothing about any plugin is known here. */
 export function createPublishing(ports: PublishingHostPorts): PublishingService {
   const { homeDirectory: home } = ports;
   const permissions = () => {
@@ -83,13 +88,11 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
   });
 }
 
-/** Whoever is not the person asks only about the project they work in. */
 function ownProject(caller: ActionExecutionContext, projectId: string): string {
   if ((!isDirectHuman(caller) || caller.audience !== "user") && caller.project_id !== projectId) throw publishingErrors.reference_missing("Publication reference not found in this project", { key: "workbench.publishing.error.reference-missing" });
   return projectId;
 }
 
-/** `service` works for one call: what it asks of plugins ends with that call, its authority and its Host. `after`: something may be left to carry out. */
 export function publishingHandlers(service: (caller: ActionExecutionContext) => PublishingService, after: () => void): ActionHandlerBinding[] {
   return [
     bindActionHandler(publishingActions.publish, (input, caller) => service(caller).publish(caller, input).finally(after)),
@@ -111,4 +114,35 @@ export function publishingHandlers(service: (caller: ActionExecutionContext) => 
     bindActionHandler(publishingActions.saveCopy, (input, caller) =>
       service(caller).saveCopy(caller, ownProject(caller, input.project_id), input.reference_id, input.request_id, input.version_uuid)),
   ];
+}
+
+// ---- Publishing HTTP routes ----
+
+const ROUTES: Readonly<Record<string, ActionDefinition<unknown, unknown>>> = {
+  "/api/publishing/preview": publishingActions.preview,
+  "/api/publishing/publish": publishingActions.publish,
+  "/api/publishing/resume": publishingActions.resume,
+  "/api/publishing/targets": publishingActions.targets,
+  "/api/publishing/published": publishingActions.published,
+  "/api/publishing/withdraw": publishingActions.withdraw,
+  "/api/publishing/references": publishingActions.references,
+  "/api/publishing/reference": publishingActions.reference,
+  "/api/publishing/open": publishingActions.open,
+  "/api/publishing/choose": publishingActions.choose,
+  "/api/publishing/save-copy": publishingActions.saveCopy,
+};
+
+export async function handlePublishingHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient): Promise<boolean> {
+  const action = Object.hasOwn(ROUTES, url.pathname) ? ROUTES[url.pathname] : undefined;
+  if (!action) return false;
+  if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+  const disconnected = requestAbortSignal(request, response);
+  try {
+    const control = action.operation === "query" ? pluginRouteControl(disconnected.signal, () => {}) : undefined;
+    sendJson(response, 200, await actions().invoke(action, await readBody(request), control));
+  } catch (error) {
+    const failure = localizeActionErrorResponse(error);
+    writeLocalJson(response, failure.status, failure.body);
+  } finally { disconnected.dispose(); }
+  return true;
 }

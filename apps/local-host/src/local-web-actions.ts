@@ -32,7 +32,7 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { ASSISTANT_RULES_PROVIDER, ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-runtime-setting-actions.js";
+import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";
 import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, PROJECT_GUIDANCE_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -50,7 +50,7 @@ import { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PE
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT_TOOLS_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { LocalProjectDatabase } from "./project-database.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { matchingActions } from "./local-host-project-line.js";
 import { actionPermission, servicePermission } from "./permission-host.js";
 import { carries } from "./plugin-callers.js";

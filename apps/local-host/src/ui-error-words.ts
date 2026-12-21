@@ -1,4 +1,4 @@
-import { syncErrorKey } from "./sync-error-keys.js";
+import { syncErrorKey } from "./sync-owner-connections.js";
 import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";

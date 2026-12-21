@@ -19,7 +19,7 @@ import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage } from "../host-text-observation.js";
+import { hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage } from "../host-complete-text.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";

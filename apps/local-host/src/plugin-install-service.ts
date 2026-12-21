@@ -10,7 +10,7 @@ import { codePackageFiles } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
-import { type AgentPromptInstallPreview, agentPromptInstallPreviews } from "./agent-prompt-install-preview.js";
+import { type AgentPromptInstallPreview, agentPromptInstallPreviews } from "./agent-question-surfaces.js";
 import { readBundledPackages } from "./bundled-packages.js";
 import { installedAuthPins } from "./connectors/service-records.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
@@ -24,12 +24,12 @@ import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, s
 import type { PluginPackageStore } from "./plugin-package-store.js";
 import { assertSafeManifestPatterns, type KeptPackage, readKeptPackage } from "./plugin-package.js";
 import { PREINSTALLED_LIST, type PreinstalledDeclaration, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from "./preinstalled-packages.js";
-import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
-import { skillInstallPreviews } from "./skill-install-preview.js";
+import { pluginPermissionSettingsDoor } from "./board-permission.js";
+import { skillInstallPreviews } from "./skill-authoring.js";
 import { assertSurfacePresentation, type SurfaceInstallCatalog, withSurfacePresentationCheck } from "./surface-installation.js";
 import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 import { directoryWordResolver, manifestWordResolver } from "./ui-text-provider.js";
-import type { PackageControlOutcome } from "./uninstall-retained.js";
+import type { PackageControlOutcome } from "./code-package.js";
 import { activeLocale } from "./web-locale.js";
 
 function completed(record: PluginInstanceRecord | null): record is PluginInstanceRecord {

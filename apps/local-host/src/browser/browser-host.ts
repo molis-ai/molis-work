@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserPageProblem, BrowserStartFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
-import { trackHostChildEndpoint } from "../host-endpoints.js";
+import { trackHostChildEndpoint } from "../host-endpoint.js";
 import { createBrowserPage, type BrowserPage } from "./browser-page.js";
 import { browserErrors, BrowserSearch, CdpConnection, isBrowserError, locateBrowser, type CdpParams, type LocatedBrowser } from "./cdp.js";
 

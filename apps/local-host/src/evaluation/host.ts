@@ -18,13 +18,13 @@ import { withObservationSource } from "@molis-ai/molis-work-service-observation"
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { EVALUATION_JUDGE } from "../agent-definitions/system-prompts.js";
 import { hostTextForCommit, hostTextGeneration, type HostCompleteText, type HostTextReceipt } from "../host-complete-text.js";
-import { observeHostTextUsage } from "../host-text-observation.js";
+import { observeHostTextUsage } from "../host-complete-text.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions } from "../local-web-actions.js";
 import type { ModelProviderStore } from "../model-provider-store.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { SYSTEM_PROXY_ENV_NAMES } from "../pinned-http.js";
-import { platformChanged } from "../platform-changes.js";
+import { SYSTEM_PROXY_ENV_NAMES } from "../public-https.js";
+import { platformChanged } from "../platform-sync-catalog.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { PRODUCT_VERSION } from "../product-version.js";

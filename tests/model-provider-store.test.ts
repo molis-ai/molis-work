@@ -1,5 +1,5 @@
 import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
-import { resolveModelPrice } from "../apps/local-host/dist/model-price.js";
+import { resolveModelPrice } from "../apps/local-host/dist/model-provider-setup.js";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";

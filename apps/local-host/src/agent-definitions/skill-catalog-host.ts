@@ -44,7 +44,7 @@ import { withObservationSource, withToolAttempt } from "@molis-ai/molis-work-ser
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { hostTextForCommit, textModelAvailability, textModelRequired, type HostCompleteText, type HostTextCommitResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { hostLog } from "../host-log.js";
-import { observeHostTextUsage } from "../host-text-observation.js";
+import { observeHostTextUsage } from "../host-complete-text.js";
 import { exportablePackage, hasPackage } from "../installed-release.js";
 import { activeSkillScenePlugins, builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import { liveObservation } from "../observation-live.js";
@@ -52,7 +52,7 @@ import { pluginReachesPersonalSpace } from "../personal-space.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { scopeInstallations, scopeInstallationsFor } from "../scope-installations.js";
-import { nativeSkill } from "../skill-portability.js";
+import { nativeSkill } from "../character-import-discovery.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import type { AgentDefinitions } from "./agent-definitions.js";

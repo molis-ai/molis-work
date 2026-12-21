@@ -45,7 +45,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
 

@@ -33,7 +33,7 @@ function fixture(t:TestContext,board='project-shared',now=()=> '2026-09-30T00:00
   return {db,owner,replication,publish,context,options,home,revoke:()=>active=false};
 }
 
-/** A Home's asset store as the 成果库's sync codec takes it, the way the Host hands it over (`apps/local-host/src/personal-artifact-sync.ts`). */
+/** A Home's asset store as the 成果库's sync codec takes it, the way the Host hands it over (`apps/local-host/src/personal-config-sync.ts`). */
 function bodiesOf(home:string):LibraryBodyStore{
   const assets=openAssetBlobStore(home);
   return {record:uuid=>assets.record(uuid),stream:uuid=>assets.stream(uuid),put:(input,write)=>assets.put(input,write),release:uuids=>{assets.release(ARTIFACTS_PLUGIN_ID,uuids);}};

@@ -1,16 +1,300 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import {readStorageSpace} from '@molis-ai/molis-work-storage';
-import {admitProjectSync} from './project-sync-admission.js';
-import { withPassiveProjectChange } from './passive-sync-execution.js';
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { rm, rmdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { DeleteProjectInput, ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { partitionRoot, type ProjectRecycleInput } from "@molis-ai/molis-work-module-projects";
+import type { SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
+import { hasMemoryLedger, memoryErrors, openMemoryLedger, purgeProjectMemories } from "@molis-ai/molis-work-service-memory";
+import { sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
+import {
+  forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, isPathInsideRoot, pluginLibraryFile,
+  readDatabaseSpace, readSqliteStore, readStorageSpace, resolveHomeDirectory, TEXT_SEARCH_STORE,
+  type HomeBlock, type HomeProjectForgetting, type HomeTables,
+} from "@molis-ai/molis-work-storage";
+import { hasUnsettledReplicaJournals, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { agentRuntimeDirectory } from "./host-log.js";
+import { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
+import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
+import { catalogErrors } from "./catalog-lookup.js";
+import { forgetProjectConnectionBindings } from "./connectors/access.js";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { requireDeletionConfirmed, requiredDeletionIdempotencyKey, requiredOutputFiles } from "./managed-project-deletion.js";
-import { catalogErrors } from "./project-catalog-contract.js";
+import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
+import { withPassiveProjectChange } from "./directory-access.js";
+import { readUnpublishedCopyProjectIds } from "./personal-project-copy.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import {
+  namedProjectDataLabel, ProjectDeletedDeferred, projectDeletedRegistry, projectDataLabel, WORK_RECORDS_PRIORITY,
+  type ProjectDeletedHooks, type ProjectDeletedOwner,
+} from "./project-deleted-hooks.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { readUnpublishedCopyProjectIds } from "./project-copy-journal.js";
+import { readCatalogAccess } from "./team-spaces.js";
+import { declarationText } from "./ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import type { ProjectRecycleInput } from '@molis-ai/molis-work-module-projects';
-import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
-import { readCatalogAccess } from './team-catalog-access.js';
+
+const syncChildErrors = defineErrorCodes("host", { sync_project_unsettled: "unavailable" });
+const LIBRARY_SIDECARS = ["", "-wal", "-shm", "-journal"] as const;
+
+/** All registered owners participate, including disabled uploads. Unknown scope must never mean clean. */
+export function assertProjectSyncChildren(children: readonly SyncRegistration[], projectId: string, check: () => void): void {
+  check();
+  for (const child of children) {
+    check();
+    if (child.available?.() === false) throw catalogErrors.project_storage_invalid("Project content check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
+    const dirty = child.withReplica(replica => {
+      if (!replica.hasProjectChanges) throw catalogErrors.project_storage_invalid("Missing project change check", { key: "workbench.sync-error.project-check-unsupported" });
+      return replica.hasProjectChanges(projectId);
+    });
+    if (dirty) throw syncChildErrors.sync_project_unsettled("Unsynced changes or conflicts block project sync", { key: "workbench.project.error.sync-pending" }, { sync_waiting: true });
+  }
+  check();
+}
+
+/**
+ * Passive read-only verification of every plugin library under `<partition>/libraries/<plugin_uuid>.db`,
+ * covering recycled partitions and unselected collections without waking plugins or creating sidecars.
+ */
+export function assertPartitionPluginSyncSettled(home: string, projectId: string, check: () => void): void {
+  check();
+  const realHome = realpathSync(home);
+  const root = partitionRoot(realHome, projectId);
+  const rootStat = lstatSync(root, { throwIfNoEntry: false });
+  if (!rootStat) return;
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || realpathSync(root) !== root || !isPathInsideRoot(realHome, root)) {
+    throw catalogErrors.project_storage_invalid("Invalid project directory", { key: "common.error.invalid" });
+  }
+  const librariesDir = join(root, PLUGIN_LIBRARIES_DIRECTORY);
+  const dirStat = lstatSync(librariesDir, { throwIfNoEntry: false });
+  if (!dirStat) return;
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || realpathSync(librariesDir) !== librariesDir) {
+    throw catalogErrors.project_storage_invalid("Invalid project plugin database directory", { key: "common.error.invalid" });
+  }
+  const expectedSpace = readStorageSpace(realHome);
+  for (const entry of readdirSync(librariesDir, { withFileTypes: true })) {
+    check();
+    if (!entry.name.endsWith(".db")) continue;
+    const pluginUuid = entry.name.slice(0, -3);
+    if (!isPluginUuid(pluginUuid)) continue;
+    const file = join(librariesDir, entry.name);
+    for (const suffix of LIBRARY_SIDECARS) {
+      const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
+      if (stat && (stat.isSymbolicLink() || !stat.isFile())) {
+        throw catalogErrors.project_storage_invalid("Invalid project plugin database file", { key: "common.error.invalid" });
+      }
+    }
+    if (!lstatSync(file, { throwIfNoEntry: false })) continue;
+    const unsettled = readSqliteStore(file, db => {
+      if (expectedSpace) {
+        const stored = readDatabaseSpace(db);
+        if (stored && JSON.stringify(stored) !== JSON.stringify(expectedSpace)) {
+          throw catalogErrors.project_storage_invalid("Project plugin database belongs to another space", { key: "common.error.invalid" });
+        }
+      }
+      return hasUnsettledReplicaJournals(db as unknown as ReplicaDatabase);
+    });
+    if (unsettled) throw syncChildErrors.sync_project_unsettled("Unsynced changes or conflicts block project sync", { key: "workbench.project.error.sync-pending" }, { sync_waiting: true });
+  }
+  check();
+}
+
+/** No owner write precedes commit. The receiver, not admission, owns the final CAS and lifecycle transaction. */
+export async function admitProjectSync<T>(withCatalog: LocalWebCatalogRunner, ports: ProjectDeletionPorts, home: string, projectId: string, recycled: boolean, check: () => void, assertChildrenSettled: () => void, commit: () => T): Promise<T> {
+  check();
+  if (typeof projectId === "string" && projectId.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Personal space cannot be recycled", { key: "workbench.project.error.personal-recycle" });
+  return withCatalog({ homeDirectory: home }, async catalog => {
+    const observe = () => {
+      try { return catalog.recycle.inspect(projectId); }
+      catch (error) { if (error && typeof error === "object" && "code" in error && error.code === "catalog.recycle_missing") return null; throw error; }
+    };
+    check();
+    const observed = observe();
+    const ready = () => {
+      check();
+      if (!ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Project activity check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
+      if (observed && ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, { sync_waiting: true });
+      if (catalog.terminalPanels.listIds(projectId).some(panelId => ports.isPanelAlive(panelId))) throw catalogErrors.project_terminal_live("Live terminals block project sync", { key: "workbench.project.error.terminals-sync" }, { sync_waiting: true });
+      assertChildrenSettled();
+      check();
+    };
+    ready();
+    return withPassiveProjectChange(home, projectId, async () => {
+      ready();
+      if (recycled && observed) await ports.releaseProject(observed.database_path);
+      ready();
+      if (observe()?.state !== observed?.state) throw catalogErrors.project_storage_invalid("Project changed during sync admission", { key: "workbench.project.error.sync-changed" });
+      // No catalog transaction is held across a wait or across another connection's receive transaction.
+      return commit();
+    });
+  });
+}
+
+/** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
+export const MEMORY_OWNER = { id: "memory", label: { key: "workbench.project-deletion.memory" } } as const;
+export const SEARCH_OWNER = { id: "search", label: null } as const;
+/** The project's AI conversations in the Agent runtime: kept across the demo's reset, which keeps the panels that name them. */
+export const AGENT_SESSIONS_OWNER = { id: "agent-sessions", label: { key: "workbench.project-deletion.conversations" }, survivesRebuild: true } as const;
+/** External sessions' per-project AI read permit and filing suggestions (sessions-rebuild §8.5); a running Host updates its open index too. */
+export const EXTERNAL_SESSIONS_OWNER = { id: "external-sessions", label: sessionsProjectData.label } as const;
+
+/**
+ * Memory is kept in the Agent runtime, which one process of the Home owns: the executor, the resident Web Host. A
+ * process that does not run it (the CLI, the uninstaller, a Host that only forwards to the resident Host) cannot clear
+ * it and must not start one to try: where the Home has an Agent runtime the step is deferred, to stay pending in the
+ * receipt until the executor runs it. Where it has none there is no store, and only the ledger can hold notes about the
+ * project.
+ */
+export function memoryOwnerWithoutService(home: string): ProjectDeletedOwner {
+  const check = () => {
+    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("Memory cleanup requires the agent runtime", true);
+  };
+  return {
+    ...MEMORY_OWNER, check,
+    async clear(projectId, receipt) {
+      if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("Project deletion receipt is outside the cleanup scope", { key: "common.error.forbidden" });
+      check();
+      if (!hasMemoryLedger(home)) return;
+      const ledger = openMemoryLedger({ homeDirectory: home });
+      try {
+        const key = `memory-project-delete:${projectId}`;
+        const marker = ledger.marker(LOCAL_PERSON_ACTOR_ID, key)?.body as { operation_id?: string; complete?: boolean } | undefined;
+        const operation = receipt?.deletion_id ?? (marker?.complete === false && marker.operation_id ? marker.operation_id : `memory-project-delete:${randomUUID()}`);
+        if (!receipt) ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: false }, new Date().toISOString());
+        await purgeProjectMemories({
+          backend: null, ledger, caller: {
+            actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, consumer: "ui", person: true,
+            current_scene: "common", purpose: "management", operation_id: operation,
+          },
+        }, projectId);
+        if (!receipt) ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: true }, new Date().toISOString());
+      } finally { ledger.close(); }
+    },
+  };
+}
+
+/**
+ * The project's conversations live in the Agent runtime, which only the process that runs it can open (see memory above):
+ * where the Home has one the step waits for that process; where it has none there is nothing to clear.
+ */
+export function agentSessionsOwnerWithoutService(home: string): ProjectDeletedOwner {
+  const check = () => {
+    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("Conversation cleanup requires the agent runtime", true);
+  };
+  return { ...AGENT_SESSIONS_OWNER, check, clear: () => { check(); } };
+}
+
+/** The search index is kept up by the Host that runs the search service; a process without it leaves the project's entries to that Host. */
+function searchOwnerWithoutService(home: string): ProjectDeletedOwner {
+  const check = () => {
+    if (existsSync(homeSqlitePath(home, TEXT_SEARCH_STORE))) throw new ProjectDeletedDeferred("Index cleanup requires the running host", true);
+  };
+  return { ...SEARCH_OWNER, check, clear: check };
+}
+
+type DeclaredOwner = ProjectDeletedOwner & { order?: number };
+
+/** Removes a directory only when nothing is in it; false when it holds something or is not there. */
+async function removeIfEmpty(directory: string): Promise<boolean> {
+  try { await rmdir(directory); return true; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    if ((error as NodeJS.ErrnoException).code === "ENOTEMPTY" || (error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+}
+
+export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
+  const declared: DeclaredOwner[] = [
+    ...[...homeInstallationDirectory(home).values()].flatMap((entry): DeclaredOwner[] => {
+      if (entry.record?.state === "uninstalled" && !entry.record.retain_private_data) return [];
+      const manifest = entry.manifest;
+      const partition = manifest?.databases?.partition;
+      if (!manifest || !partition) return [];
+      // A partition's own library (U2): its file and journals live inside the project directory, so deletion removes them (and lists the
+      // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
+      // not wipe the newly seeded libraries just promoted into place.
+      const text = declarationText(entry, home);
+      return [{
+        id: manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
+        ...partition.deletion ? projectDataLabel(partition.deletion.label, manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", manifest, text),
+        clear: async (projectId: string) => {
+          const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, manifest.plugin_uuid);
+          await Promise.all(["", "-journal", "-wal", "-shm"].map(suffix => rm(file + suffix, { force: true })));
+          // A partition with no catalog row (a fixed-id demo made again) must not keep the folders the library was in: only empty ones go.
+          for (const directory of [dirname(file), root]) if (!await removeIfEmpty(directory)) break;
+        },
+      }];
+    }),
+  ];
+  return declared.map((item, position) => ({ ...item, position }))
+    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.position - b.position)
+    .map(({ order: _order, position: _position, ...owner }) => owner);
+}
+
+/**
+ * The owners of tables in one of the Home's blocks that forget a deleted project, read from the Host's one list (`HOME_DATABASE_TABLES`) in its
+ * order: each runs in one transaction of its block, and no owner is named here.
+ */
+function homeBlockProjectOwners(home: string, block: HomeBlock, overridden: ReadonlySet<string> = new Set()): ProjectDeletedOwner[] {
+  return HOME_DATABASE_TABLES.filter((tables): tables is HomeTables & { readonly forgetProject: HomeProjectForgetting } =>
+    tables.block === block && tables.forgetProject !== undefined && !overridden.has(tables.forgetProject.id))
+    .map(tables => ({
+      id: tables.forgetProject.id, label: tables.forgetProject.label, ...block === "observation" ? { priority: WORK_RECORDS_PRIORITY } : {},
+      clear: (projectId: string) => forgetHomeProject(home, tables, projectId),
+    }));
+}
+
+/**
+ * The owners whose data of a project is plain files in the Home: the personal libraries partitioned by `project_id`.
+ * Any process on the Home can clear them, so every catalog starts with these; owners that need a running service
+ * (runtimes, the search index, the Agent runtime) register themselves when that service exists. Each library's own
+ * package says what it deletes and what the confirmation dialog calls its data; this lists only the owners that are
+ * part of the Host itself.
+ */
+export function staticHomeProjectOwners(home: string): ProjectDeletedOwner[] {
+  return [
+    // The running Assistant closes original work permissions; another process leaves that step pending.
+    { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
+    // What the owners of tables in home.db keep of the project (mainline, permissions, onboarding, knowledge, originals, attachments, rules, characters, blueprints, external sessions).
+    // Memory's step is owned by `memoryOwnerWithoutService` below so it defers when the Agent runtime is present.
+    ...homeBlockProjectOwners(home, "home", new Set([MEMORY_OWNER.id])),
+    // Which account a plugin uses for each of its records in the project (`per_record` slots); installation slots and the accounts themselves stay.
+    { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); } },
+    { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
+    // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.
+    { id: "partition-platform", label: null, clear: projectId => { forgetPartitionPlatformRecords(home, projectId); } },
+    // Their services exist only in a Host: here they wait for it (the Host's own owners take these ids over while it runs).
+    memoryOwnerWithoutService(home),
+    agentSessionsOwnerWithoutService(home),
+    searchOwnerWithoutService(home),
+    // The project's work records and their evaluation (observation.db): last of all (`WORK_RECORDS_PRIORITY`), since any step before may still
+    // record work of the project. A running Host's observation layer and evaluation service take these steps over by id, with the same priority.
+    ...homeBlockProjectOwners(home, "observation"),
+  ];
+}
+
+export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
+  return [...declaredProjectOwners(home), ...staticHomeProjectOwners(home)];
+}
+
+/**
+ * The owners of one Home in this process. It has every owner whose data is plain files in the Home, so any
+ * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
+ * that need its live services (runtimes, indexes, queues) for as long as it runs. Declared partition plugin owners
+ * refresh on the next read after a plugin change. This is the only way to read or run them: `projectDeletedRegistrar` can only add one.
+ */
+export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
+  const hooks = projectDeletedRegistry(homeDirectory);
+  if (!hooks.based) {
+    // The owners look up live services by the Home's own path, not by the table's key.
+    const home = resolveHomeDirectory(homeDirectory);
+    hooks.addBase(() => declaredProjectOwners(home), staticHomeProjectOwners(home));
+  }
+  return hooks;
+}
 
 /** What only the process that runs the project's terminals and runtime can answer or do. */
 export interface ProjectDeletionPorts {
@@ -34,8 +318,8 @@ export class ProjectDeletionService {
   constructor(private readonly withCatalog: LocalWebCatalogRunner, private readonly ports: ProjectDeletionPorts) {}
 
   /** Trusted sync admission; the supplied receiver commits under this service's execution reservation. */
-  admitSync<T>(home:string,projectId:string,recycled:boolean,check:()=>void,assertChildrenSettled:()=>void,commit:()=>T):Promise<T> {
-    return admitProjectSync(this.withCatalog,this.ports,home,projectId,recycled,check,assertChildrenSettled,commit);
+  admitSync<T>(home: string, projectId: string, recycled: boolean, check: () => void, assertChildrenSettled: () => void, commit: () => T): Promise<T> {
+    return admitProjectSync(this.withCatalog, this.ports, home, projectId, recycled, check, assertChildrenSettled, commit);
   }
 
   /** Keep owner facts and files in place; restoring this state never starts a runtime or reinstates permissions. */
@@ -49,16 +333,16 @@ export class ProjectDeletionService {
       const ability = input.recycled === false ? "restoreProject" : "deleteProject";
       let access = await readCatalogAccess(catalog.homeDirectory);
       access.require(ability);
-      const options = ability === "restoreProject" && space?.kind === 'team'
+      const options = ability === "restoreProject" && space?.kind === "team"
         ? { plugins: catalog.recycle.hasPortablePlugins(input.project_id) }
         : undefined;
       access.require(ability, options);
       beforeEffect();
       if (
         catalog.recycle.isStagedCopy(input.project_id)
-        || (space?.kind === 'personal' && readUnpublishedCopyProjectIds(catalog.homeDirectory, space.spaceId, beforeEffect).has(input.project_id))
+        || (space?.kind === "personal" && readUnpublishedCopyProjectIds(catalog.homeDirectory, space.spaceId, beforeEffect).has(input.project_id))
       ) {
-        throw new ActionError('actions.conflict', "Project copy is still staged", { text_key: "workbench.project.error.copy-pending" });
+        throw new ActionError("actions.conflict", "Project copy is still staged", { text_key: "workbench.project.error.copy-pending" });
       }
       const replay = catalog.recycle.check(input);
       if (replay) return replay;
@@ -76,7 +360,7 @@ export class ProjectDeletionService {
         beforeEffect();
         access.require(ability, options);
         if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Project activity check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
-        if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, {sync_waiting:true});
+        if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, { sync_waiting: true });
         if (input.recycled && catalog.terminalPanels.listIds(input.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
           throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
         }
@@ -107,8 +391,8 @@ export class ProjectDeletionService {
     return this.withCatalog({ homeDirectory }, async catalog => {
       beforeEffect?.();
       const kind = readStorageSpace(catalog.homeDirectory)?.kind;
-      if (kind === 'team') (await readCatalogAccess(catalog.homeDirectory)).require("deleteProject");
-      if (kind === 'personal' || kind === 'team') throw catalogErrors.personal_deletion_unavailable("Cloud projects require recycling", { key: "workbench.project.error.cloud-recycle" });
+      if (kind === "team") (await readCatalogAccess(catalog.homeDirectory)).require("deleteProject");
+      if (kind === "personal" || kind === "team") throw catalogErrors.personal_deletion_unavailable("Cloud projects require recycling", { key: "workbench.project.error.cloud-recycle" });
       beforeEffect?.();
       // An already deleted project is not in the list: its persisted receipt replays without asking the terminals or the runtime.
       const project = catalog.listPartitions().find(item => item.project_id === input.project_id.trim());
@@ -154,30 +438,18 @@ export class ProjectDeletionService {
       throw catalogErrors.project_storage_invalid("Missing remote expiry or purge receipt", { key: "common.error.invalid" });
     }
     const projectId = typeof input.project_id === "string" ? input.project_id.trim() : "";
-    if (!projectId) {
-      throw catalogErrors.project_not_found("Project id is missing", { key: "common.error.not-found" });
-    }
-    if (projectId === PERSONAL_SPACE_PROJECT_ID) {
-      throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
-    }
+    if (!projectId) throw catalogErrors.project_not_found("Project id is missing", { key: "common.error.not-found" });
+    if (projectId === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     const idempotencyKey = requiredDeletionIdempotencyKey(input.idempotency_key);
     return this.withCatalog({ homeDirectory }, async catalog => {
       guards.authorize();
       const kind = readStorageSpace(catalog.homeDirectory)?.kind;
-      if (kind !== 'personal' && kind !== 'team') {
-        throw catalogErrors.project_storage_invalid("Remote expiry requires a cloud project", { key: "common.error.invalid" });
-      }
+      if (kind !== "personal" && kind !== "team") throw catalogErrors.project_storage_invalid("Remote expiry requires a cloud project", { key: "common.error.invalid" });
       const existing = catalog.findProjectDeletion(input.actor_id, idempotencyKey);
       if (existing) {
-        if (existing.project_id !== projectId) {
-          throw catalogErrors.deletion_idempotency_conflict("Deletion idempotency key reused with different input", { key: "common.error.invalid" });
-        }
+        if (existing.project_id !== projectId) throw catalogErrors.deletion_idempotency_conflict("Deletion idempotency key reused with different input", { key: "common.error.invalid" });
         return catalog.deleteProject({
-          project_id: projectId,
-          actor_id: input.actor_id,
-          idempotency_key: idempotencyKey,
-          delete_confirmed: true,
-          output_files: 'keep',
+          project_id: projectId, actor_id: input.actor_id, idempotency_key: idempotencyKey, delete_confirmed: true, output_files: "keep",
         }, { allowRecycled: true });
       }
       if (!catalog.recycle.isRecycled(projectId) || catalog.recycle.isStagedCopy(projectId)) {
@@ -203,11 +475,7 @@ export class ProjectDeletionService {
         // Delete the recycled project directly in a single catalog transaction without restoring it
         // or emitting a `project.restored` event.
         return catalog.deleteProject({
-          project_id: projectId,
-          actor_id: input.actor_id,
-          idempotency_key: idempotencyKey,
-          delete_confirmed: true,
-          output_files: 'keep',
+          project_id: projectId, actor_id: input.actor_id, idempotency_key: idempotencyKey, delete_confirmed: true, output_files: "keep",
         }, { allowRecycled: true, beforeCommit: assertReady });
       });
     });

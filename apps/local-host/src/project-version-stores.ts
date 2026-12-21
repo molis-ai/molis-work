@@ -1,9 +1,9 @@
 import { isLibraryKeptVersion, normalizeArtifactMetadata, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
 import type { ArtifactVersionResult, ArtifactsApplicationApi, ProcessItemsApplicationApi, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { projectTypeDeclared } from "./declared-types.js";
-import { refreshMissedKeptVersion } from "./kept-version-index.js";
-import type { LocalProjectDatabase } from "./project-database.js";
+import { projectTypeDeclared } from "./version-bodies.js";
+import { refreshMissedKeptVersion } from "./publishing-record.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 
 /** A project library's two version stores. */
 export interface ProjectVersionStores {

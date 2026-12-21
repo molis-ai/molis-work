@@ -16,7 +16,7 @@ import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { connectorMcpProviderId } from "../local-provider-permissions.js";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { publicAddress } from "../public-https.js";
-import { stdioMcpLaunch } from "../stdio-mcp-launch.js";
+import { stdioMcpLaunch } from "../directory-picker.js";
 import { ConnectorMcpClient, type McpDispatchWatch, type McpInspection, inspectMcpClient, localMcpConnectionState, openLocalMcpClient, openStdioMcpChild, runStdioMcpChild, trackMcpDispatch, watchMcpReplies } from "./mcp-local.js";
 import {
   type McpConfiguration, type McpConnectionBinding, type McpIdleRelease, type McpOperationAuthority, type McpRequestOptions,

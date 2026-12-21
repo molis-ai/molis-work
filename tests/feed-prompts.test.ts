@@ -7,7 +7,7 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { typeSafeSource } from "../apps/local-host/dist/typesafe-connection.js";
+import { typeSafeSource } from "../apps/local-host/dist/configured-models.js";
 import { MATERIALS_NOTICE, sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";

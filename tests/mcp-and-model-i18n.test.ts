@@ -7,7 +7,7 @@ import { REDACTED_CREDENTIAL_MARKER, testConfiguredModel } from "../apps/local-h
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
-import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-project-connection.js";
+import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-context.js";
 
 const HAN = /\p{Script=Han}/u;
 

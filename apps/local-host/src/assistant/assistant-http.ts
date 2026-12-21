@@ -12,8 +12,8 @@ import { scopedRoles } from "../plugin-local-tools-service.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
 import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
-import { onAttentionChangeOf } from "../attention-changes.js";
-import { platformChanged } from "../platform-changes.js";
+import { onAttentionChangeOf } from "../attention-reader.js";
+import { platformChanged } from "../platform-sync-catalog.js";
 import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-relations.js";
 import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";
 import { AssistantThreads } from "./assistant-threads.js";
@@ -26,7 +26,7 @@ import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
-import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
+import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../product-home.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
 import { currentProjectPluginState } from "../project-plugin-state.js";
@@ -41,7 +41,7 @@ import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-bridge.js";
 import { assistantRoundActions } from "./assistant-round-actions.js";
-import { registerWorkAuthority } from "../agent-work-authority.js";
+import { registerWorkAuthority } from "../agent-continuation-starts.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
@@ -61,7 +61,7 @@ import { currentRoundPageContext } from "./assistant-external-sessions.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
 import { hostLog } from "../host-log.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+import { agentRuntimeDirectory } from "../host-log.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);

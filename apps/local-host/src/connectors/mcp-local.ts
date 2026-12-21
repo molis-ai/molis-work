@@ -23,7 +23,7 @@ import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-w
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { PRODUCT_VERSION } from "../product-version.js";
-import type { StdioMcpLaunch } from "../stdio-mcp-launch.js";
+import type { StdioMcpLaunch } from "../directory-picker.js";
 import { forgetMcpProcessGroup, rememberMcpProcessGroup } from "./mcp-process-groups.js";
 import {
   type ConnectorActivation,

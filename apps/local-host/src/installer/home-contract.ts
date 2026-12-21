@@ -1,7 +1,7 @@
 import { type Dirent, lstatSync, promises as fs, readdirSync, readFileSync } from "node:fs";
 import path, { basename, join } from "node:path";
 import { hasOnlyStorageOwnerFiles, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { lstatOrNull, readTextOrNull } from "../file-reads.js";
+import { lstatOrNull, readTextOrNull } from "../directory-access.js";
 import { installerErrors, writeAtomic } from "./errors.js";
 
 /** App-owned installation API, release-format types, launchers, owned Home files, and first-run checks. */

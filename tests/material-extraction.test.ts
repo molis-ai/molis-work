@@ -11,7 +11,7 @@ import { declaredReleaseFileEntries, copyReleaseEntries } from "../apps/local-ho
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
-import { extractUploadedMaterial } from "../apps/local-host/src/material-upload.js";
+import { extractUploadedMaterial } from "../apps/local-host/src/material-extraction.js";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
 import { resolveActionErrorText } from "../apps/local-host/src/ui-error-words.js";
 import { pdf } from "./fixtures/material-pdf.js";

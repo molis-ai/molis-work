@@ -23,7 +23,7 @@ import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isProxyPlaceholderAddress, isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
-import { SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "../pinned-http.js";
+import { SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "../public-https.js";
 
 // ---------------------------------------------------------------------------
 // In-sandbox Linux loopback → Unix socket relay (`extension-host-main.ts`)

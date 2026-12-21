@@ -3,9 +3,9 @@ import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelTh
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "./connectors/store.js";
-import { modelPriceChoices } from "./model-price.js";
-import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-checks.js";
-import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-list.js";
+import { modelPriceChoices } from "./model-provider-setup.js";
+import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-setup.js";
+import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-setup.js";
 import { captureModelProviderRevisions, commitModelProvider, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";

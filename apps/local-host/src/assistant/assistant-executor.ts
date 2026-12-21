@@ -8,8 +8,8 @@ import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-c
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { consentRevision } from "../consent-revision.js";
-import { onPlatformChange } from "../platform-changes.js";
+import { consentRevision } from "../entry-user-action.js";
+import { onPlatformChange } from "../platform-sync-catalog.js";
 import { pluginManifestRevision } from "../partition-plugin-scope.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";

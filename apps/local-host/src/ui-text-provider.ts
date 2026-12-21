@@ -16,9 +16,8 @@ import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTex
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
-import { PREINSTALLED_PACKAGES, preinstalledRow } from "./preinstalled-packages.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
-import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
+import { PREINSTALLED_PACKAGES, preinstalledRow, registeredPackageDirectory, registeredPluginLocaleFiles } from "./preinstalled-packages.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 
 export { workbenchPlatformText };
 export type AgentDisplayModel = NonNullable<MolisWorkSettingsView["agent_display_model"]>;

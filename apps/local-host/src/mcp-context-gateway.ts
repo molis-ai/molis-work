@@ -11,7 +11,7 @@ import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { homeHostUrl } from "./host-endpoint.js";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { molisWorkHostProjectReference } from "./host-log.js";
 import { authorizeMcpActions, requirePersonalConfirmation } from "./mcp-action-client.js";
 import { assertMcpStartInput, requireMcpRuntimeContextHost, runtimeConnectionIdentity } from "./mcp-authority.js";
 import { createPresentationError, mcpFailureWords } from "./mcp-request-lifetime.js";
@@ -20,10 +20,10 @@ import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-del
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
-import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
-import { RuntimeProjectConnection } from "./runtime-project-connection.js";
+import { createRuntimePanelSessionLinker } from "./runtime-context.js";
+import { RuntimeProjectConnection } from "./runtime-context.js";
 import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
-import { lastUsedLocale } from "./ui-locale-memory.js";
+import { lastUsedLocale } from "./product-home.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

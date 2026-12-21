@@ -1,6 +1,6 @@
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
 import type { UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { runRefreshAction } from "./refresh-action.js";
+import { runRefreshAction } from "./shell-events.js";
 import { refreshCapability } from "./plugin-route-operations.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";

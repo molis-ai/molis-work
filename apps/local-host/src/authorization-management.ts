@@ -1,19 +1,347 @@
-import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installedProjectPlugins } from "./effective-plugin-manifests.js";
-import { declarationText, manifestWordResolver } from "./ui-text-provider.js";
-import { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions, type AuthorizationChange, type AuthorizationDetail,
-  type AuthorizationEntry, type AuthorizationFilter, type AuthorizationKey, type AuthorizationList, type AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { createHash } from "node:crypto";
+import {
+  ActionError,
+  LOCAL_PERSON_ACTOR_ID,
+  PERSONAL_SPACE_PROJECT_ID,
+  actionReachesAudience,
+  requireSynchronous,
+  type ActionCallContext,
+  type ActionExecutionContext,
+  type ExactActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import type { AssistantStore } from "./assistant/assistant-store.js";
-import { capability, mcpActionReference, type PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, mcpActionReference, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import {
+  AGENT_AUTHORIZATIONS_PROVIDER_ID,
+  AUTHORIZATION_OWNERS,
+  agentAuthorizationActions,
+  type AgentDelegationActionChoice,
+  type AgentDelegationScope,
+  type AgentDelegationState,
+  type AuthorizationChange,
+  type AuthorizationDetail,
+  type AuthorizationEntry,
+  type AuthorizationFilter,
+  type AuthorizationKey,
+  type AuthorizationList,
+  type AuthorizationOwner,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner, resolveManifestText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { workDelegationKey, type AgentHost, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
+import { keptScopes, resolveAssistantDelegationChoices } from "./assistant/assistant-delegation-actions.js";
+import { whenThere } from "./assistant/assistant-errors.js";
+import type { AssistantStore, StoredWork } from "./assistant/assistant-store.js";
+import { assistantWorkPermission } from "./assistant/assistant-work-permissions.js";
+import { consentsChanged } from "./entry-user-action.js";
+import { installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homePermissionServiceNow } from "./home-side.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
-import { assistantPolicyEntry, authorizationOwnerTitles, mcpAuthorization, readAssistantPolicy, readMcpAuthorization } from "./authorization-action-owners.js";
-import { listedWorkAuthorizations, readWorkAuthorization } from "./authorization-delegations.js";
-import { uninstalledPluginAuthorization, uninstalledPluginAuthorizations } from "./authorization-uninstalled-plugins.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
+import { heldInstalls, type HeldInstall } from "./plugin-callers.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { runningPluginTextIn } from "./running-plugin-text.js";
+import { declarationText, directoryWordResolver, installationText, manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
+import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
+
+const actor = LOCAL_PERSON_ACTOR_ID;
+const defaultPersonSource = { kind: "person", actor_id: actor } as const;
+const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
+const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
+const controlFor = (caller: ActionExecutionContext) => ({
+  beforeEffect: caller.beforeEffect,
+  assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); },
+});
+
+function parsedArray(id: string): unknown[] {
+  try { const value: unknown = JSON.parse(id); return Array.isArray(value) ? value : []; } catch { return []; }
+}
+
+// ── MCP client grants, assistant action policies & owner display titles ──────────────────────────────────────────────
+
+export function mcpAuthorization(grant: PermissionGrantRecord, title?: string, actorName?: string): AuthorizationEntry {
+  const allow = grant.effect === "allow", client = actorName ?? grantClientId(grant);
+  const clientSwitch = grant.capability === capability.clientUse;
+  const reason = grant.lifespan === "conversation" ? t.text("workbench.authorization.client-conversation", { conversation: grant.conversationId })
+    : clientSwitch ? t.text("workbench.authorization.ongoing") : undefined;
+  return { owner: "mcp-client", id: grant.grantId, expected: grant.grantId, project_id: grantProjectId(grant), title: clientSwitch ? t.text("workbench.authorization.client-space-access", { client }) : title ?? grant.capability,
+    actor: client, scope: [grant.capability], mode: allow ? "automatic" : "confirm", lifetime: grant.lifespan === "conversation" ? "conversation" : "ongoing", expires_at: null,
+    ...(reason ? { reason } : {}),
+    status: allow ? "active" : "revoked", source: defaultPersonSource, recent_use_at: null, changes: allow ? ["revoke"] : [] };
+}
+
+/** A client's grant by its id; revoking one ends the client's calls relying on it before their next write (C-09). */
+export async function readMcpAuthorization(service: UnifiedPermissionService, id: string, clients: ReadonlyMap<string, string>,
+  title: (grant: PermissionGrantRecord) => string | undefined, caller: ActionExecutionContext,
+  change?: Extract<AuthorizationChange, { kind: "revoke" }>): Promise<AuthorizationDetail> {
+  const grant = (await listClientGrants(service, caller)).find(row => row.grantId === id);
+  if (!grant) throw missing();
+  const current = mcpAuthorization(grant, title(grant), clients.get(grantClientId(grant)));
+  if (!change) return current;
+  if (change.expected !== grant.grantId || grant.effect !== "allow") throw stale(current);
+  const control = controlFor(caller);
+  await control.beforeEffect();
+  control.assertCurrent();
+  await service.revoke(caller, grant.grantId);
+  return { ...current, status: "revoked", changes: [], availability: "unavailable" };
+}
+
+export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project?: LocalHostProjectReference,
+  otherScopes?: { home: string; projects: ReadonlySet<string> }): Promise<ReadonlyMap<string, string>> {
+  const home = otherScopes?.home ?? host.shelf?.homeDirectory;
+  const names = new Map<string, string>();
+  for (const { provider } of host.inspectActionMetadata({ actor_id: actor, project_id: project?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project)) {
+    for (const id of [provider.provider_id, provider.plugin_id, provider.plugin_install_id]) if (id && provider.title) names.set(id, provider.title);
+  }
+  for (const { manifest } of HOST_SURFACE_REGISTRATIONS) {
+    names.set(manifest.plugin_uuid, pluginNameWords(manifest, directoryWordResolver(platformSurfaceText(manifest))).name);
+  }
+  for (const installed of installedProjectPlugins(home)) {
+    if (!installed.manifest) continue;
+    const title = pluginNameWords(installed.manifest, directoryWordResolver(declarationText(installed, home))).name;
+    names.set(installed.plugin_id, title);
+    if (installed.record) names.set(installed.record.install_id, title);
+  }
+  const shelf = host.shelf;
+  for (const record of shelf?.records() ?? []) {
+    const manifest = shelf?.manifestOf(record.plugin_id);
+    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(platformSurfaceText(manifest))).name : record.plugin_id;
+    names.set(record.install_id, title); names.set(record.plugin_id, title);
+  }
+  const selected = project ? await host.withProject(project, async runtime => {
+    const running = runningPluginTextIn({ store: runtime.store, localHost: host, projectId: project.project_id });
+    return Promise.all(installedPluginEntries(runtime.store.db).map(async entry =>
+      ({ ...entry, reader: (await running({ plugin_id: entry.record.plugin_id, install_id: entry.record.install_id }))?.reader })));
+  }).catch(() => []) : [];
+  const other = otherScopes && otherScopes.projects.size > 0 ? heldInstalls(otherScopes.home, undefined, { home: false, projects: otherScopes.projects }) : [];
+  for (const entry of [...selected, ...other]) {
+    const { record, manifest } = entry, reader = ("reader" in entry ? entry.reader : undefined) ?? installationText(record, home);
+    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(reader)).name : record.plugin_id;
+    names.set(record.install_id, title); names.set(record.plugin_id, title);
+  }
+  names.set(ASSISTANT_PLUGIN_ID, t.text("workbench.settings-renderer.assistant"));
+  return names;
+}
+
+type Policy = NonNullable<Awaited<ReturnType<typeof assistantActionPolicyView>>>;
+export function assistantPolicyEntry(key: string, policy: Pick<Policy, "enabled" | "confirm_always" | "expected">, view?: Policy, meta?: { title: string; provider: string }): AuthorizationDetail {
+  const enabled = policy.enabled, confirm = policy.confirm_always;
+  return { owner: "assistant-policy", id: key, expected: policy.expected, project_id: null, title: view?.title ?? meta?.title ?? String(parsedArray(key)[0] ?? ""),
+    actor: t.text("workbench.settings-renderer.assistant"), scope: [view?.provider ?? meta?.provider ?? String(parsedArray(key)[1] ?? "")], mode: "confirm", lifetime: "ongoing", expires_at: null,
+    status: enabled ? "restricted" : "revoked", source: defaultPersonSource, recent_use_at: null, changes: enabled ? ["disable", ...view?.reversible && !confirm ? ["confirm" as const] : []] : [],
+    ...(view ? { action: { capability_id: view.capability_id, provider_id: view.provider_id } } : {}) };
+}
+
+export async function readAssistantPolicy(host: MolisWorkLocalHost, owner: AssistantStore, reference: LocalHostProjectReference, id: string,
+  caller: ActionExecutionContext, change?: Extract<AuthorizationChange, { owner: "assistant-policy" }>): Promise<AuthorizationDetail> {
+  const [capability_id, provider_id] = parsedArray(id);
+  if (typeof capability_id !== "string" || typeof provider_id !== "string") throw missing();
+  const actionRef: ExactActionReference = { capability_id, provider_id };
+  const row = await assistantActionPolicyView(host, owner, reference, actionRef);
+  if (!row) {
+    const policy = owner.policies.read(actor).forAction(id);
+    if (!change && (!policy.enabled || policy.confirm_always)) return { ...assistantPolicyEntry(id, policy), availability: "unavailable", changes: [] };
+    throw missing();
+  }
+  const current = assistantPolicyEntry(id, row, row);
+  if (!change) return { ...current, availability: row.enabled ? "available" : "unavailable" };
+  if (change.expected !== row.expected || !current.changes.includes(change.kind)) throw stale(current);
+  const saved = await writeAssistantActionPolicy(owner, row, { expected: change.expected,
+    ...(change.kind === "disable" ? { enabled: false } : { confirm_always: true }) }, controlFor(caller));
+  return assistantPolicyEntry(id, saved, row);
+}
+
+// ── Work delegations ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+const selectedDelegation = (state: AgentDelegationState) => state.selections.find(row => row.id === state.selection_id);
+const delegationVersion = (state: AgentDelegationState) => JSON.stringify([state.storage_version, state.selection_id, selectedDelegation(state)?.revision]);
+type ActionNames = ReadonlyMap<string, { title: string; provider: string }>;
+const scopeName = (scope: AgentDelegationScope, actions?: ActionNames) => scope.kind === "command-exact" ? scope.workspace_path
+  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.provider_id]))?.title ?? scope.action.capability_id;
+
+function delegationEntry(store: WorkDelegationStore, state: AgentDelegationState, uses: ReadonlyMap<string, string>, work?: StoredWork,
+  owners?: ReadonlyMap<string, string>, actions?: ActionNames): AuthorizationEntry | undefined {
+  const row = selectedDelegation(state);
+  if (!row) return undefined;
+  const subject = state.subject, canChange = state.lifecycle === "open" && row.revoked_at === null;
+  const status = store.cancellationPending(subject) || state.lifecycle === "ending" ? "settling" : state.lifecycle === "ended" ? "ended"
+    : row.revoked_at ? "revoked" : row.mode === "automatic" ? "active" : "restricted";
+  const executor = subject.executor.plugin_id;
+  return { owner: "work-delegation", id: workDelegationKey(subject), expected: delegationVersion(state), project_id: subject.project_id,
+    title: work?.title ?? (subject.kind === "ongoing" ? t.text("workbench.authorization.ongoing-delegation")
+      : row.scopes[0] ? scopeName(row.scopes[0], actions) : t.text("workbench.authorization.work-delegation")),
+    actor: executor === ASSISTANT_PLUGIN_ID ? t.text("workbench.settings-renderer.assistant") : owners?.get(executor) ?? executor,
+    scope: row.scopes.map(scope => scopeName(scope, actions)), mode: row.mode, lifetime: subject.kind, expires_at: row.expires_at, status,
+    source: { kind: "person", actor_id: row.granted_by }, recent_use_at: uses.get(row.id) ?? null, changes: store.cancellationPending(subject) && state.lifecycle === "open" ? ["settle"]
+      : canChange ? [...row.scopes.length ? ["narrow" as const] : [], ...row.mode === "automatic" ? ["confirm" as const] : [],
+        ...row.mode !== "read-only" ? ["read-only" as const] : [], "revoke"] : [] };
+}
+
+function delegationChoice(scope: AgentDelegationScope): AgentDelegationActionChoice | undefined {
+  if (scope.kind === "action-objects") return { kind: "objects", action: scope.action, operations: scope.operations.map(row =>
+    ({ key: row.key, targets: Object.entries(row.targets).map(([key, target]) => ({ key, ids: target.ids })) })) };
+  if (scope.kind === "action-exact") return { kind: "exact", action: scope.action, input: JSON.parse(scope.input_json) as Record<string, unknown> };
+  return undefined;
+}
+
+export async function listedWorkAuthorizations(store: WorkDelegationStore, assistant: AssistantStore, uses: ReadonlyMap<string, string>,
+  owners?: ReadonlyMap<string, string>, actions?: ActionNames) {
+  const works = new Map(assistant.list(actor, { archived: "any", limit: -1 }).map(work => [work.work_id, work]));
+  return (await store.list()).flatMap(state => {
+    if (state.subject.actor_id !== actor) return [];
+    const view = delegationEntry(store, state, uses, state.subject.kind === "work" && state.subject.work.owner_id === ASSISTANT_PLUGIN_ID ? works.get(state.subject.work.id) : undefined, owners, actions);
+    return view ? [view] : [];
+  });
+}
+
+export async function readWorkAuthorization(store: WorkDelegationStore, host: MolisWorkLocalHost, assistant: AssistantStore, id: string, caller: ActionExecutionContext,
+  visible: (projectId: string | null) => boolean, recent: (projectId: string | null) => Promise<ReadonlyMap<string, string>>,
+  change?: Extract<AuthorizationChange, { owner: "work-delegation" }>,
+  resolveNames?: (projectId: string | null) => Promise<{ owners: ReadonlyMap<string, string>; actions: ActionNames }>): Promise<AuthorizationDetail> {
+  let state = await store.readByKey(id), row = state && selectedDelegation(state);
+  if (!state || !row || state.subject.actor_id !== actor || !visible(state.subject.project_id)) throw new ActionError("actions.missing", "Work delegation not found", { text_key: "workbench.authorization.error.work-missing" });
+  const subject = state.subject;
+  const [uses, resolvedNames] = await Promise.all([recent(subject.project_id), resolveNames ? resolveNames(subject.project_id) : Promise.resolve(undefined)]);
+  const work = subject.kind === "work" && subject.work.owner_id === ASSISTANT_PLUGIN_ID ? whenThere(() => assistant.get(actor, subject.work.id)) : null;
+  if (change) {
+    const current = delegationEntry(store, state, uses, work ?? undefined, resolvedNames?.owners, resolvedNames?.actions)!;
+    if (change.expected !== current.expected || !current.changes.includes(change.kind)) throw new ActionError("actions.conflict", "Work or permissions changed", { text_key: "workbench.authorization.error.work-changed", details: { current } });
+    const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
+    const control = { beforeEffect: caller.beforeEffect, assertCurrent: () => {
+      caller.signal?.throwIfAborted(); caller.assert_authority_current?.();
+      if (work) {
+        assistant.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
+        const latest = assistantWorkPermission(assistant.get(actor, work.work_id))?.subject;
+        if (!latest || workDelegationKey(latest) !== id) throw new ActionError("actions.conflict", "Work executor changed", { text_key: "workbench.authorization.error.worker-changed" });
+      }
+    } };
+    state = change.kind === "revoke" ? await store.revoke(subject, token, control)
+      : change.kind === "settle" ? (await store.settle(subject, { token, control }))!
+      : await store.narrow(subject, token, { expires_at: row.expires_at, mode: change.kind === "narrow" ? row.mode : change.kind,
+        scopes: change.kind === "narrow" ? keptScopes(row.scopes, change.keep) : row.scopes }, control);
+    row = selectedDelegation(state)!;
+  }
+  const view = delegationEntry(store, state, uses, work ?? undefined, resolvedNames?.owners, resolvedNames?.actions)!;
+  const choices = row.scopes.flatMap((scope, scope_index) => {
+    const candidate = delegationChoice(scope); return candidate ? [{ candidate, scope_index }] : [];
+  });
+  const context = work ?? (subject.kind === "ongoing" ? assistant.list(actor, { limit: -1 }).find(item => {
+    const original = assistantWorkPermission(item)?.subject;
+    if (!original) return false;
+    return workDelegationKey({ kind: "ongoing", actor_id: original.actor_id, project_id: original.project_id, executor: original.executor }) === id;
+  }) : undefined);
+  const summaries = (candidates: ReadonlyMap<number, Awaited<ReturnType<typeof resolveAssistantDelegationChoices>>["candidates"][number]> = new Map()) =>
+    row!.scopes.map((scope, scope_index) => ({
+      ...(candidates.get(scope_index) ?? { title: scopeName(scope, resolvedNames?.actions), state: "unavailable" as const,
+        ...(scope.kind !== "action-objects" && redactSecrets(scope.input_json) === scope.input_json ? { exact_parameters: scope.input_json } : {}) }),
+      scope_index,
+    }));
+  if (!context || !choices.length) return { ...view, candidates: summaries(), availability: "unknown" };
+  try {
+    const resolved = await resolveAssistantDelegationChoices(host, assistant, context, caller, choices.map(item => item.candidate));
+    const candidates = await resolved.displayCandidates();
+    return { ...view, availability: candidates.some(item => item.state !== "ready") ? "unavailable" : candidates.length === row.scopes.length ? "available" : "unknown",
+      candidates: summaries(new Map(candidates.map((item, index) => [choices[index]!.scope_index, item]))) };
+  } catch { return { ...view, candidates: summaries(), availability: "unknown" }; }
+}
+
+// ── Uninstalled plugin leftover agreements (S-authorization-settings, S-running-plugin-text) ─────────────────────────
+
+const PLUGIN_PREFIX = "plugin:";
+const CONSENT_KIND_TEXT: Readonly<Record<PluginConsentRecord["kind"], string>> = {
+  default_wiring: "workbench.settings-plugins.default-wiring",
+  default_group: "workbench.settings-plugins.default-input-group",
+  local_directory: "workbench.settings-plugins.local-folders",
+};
+
+interface LeftAgreements {
+  readonly uuid: string;
+  readonly title: string;
+  readonly consents: readonly PluginConsentRecord[];
+  readonly grants: readonly PermissionGrantRecord[];
+}
+
+async function pluginGrants(service: UnifiedPermissionService | undefined, caller: ActionCallContext, uuid?: string): Promise<PermissionGrantRecord[]> {
+  if (!service) return [];
+  const found: PermissionGrantRecord[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await service.listGrants(caller, { effect: "allow", ...(uuid ? { subjectKey: PLUGIN_PREFIX + uuid } : {}) }, { cursor, page_size: 200 });
+    found.push(...page.items.filter(grant => grant.subjectKey.startsWith(PLUGIN_PREFIX) && !grant.capability.startsWith("delegation:")));
+    cursor = page.next_cursor;
+  } while (cursor);
+  return found;
+}
+
+function pluginTitle(home: string, uuid: string, held: readonly HeldInstall[]): string {
+  const last = held.filter(entry => entry.record.plugin_id === uuid && entry.manifest).at(-1);
+  return last?.manifest ? pluginNameWords(last.manifest, directoryWordResolver(installationText(last.record, home))).name : uuid;
+}
+
+async function leftAgreements(home: string, caller: ActionCallContext, only?: string): Promise<LeftAgreements[]> {
+  const held = heldInstalls(home);
+  const installed = new Set(held.filter(entry => entry.record.state !== "uninstalled").map(entry => entry.record.plugin_id));
+  const gone = (uuid: string) => !uuid.startsWith("system.") && !installed.has(uuid) && (only === undefined || uuid === only);
+  const byPlugin = new Map<string, { consents: PluginConsentRecord[]; grants: PermissionGrantRecord[] }>();
+  const of = (uuid: string) => byPlugin.get(uuid) ?? byPlugin.set(uuid, { consents: [], grants: [] }).get(uuid)!;
+  for (const grant of await pluginGrants(homePermissionServiceNow(home), caller, only)) {
+    const uuid = grant.subjectKey.slice(PLUGIN_PREFIX.length);
+    if (!gone(uuid)) continue;
+    if (grant.capability.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX)) {
+      for (const consent of pluginConsentsFromGrant(grant)) {
+        if (consent.revoked_at === null) of(uuid).consents.push(consent);
+      }
+    } else {
+      of(uuid).grants.push(grant);
+    }
+  }
+  return [...byPlugin].map(([uuid, left]) => ({ uuid, title: pluginTitle(home, uuid, held), ...left }));
+}
+
+function uninstalledEntryOf(left: LeftAgreements, status: "active" | "revoked" = "active"): AuthorizationEntry {
+  const ids = [...left.consents.map(row => "c:" + row.consent_id), ...left.grants.map(row => "g:" + row.grantId)].sort();
+  const scope = [
+    ...left.consents.map(row => `${t.text(CONSENT_KIND_TEXT[row.kind])} · ${row.subject}`),
+    ...left.grants.map(row => `${t.text("workbench.authorization.plugin-permission")} · ${row.capability}`),
+  ];
+  return { owner: "uninstalled-plugin", id: left.uuid, expected: createHash("sha256").update(ids.join("\n")).digest("hex").slice(0, 32), project_id: null,
+    title: left.title, actor: left.uuid, scope, mode: "automatic", lifetime: "ongoing", expires_at: null, status,
+    source: defaultPersonSource, recent_use_at: null, changes: status === "active" ? ["revoke"] : [],
+    reason: t.text(status === "active" ? "workbench.authorization.uninstalled-plugin-note" : "workbench.authorization.uninstalled-plugin-revoked") };
+}
+
+export async function uninstalledPluginAuthorizations(home: string, caller: ActionCallContext): Promise<AuthorizationEntry[]> {
+  return (await leftAgreements(home, caller)).map(left => uninstalledEntryOf(left));
+}
+
+export async function uninstalledPluginAuthorization(home: string, uuid: string, caller: ActionExecutionContext,
+  change?: Pick<AuthorizationChange, "expected">): Promise<AuthorizationDetail> {
+  const [left] = await leftAgreements(home, caller, uuid);
+  if (!left) throw missing();
+  const current = uninstalledEntryOf(left);
+  if (!change) return current;
+  if (change.expected !== current.expected) throw stale(current);
+  await caller.beforeEffect();
+  requireSynchronous(caller.assert_authority_current?.());
+  const service = homePermissionServiceNow(home);
+  if (left.grants.length && !service) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
+  for (const grant of left.grants) await service!.revoke(caller, grant.grantId);
+  if (left.consents.length) {
+    const ledger = new HomeConsentLedger(home), at = new Date().toISOString();
+    for (const consent of left.consents) ledger.revoke(consent.consent_id, at);
+    consentsChanged();
+  }
+  return uninstalledEntryOf(left, "revoked");
+}
+
+// ── Authorization management provider & actions ──────────────────────────────────────────────────────────────────────
 
 export interface AuthorizationManagementPorts {
   readonly host: MolisWorkLocalHost;
@@ -27,7 +355,6 @@ export interface AuthorizationManagementPorts {
 
 const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations");
 const action = agentAuthorizationActions;
-const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
 /** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
 const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"]);
@@ -84,7 +411,6 @@ function clientNames(ports: AuthorizationManagementPorts, grants: readonly Permi
   return clients;
 }
 
-/** The clients' grants as the permission service keeps them (none without one: a Host with no Home holds nothing of the person's). */
 const clientGrants = (ports: AuthorizationManagementPorts, caller: ActionExecutionContext) => {
   const service = ports.host.permissions?.service;
   return service ? listClientGrants(service, caller) : Promise.resolve([]);
@@ -97,23 +423,18 @@ async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostP
     { title: view.action.title, provider: view.provider.title }]));
 }
 
-/**
- * An action grant reads by its action's title: from the Host's catalog where the project is open, else from the installed plugin that
- * declares it, in its package's words, so listing never opens a project (B112-11). A switch, or an action nobody declares now, reads by
- * its stored name.
- */
 function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantRecord): string | undefined {
-  const action = mcpActionReference(grant.capability);
-  if (!action) return undefined;
+  const target = mcpActionReference(grant.capability);
+  if (!target) return undefined;
   const projectId = grantProjectId(grant);
   const ref = projectId ? ports.projects.get(projectId) : undefined;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id)?.action.title;
+  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === target.capability_id && view.provider.provider_id === target.provider_id)?.action.title;
   if (live !== undefined) return live;
-  const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === action.provider_id);
+  const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === target.provider_id);
   const manifest = installed?.manifest;
-  const declared = manifest?.actions?.find(row => row.capability_id === action.capability_id && actionReachesAudience(row.action, "user"));
-  if (!manifest || !declared) return action.capability_id;
+  const declared = manifest?.actions?.find(row => row.capability_id === target.capability_id && actionReachesAudience(row.action, "user"));
+  if (!manifest || !declared) return target.capability_id;
   const reader = declarationText(installed, ports.home);
   return resolveManifestText(pluginTextOwner(manifest), declared.action.title, declared.action.title_text, manifestWordResolver(reader));
 }
@@ -177,7 +498,6 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
     "uninstalled-plugin": () => uninstalledPluginAuthorizations(ports.home, caller),
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
-  // A broken owner reports its own failure without hiding the healthy owners.
   const results = await Promise.allSettled(owners.map(owner => reads[owner]()));
   const raw = results.flatMap(item => item.status === "fulfilled" ? [...item.value] : [])
     .filter(row => (row.owner === "mcp-client" || canManage(ports, row.project_id))
@@ -238,7 +558,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor
         : (await resolveAuthorizationNames(ports, current.project_id)).owners.get(current.actor) ?? current.actor;
       if (!change) return { ...current, actor: actorTitle };
-      if (change.expected !== grant.grantId) throw new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
+      if (change.expected !== grant.grantId) throw stale(current);
       await caller.beforeEffect();
       requireSynchronous(caller.assert_authority_current?.());
       await service.revoke(caller, grant.grantId);

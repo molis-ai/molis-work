@@ -1,17 +1,17 @@
 import { actionErrorBody, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-sync-words.js';
-import { withConflictPartition } from './sync-partition-pages.js';
+import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-catalog-sync.js';
+import { withConflictPartition } from './sync-owner-connections.js';
 import { hostname } from "node:os";
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import type { LocalPersonalSync } from './personal-sync-settings-status.js';
+import type { LocalPersonalSync } from './personal-sync.js';
 import {readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal,writeLocalJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
 import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "./ui-error-words.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
 import { projectCatalogSyncSelection } from "./platform-sync-catalog.js";
-import { readCatalogAccess, teamPolicyDenied, teamReadOnlyError } from "./team-catalog-access.js";
+import { readCatalogAccess, teamPolicyDenied, teamReadOnlyError } from "./team-spaces.js";
 
 const TEAM_PROJECT_CATALOG_NAMESPACE = syncNamespace(projectCatalogSyncSelection);
 

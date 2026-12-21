@@ -18,7 +18,7 @@ import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
-import { platformChanged } from "./platform-changes.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /**

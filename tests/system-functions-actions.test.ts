@@ -172,7 +172,7 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
   const { resetSecretStoreCache, runWithMolisWorkHome, createLazyFileSecretStore } = await import("@molis-ai/molis-work-storage");
   const OLD_FIXED_SLOT = "plugin:77a6f516-f288-4adf-b49b-7014afa7aa99:typesafe"; // where the key lived before connections
   const { withConnectorConnections } = await import("@molis-ai/molis-work-app-local-host");
-  const { bindTypeSafeConnection } = await import("../apps/local-host/dist/typesafe-connection.js");
+  const { bindTypeSafeConnection } = await import("../apps/local-host/dist/configured-models.js");
   const home = await mkdtemp(join(tmpdir(), "functions-account-"));
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";

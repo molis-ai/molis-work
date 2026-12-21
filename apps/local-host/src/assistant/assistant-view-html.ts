@@ -6,7 +6,7 @@ import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantRoun
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentQuestionHtml } from "../agent-question-card.js";
-import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-next-steps.js";
+import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
 import { assistantReviewDisplay } from "./assistant-present.js";
 import { activeLocale } from "../web-locale.js";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";

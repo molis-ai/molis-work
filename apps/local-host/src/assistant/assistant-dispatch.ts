@@ -11,7 +11,7 @@ import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, 
 import { requireSynchronous, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
-import { replyLanguage } from "../reply-language.js";
+import { replyLanguage } from "../product-home.js";
 import { runBackgroundWork } from "../web-locale.js";
 import { agentActions, type AssistantRoundMaterials } from "./assistant-round-materials.js";
 import { ExecutorSessions, WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";

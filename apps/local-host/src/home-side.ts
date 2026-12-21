@@ -11,9 +11,9 @@ import type { PluginOwnerFilesEntry } from "./plugin-owner-files.js";
 import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platform.js";
 import type { StoredServiceAllows } from "./plugin-callers.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { molisWorkHostProjectReference } from "./host-log.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

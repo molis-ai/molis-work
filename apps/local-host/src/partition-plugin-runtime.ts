@@ -6,7 +6,7 @@ import { installIdentity, registerPluginOffHere, resolveActionProviderId } from 
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { onAttentionChangeOf } from "./attention-changes.js";
+import { onAttentionChangeOf } from "./attention-reader.js";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { sweepHomeExtensionHosts } from "./extension-host/extension-host.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
@@ -29,10 +29,10 @@ import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-re
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
 import { forgetPreinstalled } from "./preinstall-reconcile.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
-import type { LocalProjectDatabase } from "./project-database.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import {
   installationSwitchedOff, type PartitionPluginMembers, type ProjectPluginRefreshResult, partitionPluginMembers,
-} from "./project-plugin-enablement.js";
+} from "./project-plugin-state.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import { resolveActionErrorText } from "./ui-error-words.js";
 import { pluginDisplayName } from "./ui-text-provider.js";

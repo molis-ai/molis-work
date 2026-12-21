@@ -1,6 +1,6 @@
-import { hostErrors } from "./host-errors.js";
-import { withSceneConfigurationActions } from "./scene-configuration-actions.js";
-import { HomeLine } from "./home-line.js";
+import { hostErrors } from "./host-log.js";
+import { withSceneConfigurationActions } from "./judgment-rules-actions.js";
+import { HomeLine } from "./home-storage-lifetime.js";
 import type {
   HostCapabilityDescriptor,
   HostSceneDescriptor,

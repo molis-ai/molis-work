@@ -1,4 +1,4 @@
-import { readStagedNote, stagedFilePath } from "../apps/local-host/dist/context-onboarding-staging.js";
+import { readStagedNote, stagedFilePath } from "../apps/local-host/dist/context-onboarding-store.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { goalApplicationFor } from "./fixtures/goal-application.js";
@@ -35,7 +35,7 @@ import { prepareContextDocument } from "../apps/local-host/dist/context-onboardi
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
 import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
-import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-actions.js";
+import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-service.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { Readable } from "node:stream";
 import { createContextOnboardingHttp } from "../apps/local-host/dist/web-project-pages.js";

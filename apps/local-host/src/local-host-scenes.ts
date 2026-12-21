@@ -1,7 +1,7 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { sceneMismatchUnavailable, subjectOfferMismatch, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { sceneConfigurationActions, ActionError, actionErrorFromAvailability, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSceneView, type ActionView, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "./host-log.js";
 import { snapshotHostUserAction } from "./installed-stage-identity.js";
 import { normalizeReference, type HostSceneClient, type LocalHostOptions, type ProjectLine, type RuntimeEntry } from "./local-host-project-line.js";
 import { verifiedCaller } from "./plugin-callers.js";

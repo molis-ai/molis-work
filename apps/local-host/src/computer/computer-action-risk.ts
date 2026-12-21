@@ -6,7 +6,7 @@ import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-age
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { isRefused } from "./computer-policy.js";
 

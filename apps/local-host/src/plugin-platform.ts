@@ -10,7 +10,7 @@ import { afterTransaction, onVersionStoreWrite } from "@molis-ai/molis-work-modu
 import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition, type InProcessAdmission, onPluginActivationRevoked, outsidePluginAction, platformRefusal, pluginActivationOpen, type PluginConsentLedger, PluginEventBus, type PluginEventsDatabase, pluginHoldsNow, PluginHostEvents, PluginInputGraph, type PluginLocaleReader, pluginRefusalDoor, PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginSupervisorEntry, type PluginSupervisorReport, type PluginUpgradeCandidate, type PluginWiringDatabase, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
-import { bindProjectArtifacts } from "./declared-types.js";
+import { bindProjectArtifacts } from "./version-bodies.js";
 import { pluginChanged, supervisedPluginManifests, watchPluginManifests } from "./effective-plugin-manifests.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import { bundledDirectoryFor, type PluginPlatformHome } from "./home-side.js";
@@ -131,7 +131,7 @@ export interface PluginPlatformOptions {
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
   sourcePullFetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
   /** Test seam for the Git executable used by repository snapshots. Production never passes it. */
-  sourcePullGit?: import("./source-git-snapshot.js").SnapshotGit;
+  sourcePullGit?: import("./configured-sources.js").SnapshotGit;
   /** Test seam for `services.sourcePull.connector`: the Home's integration registry, with providers of the test's own. Production never passes it. */
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
   /** The owner of private KV supplies whole-installation cleanup for synchronous non-retaining reinstalls. */

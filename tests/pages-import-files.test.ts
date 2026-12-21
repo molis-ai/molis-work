@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { pagesActions, pagesSchema, type PreparedPagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { servePages } from "./fixtures/pages-runtime.js";
-import { readMaterialUploads } from "../apps/local-host/dist/material-documents.js";
+import { readMaterialUploads } from "../apps/local-host/dist/material-extraction.js";
 
 const requirePages = createRequire(new URL("../apps/local-host/package.json", import.meta.url));
 const { zipSync } = requirePages("fflate") as {

@@ -13,7 +13,7 @@ import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugi
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { homePermissionServiceFor } from "../permission-host.js";
-import { bindWebSocketAuthority } from "../socket-authority.js";
+import { bindWebSocketAuthority } from "../pty-socket.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readTextOrNull } from "../file-reads.js";
+import { readTextOrNull } from "../directory-access.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { digest, installerErrors, type ConfirmationAuthority } from "./errors.js";
 import { serializeRuntimeConfirmation } from "./runtime-integration-planner.js";

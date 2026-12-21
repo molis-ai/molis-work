@@ -1,4 +1,4 @@
-import { readMaterialUploads } from "../../apps/local-host/dist/material-documents.js";
+import { readMaterialUploads } from "../../apps/local-host/dist/material-extraction.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesErrors, pagesManifest, createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, preparePagesImport, PAGES_ACTION_PERMISSIONS,

@@ -21,9 +21,9 @@ import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-a
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
-import { consentsChanged } from "../apps/local-host/dist/consent-revision.js";
+import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
-import { platformChanged } from "../apps/local-host/dist/platform-changes.js";
+import { platformChanged } from "../apps/local-host/dist/platform-sync-catalog.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { payloadOf } from "./fixtures/code-package.js";

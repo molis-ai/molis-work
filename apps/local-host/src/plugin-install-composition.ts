@@ -15,7 +15,7 @@ import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "./host-complete-text.js";
-import { observeHostTextUsage } from "./host-text-observation.js";
+import { observeHostTextUsage } from "./host-complete-text.js";
 import { hasPackage } from "./installed-release.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
@@ -27,7 +27,7 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
-import { localSkillScan, type SkillImportPorts, SkillImportService } from "./skill-import.js";
+import { localSkillScan, type SkillImportPorts, SkillImportService } from "./skill-authoring.js";
 
 // 「导出这个包」's package part (specs/capability-pack/contract-design.md §4.9): the plugin install service hands out a content package
 // exactly as it kept it from the install. It never re-signs, so a third party's package keeps its signer and this Home's keeps its own.

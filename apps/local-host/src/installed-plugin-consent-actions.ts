@@ -5,12 +5,12 @@ import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/proj
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { consentSubject, type PluginConsentLedger, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { consentsChanged } from "./consent-revision.js";
+import { consentsChanged } from "./entry-user-action.js";
 import { hasPackage, sameInstalledRelease } from "./installed-release.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { isWithdrawnRecord } from "./preinstalled-packages.js";
-import { pluginConsentSettingsDoor } from "./settings-entry-doors.js";
+import { pluginConsentSettingsDoor } from "./board-permission.js";
 
 const pluginId = { type: "string", pattern: UUID_PATTERN } as const;
 

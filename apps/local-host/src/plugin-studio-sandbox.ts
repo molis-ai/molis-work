@@ -19,7 +19,7 @@ import type { InstalledRelease } from "./installed-release.js";
 import type { HostActionClient } from "./local-host-project-line.js";
 import { carriedPermissions } from "./plugin-callers.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
-import { modelRoundLocale, replyLanguage } from "./reply-language.js";
+import { modelRoundLocale, replyLanguage } from "./product-home.js";
 import { actionErrorTextArgs, pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
 import { isWebLocale } from "./web-locale.js";
 

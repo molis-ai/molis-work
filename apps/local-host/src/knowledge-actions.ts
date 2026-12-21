@@ -1,41 +1,172 @@
 import { randomBytes } from "node:crypto";
-import { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type PreparedKnowledgeCatalog } from "./knowledge-dispatch.js";
-import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, bindActionHandler, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, isSubjectReader, isSearchEntriesSource, searchRevisionOf, type ActionSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionCallContext, ActionExecutionContext, ActionHandlerBinding, ActionProviderRegistration, ActionReference, ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  KNOWLEDGE_PROVIDER_ID,
-  KNOWLEDGE_READ_PERMISSION,
-  knowledgeActions,
-  knowledgeManageActions,
+  ActionError, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, bindActionHandler,
+  isSearchEntriesSource, isSubjectReader, requireSynchronous, searchRevisionOf,
+  type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration,
+  type ActionReference, type ActionSubject, type ActionSubjectCurrentState, type ActionSubjectState,
+  type ActionView, type RetainedSubjectState, type SubjectStateCapture,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentSessionLifecycleCapability, AgentSessionRef, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import {
+  KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION,
+  knowledgeActions, knowledgeManageActions,
+  type KnowledgeCardState, type KnowledgeCardStorePort, type KnowledgeCardsResponse, type KnowledgeListEntry,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeErrors, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
-import type { SearchService } from "@molis-ai/molis-work-service-search";
-import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } from "./host-text-observation.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { runBackgroundWorkIn } from "./ui-locale-memory.js";
-import { outsideWebSessionRequest } from "./web-sessions.js";
+import {
+  KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
+  knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
+  type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft,
+  type KnowledgeLocator, type KnowledgeSource, type KnowledgeSourceState, type KnowledgeWriter,
+} from "@molis-ai/molis-work-service-knowledge";
+import type { SearchService } from "@molis-ai/molis-work-service-search";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
+import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } from "./host-complete-text.js";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
+import { runBackgroundWorkIn } from "./product-home.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { outsideWebSessionRequest } from "./web-sessions.js";
+
+// ---- Knowledge dispatch freshness control ----
+
+export interface KnowledgeDispatchControl {
+  beforeDispatch(): Promise<() => void>;
+  dispose(): void;
+}
+export interface PreparedKnowledgeCatalog {
+  catalog: { total: number; whole: boolean; pieces: KnowledgeListEntry[] };
+  control?: KnowledgeDispatchControl;
+}
+export interface KnowledgeCatalogAccess extends KnowledgeAccess {
+  captureSubjectState?(subject: ActionSubject, source: KnowledgeSource, reader: ActionView, state: ActionView, sourceAction: ActionView): SubjectStateCapture;
+}
+
+interface SelectedSource {
+  subject: ActionSubject;
+  source: KnowledgeSource;
+  provider: ActionView["provider"];
+  retained: RetainedSubjectState;
+  session: ActionSubjectCurrentState["execution_session"];
+}
+interface HeldObservation { session: AgentSessionRef; value: AgentSessionWriteObservation }
+
+const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
+const sameSession = (a: ActionSubjectCurrentState["execution_session"], b: ActionSubjectCurrentState["execution_session"]) =>
+  a === null ? b === null : b !== null && a.runtime_id === b.runtime_id && a.session_id === b.session_id;
+const sourceChangedError = () => new ActionError("knowledge.source_changed", "Selected knowledge source is no longer current", { text_key: "workbench.knowledge.error.source-changed" });
+
+export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<KnowledgeCardStorePort, "get">,
+  lifecycle: (runtimeId: string) => AgentSessionLifecycleCapability | undefined): {
+  capture: NonNullable<KnowledgeCatalogAccess["captureSubjectState"]>;
+  select(pieces: ReadonlyArray<Pick<KnowledgeListEntry, "subject">>): KnowledgeDispatchControl | undefined;
+  dispose(): void;
+} {
+  let selected: SelectedSource[] = [], observations: HeldObservation[] = [], disposed = false;
+  const assertLive = () => { if (disposed) throw sourceChangedError(); };
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    for (const held of observations) held.value.dispose();
+    observations = []; selected = [];
+  };
+  const assertSelection = (entries: readonly SelectedSource[], held: readonly HeldObservation[]) => {
+    assertLive();
+    for (const entry of entries) requireSynchronous(entry.retained.authority.assertCurrent());
+    for (const entry of entries) {
+      const card = cards.get(caller.project_id!, entry.subject);
+      if (!card || card.excluded || card.source_key !== entry.source.source_key || card.provider_id !== entry.source.provider_id || card.plugin_id !== entry.source.plugin_id) throw sourceChangedError();
+    }
+    for (const entry of entries) {
+      const current = requireSynchronous(entry.retained.current(), "Knowledge source state must be read synchronously");
+      if (current.state !== "active" || !sameSubject(current.subject, entry.subject) || !sameSession(current.execution_session, entry.session)) throw sourceChangedError();
+    }
+    for (const observation of held) {
+      try { requireSynchronous(observation.value.assert_current()); } catch { throw sourceChangedError(); }
+    }
+  };
+  return {
+    capture(subject, source, reader, state, sourceAction) {
+      assertLive();
+      const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+      return { subject: { ...subject }, reader: exact(reader), source: exact(sourceAction),
+        accept(retained) {
+          assertLive();
+          const current = retained.current();
+          const entry = { subject: { ...subject }, source: { ...source }, provider: { ...state.provider }, retained, session: current.execution_session };
+          selected = [...selected.filter(other => !sameSubject(other.subject, subject)), entry];
+        } };
+    },
+    select(pieces) {
+      assertLive();
+      selected = selected.filter(entry => pieces.some(piece => sameSubject(piece.subject, entry.subject)));
+      if (!selected.length) { dispose(); return undefined; }
+      return {
+        dispose,
+        async beforeDispatch() {
+          assertLive();
+          const entries = [...selected], held: HeldObservation[] = [];
+          for (const entry of entries) {
+            const observation = entry.session && observations.find(item => sameSession(item.session, entry.session));
+            if (!observation || held.includes(observation)) continue;
+            try { requireSynchronous(observation.value.assert_current()); held.push(observation); }
+            catch { observation.value.dispose(); observations = observations.filter(item => item !== observation); }
+          }
+          for (const entry of entries) await entry.retained.authority();
+          assertSelection(entries, held);
+          for (const entry of entries) {
+            assertLive();
+            if (!entry.session) continue;
+            const session = entry.session;
+            let observation = held.find(item => sameSession(item.session, session)) ?? observations.find(item => sameSession(item.session, session));
+            if (observation) {
+              try { requireSynchronous(observation.value.assert_current()); }
+              catch { throw sourceChangedError(); }
+            }
+            let owner: Awaited<ReturnType<AgentSessionLifecycleCapability["read"]>>;
+            try {
+              const capability = lifecycle(session.runtime_id);
+              if (!capability?.observeWrites) throw sourceChangedError();
+              if (!observation) {
+                observation = { session: { ...session }, value: capability.observeWrites([session]) };
+                observations.push(observation);
+              }
+              if (!held.includes(observation)) held.push(observation);
+              owner = await capability.read(session);
+              assertLive();
+            } catch { throw sourceChangedError(); }
+            if (owner.view.state !== "active" || !sameSession(owner.view.session, session)
+              || owner.owner.actor_id !== caller.actor_id || owner.owner.project_id !== caller.project_id
+              || owner.owner.plugin_id !== entry.provider.plugin_id || owner.owner.install_id !== entry.provider.plugin_install_id) throw sourceChangedError();
+          }
+          assertSelection(entries, held);
+          return () => assertSelection(entries, held);
+        },
+      };
+    },
+    dispose,
+  };
+}
+
+// ---- Knowledge host & model writers ----
 
 export interface KnowledgeHostPorts {
   homeDirectory: string;
   sessionLifecycle?(runtimeId: string): AgentSessionLifecycleCapability | undefined;
   search: Pick<SearchService, "query" | "indexedCatalog">;
-  /** The search index: the catalog of each project is what it holds (spec §4.4). */
   index: Pick<SearchIndexPort, "catalog" | "document" | "sources" | "related">;
   clientFor(caller: ActionCallContext): HostActionClient;
-  /** The project owner's authority, which indexing and organizing read every source with. */
   ownerContext?(projectId: string): Promise<ActionCallContext>;
-  /** Whether background catch-up and organizing may run for this project (never wakes sleeping partition plugins). */
   backgroundReady?(projectId: string): boolean;
-  /** The project's text model now (tests give their own); by default the Home's configured text model. */
   writer?(): KnowledgeWriter | null;
-  /** The text model `knowledge.locate` asks (tests give their own); by default the Home's configured text model. */
   locator?(): KnowledgeLocator | null;
   quota?: { pieces: number; chars: number };
   onError?(error: unknown, where: string): void;
@@ -44,40 +175,28 @@ export interface KnowledgeHostPorts {
 export interface KnowledgeHost {
   readonly registration: ActionProviderRegistration;
   readonly organizer: KnowledgeOrganizer;
-  /** Something in a project's catalog may have changed: organize it shortly after. */
   changed(projectId: string | null): void;
-  /** Cancel any pending background organize timer when a project closes or sleeps. */
   projectClosed(projectId: string): void;
-  /**
-   * Resolves once nothing waits or runs for the project: no pending organize timer (it fires or is cleared first), no catch-up under
-   * way and no organizing pass. What it settled on is the result to read, not a guess at how long that takes.
-   */
   settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
-  /** How many pieces a caller whose directory is `views` would see listed in a project, by source (no titles, no text). */
   tally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
-  /** A round's catalog for that caller (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
   catalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): Promise<PreparedKnowledgeCatalog>;
   close(): Promise<void>;
 }
 
 const KICK_DELAY_MS = 2_000;
-// Only what a card cannot be without is required: a title and a brief. Keywords and section notes are typed but optional, and
-// cardOrganized keeps the notes that name a given section with a summary, so one stray note no longer costs the whole card
-// (measured with MiniMax: a missing keywords field, a note carrying the section's title instead of a summary; spec §14 K1).
 const CARD_SCHEMA = { type: "object", properties: { title: { type: "string" }, brief: { type: "string" }, keywords: { type: "array", items: { type: "string" } },
   sections: { type: "array", items: { type: "object", properties: { anchor: { type: "string" }, summary: { type: "string" } } } } },
   required: ["title", "brief"] } as const;
+const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array", items: { type: "object",
+  properties: { piece: { type: "integer" }, anchor: { type: "string" }, reason: { type: "string" } } } } }, required: ["sections"] } as const;
 
-/** The Home's text model writing one card with the registered instruction; null when no text model is configured. */
 export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeWriter | null {
   if (!generate) return null;
   return async (input, signal, beforeDispatch, reader) => {
-    // Plain-text section titles may be an entire paragraph. The preview already shows its opening; the offset addresses the rest.
     const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
     const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), KNOWLEDGE_ORGANIZE.prompt_id);
-    // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
       ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
@@ -87,11 +206,6 @@ export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGe
   };
 }
 
-/**
- * The card as the model gave it, kept although it may not be all it was asked to be (decision 70): what organizing cannot use is left
- * out where the card is made (`cardOrganized`). An answer that does not fit the card's schema, or has no card fields, is kept whole as
- * the card's brief, under the title the card has: the person reads it and edits it. Nothing is dug out of its text (decision Q7).
- */
 function keptCard(result: { structured?: unknown; value: string }): KnowledgeDraft {
   const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
@@ -99,10 +213,6 @@ function keptCard(result: { structured?: unknown; value: string }): KnowledgeDra
   return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 
-const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array", items: { type: "object",
-  properties: { piece: { type: "integer" }, anchor: { type: "string" }, reason: { type: "string" } } } } }, required: ["sections"] } as const;
-
-/** The Home's text model choosing sections for `knowledge.locate` with the registered instruction; null when none is configured. */
 export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextObservationOrigin): KnowledgeLocator | null {
   const generate = hostTextGeneration({ homeDirectory });
   if (!generate) return null;
@@ -111,14 +221,12 @@ export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextOb
     const onReceipt = observeHostTextUsage(homeDirectory, caller ?? hostTextOrigin(), KNOWLEDGE_LOCATE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
       maxOutputTokens: "model-window", ...(onReceipt ? { onReceipt } : {}) }));
-    // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("Model returned an invalid section selection", { key: "common.error.upstream" });
     return draft;
   };
 }
 
-/** Bind one current source, reader and optional state query. The card token is only a conservative strategy marker. */
 function subjectOwner(views: readonly ActionView[], project: string, subject: ActionSubject, source?: KnowledgeSource) {
   const readers = views.filter(view => view.availability.available && isSubjectReader(view.action) && view.action.subject_kinds.includes(subject.kind)
     && (view.provider.project_id ?? project) === project
@@ -134,16 +242,13 @@ function subjectOwner(views: readonly ActionView[], project: string, subject: Ac
     && (!source || searchSourceKey({ project_id: view.provider.project_id ?? (view.action.scope === "project" ? project : null), provider_id: view.provider.provider_id,
       capability_id: view.capability_id }) === source.source_key));
   if (sources.length !== 1 || !sources[0]!.availability.available) return null;
-
   return { reader, source: sources[0]!, state: states[0] };
 }
 
 const isKnowledgeSourceAction = ({ action }: { readonly action: ActionView["action"] }) =>
-  isSearchEntriesSource(action)
-  || isSubjectReader(action)
+  isSearchEntriesSource(action) || isSubjectReader(action)
   || (action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_STATE_TYPE);
 
-/** Only this invocation's current directory and ordinary Action controls authorize the query; errors never mean deleted. */
 async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject, source?: KnowledgeSource, views?: readonly ActionView[]): Promise<KnowledgeSourceState> {
   const caller = knowledgeReader(access);
   if (!caller.project_id) return "unknown";
@@ -190,24 +295,21 @@ function pluginKnowledgeClient(client: HostActionClient): HostActionClient {
   };
 }
 
-/**
- * Host wiring for project knowledge (specs/project-knowledge): the provider `system.knowledge` over the system search it rides
- * on, the Home's card store, and organizing in the background. It is registered and closed together with search
- * (search-actions.ts), since every card comes from search's index.
- */
-export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
-  const store = openKnowledgeCards({ homeDirectory: ports.homeDirectory });
-  // The catalog is the search index as its owner authorizes now; a subject whose owner reports state is listed only while that owner
-  // still recognizes it, and its revision follows the text the index holds, so a changed state-owning subject is organized again.
-  // Sources the index does not hold completely yet (after a Home restore it holds none) are named, so their cards are not judged.
-  const catalog = async (projectId: string): Promise<KnowledgeCatalogSnapshot | null> => {
-    if (!ports.ownerContext || closed) return null;
-    const caller = await ports.ownerContext(projectId), client = ports.clientFor(caller);
-    const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, isKnowledgeSourceAction) });
-    if (closed) return null;
-    const unsettled = new Set(current.unsettled());
-    const pieces = knowledgeCatalog(current, projectId).map(piece => { piece.assertCurrent = current.assertCurrent; return piece; });
-    return { unsettled, pieces: pieces.flatMap(piece => {
+async function buildKnowledgeCatalogSnapshot(
+  ports: KnowledgeHostPorts,
+  store: ReturnType<typeof openKnowledgeCards>,
+  projectId: string,
+  isClosed: () => boolean,
+): Promise<KnowledgeCatalogSnapshot | null> {
+  if (!ports.ownerContext || isClosed()) return null;
+  const caller = await ports.ownerContext(projectId), client = ports.clientFor(caller);
+  const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, isKnowledgeSourceAction) });
+  if (isClosed()) return null;
+  const unsettled = new Set(current.unsettled());
+  const pieces = knowledgeCatalog(current, projectId).map(piece => { piece.assertCurrent = current.assertCurrent; return piece; });
+  return {
+    unsettled,
+    pieces: pieces.flatMap(piece => {
       const owner = subjectOwner(current.views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
       if (!owner || !owner.state && previous && knowledgeCardSource(previous).state_required) return [];
       if (!owner.state) return [piece];
@@ -223,33 +325,90 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
         } }];
     }),
     sourceState: (source, subject) => {
-      if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return Promise.resolve("unknown");
+      if (isClosed() || (ports.backgroundReady && !ports.backgroundReady(projectId))) return Promise.resolve("unknown");
       return querySubjectState({ caller, client }, subject, source, current.views);
-    } };
+    },
   };
-  const organizer = new KnowledgeOrganizer({ store, catalog,
+}
+
+function createKnowledgeHandlers(
+  ports: KnowledgeHostPorts,
+  service: KnowledgeService,
+  cards: KnowledgeCards,
+  discoverViews: (asked: KnowledgeAccess) => Promise<readonly ActionView[]>,
+  access: (caller: ActionExecutionContext, action: ActionReference) => Promise<KnowledgeAccess>,
+  caughtUp: (caller: ActionExecutionContext) => Promise<boolean>,
+  known: (projectId: string | null | undefined, subjects: readonly ActionSubject[]) => Promise<void>,
+  changed: (projectId: string | null) => void,
+): ActionHandlerBinding[] {
+  return [
+    bindActionHandler(knowledgeActions.list, async (input, caller) => service.list(await access(caller, knowledgeActions.list), input, await caughtUp(caller))),
+    bindActionHandler(knowledgeActions.search, async (input, caller) => {
+      const found = await service.search(await access(caller, knowledgeActions.search), input);
+      await known(caller.project_id, found.cards.map(card => card.subject)); changed(caller.project_id);
+      return { ...found, cards: await service.activeResults(await access(caller, knowledgeActions.search), found.cards) };
+    }),
+    bindActionHandler(knowledgeActions.outline, async (input, caller) => service.outline(await access(caller, knowledgeActions.outline), input)),
+    bindActionHandler(knowledgeActions.read, async (input, caller) => service.read(await access(caller, knowledgeActions.read), input)),
+    bindActionHandler(knowledgeActions.grep, async (input, caller) => {
+      const found = await service.grep(await access(caller, knowledgeActions.grep), input);
+      await known(caller.project_id, found.found.map(piece => piece.subject));
+      if (found.found.length) {
+        const asked = await access(caller, knowledgeActions.grep);
+        const views = await discoverViews(asked);
+        for (const piece of found.found) await service.assertActive(asked, piece.subject, views);
+      }
+      return found;
+    }),
+    bindActionHandler(knowledgeActions.glob, async (input, caller) => service.glob(await access(caller, knowledgeActions.glob), input)),
+    bindActionHandler(knowledgeActions.locate, async (input, caller) => {
+      const asked = await access(caller, knowledgeActions.locate);
+      const selected = service.named(asked, input.subjects);
+      return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory, caller)))(),
+        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } });
+    }),
+    bindActionHandler(knowledgeManageActions.cards, async (asked, caller) => {
+      if (asked.subjects) { await known(caller.project_id, asked.subjects); return cards.list(caller, asked); }
+      return cards.list(caller, asked, asked.offset ? false : await caughtUp(caller));
+    }),
+    bindActionHandler(knowledgeManageActions.receipts, (input, caller) => cards.receipts(caller, input)),
+    bindActionHandler(knowledgeManageActions.edit, async (input, caller) => { await caller.beforeEffect(); return cards.edit(caller, input); }),
+    bindActionHandler(knowledgeManageActions.exclude, async (input, caller) => { await caller.beforeEffect(); return cards.exclude(caller, input); }),
+    bindActionHandler(knowledgeManageActions.organize, async (input, caller) => { await caller.beforeEffect(); return cards.organize(caller, input); }),
+  ];
+}
+
+export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
+  const store = openKnowledgeCards({ homeDirectory: ports.homeDirectory });
+  let closed = false;
+  const organizer = new KnowledgeOrganizer({
+    store,
+    catalog: projectId => buildKnowledgeCatalogSnapshot(ports, store, projectId, () => closed),
     sourceState: async (projectId, source, subject) => {
       if (!ports.ownerContext || (ports.backgroundReady && !ports.backgroundReady(projectId))) return "unknown";
       const caller = await ports.ownerContext(projectId);
       return querySubjectState({ caller, client: ports.clientFor(caller) }, subject, source);
     },
-    writer: ports.writer ?? (() => knowledgeModelWriter(ports.homeDirectory)), ...(ports.quota ? { quota: ports.quota } : {}), ...(ports.onError ? { onError: ports.onError } : {}) });
+    writer: ports.writer ?? (() => knowledgeModelWriter(ports.homeDirectory)),
+    ...(ports.quota ? { quota: ports.quota } : {}),
+    ...(ports.onError ? { onError: ports.onError } : {}),
+  });
   const discoverViews = (asked: KnowledgeAccess) => matchingActions(asked.client as HostActionClient, knowledgeReader(asked), isKnowledgeSourceAction);
-  const service = new KnowledgeService({ sourceState: querySubjectState, discoverViews, search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input), cards: store,
+  const service = new KnowledgeService({
+    sourceState: querySubjectState, discoverViews,
+    search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input),
+    cards: store,
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
-    related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })) });
+    related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })),
+  });
   const cards = new KnowledgeCards(store, organizer);
   const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly done: { readonly promise: Promise<void>; resolve(): void } }>();
-  /** Ends a project's pending timer, firing or not: whoever waits in `settled` hears it. */
   const clearTimer = (projectId: string) => {
     const pending = timers.get(projectId);
     if (!pending) return;
     clearTimeout(pending.timer); timers.delete(projectId); pending.done.resolve();
   };
   const settling = new Set<Promise<void>>();
-  let closed = false;
-  // Something in the project changed with nobody searching: its sources are brought current with the owner's authority first, so
-  // the catalog (each round's directory and counts, the cards) holds the new piece before anyone asks for it.
   const settle = async (projectId: string) => {
     if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return;
     if (ports.ownerContext) {
@@ -268,7 +427,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       clearTimer(projectId);
     }
     let resolve!: () => void;
-    const done = { promise: new Promise<void>(settle => { resolve = settle; }), resolve: () => resolve() };
+    const done = { promise: new Promise<void>(doneResolve => { resolve = doneResolve; }), resolve: () => resolve() };
     const timer = setTimeout(() => {
       timers.delete(projectId);
       const work = outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, () => settle(projectId)))).finally(() => settling.delete(work));
@@ -279,11 +438,6 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     (timer as { unref?: () => void }).unref?.();
     timers.set(projectId, { timer, done });
   };
-  /**
-   * A Plugin holding `knowledge:read` (Coding reading what the person picked for its round) reads the project's knowledge with the
-   * project owner's authority, as indexing and organizing do: a Plugin is not offered the sources' own readers. The receipt, the
-   * round's fill and the pieces kept from agents are still the Plugin's call's, and it stays bound to that call's own authority.
-   */
   const access = async (caller: ActionExecutionContext, action: ActionReference): Promise<KnowledgeAccess> => {
     const asked: KnowledgeAccess = { client: ports.clientFor(caller), caller, workspace: caller, beforeEffect: caller.beforeEffect };
     if (caller.audience !== "plugin" || !caller.project_id || !caller.permissions.includes(KNOWLEDGE_READ_PERMISSION) || !ports.ownerContext) return asked;
@@ -292,51 +446,16 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       validate_authority: async reference => { await caller.validate_authority?.(origin); await owner.validate_authority?.(reference); },
       assert_authority_current: (reference, permissions) => { caller.assert_authority_current?.(origin); owner.assert_authority_current?.(reference, permissions); } } };
   };
-  // Listing brings the project's sources current first (a catch-up that fails still lists what is there); cards for what it found
-  // are there before the list is read, and organizing them follows shortly after.
   const caughtUp = async (caller: ActionExecutionContext) => {
     const caught = await service.catchUp(await access(caller, knowledgeActions.list)).catch(error => { ports.onError?.(error, "knowledge.catch_up"); return { listing: false }; });
     if (caller.project_id) await organizer.reconcile(caller.project_id).catch(error => ports.onError?.(error, "knowledge.reconcile"));
     changed(caller.project_id);
     return caught.listing;
   };
-  // What a search or grep hands back carries refs, which resolve through the cards: a piece found before its card was written gets
-  // one now, so the ref it was given reads it.
   const known = async (projectId: string | null | undefined, subjects: readonly ActionSubject[]) => {
     if (projectId && subjects.some(subject => !store.get(projectId, subject))) await organizer.reconcile(projectId).catch(error => ports.onError?.(error, "knowledge.reconcile"));
   };
-  const handlers: ActionHandlerBinding[] = [
-    bindActionHandler(knowledgeActions.list, async (input, caller) => service.list(await access(caller, knowledgeActions.list), input, await caughtUp(caller))),
-    // A search brings the project's sources current; what it found new is organized shortly after.
-    bindActionHandler(knowledgeActions.search, async (input, caller) => { const found = await service.search(await access(caller, knowledgeActions.search), input);
-      await known(caller.project_id, found.cards.map(card => card.subject)); changed(caller.project_id);
-      return { ...found, cards: await service.activeResults(await access(caller, knowledgeActions.search), found.cards) }; }),
-    bindActionHandler(knowledgeActions.outline, async (input, caller) => service.outline(await access(caller, knowledgeActions.outline), input)),
-    bindActionHandler(knowledgeActions.read, async (input, caller) => service.read(await access(caller, knowledgeActions.read), input)),
-    bindActionHandler(knowledgeActions.grep, async (input, caller) => { const found = await service.grep(await access(caller, knowledgeActions.grep), input);
-      await known(caller.project_id, found.found.map(piece => piece.subject));
-      if (found.found.length) {
-        const asked = await access(caller, knowledgeActions.grep);
-        const views = await discoverViews(asked);
-        for (const piece of found.found) await service.assertActive(asked, piece.subject, views);
-      }
-      return found; }),
-    bindActionHandler(knowledgeActions.glob, async (input, caller) => service.glob(await access(caller, knowledgeActions.glob), input)),
-    // Waits on the model: the section trees are read with the caller's authority, and a call no longer current answers nothing.
-    bindActionHandler(knowledgeActions.locate, async (input, caller) => { const asked = await access(caller, knowledgeActions.locate);
-      const selected = service.named(asked, input.subjects);
-      return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory, caller)))(),
-        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }); }),
-    // A page past the first comes from the same catch-up as the first: paging through every card catches up once. Cards named by
-    // key are for a list that shows those pieces: the project is not caught up for them, and a piece with no card yet gets one.
-    bindActionHandler(knowledgeManageActions.cards, async (asked, caller) => {
-      if (asked.subjects) { await known(caller.project_id, asked.subjects); return cards.list(caller, asked); }
-      return cards.list(caller, asked, asked.offset ? false : await caughtUp(caller)); }),
-    bindActionHandler(knowledgeManageActions.receipts, (input, caller) => cards.receipts(caller, input)),
-    bindActionHandler(knowledgeManageActions.edit, async (input, caller) => { await caller.beforeEffect(); return cards.edit(caller, input); }),
-    bindActionHandler(knowledgeManageActions.exclude, async (input, caller) => { await caller.beforeEffect(); return cards.exclude(caller, input); }),
-    bindActionHandler(knowledgeManageActions.organize, async (input, caller) => { await caller.beforeEffect(); return cards.organize(caller, input); }),
-  ];
+  const handlers = createKnowledgeHandlers(ports, service, cards, discoverViews, access, caughtUp, known, changed);
   return {
     registration: { provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", title_text: { owner: "workbench", key: "workbench.provider.knowledge" }, kind: "system" },
       definitions: [...Object.values(knowledgeActions), ...Object.values(knowledgeManageActions)], handlers },
@@ -354,14 +473,14 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       }
     },
     tally: (projectId, views) => service.tally(projectId, views),
-    catalog: async (projectId, views, words, access) => {
-      if (access.caller.project_id !== projectId) throw new Error("Knowledge catalog and caller belong to different projects");
+    catalog: async (projectId, views, words, catalogAccess) => {
+      if (catalogAccess.caller.project_id !== projectId) throw new Error("Knowledge catalog and caller belong to different projects");
       const action = { ...knowledgeActions.list, provider_id: KNOWLEDGE_PROVIDER_ID };
-      await access.caller.validate_authority?.(action);
-      const dispatch = prepareKnowledgeDispatch(access.caller, store, runtimeId => ports.sessionLifecycle?.(runtimeId));
+      await catalogAccess.caller.validate_authority?.(action);
+      const dispatch = prepareKnowledgeDispatch(catalogAccess.caller, store, runtimeId => ports.sessionLifecycle?.(runtimeId));
       try {
-        const catalog = await service.catalog(projectId, views, words, { ...access, captureSubjectState: dispatch.capture } as KnowledgeCatalogAccess);
-        access.caller.assert_authority_current?.(action, knowledgeActions.list.action.permissions);
+        const catalog = await service.catalog(projectId, views, words, { ...catalogAccess, captureSubjectState: dispatch.capture } as KnowledgeCatalogAccess);
+        catalogAccess.caller.assert_authority_current?.(action, knowledgeActions.list.action.permissions);
         const control = dispatch.select(catalog.pieces);
         return { catalog, ...(control ? { control } : {}) };
       } catch (error) { dispatch.dispose(); throw error; }
@@ -375,4 +494,65 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       store.close();
     },
   };
+}
+
+// ---- Knowledge HTTP routes ----
+
+const KNOWLEDGE_HTTP_PAGE = 200;
+const KNOWLEDGE_HTTP_RECENT = 50;
+const GET_ROUTES: ReadonlySet<string> = new Set(["overview", "receipts", "states", "card", "glob", "search"]);
+const POST_ROUTES: ReadonlySet<string> = new Set(["states", "edit", "exclude", "organize"]);
+
+export async function handleKnowledgeHttp(request: IncomingMessage, response: ServerResponse, url: URL,
+  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/knowledge", maxBodyBytes: 200_000,
+    async handle({ method, pathname, query, body }) {
+      const route = pathname.slice("/api/knowledge/".length);
+      if (!(method === "GET" ? GET_ROUTES : POST_ROUTES).has(route)) return null;
+      if (method === "GET" && route === "card" && !(query.get("kind") && query.get("id"))) return { status: 200, body: { card: null } };
+      const client = ports.localHost.actionClient(ports.projectRef);
+      const context = await localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS);
+      const call = (definition: { capability_id: string }, input: unknown) =>
+        client.invoke(context, { capability_id: definition.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, input);
+      const offset = Math.max(0, Number.parseInt(query.get("offset") ?? "0", 10) || 0);
+      if (method === "GET" && route === "overview") {
+        const states = (query.get("state") ?? "").split(",").filter((value): value is KnowledgeCardState => (KNOWLEDGE_CARD_STATES as readonly string[]).includes(value));
+        const [cards, receipts] = await Promise.all([call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset }),
+          call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
+        return { status: 200, body: { ...(cards as object), recent: receipts } };
+      }
+      if (method === "GET" && route === "receipts") {
+        const kind = query.get("kind"), id = query.get("id");
+        return { status: 200, body: await call(knowledgeManageActions.receipts, { ...(kind && id ? { subject: { kind, id } } : {}), limit: KNOWLEDGE_HTTP_RECENT, offset }) };
+      }
+      if (method === "GET" && route === "states") {
+        const page = await call(knowledgeManageActions.cards, { limit: KNOWLEDGE_HTTP_PAGE, offset }) as KnowledgeCardsResponse;
+        const states = page.cards.map(card => ({ kind: card.subject.kind, id: card.subject.id, state: card.state, excluded: card.excluded, changed: !!card.suggestion }));
+        const next = offset + page.cards.length;
+        return { status: 200, body: { states, total: page.total, next_offset: next < page.total ? next : null, model_ready: page.model_ready, listing: page.listing } };
+      }
+      if (method === "GET" && route === "card") {
+        const named = await call(knowledgeManageActions.cards, { subject: { kind: query.get("kind")!, id: query.get("id")! }, limit: 1 }) as KnowledgeCardsResponse;
+        return { status: 200, body: { card: named.cards[0] ?? null } };
+      }
+      if (method === "GET" && route === "glob") return { status: 200, body: await call(knowledgeActions.glob, { pattern: query.get("pattern") ?? "", limit: KNOWLEDGE_HTTP_PAGE }) };
+      if (method === "GET" && route === "search") return { status: 200, body: await call(knowledgeActions.search, { query: query.get("q") ?? "", limit: 30 }) };
+      if (route === "states") {
+        const subjects = body?.subjects ?? [];
+        const named = await call(knowledgeManageActions.cards, { subjects, limit: Array.isArray(subjects) ? Math.max(1, subjects.length) : 1 }) as KnowledgeCardsResponse;
+        return { status: 200, body: { states: named.cards.map(card => ({ kind: card.subject.kind, id: card.subject.id, state: card.state, excluded: card.excluded,
+          changed: !!card.suggestion })), model_ready: named.model_ready } };
+      }
+      if (route === "edit") return { status: 200, body: await call(knowledgeManageActions.edit, body) };
+      if (route === "exclude") return { status: 200, body: await call(knowledgeManageActions.exclude, body) };
+      if (route === "organize") {
+        try { return { status: 200, body: await call(knowledgeManageActions.organize, body) }; }
+        catch (error) {
+          if (error instanceof ActionError && error.text_key) return localizeActionErrorResponse(error);
+          throw error;
+        }
+      }
+      return null;
+    },
+  });
 }

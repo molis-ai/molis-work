@@ -12,8 +12,8 @@ import {
 import { ActionError, defineErrorCodes, type ActionErrorKind, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { catalogErrors } from "./project-catalog-contract.js";
-import type { RuntimeProjectConnection } from "./runtime-project-connection.js";
+import { catalogErrors } from "./catalog-lookup.js";
+import type { RuntimeProjectConnection } from "./runtime-context.js";
 
 /**
  * Every `mcp.*` code and its kind, declared once: the throw sites raise through `mcpErrors`, and the one factory that builds an

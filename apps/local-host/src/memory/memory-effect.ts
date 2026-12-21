@@ -8,10 +8,10 @@ import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryEntry
 import type { MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, memoryErrors, purgeProjectMemories, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { hasStorageBusinessFiles, rankTextCandidates } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+import { agentRuntimeDirectory } from "../host-log.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "../project-deleted-hooks.js";
-import { MEMORY_OWNER, memoryOwnerWithoutService } from "../project-deleted-owners.js";
+import { MEMORY_OWNER, memoryOwnerWithoutService } from "../project-deletion-service.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 
 /** A nested action is performed by the delegating plugin named by the Host. */

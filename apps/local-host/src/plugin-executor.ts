@@ -33,7 +33,7 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { refreshOnDelivery } from "./plugin-route-operations.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { hasHostUiText, installHostUiText } from "./ui-text-provider.js";
-import { noteRetained } from "./uninstall-retained.js";
+import { noteRetained } from "./code-package.js";
 import { activeLocale, runDevelopmentText, runWithPluginText } from "./web-locale.js";
 
 /** A Home that could not be read (`holders` null) counts the installation as installed elsewhere: what it would take stays. */
@@ -184,7 +184,7 @@ export interface PluginHostExecutorOptions {
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
   sourcePullFetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
   /** Test seam for the Git executable used by repository snapshots. Production never passes it. */
-  sourcePullGit?: import("./source-git-snapshot.js").SnapshotGit;
+  sourcePullGit?: import("./configured-sources.js").SnapshotGit;
   /** Test seam for `services.sourcePull.connector`: the Home's integration registry, with providers of the test's own. Production never passes it. */
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
   /**

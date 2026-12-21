@@ -22,7 +22,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import type { LocalProjectDatabase } from "./project-database.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugin-state.js";
 import { captureRuntimeStageOwner, projectHomeRailOrder, projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 

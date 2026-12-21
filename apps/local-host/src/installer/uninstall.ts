@@ -4,7 +4,7 @@ import path from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HomeStoreRegistry, StorageOwner } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+import { agentRuntimeDirectory } from "../host-log.js";
 import { homeStores } from "../home-stores.js";
 import { hostLog } from "../host-log.js";
 import { resolveConfiguredHome } from "../product-home.js";

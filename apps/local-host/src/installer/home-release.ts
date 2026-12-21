@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { lstatOrNull } from "../file-reads.js";
+import { lstatOrNull } from "../directory-access.js";
 import { installerErrors, writeAtomic } from "./errors.js";
 import {
   INSTALLER_ID,

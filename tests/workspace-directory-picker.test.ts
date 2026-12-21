@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createDirectoryPicker, runDirectoryPickerCommand, type DirectoryPickerCommandResult } from "../apps/local-host/src/directory-picker.ts";
-import { handleProjectWorkspaceHttp, type ProjectWorkspaceHttpContext } from "../apps/local-host/src/project-workspace-http.ts";
+import { handleProjectWorkspaceHttp, type ProjectWorkspaceHttpContext } from "../apps/local-host/src/project-workspace-actions.ts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "../apps/local-host/src/ui-error-words.ts";
 

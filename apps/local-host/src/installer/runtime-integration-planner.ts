@@ -1,7 +1,7 @@
 import { promises as fs, type Stats } from "node:fs";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readTextOrNull, statOrNull } from "../file-reads.js";
+import { readTextOrNull, statOrNull } from "../directory-access.js";
 import { changeMcpClientCredential, mcpClientCredentialStorePath } from "../mcp-client-credentials.js";
 import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { digest, installerErrors, installerFailure, replaceTextFile, restoreTextSnapshot, textWriteMatches, type InstallerFailure } from "./errors.js";

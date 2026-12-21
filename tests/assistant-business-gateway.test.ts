@@ -2,7 +2,7 @@ import { assistantGateway as fixture, count, until, write } from "./fixtures/ass
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

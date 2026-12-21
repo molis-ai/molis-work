@@ -1,6 +1,6 @@
 import { workPartition } from "./assistant-service-shared.js";
 import type { StoredWork, AssistantStore } from "./assistant-store.js";
-import { ledgerDatabase } from "../context-ledger-database.js";
+import { ledgerDatabase } from "../context-onboarding-store.js";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextAccess, ContextEdge, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -8,7 +8,7 @@ import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMater
 import { hasExternalSessionContext, isExternalSessionMaterial } from "./assistant-external-sessions.js";
 import { hostLog } from "../host-log.js";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { runningProjectPlatforms } from "../running-project-platforms.js";
+import { runningProjectPlatforms } from "../periodic-tasks.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { liveObservation } from "../observation-live.js";

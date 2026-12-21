@@ -17,7 +17,7 @@ import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel
 import { outlivesCall } from "./extension-host/marshal.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt, type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable } from "./host-complete-text.js";
-import { observeHostTextUsage } from "./host-text-observation.js";
+import { observeHostTextUsage } from "./host-complete-text.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";

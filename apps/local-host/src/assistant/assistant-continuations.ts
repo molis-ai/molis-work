@@ -7,7 +7,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, assistantErrors } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
-import { attentionChanged } from "../attention-changes.js";
+import { attentionChanged } from "../attention-reader.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { repeatingFailure } from "../host-log.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";

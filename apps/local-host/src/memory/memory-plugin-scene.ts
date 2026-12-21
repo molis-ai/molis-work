@@ -20,7 +20,7 @@ import {
   readStorageSpace, resolveHomeDirectory, scopedMolisWorkHome, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+import { agentRuntimeDirectory } from "../host-log.js";
 import { effectivePluginManifests, installedPluginDeclarations } from "../effective-plugin-manifests.js";
 import { pluginManifestRevision } from "../partition-plugin-scope.js";
 import { declarationText, directoryWordResolver, hasHostUiText } from "../ui-text-provider.js";

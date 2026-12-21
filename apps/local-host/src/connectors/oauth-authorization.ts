@@ -7,10 +7,10 @@ import { type ConnectorCallControl, connectorErrors } from "@molis-ai/molis-work
 import { NO_FAVICON_LINK, escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
-import { connectionChanged } from "../connection-change-events.js";
+import { connectionChanged } from "../periodic-tasks.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
 import { builtinIntegrationDeclarations, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
-import { platformChanged } from "../platform-changes.js";
+import { platformChanged } from "../platform-sync-catalog.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import { currentLocale, htmlLang } from "../web-locale.js";

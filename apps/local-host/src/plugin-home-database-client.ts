@@ -20,11 +20,11 @@ import { decisionOwnerMatches, projectApprovalRules, projectReviewDecisions } fr
 import { assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-database-client.js";
-import { readPluginApprovalOutcomeRecord } from "./project-approval-sync-links.js";
-import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commit.js";
+import { readPluginApprovalOutcomeRecord } from "./project-replication-content.js";
+import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commands.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
-import { attentionChanged } from "./attention-changes.js";
+import { attentionChanged } from "./attention-reader.js";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
 const PARTITION_LIBRARY_IDLE_MS = 30_000;

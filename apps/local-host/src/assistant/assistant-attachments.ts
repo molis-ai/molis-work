@@ -18,7 +18,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { localizeActionErrorResponse } from "../ui-error-words.js";
 
-export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
+export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../directory-access.js";
 
 export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason } from "./ooxml-extract.js";
 

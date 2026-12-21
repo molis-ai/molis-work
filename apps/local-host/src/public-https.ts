@@ -16,14 +16,15 @@
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
  */
-import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
-import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from 'node:https';
-import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
-import type { Duplex } from 'node:stream';
-import { isIP } from 'node:net';
-import { Readable, type Transform } from 'node:stream';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-address';
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import { Agent as HttpAgent, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from "node:https";
+import { isIP } from "node:net";
+import { Readable, type Duplex, type Transform } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 
 // L5-16 / S-57: bound both the wire body and the decoded body buffered by the Host.
 const MAX_BODY = 1024 * 1024;
@@ -36,14 +37,85 @@ const NO_BODY_STATUSES = new Set([101, 204, 205, 304]);
 const MAX_REDIRECTS = 20;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /** Left behind whenever a redirect leaves the origin, whatever the caller lists. */
-const ORIGIN_CREDENTIALS = ['authorization', 'cookie', 'proxy-authorization'];
+const ORIGIN_CREDENTIALS = ["authorization", "cookie", "proxy-authorization"];
 /** Headers that describe a body, dropped with it when a redirect turns the request into a GET (WHATWG fetch). */
-const BODY_HEADERS = ['content-type', 'content-encoding', 'content-language', 'content-location', 'content-length'];
+const BODY_HEADERS = ["content-type", "content-encoding", "content-language", "content-location", "content-length"];
 /**
  * What the buffered door asks for, set by it on every request. `readEncodedBody` decodes deflate too, but the door does not ask for it:
  * some servers send deflate without its zlib wrapper, which would fail to decode, while gzip and br are sent one way only.
  */
-const ACCEPT_ENCODING = 'gzip, br';
+const ACCEPT_ENCODING = "gzip, br";
+
+/** Environment variables governing system proxy selection and custom CA trust for upstream HTTPS proxies. */
+export const SYSTEM_PROXY_ENV_NAMES = [
+  "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+] as const;
+
+export type SystemProxyChoice =
+  | { readonly kind: "direct" }
+  | { readonly kind: "proxy"; readonly url: URL }
+  | { readonly kind: "socks" }
+  | { readonly kind: "invalid" };
+
+/** Select on the site's name before replacing it with the vetted IP. Both names can be exempted by NO_PROXY. */
+export function selectSystemProxy(url: URL, address: string, env: NodeJS.ProcessEnv = process.env): SystemProxyChoice {
+  const host = url.hostname.toLowerCase(), ip = isIP(address) === 6 ? `[${address}]` : address;
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  const exempt = (env.no_proxy ?? env.NO_PROXY ?? "").toLowerCase().split(/[\s,]+/u).some(entry => {
+    if (!entry) return false;
+    if (entry === "*") return true;
+    const parts = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/u.exec(entry);
+    if (!parts || (parts[2] && parts[2] !== port)) return entry === address;
+    const name = parts[1]!;
+    return [host, ip].some(candidate => name.startsWith(".") || name.startsWith("*.")
+      ? candidate.endsWith(name.replace(/^\*/u, "")) : candidate === name);
+  });
+  if (exempt || isLoopbackHostname(address)) return { kind: "direct" };
+  const proxy = (url.protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY) || env.all_proxy || env.ALL_PROXY;
+  if (!proxy) return { kind: "direct" };
+  const parsed = URL.parse(proxy.includes("://") ? proxy : `http://${proxy}`);
+  if (parsed && ["http:", "https:"].includes(parsed.protocol)) return { kind: "proxy", url: parsed };
+  if (parsed && ["socks:", "socks4:", "socks4a:", "socks5:", "socks5h:"].includes(parsed.protocol)) return { kind: "socks" };
+  return { kind: "invalid" };
+}
+
+function systemProxy(url: URL, address: string): string | undefined {
+  const choice = selectSystemProxy(url, address);
+  if (choice.kind === "direct") return undefined;
+  if (choice.kind === "proxy") return choice.url.href;
+  // Node ignores unsupported schemes. Report the setting before creating a request.
+  const reason = { reason: "proxy_configuration" };
+  if (choice.kind === "socks") {
+    throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", { key: "common.error.socks-proxy" }, reason);
+  }
+  throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", { key: "common.error.http-proxy-configuration" }, reason);
+}
+
+/** Select the system route for the original name. A proxy receives the checked IP as its destination, while Host and TLS identify the original site. */
+export function pinnedHttpOptions(url: URL, address: string): RequestOptions {
+  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const family = isIP(address);
+  const target = new URL(url);
+  target.hostname = family === 6 ? `[${address}]` : address;
+  const proxy = systemProxy(url, address);
+  if (!proxy) {
+    return {
+      agent: false,
+      lookup(name, options, callback) {
+        if (name !== host) { callback(new Error("Unexpected DNS name for pinned connection"), "", family); return; }
+        if (options.all) callback(null, [{ address, family }]); else callback(null, address, family);
+      },
+    };
+  }
+  const options = { keepAlive: false, proxyEnv: { HTTP_PROXY: proxy, HTTPS_PROXY: proxy } };
+  return {
+    agent: url.protocol === "https:" ? new HttpsAgent(options) : new HttpAgent(options),
+    hostname: address,
+    servername: isIP(host) ? undefined : host,
+    path: url.protocol === "http:" ? target.origin + target.pathname + target.search : url.pathname + url.search,
+  };
+}
 
 /** Why a body could not be read: over the limit (on the wire, or once decoded), an encoding nobody decodes, a broken one, or the stream. */
 export interface EncodedBodyFailures {
@@ -70,7 +142,7 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
     let settled = false;
     let wireBytes = 0;
     let decodedBytes = 0;
-    const chunkEncoding = source.readableEncoding ?? 'utf8';
+    const chunkEncoding = source.readableEncoding ?? "utf8";
     const chunks: Uint8Array[] = [];
     const settle = (error: Error | undefined, result: Buffer) => {
       if (settled) return;
@@ -81,35 +153,35 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
       else resolve(result);
     };
     const fail = (error: Error) => settle(error, Buffer.alloc(0));
-    source.on('error', error => fail(failures.read(error)));
-    source.on('aborted', () => fail(failures.interrupted()));
-    source.on('data', (chunk: Uint8Array | string) => {
+    source.on("error", error => fail(failures.read(error)));
+    source.on("aborted", () => fail(failures.interrupted()));
+    source.on("data", (chunk: Uint8Array | string) => {
       wireBytes += Buffer.byteLength(chunk, chunkEncoding);
       if (wireBytes > maxBytes) fail(failures.tooLarge(false));
     });
     if (decoded !== source) {
       // Registered before the pipe's own: an empty body ends here, before the decoder is told it ended with nothing to decode.
-      source.on('end', () => {
+      source.on("end", () => {
         if (wireBytes === 0) settle(undefined, Buffer.alloc(0));
       });
-      decoded.on('error', () => fail(failures.invalid('Response decompression failed')));
+      decoded.on("error", () => fail(failures.invalid("Response decompression failed")));
     }
-    decoded.on('data', (chunk: Uint8Array | string) => {
+    decoded.on("data", (chunk: Uint8Array | string) => {
       decodedBytes += Buffer.byteLength(chunk, chunkEncoding);
       if (decodedBytes > maxBytes) fail(failures.tooLarge(true));
-      else chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, chunkEncoding) : chunk);
+      else chunks.push(typeof chunk === "string" ? Buffer.from(chunk, chunkEncoding) : chunk);
     });
-    decoded.on('end', () => settle(undefined, Buffer.concat(chunks)));
+    decoded.on("end", () => settle(undefined, Buffer.concat(chunks)));
     if (decoded !== source) source.pipe((decoded as Transform).setDefaultEncoding(chunkEncoding));
   });
 }
 
 /** The stream that yields the decoded bytes: the body itself when it is not encoded, a decoder, or `null` for an encoding nobody decodes. */
 function decoderOf(encoding: string, source: Readable): Readable | null {
-  if (!encoding || encoding === 'identity') return source;
-  if (encoding === 'gzip' || encoding === 'x-gzip') return createGunzip();
-  if (encoding === 'br') return createBrotliDecompress();
-  if (encoding === 'deflate') return createInflate();
+  if (!encoding || encoding === "identity") return source;
+  if (encoding === "gzip" || encoding === "x-gzip") return createGunzip();
+  if (encoding === "br") return createBrotliDecompress();
+  if (encoding === "deflate") return createInflate();
   return null;
 }
 
@@ -131,7 +203,7 @@ export type PublicLookup = (hostname: string, callback: (error: Error | null, ad
  * follows, or anything else on the way. A failure after a write (not GET or HEAD) reached the server, or after the hop that failed was
  * sent, comes with `outcome: 'unknown'` (S-57): the server may have taken it.
  */
-export type PublicHttpsFailure = 'private_address' | 'timeout' | 'too_large' | 'read' | 'redirect' | 'connect';
+export type PublicHttpsFailure = "private_address" | "timeout" | "too_large" | "read" | "redirect" | "connect";
 /** Only for tests: a local TLS server standing in for every site, by its port and the certificate to trust. */
 export interface PublicHttpsTestServer { readonly port: number; readonly ca: string | Buffer; }
 
@@ -144,7 +216,7 @@ export interface PublicHttpsTestServer { readonly port: number; readonly ca: str
  *   too). `credentials` names the headers the caller added that carry a credential, left behind (with `authorization`, `cookie` and
  *   `proxy-authorization`) once a hop leaves the origin, and never added back.
  */
-export type PublicHttpsRedirect = 'manual' | { check(next: URL): void; readonly credentials: readonly string[] };
+export type PublicHttpsRedirect = "manual" | { check(next: URL): void; readonly credentials: readonly string[] };
 
 export interface PublicHttpsRequest {
   readonly url: URL;
@@ -161,7 +233,7 @@ export interface PublicHttpsRequest {
   /** Only for tests: which addresses a connection may use (a local server), and that server. The request still opens its own connection. */
   allowAddress?(address: string): boolean;
   readonly testServer?: PublicHttpsTestServer;
-  failure(reason: PublicHttpsFailure, detail: string, outcome?: 'unknown'): Error;
+  failure(reason: PublicHttpsFailure, detail: string, outcome?: "unknown"): Error;
 }
 
 export interface PublicHttpsResponse {
@@ -200,10 +272,10 @@ interface Way {
 }
 
 /** Failures that lose the answer to a request that was sent. */
-const LOST_ANSWER = new Set<PublicHttpsFailure>(['read', 'connect', 'timeout']);
+const LOST_ANSWER = new Set<PublicHttpsFailure>(["read", "connect", "timeout"]);
 /** Failures of a later hop, or of following at all (too many redirects): after a write was sent, its outcome is not known either. */
-const AFTER_A_WRITE = new Set<PublicHttpsFailure>(['read', 'connect', 'timeout', 'private_address', 'redirect']);
-const NOT_A_WRITE = new Set(['GET', 'HEAD']);
+const AFTER_A_WRITE = new Set<PublicHttpsFailure>(["read", "connect", "timeout", "private_address", "redirect"]);
+const NOT_A_WRITE = new Set(["GET", "HEAD"]);
 
 /**
  * Whether a failure leaves the outcome unknown (S-57), the same for both doors: losing the answer to the hop that was sent (an answer
@@ -222,8 +294,8 @@ class Outcome {
     this.#hopSent = true;
     if (!NOT_A_WRITE.has(method.toUpperCase())) this.#wrote = true;
   }
-  of(reason: PublicHttpsFailure): 'unknown' | undefined {
-    return (this.#hopSent && LOST_ANSWER.has(reason)) || (this.#wrote && AFTER_A_WRITE.has(reason)) ? 'unknown' : undefined;
+  of(reason: PublicHttpsFailure): "unknown" | undefined {
+    return (this.#hopSent && LOST_ANSWER.has(reason)) || (this.#wrote && AFTER_A_WRITE.has(reason)) ? "unknown" : undefined;
   }
 }
 
@@ -240,7 +312,7 @@ class OneConnection extends HttpsAgent {
   }
   override createConnection(options: RequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex | null | undefined {
     const connection = super.createConnection(options, callback);
-    connection?.on('error', this.#onError);
+    connection?.on("error", this.#onError);
     return connection;
   }
 }
@@ -253,21 +325,21 @@ const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, {
  */
 async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   way.outcome.begin();
-  const host = hop.url.hostname.replace(/^\[|\]$/gu, '');
+  const host = hop.url.hostname.replace(/^\[|\]$/gu, "");
   const literal = isIP(host);
   const addresses: LookupAddress[] = literal
     ? [{ address: host, family: literal as 4 | 6 }]
     : await Promise.race([new Promise<LookupAddress[]>((done, fail) => way.resolve(host, (error, rows) => {
-        if (error) fail(way.failure('connect', 'Website DNS lookup failed')); else done(rows);
+        if (error) fail(way.failure("connect", "Website DNS lookup failed")); else done(rows);
       })), way.stopped]);
   // An answer whose family is not its address's is malformed: refused like an address that is not public, before anything connects.
-  if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', 'Local or private address refused');
+  if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure("private_address", "Local or private address refused");
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
   if (way.stop.aborted) throw way.timeoutFailure?.() ?? way.signal.reason;
   way.current();
   const headers: Record<string, string> = {};
-  for (const [name, value] of Object.entries(hop.headers)) if (name.toLowerCase() !== 'content-length') headers[name] = value;
-  if (hop.body !== undefined) headers['content-length'] = String(typeof hop.body === 'string' ? Buffer.byteLength(hop.body) : hop.body.byteLength);
+  for (const [name, value] of Object.entries(hop.headers)) if (name.toLowerCase() !== "content-length") headers[name] = value;
+  if (hop.body !== undefined) headers["content-length"] = String(typeof hop.body === "string" ? Buffer.byteLength(hop.body) : hop.body.byteLength);
   // No wait between the final current check and constructing the actual request. DNS is pinned to the addresses checked above.
   return await Promise.race([new Promise<IncomingMessage>((done, fail) => {
     let revoked: { error: unknown } | undefined, answered = false;
@@ -282,7 +354,7 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
           way.current();
         } catch (error) {
           revoked = { error };
-          callback(Object.assign(new Error('Invocation cancelled or grant revoked'), { code: 'INVOCATION_REVOKED' }), []);
+          callback(Object.assign(new Error("Invocation cancelled or grant revoked"), { code: "INVOCATION_REVOKED" }), []);
           return;
         }
         if (lookupOptions?.all) callback(null, addresses);
@@ -295,9 +367,19 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
     let outgoing: ClientRequest | undefined, early: Error | undefined;
     const agent = new OneConnection(error => { if (outgoing) outgoing.destroy(error); else early ??= error; });
     try {
-      outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
-        path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
-        signal: way.connection, agent, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
+      outgoing = httpsRequest({
+        protocol: "https:",
+        hostname: host,
+        port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
+        path: hop.url.pathname + hop.url.search,
+        method: hop.method,
+        headers,
+        lookup: lookup as never,
+        servername: literal ? undefined : host,
+        signal: way.connection,
+        agent,
+        ...(way.testServer ? { ca: way.testServer.ca } : {}),
+      }, response => {
         if (way.stop.aborted) {
           response.destroy();
           return;
@@ -305,26 +387,26 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
         // A response proves this transport reached the server, including an early response during an upload.
         answered = true;
         way.outcome.sent(hop.method);
-        way.stop.removeEventListener('abort', unanswered);
+        way.stop.removeEventListener("abort", unanswered);
         done(response);
       });
     } catch {
       // Making the connection can throw as it is made (the system refused it at once): nothing was sent.
-      fail(way.failure('connect', 'Request creation failed'));
+      fail(way.failure("connect", "Request creation failed"));
       return;
     }
     const request = outgoing;
-    way.stop.addEventListener('abort', unanswered, { once: true });
+    way.stop.addEventListener("abort", unanswered, { once: true });
     // ClientRequest finish means flushed to the underlying system; constructing or queueing the request is not dispatch evidence.
-    request.once('finish', () => way.outcome.sent(hop.method));
+    request.once("finish", () => way.outcome.sent(hop.method));
     // Nothing is written before the socket is handed over; a reused one would have skipped the recheck, so it is never written to.
-    request.once('socket', () => { if (request.reusedSocket) request.destroy(new Error('Reused socket bypassed invocation recheck')); });
-    request.on('error', error => {
-      way.stop.removeEventListener('abort', unanswered);
-      if ((error as { code?: string }).code === 'INVOCATION_REVOKED') fail(revoked ? revoked.error : error);
+    request.once("socket", () => { if (request.reusedSocket) request.destroy(new Error("Reused socket bypassed invocation recheck")); });
+    request.on("error", error => {
+      way.stop.removeEventListener("abort", unanswered);
+      if ((error as { code?: string }).code === "INVOCATION_REVOKED") fail(revoked ? revoked.error : error);
       else if (way.stop.aborted) fail(way.timeoutFailure?.() ?? way.signal.reason);
       else if (way.signal.aborted) fail(way.signal.reason);
-      else fail(way.failure('connect', 'Website connection failed'));
+      else fail(way.failure("connect", "Website connection failed"));
     });
     if (early) {
       request.destroy(early);
@@ -345,12 +427,12 @@ async function follow(first: Hop, redirect: PublicHttpsRedirect, way: Way): Prom
   for (let followed = 0; ; followed++) {
     const response = await openPinned(hop, way);
     const status = response.statusCode ?? 0, location = response.headers.location;
-    if (redirect === 'manual' || !REDIRECT_STATUSES.has(status) || typeof location !== 'string') return response;
+    if (redirect === "manual" || !REDIRECT_STATUSES.has(status) || typeof location !== "string") return response;
     const next = nextHop(hop, status, location, redirect);
     if (next === undefined) return response;
     // The redirect's own body is never read: its connection closes here, and the next hop opens one of its own.
     response.destroy();
-    if (followed === MAX_REDIRECTS) throw way.failure('redirect', 'Website redirect limit exceeded');
+    if (followed === MAX_REDIRECTS) throw way.failure("redirect", "Website redirect limit exceeded");
     hop = next;
   }
 }
@@ -359,19 +441,19 @@ async function follow(first: Hop, redirect: PublicHttpsRedirect, way: Way): Prom
  * Where a redirect leads, and what goes with it, or `undefined` when it may not be followed: not https, credentials in its address,
  * outside the caller's own rule, or a body to carry to another origin. Credentials stay at the origin they were written for.
  */
-function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<PublicHttpsRedirect, 'manual'>): Hop | undefined {
+function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<PublicHttpsRedirect, "manual">): Hop | undefined {
   let url: URL;
   try { url = new URL(location, hop.url); } catch { return undefined; }
-  if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+  if (url.protocol !== "https:" || url.username || url.password) return undefined;
   try { redirect.check(url); } catch { return undefined; }
   const method = hop.method.toUpperCase();
-  const toGet = status === 303 ? method !== 'HEAD' : (status === 301 || status === 302) && method === 'POST';
+  const toGet = status === 303 ? method !== "HEAD" : (status === 301 || status === 302) && method === "POST";
   const leaves = url.origin !== hop.url.origin;
   if (leaves && !toGet && hop.body !== undefined) return undefined;
   const dropped = new Set([...(leaves ? [...ORIGIN_CREDENTIALS, ...redirect.credentials.map(name => name.toLowerCase())] : []), ...(toGet ? BODY_HEADERS : [])]);
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(hop.headers)) if (!dropped.has(name.toLowerCase())) headers[name] = value;
-  return { url, method: toGet ? 'GET' : hop.method, headers, ...(toGet || hop.body === undefined ? {} : { body: hop.body }) };
+  return { url, method: toGet ? "GET" : hop.method, headers, ...(toGet || hop.body === undefined ? {} : { body: hop.body }) };
 }
 
 // L5-16: the Host chooses the buffer for the operation. Slots and OAuth retain the S-57 ceiling.
@@ -384,37 +466,46 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: keyo
   let abort!: () => void;
   const stopped = new Promise<never>((_resolve, reject) => {
     abort = () => reject(signal.reason);
-    signal.addEventListener('abort', abort, { once: true });
+    signal.addEventListener("abort", abort, { once: true });
   });
   stopped.catch(() => {});
-  const way: Way = { allowed: request.allowAddress ?? publicAddress, resolve: request.lookup ?? systemLookup, stop: signal, stopped, connection: signal, signal,
-    ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
+  const way: Way = {
+    allowed: request.allowAddress ?? publicAddress,
+    resolve: request.lookup ?? systemLookup,
+    stop: signal,
+    stopped,
+    connection: signal,
+    signal,
+    ...(request.testServer ? { testServer: request.testServer } : {}),
+    ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
     current: () => request.current(),
-    outcome, failure: problem };
+    outcome,
+    failure: problem,
+  };
   // The door reads what it asked for, so it asks itself: a caller's own accept-encoding could name one it cannot decode.
-  const headers: Record<string, string> = { 'accept-encoding': ACCEPT_ENCODING };
-  for (const [name, value] of Object.entries(request.headers)) if (name.toLowerCase() !== 'accept-encoding') headers[name] = value;
+  const headers: Record<string, string> = { "accept-encoding": ACCEPT_ENCODING };
+  for (const [name, value] of Object.entries(request.headers)) if (name.toLowerCase() !== "accept-encoding") headers[name] = value;
   try {
     const response = await follow({ url, method, headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
-    const encoding = String(response.headers['content-encoding'] ?? '');
-    if (reader && Number(response.headers['content-length']) > limit) {
+    const encoding = String(response.headers["content-encoding"] ?? "");
+    if (reader && Number(response.headers["content-length"]) > limit) {
       response.destroy();
-      throw problem('too_large', 'Response exceeds the reader limit');
+      throw problem("too_large", "Response exceeds the reader limit");
     }
     const data = await Promise.race([readEncodedBody(response, encoding, limit, {
-      tooLarge: decoded => problem('too_large', decoded ? 'Decoded response exceeds limit' : 'Response exceeds limit'),
-      unsupported: () => problem('read', 'Unsupported response encoding'),
-      invalid: () => problem('read', 'Response decompression failed'),
-      interrupted: () => signal.aborted ? signal.reason : problem('read', 'Response stream interrupted'),
-      read: () => signal.aborted ? signal.reason : problem('read', 'Response read failed'),
+      tooLarge: decoded => problem("too_large", decoded ? "Decoded response exceeds limit" : "Response exceeds limit"),
+      unsupported: () => problem("read", "Unsupported response encoding"),
+      invalid: () => problem("read", "Response decompression failed"),
+      interrupted: () => signal.aborted ? signal.reason : problem("read", "Response stream interrupted"),
+      read: () => signal.aborted ? signal.reason : problem("read", "Response read failed"),
     }), stopped]);
     // What comes back is the decoded text: the headers that described the encoded bytes no longer do.
-    const { 'content-encoding': _encoding, 'content-length': _length, ...decodedHeaders } = response.headers;
-    const encoded = encoding.trim() !== '' && encoding.trim().toLowerCase() !== 'identity';
-    const text = reader === "document_import" ? new TextDecoder("utf-8", { fatal: true }).decode(data) : data.toString('utf8');
-    if (reader === "recent_mail" && text.length > MAIL_RESPONSE_CHARS) throw problem('too_large', 'Response exceeds the reader limit');
+    const { "content-encoding": _encoding, "content-length": _length, ...decodedHeaders } = response.headers;
+    const encoded = encoding.trim() !== "" && encoding.trim().toLowerCase() !== "identity";
+    const text = reader === "document_import" ? new TextDecoder("utf-8", { fatal: true }).decode(data) : data.toString("utf8");
+    if (reader === "recent_mail" && text.length > MAIL_RESPONSE_CHARS) throw problem("too_large", "Response exceeds the reader limit");
     return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: text, ...(reader === "material" ? { bytes: data } : {}) };
-  } finally { signal.removeEventListener('abort', abort); }
+  } finally { signal.removeEventListener("abort", abort); }
 }
 
 export interface PublicHttpsStreamRequest {
@@ -431,7 +522,7 @@ export interface PublicHttpsStreamRequest {
   readonly lookup?: PublicLookup;
   allowAddress?(address: string): boolean;
   readonly testServer?: PublicHttpsTestServer;
-  failure(reason: PublicHttpsFailure, detail: string, outcome?: 'unknown'): Error;
+  failure(reason: PublicHttpsFailure, detail: string, outcome?: "unknown"): Error;
 }
 
 /**
@@ -447,13 +538,24 @@ export async function sendPublicHttpsResponse(request: PublicHttpsStreamRequest)
   const connectStop = connectTimeout ? AbortSignal.any([signal, connectTimeout]) : signal;
   let abortConnect!: () => void;
   const stopped = new Promise<never>((_resolve, reject) => {
-    abortConnect = () => reject(connectTimeout?.aborted ? problem('timeout', 'Remote service timed out') : signal.reason);
-    connectStop.addEventListener('abort', abortConnect, { once: true });
+    abortConnect = () => reject(connectTimeout?.aborted ? problem("timeout", "Remote service timed out") : signal.reason);
+    connectStop.addEventListener("abort", abortConnect, { once: true });
   });
   stopped.catch(() => {});
-  const way: Way = { allowed: request.allowAddress ?? publicAddress, resolve: request.lookup ?? systemLookup, stop: connectStop, stopped, connection: signal, signal,
-    ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
-    current: () => request.current(), timeoutFailure: () => connectTimeout?.aborted ? problem('timeout', 'Remote service timed out') : undefined, outcome, failure: problem };
+  const way: Way = {
+    allowed: request.allowAddress ?? publicAddress,
+    resolve: request.lookup ?? systemLookup,
+    stop: connectStop,
+    stopped,
+    connection: signal,
+    signal,
+    ...(request.testServer ? { testServer: request.testServer } : {}),
+    ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
+    current: () => request.current(),
+    timeoutFailure: () => connectTimeout?.aborted ? problem("timeout", "Remote service timed out") : undefined,
+    outcome,
+    failure: problem,
+  };
   try {
     const incoming = await follow({ url, method, headers: request.headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
     const status = incoming.statusCode ?? 0;
@@ -461,15 +563,15 @@ export async function sendPublicHttpsResponse(request: PublicHttpsStreamRequest)
     for (const [name, value] of Object.entries(incoming.headers)) {
       if (Array.isArray(value)) {
         for (const item of value) responseHeaders.append(name, item);
-      } else if (typeof value === 'string') {
+      } else if (typeof value === "string") {
         responseHeaders.set(name, value);
       }
     }
-    const bodyStream = NO_BODY_STATUSES.has(status) || method.toUpperCase() === 'HEAD'
+    const bodyStream = NO_BODY_STATUSES.has(status) || method.toUpperCase() === "HEAD"
       ? (incoming.resume(), null)
       : Readable.toWeb(incoming) as ConstructorParameters<typeof Response>[0];
-    return new Response(bodyStream, { status, statusText: incoming.statusMessage ?? '', headers: responseHeaders });
+    return new Response(bodyStream, { status, statusText: incoming.statusMessage ?? "", headers: responseHeaders });
   } finally {
-    connectStop.removeEventListener('abort', abortConnect);
+    connectStop.removeEventListener("abort", abortConnect);
   }
 }

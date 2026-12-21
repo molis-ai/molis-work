@@ -21,8 +21,8 @@ import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contr
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { eachListener } from "../host-log.js";
-import { attentionChanged } from "../attention-changes.js";
-import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-table-schemas.js";
+import { attentionChanged } from "../attention-reader.js";
+import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
 

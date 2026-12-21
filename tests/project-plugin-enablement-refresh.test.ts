@@ -21,7 +21,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { recordBuildMemberPermissions } from "../apps/local-host/dist/permission-host.js";
-import { projectMembership } from "../apps/local-host/dist/project-action-availability.js";
+import { projectMembership } from "../apps/local-host/dist/project-plugin-state.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";

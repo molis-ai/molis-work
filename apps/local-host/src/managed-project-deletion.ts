@@ -1,21 +1,160 @@
-import { planProjectStage, stageProjectDirectory } from "./project-deletion-stage.js";
-import { closePartitionLibraries } from "./plugin-home-database-client.js";
-import type { CatalogCommit } from "./catalog-commit.js";
-import { promises as fs } from "node:fs";
-import { dirname, join } from "node:path";
-import {
-  projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath, removeProjectOutputDirectory,
-  type ProjectsModule,
-} from "@molis-ai/molis-work-module-projects";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { RuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
-import { savedRefusal } from "./saved-refusal.js";
-import { catalogErrors } from "./project-catalog-contract.js";
 import { randomUUID } from "node:crypto";
-import type { StoredProjectDeletion } from "@molis-ai/molis-work-module-projects";
-import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletionResult as MolisWorkProjectDeletionResult, ProjectDeletionRecord as MolisWorkProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
+import { promises as fs, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletionRecord as MolisWorkProjectDeletionRecord, ProjectDeletionResult as MolisWorkProjectDeletionResult, ProjectRecord as MolisWorkProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { RuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
+import {
+  listProjectRoots, projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath,
+  removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type StoredProjectDeletion,
+} from "@molis-ai/molis-work-module-projects";
+import type { CatalogCommit } from "./catalog-lookup.js";
+import { hostErrors } from "./host-log.js";
+import { savedRefusal } from "./periodic-tasks.js";
+import { closePartitionLibraries } from "./plugin-home-database-client.js";
+import { catalogErrors, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
+import { LocalProjectDatabase } from "./project-database-schema.js";
+import { ProjectDeletedDeferred } from "./project-deleted-hooks.js";
 import type { ProjectDeletedPort } from "./project-deleted-hooks.js";
+import { planProjectStage, stageProjectDirectory } from "./catalog-lookup.js";
+
+/**
+ * A new project's library: the platform's root row and nothing of any plugin's. Goals makes its own board when the project is
+ * first opened (the Host's Goals assembly today, its `start()` after S9), so a library is a project before Goals has run in it (S8, PG-021).
+ */
+export async function initializeProjectDatabase(databasePath: string, projectId: string): Promise<void> {
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    writeProjectRoot(store.db, projectId, new Date().toISOString());
+    store.checkpoint();
+  } finally {
+    store.close();
+  }
+}
+
+/** The library is the project's: exactly one root row, the project it is recorded for, and a library SQLite finds sound. */
+export function validateManagedProject(databasePath: string, expectedProjectId: string): void {
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    const roots = listProjectRoots(store.db);
+    if (roots.length !== 1) {
+      throw catalogErrors.database_invalid("Expected exactly one project root record", { key: "common.error.invalid" });
+    }
+    if (roots[0]?.project_id !== expectedProjectId) {
+      throw catalogErrors.database_invalid("New project database has a different project ID", { key: "common.error.invalid" });
+    }
+    if (!store.integrityCheck()) {
+      throw catalogErrors.database_invalid("Project database failed SQLite integrity check", { key: "common.error.invalid" });
+    }
+  } finally {
+    store.close();
+  }
+}
+
+/** Own recoverable file staging; formal Project records stay with Projects. */
+export class ManagedProjectFiles {
+  constructor(
+    private readonly projects: Pick<ProjectsModule, "query" | "lifecycle">,
+    private readonly projectsDirectory: string,
+    private readonly validation: Pick<RuntimeProjectBindingValidation, "requiredActorId">,
+    private readonly commit: CatalogCommit,
+  ) {}
+
+  async createProject(
+    input: CreateMolisWorkProjectInput,
+    synced = false,
+    beforeEffect = () => {},
+    author?: PermissionCaller,
+    beforeAcquire?: () => Promise<void>,
+  ): Promise<MolisWorkProjectRecord> {
+    beforeEffect();
+    const actorId = this.validation.requiredActorId(input.actor_id);
+    if (input.project_id) {
+      if (!isPrefixedUuid(input.project_id, "project-onboarding-") && !(synced && isPrefixedUuid(input.project_id, "project-"))) {
+        throw hostErrors.project_invalid("Invalid restored project ID", { key: "common.error.invalid" });
+      }
+      const existing = this.projects.query.listPartitions().find(p => p.project_id === input.project_id);
+      if (existing) return existing;
+    }
+    return this.provisionCreatedProject({ displayName: input.display_name, actorId, projectId: input.project_id }, (record) => {
+      // Another connection may have recovered the promoted database while this one waited for its write lock.
+      const existing = this.projects.query.listPartitions().find(p => p.project_id === record.project_id);
+      if (existing) return existing;
+      beforeEffect();
+      this.projects.lifecycle.register(record, synced ? "project.sync_prepared" : "project.created", actorId, author);
+      return record;
+    }, beforeEffect, beforeAcquire);
+  }
+
+  async provisionCreatedProject<T>(
+    input: { displayName: string; actorId: string; projectId?: string; reserved?: true },
+    commit: (record: MolisWorkProjectRecord) => T,
+    beforeEffect: () => void = () => undefined,
+    beforeAcquire?: () => Promise<void>,
+  ): Promise<T> {
+    beforeEffect();
+    const record = this.projects.lifecycle.prepareRecord({
+      project_id: input.projectId,
+      display_name: input.displayName,
+      data_class: "user",
+      ...(input.reserved ? { reserved_partition: true as const } : {}),
+    });
+    const stagingDirectory = join(this.projectsDirectory, `.staging-${record.project_id}-${randomUUID()}`);
+    const projectDirectory = dirname(record.database_path);
+    if (input.projectId && await fs.stat(record.database_path).then(() => true, error => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    })) {
+      beforeEffect();
+      validateManagedProject(record.database_path, record.project_id);
+      return this.commit(() => { beforeEffect(); return commit(record); }, beforeAcquire);
+    }
+    let promoted = false;
+    try {
+      beforeEffect();
+      await fs.mkdir(stagingDirectory, { recursive: false });
+      beforeEffect();
+      await initializeProjectDatabase(join(stagingDirectory, "molis-work.db"), record.project_id);
+      beforeEffect();
+      await validateManagedProject(join(stagingDirectory, "molis-work.db"), record.project_id);
+      beforeEffect();
+      const requireStableCollision = (error: unknown) => {
+        // A competing stable request owns this directory. Adopt only its validated database.
+        if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      };
+      if (!beforeAcquire) {
+        // Local and synced projects publish asynchronously, retaining the cancellation and recovery point before the lock.
+        try {
+          await fs.rename(stagingDirectory, projectDirectory);
+          promoted = true;
+        } catch (error) { requireStableCollision(error); }
+        validateManagedProject(record.database_path, record.project_id);
+      }
+      const result = await this.commit(() => {
+        beforeEffect();
+        if (beforeAcquire) {
+          // Only a reauthorized team creation may publish inside the synchronous catalog transaction.
+          try {
+            renameSync(stagingDirectory, projectDirectory);
+            promoted = true;
+          } catch (error) { requireStableCollision(error); }
+          validateManagedProject(record.database_path, record.project_id);
+        }
+        return commit(record);
+      }, beforeAcquire);
+      if (!promoted) await fs.rm(stagingDirectory, { recursive: true, force: true });
+      return result;
+    } catch (error) {
+      await fs.rm(stagingDirectory, { recursive: true, force: true });
+      // Fixed identities can be adopted by a concurrent/restarted request; retain their promoted database for recovery.
+      if (promoted && !input.projectId) await fs.rm(projectDirectory, { recursive: true, force: true });
+      throw error;
+    }
+  }
+}
+
 export interface ProjectDeletionCleanupPorts {
   removeBindings(projectId: string, actorId: string, at: string): number;
   removePanels(projectId: string): void;
@@ -32,18 +171,23 @@ export const PROJECT_OUTPUT_DELETION_STEP = "project-output";
 const STAGE_DIRECTORY = "project-directory";
 
 type CleanupFailure = ReturnType<typeof savedRefusal> & { owner_id: string };
+
 /**
  * Commit the catalog's own cleanup and the receipt (first stage the directory, then one pending step for each owner of
  * project data in the Home), then run those steps and the physical cleanup, and retry whatever is left from that receipt.
  */
 export class ManagedProjectDeletion {
   private readonly finishing = new Map<string, Promise<MolisWorkProjectDeletionRecord>>();
-  constructor(private readonly projects: Pick<ProjectsModule, "query" | "lifecycle" | "recycle">,
-    private readonly projectsDirectory: string, private readonly cleanup: ProjectDeletionCleanupPorts,
-    private readonly validation: Pick<RuntimeProjectBindingValidation, "requiredActorId" | "requiredProjectId">, private readonly commit: CatalogCommit,
+  constructor(
+    private readonly projects: Pick<ProjectsModule, "query" | "lifecycle" | "recycle">,
+    private readonly projectsDirectory: string,
+    private readonly cleanup: ProjectDeletionCleanupPorts,
+    private readonly validation: Pick<RuntimeProjectBindingValidation, "requiredActorId" | "requiredProjectId">,
+    private readonly commit: CatalogCommit,
     private readonly owners: ProjectDeletedPort,
     /** This Home's `outputs`, derived from the trusted Home when the catalog opens (S-102). */
-    private readonly outputsDirectory: string) {}
+    private readonly outputsDirectory: string,
+  ) {}
 
   async deleteProject(
     input: DeleteMolisWorkProjectInput,

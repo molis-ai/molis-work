@@ -1,12 +1,16 @@
 import { request } from "node:https";
-import { pinnedHttpOptions } from "./pinned-http.js";
 import { BlockList, isIP } from "node:net";
 import { checkServerIdentity, type TLSSocket } from "node:tls";
 import { SearchError, type SearchProviderExecutionResponse } from "@adeptify/search-evidence-layer";
 import type { SearchHostTransportCall, SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
+import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
+import type { RegisteredWebSearch } from "./integration-registry.js";
+import { pinnedHttpOptions } from "./public-https.js";
 
 /** The binding id the search runtime gives AnySearch's provider; the transport accepts only calls bound to it. */
 export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";
@@ -91,8 +95,10 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
       protocol: "https:", hostname: HOST, port: 443, path: "/mcp", method: "POST", ...route,
       servername: HOST, rejectUnauthorized: true, maxHeaderSize: 16_384,
       checkServerIdentity: (hostname, certificate) => hostname === HOST ? checkServerIdentity(HOST, certificate) : unavailable(),
-      headers: { Host: HOST, Accept: "application/json", "Content-Type": "application/json", "Accept-Encoding": "identity",
-        "Content-Length": String(body.byteLength), "X-Anysearch-Client": "skill/3.0.1" },
+      headers: {
+        Host: HOST, Accept: "application/json", "Content-Type": "application/json", "Accept-Encoding": "identity",
+        "Content-Length": String(body.byteLength), "X-Anysearch-Client": "skill/3.0.1",
+      },
     });
     let closed!: Promise<void>;
     closed = new Promise<void>(resolveClose => req.once("close", () => {
@@ -142,3 +148,49 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     if (signal.aborted) abort();
   });
 }
+
+const provider = createAnySearchProvider();
+const reader: WebSearchReader = {
+  async search({ query, count }, control) {
+    let proxyError: ActionError | undefined;
+    const transport = createAnySearchTransport({
+      beforeDispatch: control.beforeEffect, assertCurrent: control.current, onProxyError: error => { proxyError = error; },
+    });
+    try {
+      const { candidates } = await provider.search!({ lane: { id: "web", query }, limit: count, signal: control.signal }, {
+        execute: req => transport.execute({
+          appId: "molis-work",
+          signal: control.signal,
+          binding: {
+            providerId: provider.descriptor.id,
+            providerVersion: provider.descriptor.version,
+            bindingRevision: 1,
+            transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
+            transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID,
+          },
+          request: { providerId: req.providerId, operation: req.operation, body: req.body },
+        }),
+      });
+      return {
+        ok: true,
+        results: candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
+          .map(({ title, url, snippet }) => ({ title, url, snippet })),
+      };
+    } catch (error) {
+      if (proxyError) throw proxyError;
+      if (!(error instanceof SearchError)) throw error;
+      const status = error.safeContext?.status;
+      if (error.code === "rate_limited") return { ok: false, kind: "rate_limited", status };
+      if (error.code === "provider_unavailable" || error.code === "deadline_exceeded") return { ok: false, kind: "network", status };
+      return { ok: false, kind: "provider", status };
+    } finally {
+      await transport.shutdown?.().catch(() => undefined);
+    }
+  },
+};
+
+export const anonymousWebSearch: RegisteredWebSearch = {
+  id: WEB_SEARCH_BUILTIN_SOURCE,
+  title: "AnySearch",
+  resolve: async () => reader,
+};

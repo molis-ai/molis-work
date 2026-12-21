@@ -10,7 +10,7 @@ import { ActionError, asActionError, requireSynchronous } from '@molis-ai/molis-
 import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { discardPartitionLibraries } from './partition-plugin-assembly.js';
-import { collectRetained } from './uninstall-retained.js';
+import { collectRetained } from './code-package.js';
 import { hasPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';

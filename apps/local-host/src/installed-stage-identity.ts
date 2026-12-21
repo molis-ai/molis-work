@@ -7,9 +7,9 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { assertCapturedPluginActionCurrent, consentSubject, currentPluginInvocation, isFrozenRegisteredManifest, type PluginConsentLedger, pluginManifestDigest, type PluginRuntimeDatabase, readInstalledManifest, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { type ManifestTextResolver, pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { HOST_OWNED_IDS } from "./host-owned-ids.js";
+import { HOST_OWNED_IDS } from "./host-plugin-ids.js";
 import { hasPackage, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
-import { routedMaterialLinks } from "./material-paste-entry.js";
+import { routedMaterialLinks } from "./material-origins.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-callers.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { isWithdrawnRecord, preinstalledEntryOf } from "./preinstalled-packages.js";

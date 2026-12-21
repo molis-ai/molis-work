@@ -149,7 +149,7 @@ export function checkText(value: unknown, field: "message" | "title"): string {
 export interface RoundMaterials {
   deliveredJobs?: string[];
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
-  knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+  knowledgeDispatch?: import("../knowledge-actions.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
 /** Read exactly one matching owner's snapshot. An ambiguous result is unavailable. A moved
  * object returns only the state, even when this person may read both projects. */

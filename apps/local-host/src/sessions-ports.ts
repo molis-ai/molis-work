@@ -33,7 +33,6 @@ import {
   type SessionSuggestInput,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
-import { sourceFailure } from "./sessions-source-failure.js";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { materialPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
 import { integrationRegistryFor } from "./integration-registry.js";
@@ -42,10 +41,9 @@ import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 import { refreshRefused } from "./connectors/store.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
+import { hostTextOrigin, observeHostTextUsage } from "./host-complete-text.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
-import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
-import { createHostSessionFilesPort } from "./sessions-file-roots.js";
+import { createHostCodexProtocolsPort, createHostSessionFilesPort, sourceFailure } from "./sessions-codex-rpc.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.

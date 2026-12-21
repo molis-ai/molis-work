@@ -33,7 +33,7 @@ import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../a
 import { mcpDeclarationFingerprint } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, isMcpToolCapability, readConnectorMcpSeen, type ConnectorMcpTool } from "../apps/local-host/dist/connectors/outbound-mcp.js";
-import { OUTBOUND_MCP_HOME_TABLES } from "../apps/local-host/dist/home-table-schemas.js";
+import { OUTBOUND_MCP_HOME_TABLES } from "../apps/local-host/dist/home-plugin-store.js";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connectors/store.js";

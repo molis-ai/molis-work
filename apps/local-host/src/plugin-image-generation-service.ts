@@ -9,7 +9,7 @@ import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorBindingUseId, forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import type { PluginPlatformHome } from "./home-side.js";
-import { imageModelTemplates } from "./model-provider-templates.js";
+import { imageModelTemplates } from "./model-provider-store.js";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";

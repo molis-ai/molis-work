@@ -17,7 +17,7 @@ import { connectorReadyChecker } from "../connectors/access.js";
 import { activePermissionService } from "../permission-host.js";
 import { existsSync } from "node:fs";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
-import { ProjectDeletedDeferred } from "../project-deleted-deferred.js";
+import { ProjectDeletedDeferred } from "../project-deleted-hooks.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { forgetOwnedAttachments } from "../material-attachments.js";
@@ -31,7 +31,7 @@ import { SCHEDULED_REQUEST } from "./assistant-agent.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { localWebActionContext } from "../local-web-actions.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { withAutomationCardDecision } from "../automation-adoption-authority.js";
+import { withAutomationCardDecision } from "../automation-adoption.js";
 import { activeLocale } from "../web-locale.js";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 

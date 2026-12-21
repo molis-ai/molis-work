@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-sessions.js";
-import { actionGatewayHomeId } from "./action-gateway-identity.js";
+import { actionGatewayHomeId } from "./action-call-log.js";
 import { createMcpClientProof } from "./mcp-client-credentials.js";
 import { ActionError, type ActionClient, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work-kernel";
@@ -10,7 +10,7 @@ import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type Re
 
 /** The resident Host's one internal loopback address; every forwarding process names what it asks for in `operation` (header and body). */
 export const ACTION_GATEWAY_PATH = "/api/internal/action-service";
-export { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway-identity.js";
+export { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, actionGatewayHomeId, type ActionGatewayOperation } from "./action-call-log.js";
 
 /**
  * A transport, not an execution fallback. Invocation failures are never retried here. The request itself is the one POST

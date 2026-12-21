@@ -9,17 +9,17 @@ import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPay
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
-import { openAssetBlob } from "./asset-reader.js";
+import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { portableContent, relatedLineages, validCorrespondence } from "./fixed-local-refs.js";
-import { keptVersionHeld } from "./kept-version-index.js";
+import { portableContent, relatedLineages, validCorrespondence } from "./publishing-record.js";
+import { keptVersionHeld } from "./publishing-record.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
-import { assertPersonalSpaceAuthority } from "./personal-space-authority.js";
+import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { gateFor } from "./plugin-attention-service.js";
 import { assertReadStatement, assertWriteStatement, joinPluginTransaction, type PluginDatabaseConnection } from "./plugin-database-client.js";
 import { fixedVersionsCollection, fixedVersionsNamespace, pluginSyncAuthority, pluginSyncBusinessTables, pluginSyncDatabase, pluginSyncLibrary, pluginSyncLibraryManifest, pluginSyncNamespace } from "./plugin-sync-database.js";
 import { recordedPublishing } from "./publishing-record.js";
-import { databaseStamp, passiveSyncRevisions } from "./sync-status-revision.js";
+import { databaseStamp, passiveSyncRevisions } from "./sync-owner-connections.js";
 import { versionBodyContent, type VersionBodyRecord } from "./version-bodies.js";
 
 export const FIXED_VERSION_WRITE_PERMISSION = "artifact:write";

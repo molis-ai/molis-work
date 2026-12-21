@@ -11,7 +11,7 @@ import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteSto
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { PluginRealtimeRooms } from "../apps/local-host/dist/plugin-stage-data-http.js";
 import { roomSocket } from "./fixtures/room-socket.js";
-import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { serveTestHost } from "./fixtures/test-home.js";

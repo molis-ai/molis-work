@@ -11,7 +11,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PROLOGUE_RUNTIME_ID, roleWorksInFolder } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
-import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-next-steps.js";
+import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-question-card.js";
 import { agentQuestionView } from "./agent-question-card.js";
 import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -19,7 +19,7 @@ import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
 import { hostLog } from "./host-log.js";
 import { onHomePermissionRevoked, onPluginAuthorityChanged } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
-import { runBackgroundWorkIn } from "./ui-locale-memory.js";
+import { runBackgroundWorkIn } from "./product-home.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { isWebLocale, pageLocale, readText, runWithLocale } from "./web-locale.js";
 

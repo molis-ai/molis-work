@@ -1,23 +1,28 @@
-import { pluginPageRequest } from "./plugin-page-authority.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderHomePluginPage, type WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
-import { pluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { localOwnerContext } from "./local-web-actions.js";
-import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
-import { projectRouteControl } from "./plugin-actions-client.js";
-import { clientPageContext, pluginRouteControl } from "./plugin-actions-client.js";
-import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
-import { readText, htmlLang, runWithPluginText } from "./web-locale.js";
-import { randomUUID } from "node:crypto";
-import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, renderFontScope, renderMonoScope, renderSkinScope } from "@molis-ai/molis-work-design-system";
+import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
+import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml, fontFaceRules } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
+import { directoryEntryEnabled, pluginTextReader, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { molisWorkHostProjectReference } from "./host-log.js";
+import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
+import { localOwnerContext } from "./local-web-actions.js";
+import { clientPageContext, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
+import { runningPluginDirectory } from "./plugin-directory.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { captureRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "./project-plugin-state.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
+import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { htmlLang, readText, runWithPluginText } from "./web-locale.js";
 
 /** The project a Shelf route names: where its library is and whether it reaches the plugin (`projectPluginJudge`); null when there is none. */
 export type ShelfRouteProjectPlugins = (projectId: string) => Promise<{ readonly database_path: string; readonly display_name?: string; reaches(pluginId: string): boolean } | null>;
@@ -37,8 +42,17 @@ function unavailableStage(response: ServerResponse, expected?: SurfaceInstallati
  * alone. Without the prefix it runs in no project, as the person's own. Nobody turns Shelf off, restarts, upgrades or removes it (S-34): the
  * management operations are not its routes.
  */
-export async function handleShelfHttp(request: IncomingMessage, response: ServerResponse, incomingUrl: URL,
-  host: MolisWorkLocalHost, controlToken: string, csp: string, projectPlugins?: ShelfRouteProjectPlugins, accountRegistration = false, appearance?: WorkbenchAppearancePorts): Promise<boolean> {
+export async function handleShelfHttp(
+  request: IncomingMessage,
+  response: ServerResponse,
+  incomingUrl: URL,
+  host: MolisWorkLocalHost,
+  controlToken: string,
+  csp: string,
+  projectPlugins?: ShelfRouteProjectPlugins,
+  accountRegistration = false,
+  appearance?: WorkbenchAppearancePorts,
+): Promise<boolean> {
   const prefixed = /^\/projects\/([^/]+)(\/(?:api\/plugins\/[^/]+\/.*|side\/[^/]+\/[^/]+|plugins\/[^/]+))$/u.exec(incomingUrl.pathname);
   const url = prefixed ? new URL(prefixed[2]! + incomingUrl.search, incomingUrl) : incomingUrl;
   if (request.method === "POST" && /^\/api\/plugins\/[^/]+\/invalidate$/u.test(url.pathname)) return false;
@@ -111,9 +125,15 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   const stop = () => abort.abort(new ActionError("actions.cancelled", "Shelf request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) stop(); };
   request.once("aborted", disconnected); response.once("close", disconnected);
-  const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, () => {
-    if (host.lifecycle() !== "running" || !shelf.installation(shelf.record.install_id)) throw new ActionError("actions.plugin_unavailable", "Shelf installation unavailable", { text_key: "common.error.plugin-unavailable" });
-  }, pageAuthority?.assertCurrent), page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null), project_title: project?.display_name };
+  const plain = {
+    ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, () => {
+      if (host.lifecycle() !== "running" || !shelf.installation(shelf.record.install_id)) {
+        throw new ActionError("actions.plugin_unavailable", "Shelf installation unavailable", { text_key: "common.error.plugin-unavailable" });
+      }
+    }, pageAuthority?.assertCurrent),
+    page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null),
+    project_title: project?.display_name,
+  };
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     abort.signal.throwIfAborted();
@@ -124,19 +144,24 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
       const found = await routeProject(prefixed[1]!, pluginId, projectPlugins);
       if (found instanceof ActionError) throw found;
     }, caller, { id: randomUUID() }, pageAuthority);
-    const handled = await answerPluginRoute({ install_id: shelf.record.install_id, router: shelf.router(),
+    const handled = await answerPluginRoute({
+      install_id: shelf.record.install_id,
+      router: shelf.router(),
       holds: permission => shelf.lifecycle.installation(pluginId)?.holds(permission) === true,
       // Shelf refuses in its own words: the reader is its running activation, never what the answer says (`withPluginRefusalWords`).
-      words: () => { const source = shelf.lifecycle.activeInstance?.(pluginId)?.source?.(); return source ? pluginTextReader(source.activation) : null; } },
-    request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {
+      words: () => { const source = shelf.lifecycle.activeInstance?.(pluginId)?.source?.(); return source ? pluginTextReader(source.activation) : null; },
+    }, request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {
       platformWords: true,
       execution: routed?.control ?? plain,
       stop,
       readBody: async (request, maxBytes) => {
         // The route's own limit, or every plugin route's default (`PLUGIN_ROUTE_DEFAULT_BODY_BYTES`). Shelf also validates its input.
         try { return await readLocalWebJson(request, maxBytes); }
-        catch (error) { if (error instanceof ActionError) throw error; throw new ActionError(error instanceof RangeError ? "actions.input_too_large" : "actions.input_invalid",
-          "Invalid shelf request body", { text_key: error instanceof RangeError ? "common.error.too-large" : "common.error.invalid" }); }
+        catch (error) {
+          if (error instanceof ActionError) throw error;
+          throw new ActionError(error instanceof RangeError ? "actions.input_too_large" : "actions.input_invalid",
+            "Invalid shelf request body", { text_key: error instanceof RangeError ? "common.error.too-large" : "common.error.invalid" });
+        }
       },
     });
     if (!handled) sendLocalWebRefusal(response, new ActionError("actions.missing", "Shelf endpoint missing", { text_key: "common.error.endpoint-not-found" }));
@@ -147,8 +172,8 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
 /**
  * The project the path names, while it exists and reaches Shelf; otherwise why not. Checked when the route starts and before each write.
  */
-async function routeProject(segment: string, pluginId: string, projectPlugins: ShelfRouteProjectPlugins | undefined)
-  : Promise<(LocalHostProjectReference & { display_name?: string }) | ActionError> {
+async function routeProject(segment: string, pluginId: string, projectPlugins: ShelfRouteProjectPlugins | undefined):
+Promise<(LocalHostProjectReference & { display_name?: string }) | ActionError> {
   let projectId: string;
   try { projectId = decodeURIComponent(segment); } catch { return new ActionError("actions.missing", "Shelf project not found", { text_key: "common.error.not-found" }); }
   const found = projectPlugins ? await projectPlugins(projectId) : null;
@@ -160,4 +185,60 @@ async function routeProject(segment: string, pluginId: string, projectPlugins: S
 /** What Shelf's view is drawn with: the page's own escaping and language. */
 function shelfViewModel() {
   return { primitives: { escape: (value: unknown) => escapeHtml(String(value)), text: readText } };
+}
+
+export interface ProjectPageRoute extends DeclaredPageRouteMatch {
+  readonly owner: RuntimeStageOwner;
+  readonly directoryEntry: PluginDirectoryEntry;
+}
+
+/** The same per-partition installations supply the shell's entries, declared URLs and side tabs. */
+export function partitionUiDirectory(state: ProjectPluginState, home?: string): PluginDirectory {
+  return projectPluginPlatforms(state).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
+}
+
+export function matchPageRoute(url: URL, state: ProjectPluginState, directory: PluginDirectory, shown: readonly string[]): ProjectPageRoute | null {
+  const enabled = new Set(shown);
+  for (const entry of directory) {
+    if (!directoryEntryEnabled(entry, enabled)) continue;
+    const platform = projectPluginPlatform(state, entry.plugin_id);
+    const manifest = platform?.supervisor.manifest(entry.plugin_id);
+    if (!manifest?.ui.page_routes?.length || manifest.plugin_uuid !== entry.plugin_id) continue;
+    const match = matchDeclaredPageRoute([manifest], url.pathname, url.searchParams);
+    if (!match) continue;
+    const owner = captureRuntimeStageOwner(platform, "project", { manifest });
+    if (owner) return { ...match, owner, directoryEntry: entry };
+  }
+  return null;
+}
+
+const appearanceRefKey = (ref: { readonly id: string; readonly revision: number }) => `${ref.id}@${ref.revision}`;
+
+export function appearanceSheet(): string | null {
+  const { skins, fonts } = installedAppearanceChoices();
+  const baseSkin = appearanceRefKey(BASELINE_SKIN.ref);
+  const baseFont = appearanceRefKey(BASELINE_FONT.ref);
+  const parts: string[] = [];
+  const emittedFonts = new Set<string>([baseFont]);
+
+  for (const font of fonts) {
+    const key = appearanceRefKey(font.ref);
+    if (emittedFonts.has(key)) continue;
+    const resolved = installedAppearance({ skin: BASELINE_SKIN.ref, font: { policy: "pinned", scheme: font.ref }, mono: font.ref });
+    if (!resolved) continue;
+    const faces = fontFaceRules(resolved.font, BASELINE_REGISTRY);
+    if (!faces.ok) continue;
+    if (faces.value) parts.push(faces.value);
+    parts.push(renderFontScope(resolved.font), renderMonoScope(resolved.mono));
+    emittedFonts.add(key);
+  }
+
+  for (const skin of skins) {
+    if (appearanceRefKey(skin.ref) === baseSkin) continue;
+    const resolved = installedAppearance({ skin: skin.ref, font: { policy: "follow-skin" }, mono: null });
+    if (resolved) parts.push(renderSkinScope(resolved.skin));
+  }
+
+  const css = parts.filter(Boolean).join("\n");
+  return css || null;
 }

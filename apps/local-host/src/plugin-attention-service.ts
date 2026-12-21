@@ -9,7 +9,7 @@ import { ruleFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
 import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly, type PluginRuntimeDatabase, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { createEvidenceContentStore, type EvidenceContentStore, type EvidenceHolder, type EvidenceLedger, openEvidenceLedger, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { attentionChanged } from "./attention-changes.js";
+import { attentionChanged } from "./attention-reader.js";
 import { attentionReader } from "./attention-reader.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { HostSceneClient } from "./local-host-project-line.js";

@@ -3,7 +3,7 @@ import { constants as fsConstants, promises as fs, type Stats } from "node:fs";
 import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorBody, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { lstatOrNull, statOrNull } from "../file-reads.js";
+import { lstatOrNull, statOrNull } from "../directory-access.js";
 
 // ── Request-local confirmation authority ─────────────────────────────────────
 

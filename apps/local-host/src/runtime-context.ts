@@ -1,15 +1,19 @@
-import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import fs from "node:fs";
 import path from "node:path";
-import type { RuntimeWorkContext, RuntimeSessionHostSignals } from "@molis-ai/molis-work-contracts/modules/private-work-context";
-import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { RuntimeSessionHostSignals, RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type {
+  MolisWorkRuntimeConnection,
+  MolisWorkRuntimeContextHost,
+  RuntimePanelCatalogProvider,
+  RuntimeProjectConnectionState,
+} from "@molis-ai/molis-work-contracts/platform/app-host";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import { packagedDesktopHome } from "./active-release-profile.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { resolveConfiguredHome } from "./product-home.js";
 export type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
-
-
 
 export function runtimeContextHostFromEnvironment(
   environment: NodeJS.ProcessEnv = process.env,
@@ -73,5 +77,73 @@ function canonicalWorkspaceContext(workspace: string): NonNullable<RuntimeWorkCo
     return { canonical_path: fs.realpathSync.native(normalized), realpath_verified: true };
   } catch {
     return { canonical_path: normalized, realpath_verified: false };
+  }
+}
+
+/** Record a terminal's late native Runtime identity in the platform's terminal records, so the terminal can be resumed with it. */
+export function createRuntimePanelSessionLinker(ports: RuntimePanelCatalogProvider) {
+  return async (host: MolisWorkRuntimeContextHost | null, nativeSessionId: string | null): Promise<void> => {
+    const panelId = host?.panelId?.trim() || "";
+    const runtimeSessionId = nativeSessionId?.trim() || "";
+    if (!host || !panelId || !runtimeSessionId) return;
+    await ports.withCatalog(host.homeDirectory, async catalog => {
+      await catalog.aliasTerminalSession({ panel_id: panelId, runtime_id: host.runtimeContext.runtime_id, host_session_id: runtimeSessionId });
+    }).catch((error: unknown) => {
+      if (ports.isMissingPanel(error)) return;
+      throw error;
+    });
+  };
+}
+
+function contextKey(context: RuntimeWorkContext): string {
+  const workspace = context.workspace?.canonical_path ?? "no-workspace";
+  return `${context.runtime_id}:${context.stable_work_context_id ?? "no-session"}:${workspace}`;
+}
+
+/** Preserve the existing cache invalidation protocol without changing canonical bindings. */
+export class RuntimeProjectConnection implements RuntimeProjectConnectionState {
+  private currentConnection: MolisWorkRuntimeConnection | null = null;
+  private lifetime = new AbortController();
+  get signal(): AbortSignal { return this.lifetime.signal; }
+  get connection(): MolisWorkRuntimeConnection | null { return this.currentConnection; }
+  set connection(value: MolisWorkRuntimeConnection | null) {
+    if (value !== this.currentConnection) {
+      this.lifetime.abort(new ActionError("actions.conflict", "MCP project connection changed", { text_key: "workbench.mcp-access.error.rediscover" }));
+      this.lifetime = new AbortController();
+      this.currentConnection = value;
+    }
+  }
+  private key: string | null;
+  private refreshKey: string | null = null;
+
+  constructor(connection: MolisWorkRuntimeConnection | null = null) {
+    this.connection = connection;
+    this.key = connection ? "explicit" : null;
+  }
+
+  get explicit(): boolean { return this.key === "explicit"; }
+
+  observe(context: RuntimeWorkContext): "current" | "refresh_required" {
+    if (this.explicit) return "current";
+    const currentKey = contextKey(context);
+    if (this.key !== currentKey) {
+      const invalidated = this.connection !== null;
+      this.connection = null;
+      this.key = null;
+      if (invalidated) this.refreshKey = currentKey;
+    }
+    return !this.connection && this.refreshKey === currentKey ? "refresh_required" : "current";
+  }
+
+  clear(clearRefresh = true): void {
+    this.connection = null;
+    this.key = null;
+    if (clearRefresh) this.refreshKey = null;
+  }
+
+  accept(connection: MolisWorkRuntimeConnection | null, context: RuntimeWorkContext): void {
+    this.refreshKey = null;
+    this.connection = connection;
+    this.key = connection ? contextKey(context) : null;
   }
 }

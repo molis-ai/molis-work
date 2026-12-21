@@ -4,11 +4,11 @@ import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contra
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl, ConnectorConnectionStatus, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import "../assistant/assistant-connection-notices.js";
-import { connectionChanged } from "../connection-change-events.js";
+import { connectionChanged } from "../periodic-tasks.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_PROVIDER_ID, CONNECTOR_RECORDS_READ, CUSTOM_MCP_SERVICE } from "../local-provider-permissions.js";
-import { modelConnectionUsages, modelConnectionUsagesHandler } from "../model-connection-usages.js";
-import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provider-switch.js";
+import { modelConnectionUsages, modelConnectionUsagesHandler } from "../model-provider-setup.js";
+import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provider-setup.js";
 import { webSearchActions, webSearchHandlers } from "../web-search-actions.js";
 import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, readPluginIdentity, resolveApiConnection, verifyEnabledConnection } from "./access.js";
 import { listActionAccounts } from "./action-account.js";

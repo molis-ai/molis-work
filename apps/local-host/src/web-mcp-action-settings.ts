@@ -9,10 +9,10 @@ import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
-import { actionUsageActions, type ActionUsagesResult } from "./action-usage-actions.js";
+import { actionUsageActions, type ActionUsagesResult } from "./action-words.js";
 import { localizeCallRecords, resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { molisWorkHostProjectReference } from "./host-log.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import {
@@ -20,7 +20,7 @@ import {
   grantClientId, isHostAgentClient, listClientGrants, mcpActionGrantKey, openByDefault, resolveMcpActionContext, settingsPerson,
 } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
-import { recordGrantChanges } from "./observation-grants.js";
+import { recordGrantChanges } from "./observation-host.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { localizeWebErrorMessage, pluginRefusalWords, readErrorWord, readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 import { actionProviderReaders } from "./ui-text-provider.js";

@@ -11,7 +11,7 @@ import { oauthPublicHostName } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { pluginTextOwner, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, createLazyFileSecretStore, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { connectorWords, serviceDeclaration, type RegisteredConnectionService } from "../integration-declarations.js";
-import { platformChanged } from "../platform-changes.js";
+import { platformChanged } from "../platform-sync-catalog.js";
 import { PREINSTALLED_LIST } from "../preinstalled-packages.js";
 import { publicAddress } from "../public-https.js";
 import { type ConnectorsDatabase, inConnectorTransaction } from "./store-connections.js";

@@ -9,7 +9,7 @@ import { isPresentationValuesReader, presentationFormFields, presentationValuesP
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { attentionSurfaceEntries } from "./attention-reader.js";
 import { confirmSubjectOffer, prepareSubjectOffers, sameReference, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
-import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-surface-call.js";
+import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-actions.js";
 import { withSlotCorrectionCatalog } from "./surface-home-directory.js";
 import { availableSurfaceReceivers, displayedFallback, displayedRoute, homeChanged, homeOwnsView, homeReference as reference, invokeObservedSurfaceAction, isPlacementReceiver, isSafeSurfaceReader, type HomeReadSample, type SurfaceReceiver } from "./surface-home-display.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";

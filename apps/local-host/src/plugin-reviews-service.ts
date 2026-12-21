@@ -24,7 +24,7 @@ import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contra
 import { activePermissionService } from "./permission-host.js";
 import { derivedDirectory } from "./plugin-vcs-files.js";
 import { DERIVED_NAME } from "./plugin-vcs-arguments.js";
-import { holdFolders } from "./folder-busy.js";
+import { holdFolders } from "./directory-access.js";
 import { vcsErrors } from "./plugin-vcs-arguments.js";
 
 /** The Agent runtime's reads a `source_run` is resolved and checked with (the same ones the Host's own writer entries used). */

@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { NATIVE_SESSION_HEADER } from "./personal-native-session.js";
+import { NATIVE_SESSION_HEADER } from "./personal-auth.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-sessions.js";
 import { homeHostUrl } from "./host-endpoint.js";
-import { ACTION_GATEWAY_OPERATION_HEADER } from "./action-gateway-identity.js";
+import { ACTION_GATEWAY_OPERATION_HEADER } from "./action-call-log.js";
 
 /**
  * The variable that names another address for a process that only forwards (the stdio MCP, the CLI); the launcher the Runtime starts

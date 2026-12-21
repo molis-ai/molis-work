@@ -9,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkEventsAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
+import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, installHostUiText, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { boardSnapshot } from "./fixtures/goal-application.js";

@@ -9,11 +9,11 @@ import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance, i
 import { checkedOwnerFilesBase, openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { CopyOutTypes } from "./artifact-type-registry.js";
 import { exportablePluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { openPluginOwnerFiles, ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginSyncBusinessTables } from "./plugin-sync-database.js";
-import { LocalProjectDatabase } from "./project-database.js";
+import { LocalProjectDatabase } from "./project-database-schema.js";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",

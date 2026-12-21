@@ -10,14 +10,14 @@ import { assertActionInput, type CallDescription, type CallObservation } from "@
 import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 import { type PluginRouteRouter, type PluginSupervisorState, routeRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { recordedCallIdField } from "./call-id-response.js";
+import { recordedCallIdField } from "./native-plugin-http.js";
 import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
-import { offeredOriginalFile } from "./material-original-entry.js";
+import { offeredOriginalFile } from "./material-origins.js";
 import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { withPluginInteraction } from "./plugin-callers.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { runRefreshAction } from "./refresh-action.js";
+import { runRefreshAction } from "./shell-events.js";
 import { runningPluginText } from "./running-plugin-text.js";
 import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
 import { markMutationResponseFailed, readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";

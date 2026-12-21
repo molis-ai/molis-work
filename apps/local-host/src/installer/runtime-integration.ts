@@ -9,7 +9,7 @@ import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/loca
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { readVersionedFile } from "@molis-ai/molis-work-storage";
-import { readTextOrNull, statOrNull } from "../file-reads.js";
+import { readTextOrNull, statOrNull } from "../directory-access.js";
 import { hasMcpClientCredential } from "../mcp-client-credentials.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { readWorkbenchText } from "../ui-error-words.js";

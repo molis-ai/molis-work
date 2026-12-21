@@ -1,10 +1,10 @@
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { externalToolPath } from "../external-tool-path.js";
+import { externalToolPath } from "../directory-access.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { digest, installerErrors } from "./errors.js";
 import type { ConfigInspection, DesiredConnection, RuntimeAdapter, SupportedRuntimeId } from "./runtime-integration-contract.js";
@@ -466,29 +466,33 @@ const desiredPiEntry = (desired: DesiredConnection): Record<string, unknown> => 
   command: desired.launcherPath, args: [], env: runtimeEnv(desired), lifecycle: "eager",
 });
 
-export function runtimeAdapters(userHome: string, env: NodeJS.ProcessEnv): readonly RuntimeAdapter[] {
-  const root = (id: "codex" | "opencode") => externalToolPath(externalTool(id).character_import.config_root, userHome, env);
-  const codexRoot = root("codex");
-  const openCodeRoot = root("opencode");
-  return [
-    {
+const toolConfigRoot = (id: "codex" | "opencode", userHome: string, env: NodeJS.ProcessEnv): string =>
+  externalToolPath(externalTool(id).character_import.config_root, userHome, env);
+
+const RUNTIME_ADAPTER_BUILDERS: Record<SupportedRuntimeId, (userHome: string, env: NodeJS.ProcessEnv) => RuntimeAdapter> = {
+  codex: (userHome, env) => {
+    const codexRoot = toolConfigRoot("codex", userHome, env);
+    return {
       id: "codex", displayName: RUNTIME_DISPLAY_NAMES.codex, executableNames: ["codex"],
       detectionPaths: [codexRoot], configPath: path.join(codexRoot, "config.toml"),
       desiredConnection: desiredConnectionFor("codex"),
       inspectConfig: inspectTomlConfig, connectConfig: connectTomlConfig, removeConfig: removeTomlConfig,
       get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES.codex); },
-    },
-    {
-      id: "claude-code", displayName: RUNTIME_DISPLAY_NAMES["claude-code"], executableNames: ["claude"],
-      detectionPaths: [path.join(userHome, ".claude"), path.join(userHome, ".claude.json")],
-      configPath: path.join(userHome, ".claude.json"),
-      desiredConnection: desiredConnectionFor("claude-code"),
-      inspectConfig: (contents, desired) => inspectJsonConfig(contents, RUNTIME_DISPLAY_NAMES["claude-code"], "mcpServers", desiredClaudeEntry(desired), parseJsonObject),
-      connectConfig: (contents, desired) => connectJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["claude-code"], desiredClaudeEntry(desired)),
-      removeConfig: contents => removeJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["claude-code"]),
-      get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES["claude-code"]); },
-    },
-    {
+    };
+  },
+  "claude-code": (userHome) => ({
+    id: "claude-code", displayName: RUNTIME_DISPLAY_NAMES["claude-code"], executableNames: ["claude"],
+    detectionPaths: [path.join(userHome, ".claude"), path.join(userHome, ".claude.json")],
+    configPath: path.join(userHome, ".claude.json"),
+    desiredConnection: desiredConnectionFor("claude-code"),
+    inspectConfig: (contents, desired) => inspectJsonConfig(contents, RUNTIME_DISPLAY_NAMES["claude-code"], "mcpServers", desiredClaudeEntry(desired), parseJsonObject),
+    connectConfig: (contents, desired) => connectJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["claude-code"], desiredClaudeEntry(desired)),
+    removeConfig: contents => removeJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["claude-code"]),
+    get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES["claude-code"]); },
+  }),
+  opencode: (userHome, env) => {
+    const openCodeRoot = toolConfigRoot("opencode", userHome, env);
+    return {
       id: "opencode", displayName: RUNTIME_DISPLAY_NAMES.opencode, executableNames: ["opencode"],
       detectionPaths: [openCodeRoot, path.join(userHome, ".opencode")],
       configPath: path.join(openCodeRoot, "opencode.json"),
@@ -500,27 +504,31 @@ export function runtimeAdapters(userHome: string, env: NodeJS.ProcessEnv): reado
       },
       removeConfig: contents => contents == null ? null : editJsoncEntry(contents, parseJsoncObject(contents, RUNTIME_DISPLAY_NAMES.opencode), "mcp", "molis-work"),
       get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES.opencode); },
+    };
+  },
+  "pi-agent": (userHome) => ({
+    id: "pi-agent", displayName: RUNTIME_DISPLAY_NAMES["pi-agent"], executableNames: ["pi"],
+    detectionPaths: [path.join(userHome, ".pi"), path.join(userHome, ".pi", "agent")],
+    configPath: path.join(userHome, ".pi", "agent", "mcp.json"),
+    desiredConnection: desiredConnectionFor("pi-agent"),
+    inspectConfig: (contents, desired) => inspectJsonConfig(contents, RUNTIME_DISPLAY_NAMES["pi-agent"], "mcpServers", desiredPiEntry(desired), parseJsonObject),
+    connectConfig: (contents, desired) => connectJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["pi-agent"], desiredPiEntry(desired)),
+    removeConfig: contents => removeJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["pi-agent"]),
+    get restartInstructions() {
+      return [...restartInstructionsFor(RUNTIME_DISPLAY_NAMES["pi-agent"]), readWorkbenchText("workbench.installer.restart.pi-adapter-note")];
     },
-    {
-      id: "pi-agent", displayName: RUNTIME_DISPLAY_NAMES["pi-agent"], executableNames: ["pi"],
-      detectionPaths: [path.join(userHome, ".pi"), path.join(userHome, ".pi", "agent")],
-      configPath: path.join(userHome, ".pi", "agent", "mcp.json"),
-      desiredConnection: desiredConnectionFor("pi-agent"),
-      inspectConfig: (contents, desired) => inspectJsonConfig(contents, RUNTIME_DISPLAY_NAMES["pi-agent"], "mcpServers", desiredPiEntry(desired), parseJsonObject),
-      connectConfig: (contents, desired) => connectJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["pi-agent"], desiredPiEntry(desired)),
-      removeConfig: contents => removeJsonMcpServers(contents, RUNTIME_DISPLAY_NAMES["pi-agent"]),
-      get restartInstructions() {
-        return [...restartInstructionsFor(RUNTIME_DISPLAY_NAMES["pi-agent"]), readWorkbenchText("workbench.installer.restart.pi-adapter-note")];
-      },
-    },
-    {
-      id: "grok-build", displayName: RUNTIME_DISPLAY_NAMES["grok-build"], executableNames: ["grok"],
-      detectionPaths: [path.join(userHome, ".grok")], configPath: path.join(userHome, ".grok", "config.toml"),
-      desiredConnection: desiredConnectionFor("grok-build"),
-      inspectConfig: inspectTomlConfig, connectConfig: connectTomlConfig, removeConfig: removeTomlConfig,
-      get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES["grok-build"]); },
-    },
-  ];
+  }),
+  "grok-build": (userHome) => ({
+    id: "grok-build", displayName: RUNTIME_DISPLAY_NAMES["grok-build"], executableNames: ["grok"],
+    detectionPaths: [path.join(userHome, ".grok")], configPath: path.join(userHome, ".grok", "config.toml"),
+    desiredConnection: desiredConnectionFor("grok-build"),
+    inspectConfig: inspectTomlConfig, connectConfig: connectTomlConfig, removeConfig: removeTomlConfig,
+    get restartInstructions() { return restartInstructionsFor(RUNTIME_DISPLAY_NAMES["grok-build"]); },
+  }),
+};
+
+export function runtimeAdapters(userHome: string, env: NodeJS.ProcessEnv): readonly RuntimeAdapter[] {
+  return SUPPORTED_RUNTIME_IDS.map(id => RUNTIME_ADAPTER_BUILDERS[id](userHome, env));
 }
 
 export function adapterFor(adapters: readonly RuntimeAdapter[], runtimeId: SupportedRuntimeId): RuntimeAdapter {

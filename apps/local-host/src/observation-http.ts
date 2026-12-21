@@ -2,13 +2,39 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationReportInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { retentionActions } from "@molis-ai/molis-work-service-observation";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
-import { bindLocalWebActions } from "./local-web-actions.js";
-import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
+import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
+import { dispatchNativePluginJsonHttp, readNativePluginJsonBody } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { webEntryDoor } from "./web-entry-actions.js";
+import { sendLocalWebJson as json, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
+
+// ---- Shell UI stage reporting door ----
+
+/**
+ * The shell's only way to report its UI stages (specs/observation-collection/contract-design.md §4): the workbench's own route issues one
+ * entry credential per request, and `observation.report@1` serves a `user` call only with it (`S-observation-records`).
+ */
+export const observationShellDoor = webEntryDoor<null>("observation:ui");
+
+const UI_REPORT_ROUTE = "/api/observation/ui";
+const MAX_UI_REPORT_BYTES = 1_200_000;
+
+export async function handleObservationShellHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, reference?: LocalHostProjectReference): Promise<boolean> {
+  if (url.pathname !== UI_REPORT_ROUTE) return false;
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
+  try {
+    const body = await readNativePluginJsonBody(request, MAX_UI_REPORT_BYTES), input = { facts: body.facts } as ObservationReportInput;
+    json(response, 200, await observationShellDoor.invoke({ host, request, entry: null, ...(reference ? { reference } : {}) }, observationActions.report, input));
+  } catch (error) {
+    sendLocalWebRefusal(response, error);
+  }
+  return true;
+}
+
+// ---- Personal observation management HTTP routes ----
 
 function routeDefinition(method: "GET" | "POST", pathname: string): ActionDefinition | undefined {
   switch (pathname) {
@@ -26,7 +52,6 @@ function routeDefinition(method: "GET" | "POST", pathname: string): ActionDefini
       return method === "POST" ? observationActions.coverageGet as ActionDefinition : undefined;
     case "/api/observation/records":
       return method === "POST" ? observationActions.recordsQuery as ActionDefinition : undefined;
-    // 设置 › 用量与费用 (75-A) counts with the platform's one summary, as the person, under its own consent (`use: "statistics"`).
     case "/api/observation/summary":
       return method === "POST" ? observationActions.recordsSummarize as ActionDefinition : undefined;
     case "/api/observation/evidence":
@@ -40,10 +65,6 @@ function routeDefinition(method: "GET" | "POST", pathname: string): ActionDefini
   }
 }
 
-/**
- * The person's local Web transport for reading and managing work records (`/api/observation/*`, except `/api/observation/ui`
- * which stays behind `observationShellDoor`). Isolated plugin pages are refused (`S-observation-records` 10).
- */
 export async function handleObservationHttp(
   request: IncomingMessage,
   response: ServerResponse,
@@ -51,7 +72,7 @@ export async function handleObservationHttp(
   host: MolisWorkLocalHost,
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
-  if (!url.pathname.startsWith("/api/observation/") || url.pathname === "/api/observation/ui") return false;
+  if (!url.pathname.startsWith("/api/observation/") || url.pathname === UI_REPORT_ROUTE) return false;
   const controller = new AbortController();
   const cancel = () => controller.abort(new ActionError("actions.cancelled", "Observation request closed", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
@@ -67,7 +88,6 @@ export async function handleObservationHttp(
         if (pluginPageRequest(request)) {
           throw new ActionError("actions.forbidden", "Plugin pages cannot manage personal observations", { text_key: "common.error.forbidden" });
         }
-        // The panel can never use the person's always-on lookback or the evaluation switch.
         if (pathname === "/api/observation/summary" &&
           (!body || body.use !== "statistics" || !body.since || !body.until || body.include_simulated || body.source_classes || body.replay_id)) {
           throw new ActionError("actions.input_invalid", "Usage requires its own consent, a window and real records", { text_key: "common.error.invalid" });

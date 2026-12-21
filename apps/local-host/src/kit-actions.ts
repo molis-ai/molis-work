@@ -1,33 +1,38 @@
-import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
-import { exportablePackage } from "./installed-release.js";
-import { gatherKit, type KitClient } from "@molis-ai/molis-work-service-kit";
 import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
-import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
+import {
+  KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT_TOOLS_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID,
+  KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions,
+} from "@molis-ai/molis-work-contracts/services/kit";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { gatherKit, type KitClient } from "@molis-ai/molis-work-service-kit";
+import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/host-methods.js";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
-import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/host-methods.js";
+import { readConnectorMcpSeen, type ConnectorMcpListingChange } from "./connectors/outbound-mcp.js";
+import { withConnectorConnections } from "./connectors/store.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js";
+import { exportablePackage } from "./installed-release.js";
+import { integrationRegistryFor } from "./integration-registry.js";
+import { grantClientId, listClientGrants } from "./mcp-action-client.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
-import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations } from "./scope-installations.js";
+import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations, type ScopeInstallation } from "./scope-installations.js";
 import { actionProviderReaders, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 
-// The AI kit in the Host (specs/capability-pack/contract-design.md §4.6–§4.8): the one query, gathered by `horizontal/kit` through the
-// caller's own client, and the Host's own reporters that are not another owner's — the Agent tools and the plugin pack headers.
+// ---- Kit catalog & agent tool providers ----
 
-/** The kit's query and the Host's own reporters, registered once with the Host's platform providers (the connectors' rides on its own provider). */
 export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => KitClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string; permissions?: () => UnifiedPermissionService | undefined }): ActionProviderRegistration[] {
   return [kitProvider(ports.clientFor, ports.plugins), agentToolsKitProvider(), agentMcpKitProvider(ports.library, ports.plugins),
     ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins, ports.permissions ?? (() => undefined)), mcpAccessKitProvider(ports.permissions ?? (() => undefined))] : [])];
 }
 
-/** `kit.catalog.list@1`, registered once at Home as `system.kit`: the person's own, gathered on every call through their own client. */
 export function kitProvider(clientFor: (caller: ActionCallContext) => KitClient, plugins?: ProjectPluginHost): ActionProviderRegistration {
   return { provider: { provider_id: KIT_PROVIDER_ID, title: "能力包", title_text: { owner: "workbench", key: "workbench.provider.kit" }, kind: "system" }, definitions: [kitCatalogActions.list],
     handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale), localizedProviderTitle(plugins, caller)))] };
@@ -100,10 +105,6 @@ const TOOL_WORDS: Readonly<Record<string, { title: string; description: string }
   "write": { title: "workbench.kit.tool-title.write", description: "workbench.kit.tool-description.write" },
 };
 
-/**
- * Every Agent tool as a kit entry, from the Agent Host's one set (§5.1): in Molis Work's own pack, never switched, with no cheap last use.
- * A runtime tool's source is the runtime package; the others are the platform's.
- */
 export function agentToolsKitEntries(caller: ActionCallContext): KitReport {
   const { owner } = workbenchPlatformText, { text } = workbenchDisplayReader(caller.locale);
   return { entries: AGENT_TOOLS.map((tool): KitReportedEntry => {
@@ -122,13 +123,8 @@ export function agentToolsKitProvider(): ActionProviderRegistration {
     handlers: [bindActionHandler(agentToolsKitReport, (_input, caller) => agentToolsKitEntries(caller))] };
 }
 
-/** The plugin install service's pack headers: only it says which installations there are and what state each is in (§4.6). */
 export const pluginsKitReport = defineKitReportAction("plugins.kit.report", "插件的能力包条目", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
 
-/**
- * One header per installation the call reaches, from its install record: enabled or disabled, and those taken off with their data
- * kept. Its package can be exported by the export's own rule (`exportablePackage`): a content package the Home keeps.
- */
 export async function pluginKitHeaders(home: string, source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
   const { reference, installations } = await scopeInstallations(source, caller);
   const live = installations.map(row => {
@@ -139,13 +135,111 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   });
   const store = new PluginPackageStore(home);
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))
-    // Named by the Manifest at the installed package digest, as it was installed; the UUID only when that package is not kept.
     .map(record => ({ source: kitPluginSource(record, store.installedManifest(record)), description: "", status: "uninstalled" as const }));
-  // The Skill packs that come with the system have no installation; each is a pack of its own, always there (batch 41).
   const system = systemSkillPacks(systemSkillsDirectory).map(pack => {
     const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id } = pack.manifest;
     return { source: { kind: "plugin" as const, plugin_id, title: name, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work" },
-      description: (summary ?? ""), status: "enabled" as const };
+      description: summary ?? "", status: "enabled" as const };
   });
   return { entries: [], packs: [...live, ...gone, ...system] };
+}
+
+// ---- MCP & outbound access kit reports ----
+
+type Health = "connected" | "disconnected" | "unavailable" | "not-reattached";
+const NONE = { tools: [], permissions: [], connector_categories: [] };
+
+function mcpWords(locale?: string) {
+  const { owner } = workbenchPlatformText, { text } = workbenchDisplayReader(locale);
+  return { config: (n: number) => text({ owner, key: "workbench.kit.mcp-config-version", args: textArgs({ n }) }),
+    connections: text({ owner, key: "workbench.kit.mcp-connections" }), access: text({ owner, key: "workbench.kit.mcp-outside-access" }),
+    server: text({ owner, key: "workbench.kit.mcp-host-server" }), serverAbout: text({ owner, key: "workbench.kit.mcp-host-server-description" }),
+    prologue: text({ owner, key: "workbench.kit.mcp-built-in-agent" }) };
+}
+
+function serverEntries(server: { owner: "project" | "connection"; id: string; label: string; version: number; label_version: string; enabled: boolean; health: Health; where: string },
+  tools: ReadonlyArray<{ name: string; description: string; live: boolean }>, placed: { pack: string; scope: "home" | "project"; manage: { href: string; label: string } },
+  discovered?: ConnectorMcpListingChange): KitReportedEntry[] {
+  const source = { kind: "mcp_server" as const, owner: server.owner, server_id: server.id, label: server.label };
+  const usable = server.enabled && server.health === "connected";
+  const common = { declares: NONE, scope: placed.scope, where: [server.where], usage: { kind: "not_counted" as const }, manage: placed.manage, export: "reference" as const, source, pack: placed.pack };
+  const id = `${placed.pack}/${server.id}`;
+  const version = { label: server.label_version, ...(discovered ? { change: { kind: "discovered" as const, added: discovered.added, removed: discovered.removed, changed: discovered.changed } } : {}) };
+  return [
+    { ...common, kind: "mcp", entry_id: id, name: source.label, description: "", version,
+      availability: usable ? { available: true } : { available: false, reason: server.enabled ? server.health : "server_disabled" },
+      ref: { part: "server", owner: server.owner, server_id: server.id, configuration_version: server.version }, mcp: { server_enabled: server.enabled, health: server.health } },
+    ...tools.map((tool): KitReportedEntry => ({ ...common, kind: "mcp", entry_id: `${id}/tool:${tool.name}`, name: tool.name, description: tool.description,
+      version: { label: server.label_version }, availability: usable && tool.live ? { available: true } : { available: false, reason: usable ? "tool_unavailable" : server.enabled ? server.health : "server_disabled" },
+      ref: { part: "tool", server_id: server.id, name: tool.name }, mcp: { action_available: usable && tool.live } })),
+  ];
+}
+
+export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", "项目 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-mcp.title" } });
+
+export async function agentMcpKitEntries(library: AgentMcpLibrary | undefined, reach: () => Promise<readonly ScopeInstallation[]>, caller: ActionCallContext): Promise<KitReport> {
+  if (!caller.project_id || !library?.catalog) return { entries: [] };
+  const servers = (await library.catalog()).filter(({ owner }) => owner.project_id === caller.project_id);
+  if (!servers.length) return { entries: [] };
+  const say = mcpWords(caller.locale), installations = await reach();
+  const entries = servers.flatMap(({ owner, server }) => {
+    const install = installations.find(row => row.record.plugin_id === owner.plugin_id && row.scope === "project") ?? installations.find(row => row.record.plugin_id === owner.plugin_id);
+    if (!install) return [];
+    return serverEntries({ owner: "project", id: server.id, label: server.label, version: server.version, label_version: say.config(server.version), enabled: server.enabled, health: server.health,
+      where: kitPluginWords(install, caller.locale).name }, server.tools.map(tool => ({ name: tool.tool, description: tool.description, live: library.live?.(tool) ?? false })),
+    { pack: `plugin:${install.record.install_id}`, scope: install.scope, manage: { href: "/settings/connections", label: say.connections } });
+  });
+  return { entries };
+}
+
+export function agentMcpKitProvider(library: () => Promise<AgentMcpLibrary | undefined>, source: ProjectPluginHost): ActionProviderRegistration {
+  return { provider: { provider_id: KIT_AGENT_MCP_PROVIDER_ID, title: "项目 MCP", title_text: { owner: "workbench", key: "workbench.provider.agent-mcp" }, kind: "system" }, definitions: [agentMcpKitReport],
+    handlers: [bindActionHandler(agentMcpKitReport, async (_input, caller) => agentMcpKitEntries(await library(), async () => (await scopeInstallations(source, caller)).installations, caller))] };
+}
+
+export const connectorsKitReport = defineKitReportAction("connectors.kit.report", "连接 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.connectors.title" } });
+
+export async function connectorsKitEntries(home: string, source: ProjectPluginHost, caller: ActionCallContext): Promise<KitReport> {
+  const say = mcpWords(caller.locale), seen = readConnectorMcpSeen(home);
+  const connections = withConnectorConnections(home, store => store.list().filter(row => row.auth_method === "mcp").map(row => ({ row, state: store.state(row), owner: integrationRegistryFor(home).connectionService(row.service_id)?.owner })));
+  if (!connections.length) return { entries: [] };
+  const { installations } = await scopeInstallations(source, caller);
+  return { entries: connections.flatMap(({ row, state, owner }) => {
+    const declarer = owner && installations.find(install => install.record.plugin_id === owner);
+    const health: Health = state === "connected" ? "connected" : state === "disconnected" ? "disconnected" : "unavailable";
+    const changed = Date.parse(row.updated_at);
+    return serverEntries({ owner: "connection", id: row.connection_id, label: row.display_name, version: Number.isFinite(changed) ? Math.floor(changed / 1000) : 0,
+      label_version: row.updated_at.slice(0, 10), enabled: row.enabled, health, where: row.display_name },
+      (seen[row.connection_id]?.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, live: true })),
+      { pack: declarer ? `plugin:${declarer.record.install_id}` : "system:builtin", scope: declarer ? declarer.scope : "home", manage: { href: "/settings/connections", label: say.connections } },
+      seen[row.connection_id]?.change);
+  }) };
+}
+
+export function withConnectorsKitReport(registration: ActionProviderRegistration, home: string, source: ProjectPluginHost): ActionProviderRegistration {
+  return { ...registration, definitions: [...registration.definitions, connectorsKitReport],
+    handlers: [...registration.handlers, bindActionHandler(connectorsKitReport, (_input, caller) => connectorsKitEntries(home, source, caller))] };
+}
+
+export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
+
+export async function mcpAccessKitEntries(service: UnifiedPermissionService | undefined, caller: ActionCallContext): Promise<KitReport> {
+  const say = mcpWords(caller.locale);
+  const grants = service ? await listClientGrants(service, caller) : [];
+  const open = [...new Set(grants.filter(grant => grant.effect === "allow").map(grantClientId))];
+  return { entries: open.map((clientId): KitReportedEntry => {
+    const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) : undefined;
+    const known = runtime ? externalTool(runtime) : undefined;
+    const title = known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId);
+    return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`, description: say.serverAbout, version: { label: PRODUCT_VERSION },
+      declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/settings/runtimes?client=${encodeURIComponent(clientId)}`, label: say.access },
+      export: "none", ref: { part: "outbound", client_id: clientId },
+      mcp: { granted_to: [{ client_id: clientId, title, ...(known ? { external_tool: known.id } : {}) }] },
+      source: { kind: "outbound", title: say.server }, pack: "system:builtin" };
+  }) };
+}
+
+export function mcpAccessKitProvider(permissions: () => UnifiedPermissionService | undefined): ActionProviderRegistration {
+  return { provider: { provider_id: KIT_MCP_ACCESS_PROVIDER_ID, title: "对外接入", title_text: { owner: "workbench", key: "workbench.provider.mcp-access" }, kind: "system" }, definitions: [mcpAccessKitReport],
+    handlers: [bindActionHandler(mcpAccessKitReport, (_input, caller) => mcpAccessKitEntries(permissions(), caller))] };
 }

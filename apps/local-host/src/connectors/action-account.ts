@@ -19,7 +19,7 @@ import { MATERIALS_PROVIDER_ID, type MaterialRef } from "@molis-ai/molis-work-co
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { importedFileOf, isLibraryKeptVersion } from "@molis-ai/molis-work-module-artifacts";
 import { canonicalJsonText, createExecutionLifetime, isRecord, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import type { AssetReaderPorts } from "../asset-reader.js";
+import type { AssetReaderPorts } from "../version-bodies.js";
 import { integrationRegistryFor } from "../integration-registry.js";
 import { attachmentInfo, keepServiceMaterial, readConversationAttachment } from "../material-attachments.js";
 import { onHomePermissionRevoked } from "../permission-host.js";

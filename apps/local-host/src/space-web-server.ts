@@ -4,11 +4,11 @@ import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contract
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { actionGatewayOperation, readActionGatewayBody } from "./action-gateway-http.js";
-import { serveHomeSnapshot } from "./home-maintenance-gateway.js";
+import { serveHomeSnapshot } from "./home-backup.js";
 import { retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { attachHostPresence } from "./host-endpoint.js";
-import { trackHostListener } from "./host-endpoints.js";
-import { hostErrors } from "./host-errors.js";
+import { trackHostListener } from "./host-endpoint.js";
+import { hostErrors } from "./host-log.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { serveAccountFrameFile } from "./project-plugin-http.js";
 import { serveSpaceSync } from "./space-sync-http.js";
@@ -16,7 +16,7 @@ import {
   closeSpaceSurface, createSpaceContext, dispatchNativeAccountCallback, dispatchPersonalSurface,
   refuseTeamWrite, spaceChangedError, type SelectedSpace, type SpaceContext, type SpaceWebSurface,
 } from "./space-web-context.js";
-import { handleTeamAiHttp } from "./team-ai-http.js";
+import { handleTeamAiHttp } from "./team-ai.js";
 import { handleTeamMemoryHttp } from "./team-memory-http.js";
 import { accountSpace } from "./team-spaces.js";
 import { localizeActionErrorResponse, readErrorWord } from "./ui-error-words.js";

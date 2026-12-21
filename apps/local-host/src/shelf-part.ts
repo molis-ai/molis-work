@@ -9,7 +9,7 @@ import {
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
 import { pluginHomeFor } from "./home-side.js";
-import { SHELF_SURFACE } from "./host-surface-list.js";
+import { SHELF_SURFACE } from "./platform-sync-catalog.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-data-export.js";
@@ -26,7 +26,7 @@ import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { refreshOnDelivery } from "./plugin-route-operations.js";
 import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
 import { servicesUntilStopped } from "./plugin-database-client.js";
-import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
+import { registeredPluginLocaleFiles } from "./preinstalled-packages.js";
 import { syncActivation } from "./sync-activation.js";
 import { inLanguagePreview, languagePreviewUnavailable, runWithPluginText } from "./web-locale.js";
 

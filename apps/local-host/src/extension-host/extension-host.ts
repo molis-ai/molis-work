@@ -12,7 +12,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { catalogWorkspaceRoots } from "../catalog-workspace-roots.js";
+import { catalogWorkspaceRoots } from "../catalog-lookup.js";
 import {
   EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, restoredPlatformRefusal,
   type ExtensionHostPlugin,

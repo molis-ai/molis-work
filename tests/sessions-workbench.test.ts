@@ -15,7 +15,7 @@ import type {
   ExternalSessionScopeView,
   ExternalSessionAttributionSuggestOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-http.js";
+import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-actions.js";
 import type { SessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { openTestHome } from "./fixtures/test-home.js";
 

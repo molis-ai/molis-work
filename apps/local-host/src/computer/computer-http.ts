@@ -14,7 +14,7 @@ import { hostLog } from "../host-log.js";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { bindWebSocketAuthority } from "../socket-authority.js";
+import { bindWebSocketAuthority } from "../pty-socket.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
 import { writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";

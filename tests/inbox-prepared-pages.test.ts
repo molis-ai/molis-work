@@ -1,5 +1,5 @@
 import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { readMaterialUploads } from "../apps/local-host/dist/material-documents.js";
+import { readMaterialUploads } from "../apps/local-host/dist/material-extraction.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { createFeedInboxHandlers, feedInboxActions } from "@molis-ai/molis-work-
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-offer-actions.js";
+import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-actions.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** Every generation record the Pages store holds, read page by page. */

@@ -6,7 +6,7 @@ import { FunctionsHttpRouteTable } from "./judgment-rules-http/routes.js";
 import { createFunctionsRouteHandlers } from "./judgment-rules-http/routes.js";
 import { functionsErrors } from "@molis-ai/molis-work-module-judgment-rules";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
-import { bindTypeSafeConnection, unbindTypeSafeConnection } from "./typesafe-connection.js";
+import { bindTypeSafeConnection, unbindTypeSafeConnection } from "./configured-models.js";
 
 interface FunctionsHttpOptions {
   readonly actions: BoundActionClient;

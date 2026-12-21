@@ -2,7 +2,7 @@ import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { givenService } from "./plugin-local-tools-service.js";
 import { pluginEvidenceFor } from "./plugin-attention-service.js";
 import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
-import { savedHistoryFor } from "./saved-history-host.js";
+import { savedHistoryFor } from "./configured-text-port.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
 import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginNotificationsFor } from "./plugin-notification-service.js";

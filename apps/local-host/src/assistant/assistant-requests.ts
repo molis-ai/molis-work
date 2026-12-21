@@ -3,7 +3,7 @@ import type { AssistantSendResult, AssistantRequestResult, AssistantWorkState } 
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assistantErrors } from "./assistant-errors.js";
 import { characterSelectionView } from "./assistant-service-shared.js";
-import { attentionChanged } from "../attention-changes.js";
+import { attentionChanged } from "../attention-reader.js";
 import { createHash } from "node:crypto";
 import { subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalPermissionService, PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";

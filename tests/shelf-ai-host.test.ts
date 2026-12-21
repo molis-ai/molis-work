@@ -2,7 +2,7 @@ import { MATERIALS_NOTICE, promptCallData } from "@molis-ai/molis-work-contracts
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";

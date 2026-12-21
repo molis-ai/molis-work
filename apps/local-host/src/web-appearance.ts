@@ -7,7 +7,7 @@ import { frameUiLanguage, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedAppearanceChoices, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { pluginTextForOwner, type PluginTextReader, type WorkbenchAppearance, type WorkbenchAppearancePorts } from "@molis-ai/molis-work-ui-host";
 import { bindLocalWebAction } from "./local-web-actions.js";
-import { platformChanged } from "./platform-changes.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { pluginPageRequest, pluginPagesFor, type ReadShownProjectPlugins } from "./plugin-page-authority.js";
 import { markProjectOpened, pruneProjectArrival } from "./project-arrival.js";
 import type { MolisWorkLocalHost } from "./project-host.js";

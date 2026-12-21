@@ -13,7 +13,7 @@ import {
   createNetworkForwarderCore, FORWARDER_REFUSAL_HEADER, type ForwarderAddress, type ForwarderPorts, type NetworkForwarderCore,
 } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
-import { selectSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "../apps/local-host/dist/pinned-http.js";
+import { selectSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "../apps/local-host/dist/public-https.js";
 
 const run = promisify(execFile);
 

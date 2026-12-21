@@ -14,9 +14,9 @@ import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-modu
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, releaseHeldHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
-import { withImCache } from "../apps/local-host/dist/cloud-im-cache.js";
+import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { CloudImClient } from "../apps/local-host/dist/cloud-im-client.js";
-import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
 import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 
 test("T2 revocation preserves only this member's pending words, resumes after interrupted Shelf transfer and removes the replica", async t => {

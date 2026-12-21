@@ -9,8 +9,8 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
-import { modelRoundLocale } from "../reply-language.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { modelRoundLocale } from "../product-home.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 
 export interface AutomationCandidate {

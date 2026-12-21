@@ -10,7 +10,7 @@ import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeCustomPages, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
-import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-event-actions.js";
+import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
 import { hasPackage } from "./installed-release.js";
 import { assertStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import type { LocalHost } from "./local-host.js";

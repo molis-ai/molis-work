@@ -29,7 +29,7 @@ import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/serv
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeSqlitePath, registerHomeTables, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
-import { OUTBOUND_MCP_HOME_TABLES } from "../home-table-schemas.js";
+import { OUTBOUND_MCP_HOME_TABLES } from "../home-plugin-store.js";
 import { hostLog } from "../host-log.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "../project-host.js";
 import { readWorkbenchText } from "../ui-error-words.js";

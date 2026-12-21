@@ -23,7 +23,7 @@ import { PREINSTALLED_LIST, isPreinstalledDefinition, preinstalledIcons, preinst
 import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/service-records.js";
 import { HomeServices } from "./connectors/service-records.js";
-import { anonymousWebSearch } from "./anysearch-web-search.js";
+import { anonymousWebSearch } from "./anysearch-transport.js";
 import { homeKey } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {

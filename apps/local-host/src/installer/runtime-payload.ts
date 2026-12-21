@@ -5,7 +5,7 @@ import path from "node:path";
 import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
-import { lstatOrNull } from "../file-reads.js";
+import { lstatOrNull } from "../directory-access.js";
 import { releaseProfile } from "../release-profile.js";
 import { installerErrors } from "./errors.js";
 import { createRelease } from "./home-release.js";

@@ -1,58 +1,42 @@
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
-import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { automationRecommendationActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { withObservationSource } from "@molis-ai/molis-work-service-observation";
+import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
+import { authorizationSettingsControl } from "./authorization-settings-control.js";
+import { invokeAutomationRecommendation, type AutomationOfferHooks } from "./automation-recommendations.js";
+import { repeatingFailure } from "./host-log.js";
 import { matchingActions } from "./local-host-project-line.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { repeatingFailure } from "./host-log.js";
-
+import type { MolisWorkLocalHost } from "./project-host.js";
 import type { CheckSubjects, ShellEvents } from "./shell-events.js";
-import { captureWebSessionAuthority, webSurfaceSession } from "./web-sessions.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
+import type { ProjectRequestContext } from "./web-project-context.js";
+import { captureWebSessionAuthority, webManagementAuthenticated, webSurfaceSession } from "./web-sessions.js";
 
 const attentionPartFailures = repeatingFailure("attention", "part_failed");
 
 /** Where each part of what waits on the person is read; every reader belongs to the part's owner. */
 export interface AttentionSources {
-  /**
-   * Background tasks running or waiting on the person, in every partition, as their plugins wrote them into the overview (`home-overview.ts`, V17).
-   * Only on the Home page, whose title bar lists them; a project page reads its own tasks with its line (specs/work-line §4.5).
-   */
   backgroundTasks?(): HomeBackgroundTasksReadResult | Promise<HomeBackgroundTasksReadResult>;
-  /** Recheck live project access when every part is ready to send. */
   currentBackgroundTasks?(result: HomeBackgroundTasksReadResult): HomeBackgroundTasksReadResult;
-  /** The Assistant's notices for the surface the person is on. */
   notices(surface: string | null): Promise<unknown[]>;
-  /** Plugin deliveries waiting in the market; only where a project's plugins run. */
   pluginEventsPending?(): Promise<number>;
-  /** The project's event cursor: the page refreshes what it shows from the board when it moved (only on a project page). */
   boardCursor?(): number;
-  /**
-   * The project's work line and the tasks behind it, read as the person through the mainline service (only on a project page, and
-   * not for a plugin's page). The bottom line, its waiting count and the task panel paint from this one read: none of them has a
-   * beat of its own (specs/work-line contract-design §11).
-   */
   mainline?: {
     line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<{ table: unknown }>;
     summary?(): Promise<{ has_items: boolean; current: string | null; source_kinds?: string[] }>;
   } | null;
-  /**
-   * Outside clients waiting for the person to let them into the personal space (S-mcp-personal-binding): the card the page shows. Only for the
-   * person's own pages, never a plugin's page, which may not answer it.
-   */
   personalAccess?(): readonly unknown[];
 }
 
 /**
  * `GET /api/attention`: what waits on the person, read in one request (W4-10). The page has a single subscription for it,
- * read while the page is visible and again when the person comes back, moves to another surface or acts; the Home page's
- * title bar, the Assistant's bell and its plugin notification count, and on a project page the work line and the task panel,
- * paint from the one answer. A part whose reader fails is null and
- * the page keeps what it last showed for that part; Home also marks its background list incomplete. The others still answer.
+ * read while the page is visible and again when the person comes back, moves to another surface or acts; a part whose reader fails is null
+ * and the page keeps what it last showed for that part.
  */
 export async function handleAttentionHttp(request: IncomingMessage, response: ServerResponse, url: URL, sources: AttentionSources): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== "/api/attention") return false;
@@ -78,7 +62,6 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
     sources.pluginEventsPending ? part("plugin_events_pending", () => sources.pluginEventsPending!()) : Promise.resolve(0), sources.boardCursor ? part("board_cursor", () => sources.boardCursor!()) : absent,
     mainline ? part("line", () => mainline.line(item)) : absent,
     mainline?.summary ? part("mainline_summary", () => mainline.summary!()) : absent]);
-  // The task panel's table is the one the line was placed with: read once, sent beside the line it came with.
   const personal_access = sources.personalAccess && !pluginPageRequest(request) ? await part("personal_access", () => sources.personalAccess!()) : null;
   sendLocalWebJson(response, 200, { background_tasks: background_tasks && sources.currentBackgroundTasks ? sources.currentBackgroundTasks(background_tasks) : background_tasks, notices, plugin_events_pending, board_cursor, line, tasks: line ? line.table : null,
     ...(mainline_summary ? { mainline_summary } : {}), ...(personal_access ? { personal_access } : {}) });
@@ -132,8 +115,6 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
   const closed = new AbortController();
   const signal = session ? AbortSignal.any([closed.signal, session]) : closed.signal;
   const end = () => { closed.abort(); response.end(); };
-  // A page that does not read is not queued for: hints that come while its buffer is full are dropped, and once it has read it gets
-  // one `reset`, so it reads again what it shows. The last hint dropped gives the reset its place in the stream.
   let behind: { seq: number; id: string } | undefined;
   response.on("drain", () => {
     if (!behind || signal.aborted || response.writableEnded) return;
@@ -141,14 +122,12 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
     behind = undefined;
     response.write(`id: ${id}\nevent: reset\ndata: ${JSON.stringify({ kind: "reset", seq })}\n\n`);
   });
-  // Live publication and replay both enter the receiving request’s context for this final synchronous check and write.
   const deliver: Parameters<ShellEvents["subscribe"]>[1] = AsyncLocalStorage.bind((frame, sourceCurrent, id) => {
     if (signal.aborted || response.destroyed || response.writableEnded) return;
     try { current(); } catch { end(); return; }
     if (frame.kind !== "reset" && frame.partition_id !== null && !canReadPartition(frame.partition_id)) return;
     if (frame.kind === "invalidate" && frame.reader_partition_id != null && !canReadPartition(frame.reader_partition_id)) return;
     if (!sourceCurrent() || signal.aborted) return;
-    // A picture dropped for a slow page is not something to read again.
     if (frame.kind === "transfer_hint" && (behind || response.writableNeedDrain)) return;
     if (behind || response.writableNeedDrain) { behind = { seq: frame.seq, id }; return; }
     response.write(`id: ${id}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
@@ -156,4 +135,39 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
   const stop = events.subscribe(Array.isArray(cursor) ? "" : cursor, deliver, session, end);
   session?.addEventListener("abort", end, { once: true });
   response.once("close", () => { closed.abort(); stop(); session?.removeEventListener("abort", end); });
+}
+
+/**
+ * The project's suggestions as the page asks for them (the report, a preference, saving it), and — only from a project page that has the
+ * Assistant (`assistant`) — the Assistant's own look (`/offer`) and the person's switch for it (`/offers`).
+ */
+export async function handleAutomationRecommendationsHttp(context: ProjectRequestContext, assistant?: AutomationOfferHooks): Promise<boolean> {
+  const { request, response, url, hostReference, localHost: host, serverOptions } = context;
+  const root = "/api/automation/recommendations";
+  const paths: Record<string, { method: string; definition: ActionDefinition<never, unknown>; scan: boolean }> = {
+    [root]: { method: "GET", definition: automationRecommendationActions.scan as ActionDefinition<never, unknown>, scan: true },
+    [root + "/preference"]: { method: "POST", definition: automationRecommendationActions.preference as ActionDefinition<never, unknown>, scan: false },
+    [root + "/save"]: { method: "POST", definition: automationRecommendationActions.save as ActionDefinition<never, unknown>, scan: false },
+    ...(assistant ? { [root + "/offer"]: { method: "POST", definition: automationRecommendationActions.offer as ActionDefinition<never, unknown>, scan: true } } : {}),
+  };
+  const offers = url.pathname === root + "/offers";
+  const route = offers ? { method: request.method === "POST" ? "POST" : "GET", definition: (request.method === "POST" ? automationRecommendationActions.setOffers : automationRecommendationActions.offers) as ActionDefinition<never, unknown>, scan: false }
+    : Object.hasOwn(paths, url.pathname) ? paths[url.pathname]! : undefined;
+  if (!route) return false;
+  const control = authorizationSettingsControl(request, response, host, serverOptions.assertAccountCurrent);
+  try {
+    control.assertCurrent();
+    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Project page required for suggestions", { text_key: "workbench.automation.error.entry-required" });
+    if (request.method !== route.method) { sendMethodNotAllowed(response, [route.method]); return true; }
+    if (!serverOptions.homeDirectory || !context.options.project) throw new ActionError("actions.missing", "Project selection required", { text_key: "workbench.authorization.error.project-required" });
+    const input = route.method === "GET" || route.definition === automationRecommendationActions.offer ? {} : await readLocalWebBody(request);
+    const entry = await host.automationRecommendationEntry(hostReference, route.scan, assistant);
+    const result = await invokeAutomationRecommendation({ host: { actionClient: host.projectCatalogActions.passiveClient, homeActionClient: () => host.homeActionClient() },
+      request, reference: hostReference, entry, assertCurrent: control.assertCurrent }, route.definition, input as never);
+    control.assertCurrent();
+    sendLocalWebJson(response, 200, result);
+  } catch (error) {
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
+  }
+  return true;
 }

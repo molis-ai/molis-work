@@ -21,7 +21,7 @@ type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
 export const AGENT_DEFINITIONS_STORE = "home";
 
-import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-table-schemas.js";
+import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-plugin-store.js";
 
 export { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES };
 

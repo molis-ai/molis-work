@@ -1,30 +1,41 @@
-import { webSurfaceSession } from "./web-sessions.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
-import type { WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
+import {
+  ActionError, bindActionHandler, requireSynchronous,
+  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import {
+  MAINLINE_HOME_TABLES, MainlineStore, completeItem, convertItem, createItem, decideBackgroundTask, editGroups,
+  holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
+  readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
+  removeItem, renameItem, runBackgroundTaskCommand, switchItem, workLineContains,
+  type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts, type WorkEventSliceReader,
+} from "@molis-ai/molis-work-service-mainline";
+import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { resolveActionLibraryWords } from "./action-words.js";
+import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
+import type { ComputerRoundHolder } from "./computer/computer-policy.js";
+import { hasProtectedWebAction } from "./installed-stage-identity.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
-import { scopeInstallations } from "./scope-installations.js";
-import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MainlineStore, completeItem, convertItem, createItem, decideBackgroundTask, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, MAINLINE_HOME_TABLES,
-  openObject, placeTask, readBackgroundTasks, readContents, readItemTasks, readItemSubject, readMainline, readWaiting, readWorkLine, workLineContains, removeItem, renameItem, runBackgroundTaskCommand, switchItem,
-  type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts } from "@molis-ai/molis-work-service-mainline";
+import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./scope-installations.js";
+import { activeLocale } from "./web-locale.js";
+import { webSurfaceSession } from "./web-sessions.js";
 
-/** What the Host gives the work items: the Home that keeps the store, and the installations a call's project reaches with their Manifests. */
+// ---- Mainline host & action provider ----
+
 export interface MainlineHostPorts {
   homeDirectory: string;
-  /** The presentation declarations of the enabled installations the caller's project reaches, each owned by the plugin whose Manifest it is. */
   declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
 }
 
-/**
- * The Host's ports over its trusted catalog: the item sources of a project are what its reachable installations' Manifests declare,
- * each owned by that installation's plugin and called under the provider it runs as (the plugin id for one the Host vouches for, its
- * install identity otherwise); a disabled, quarantined or removed installation declares none.
- */
 export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost): MainlineHostPorts {
   return { homeDirectory, declarations: async caller => {
     const { installations } = await scopeInstallations(plugins, caller);
@@ -34,24 +45,17 @@ export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost):
   } };
 }
 
-/** The person's own store in the caller's project: the owner and the project come from the call, never from its input. */
 export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
   return {
     withStore: (caller, work) => {
       const projectId = caller.project_id;
       if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
-      // `home.db`'s shared connection, lent for this synchronous work only.
       return withHomeDatabase(host.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId)));
     },
     declarations: caller => host.declarations(caller),
   };
 }
 
-/**
- * The mainline service in the Host (specs/work-line §5–§6, specs/work-mainline), registered once as `system.mainline`: every call is
- * answered by `horizontal/mainline` through the caller's own client, so the directory, the grants and the diagnostics are the caller's.
- * Without a Home there are no work items: their actions are left out and a line read for one item is refused.
- */
 export function mainlineProvider(clientFor: (caller: ActionCallContext) => ActionClient, host?: MainlineHostPorts, reviews?: TaskReviewPorts): ActionProviderRegistration {
   const slicesFor = (caller: ActionCallContext): WorkEventSliceReader | undefined => {
     const session = webSurfaceSession();
@@ -100,4 +104,152 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
       bindActionHandler(mainlineActions.open, (input, caller) => openObject(caller, clientFor(caller), input)),
       ...itemHandlers,
     ] };
+}
+
+// ---- Held reviews for background tasks ----
+
+function reviewOwnerOf(caller: ActionCallContext, provider: ActionProvider) {
+  return isDirectLocalPerson(caller) && caller.project_id && provider.kind === "plugin" && provider.plugin_id && provider.plugin_install_id
+    && (!provider.project_id || provider.project_id === caller.project_id)
+    ? { project_id: caller.project_id, plugin_id: provider.plugin_id, install_id: provider.plugin_install_id } : null;
+}
+
+function reviewMatches(request: AgentReviewRequest | null | undefined, owner: NonNullable<ReturnType<typeof reviewOwnerOf>>, sessionId: string): request is AgentReviewRequest {
+  return !!request && request.project_id === owner.project_id && request.plugin_id === owner.plugin_id
+    && request.reference.owner.kind === "agent-review" && request.reference.owner.install_id === owner.install_id && request.run?.session_id === sessionId;
+}
+
+/** The same queue, review document and self-approval guard used in a session's review surface. */
+export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | undefined>, _computerHolder?: () => ComputerRoundHolder | null): TaskReviewPorts {
+  return {
+    async read(caller, provider, tasks) {
+      const result = new Map<string, BackgroundTaskHeldReview[]>(), owner = reviewOwnerOf(caller, provider);
+      if (!owner || !hasProtectedWebAction(caller.user_action)) return result;
+      const queue = await queueFor();
+      if (!queue) return result;
+      const hints = tasks.flatMap(task => task.held_reviews ? [{ task: task.id, ...task.held_reviews }] : []);
+      const pending = new Map(queue.pendingIds(owner, hints.map(hint => hint.session_id)).map(row => [row.session_id, new Set(row.ids)]));
+      const owned = new Set(hints.flatMap(hint => hint.ids.filter(id => pending.get(hint.session_id)?.has(id))));
+      const rows = new Map((await queue.readMany([...owned])).map(row => [row.request.review_id, row]));
+      caller.signal?.throwIfAborted();
+      for (const hint of hints) {
+        const decisions = hint.ids.flatMap((id): BackgroundTaskHeldReview[] => {
+          const row = rows.get(id);
+          const decision = row && reviewMatches(row.request, owner, hint.session_id) ? projectReviewForTask(row) : null;
+          return decision ? [decision] : [];
+        });
+        if (decisions.length) result.set(hint.task, decisions);
+      }
+      return result;
+    },
+    async decide(caller, provider, review, source) {
+      const assertPerson = () => {
+        if (!isDirectLocalPerson(caller) || !hasProtectedWebAction(caller.user_action)) throw new ActionError("actions.forbidden", "Review decision requires the person's approval entry", { text_key: "workbench.agent-review.entry-refused" });
+      };
+      assertPerson();
+      const owner = reviewOwnerOf(caller, provider), queue = await queueFor();
+      const changed = () => mainlineErrors.decision_changed("Review is no longer open for a decision", { key: "workbench.agent-review.cannot-decide" });
+      if (!owner || !queue) throw changed();
+      const assertCurrent = (request: AgentReviewRequest | null) => {
+        assertPerson();
+        caller.signal?.throwIfAborted();
+        requireSynchronous(caller.assert_authority_current?.());
+        source.authority.assertCurrent();
+        if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version
+          || ((review.role === "approve" || request.document.kind !== "text-edit") && !isReviewDocumentReadable(request.document))) throw changed();
+      };
+      assertCurrent(queue.get(review.id));
+      await queue.refresh(owner.project_id);
+      return await queue.respond({ review_id: review.id, version: review.version, decision: review.role, actor_id: caller.actor_id }, {
+        beforeEffect: async () => {
+          await caller.beforeEffect();
+          await source.authority();
+        },
+        beforeSave: source.checkTask,
+        assertCurrent,
+      });
+    },
+  };
+}
+
+// ---- Mainline row presentations ----
+
+/** Both item surfaces render the same installations that can declare an item source in mainlineHost. */
+export async function mainlinePresentations(
+  plugins: ProjectPluginHost,
+  projectId: string,
+  client: BoundActionClient,
+  subjects: ActionSubject[],
+  signal: AbortSignal,
+) {
+  const rows = new Map<string, { markup: string; done: boolean }>();
+  if (!subjects.length) return rows;
+  const [{ installations }, directory] = await Promise.all([
+    scopeInstallationsFor(plugins, projectId),
+    client.discover(),
+  ]);
+  const routes = subjects.flatMap((subject) => {
+    const candidates = installations.flatMap((install) => {
+      const { record, manifest } = install;
+      if (record.state !== "running") return [];
+      const object = manifest?.presentation?.objects.find((entry) => entry.kind === subject.kind);
+      const form = object && presentationFormFields(object, "row");
+      if (!manifest || !object || !form) return [];
+      const ownerPrefix = pluginTextOwner(manifest).prefix;
+      return directory
+        .filter(
+          (action) =>
+            action.provider.plugin_install_id === record.install_id &&
+            action.provider.plugin_id === record.plugin_id &&
+            isPresentationValuesReader(action) &&
+            action.action.subject_kinds.includes(subject.kind) &&
+            action.availability.available,
+        )
+        .map((action) => ({
+          install,
+          object: { ...object, owner: record.plugin_id, owner_prefix: ownerPrefix },
+          subject,
+          action,
+          fields: form.fields,
+        }));
+    });
+    return candidates.length === 1 ? candidates : [];
+  });
+  const deadline = startSurfaceRead(signal);
+  try {
+    const current = () => { signal.throwIfAborted(); };
+    const answers = await readSurfaceValues(
+      routes,
+      {
+        values: (action, input, readSignal) =>
+          client.invoke<PresentationValuesInput, PresentationValues>(
+            { capability_id: action.capability_id, operation: action.operation, action: action.action, provider_id: action.provider.provider_id },
+            input,
+            { signal: readSignal, query_only: true, beforeEffect: async () => readSignal.throwIfAborted() },
+          ),
+      },
+      deadline,
+      current,
+    );
+    current();
+    const locale = activeLocale();
+    const projectReaders = new Map(installations.map((entry) => [entry.record.plugin_id, entry.readLocalePacks()]));
+    const actionWords = resolveActionLibraryWords(directory, { projectReaders, locale });
+    for (const { install, object, subject, action } of routes) {
+      install.assertCurrent();
+      const read = answers.get(JSON.stringify([subject.kind, subject.id]))?.item;
+      if (!read || read.state !== "ok") continue;
+      const status = object.status, raw = status && read.values?.[status.field];
+      const ring = status && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]?.ring : undefined;
+      const ownerName =
+        actionWords.providers.get(action)
+        ?? (install.manifest ? kitPluginWords(install, locale ?? undefined).name : undefined)
+        ?? action.provider.title;
+      const markup = renderPresentationForm(object, "row", { locale, ownerDisplay: { name: ownerName }, read });
+      rows.set(subject.kind + ":" + subject.id, { markup, done: Boolean(ring && stateRingFamily(ring) === "done") });
+    }
+    return rows;
+  } finally {
+    deadline.dispose();
+  }
 }

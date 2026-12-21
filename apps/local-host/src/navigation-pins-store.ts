@@ -1,6 +1,11 @@
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
+import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
+import { atomicWriteFileSync, openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { directoryRegistry, placedDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
+import { hostLog } from "./host-log.js";
+import { RUN_DIRECTORY } from "./host-endpoint.js";
 
 const PIN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 
@@ -139,4 +144,78 @@ export function reorderNavigationPins(home: string, pluginIds: readonly string[]
     throw new ActionError("actions.input_invalid", "Invalid navigation pin list", { text_key: "common.error.invalid" });
   }
   return writeNavigationPins(home, pluginIds, at);
+}
+
+/**
+ * Developer mode is a switch of the Host process, not of the person's settings: it is on when the Host was started with
+ * `MOLIS_WORK_DEVELOPER_MODE=1`. The user decided (2026-10-09) that this is the only way to turn it on; there is no Settings
+ * toggle. Its only effect is opening the component board (`/__ui/catalog`, D0292); the plugin list, plugin behavior and
+ * authorization are the same in either mode.
+ */
+export function developerMode(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  return env.MOLIS_WORK_DEVELOPER_MODE === "1";
+}
+
+/**
+ * How far the person has been told about missed runs skipped on their own (scheduled-runs.ts, seven days from `due_at`), owner by
+ * owner: the panel says once how many were skipped, and 「知道了」 moves the mark of each owner that answered that summary to the moment
+ * it was made. An owner that did not answer (its project was closed, it timed out) keeps its mark, so what ran out there meanwhile is
+ * still said once. Owners count only what is expired and not told since (`RunsWindow.expired_after`), so the same summary is not said
+ * again after a restart. One instant per owner in `run/expired-seen.json`; a missing or unreadable file means nothing was told yet.
+ */
+const EXPIRED_SEEN_FILE = "expired-seen.json";
+const EXPIRED_SEEN_SCHEMA_VERSION = 1;
+
+export type ExpiredSeen = Readonly<Record<string, string>>;
+
+/** One owner of runs: the project its provider runs in (null: the Home) and the provider. */
+export const expiredOwnerKey = (scopeProjectId: string | null, providerId: string) => `${scopeProjectId ?? ""}\u0000${providerId}`;
+
+const isInstant = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+
+export function expiredSeen(homeDirectory: string): ExpiredSeen {
+  try {
+    const record = JSON.parse(readFileSync(join(homeDirectory, RUN_DIRECTORY, EXPIRED_SEEN_FILE), "utf8")) as { schema_version?: unknown; seen?: unknown } | null;
+    if (record?.schema_version !== EXPIRED_SEEN_SCHEMA_VERSION || !record.seen || typeof record.seen !== "object" || Array.isArray(record.seen)) return {};
+    return Object.fromEntries(Object.entries(record.seen).filter((entry): entry is [string, string] => isInstant(entry[1])));
+  } catch { return {}; /* nothing told yet, or a torn file: counted again once */ }
+}
+
+/**
+ * The person has read the summary made at `through`, which these owners answered: their marks move there, never back and never past
+ * `now`. Returns the marks kept.
+ */
+export function markExpiredSeen(homeDirectory: string, through: string, owners: readonly string[], now: Date): ExpiredSeen {
+  const at = Math.min(Date.parse(through), now.getTime()), seen: Record<string, string> = { ...expiredSeen(homeDirectory) };
+  for (const owner of owners) {
+    const previous = seen[owner];
+    if (previous === undefined || Date.parse(previous) < at) seen[owner] = new Date(at).toISOString();
+  }
+  mkdirSync(join(homeDirectory, RUN_DIRECTORY), { recursive: true, mode: 0o700 });
+  atomicWriteFileSync(join(homeDirectory, RUN_DIRECTORY, EXPIRED_SEEN_FILE), `${JSON.stringify({ schema_version: EXPIRED_SEEN_SCHEMA_VERSION, seen })}\n`, { mode: 0o600 });
+  return seen;
+}
+
+/**
+ * What the Host says at start when the SQLite that comes with its Node is not the one the plugin statement check was read
+ * against (SQLD-06, specs/sqlite-driver-switch §2.1). `null` when it is the same one, so a Host on the locked Node says nothing.
+ *
+ * This only says it. `pluginStatementGuard` keeps refusing every statement of a Host on another SQLite, whatever is printed here.
+ * The Node version named is the one in the root `.nvmrc` (the repository's pin; the sentence itself does not point at it); tests/sqlite-version-notice.test.ts reads both.
+ */
+export function sqliteVersionNotice(running: string | undefined = process.versions.sqlite, node: string = process.version): string | null {
+  if (running === PLUGIN_STATEMENT_SQLITE_VERSION) return null;
+  return `提示：当前 Node（${node}）自带的 SQLite 是 ${running ?? "未知版本"}，插件语句检查审过的是 ${PLUGIN_STATEMENT_SQLITE_VERSION}。`
+    + "项目库用的就是这份 SQLite，版本不符时项目库里的插件语句都会被拒绝，数据不受影响。"
+    + "请用 Node 24.15.0 运行。";
+}
+
+/**
+ * The notice for the Host's own Node, with its entry in the Host log (area `host`, keys only) for whoever reads the log file.
+ * Returns the sentence for the launcher to print beside its other start lines, or `null` when there is nothing to say.
+ */
+export function reportSqliteVersion(running: string | undefined = process.versions.sqlite, node: string = process.version): string | null {
+  const notice = sqliteVersionNotice(running, node);
+  if (notice) hostLog.warn("host", "sqlite_version_unreviewed", undefined, { sqlite: running ?? null, reviewed: PLUGIN_STATEMENT_SQLITE_VERSION, node });
+  return notice;
 }

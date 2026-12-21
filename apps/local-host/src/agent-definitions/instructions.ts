@@ -9,7 +9,7 @@ import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
 import type { HostTextRequestOptions } from "../host-complete-text.js";
 import { heldInstalls } from "../plugin-callers.js";
-import { modelRoundLocale, replyLanguage } from "../reply-language.js";
+import { modelRoundLocale, replyLanguage } from "../product-home.js";
 import type { WebLocale } from "../web-locale.js";
 import { agentDefinitionsFor, type AgentDefinitions } from "./agent-definitions.js";
 import { builtinRegistrations } from "./builtin-agents.js";

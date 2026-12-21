@@ -4,7 +4,7 @@ import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type Promp
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPromptEditBody, type PromptEditor, type PromptRegister } from "@molis-ai/molis-work-service-prompts";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { promptEditor } from "./instructions.js";
 
 // The person's prompt edits taken out and brought back (specs/capability-pack/contract-design.md §4.9): a file of their own data, never a

@@ -15,7 +15,7 @@ import { checkCandidateKey, rememberCandidateCheck } from "./connectors/access.j
 import { connectionChoice, pageOwnerClient, scopedContextPage } from "./plugin-connection-slots-http.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews } from "./plugin-image-connections.js";
 import { createPluginImageGenerationPort, pluginImageNamespace } from "./plugin-image-generation-service.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { WebRequestContext } from "./web-route-table.js";
 import { homeConnectionSlot } from "./plugin-connections-service.js";
 

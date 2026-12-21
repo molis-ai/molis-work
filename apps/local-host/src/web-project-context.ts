@@ -17,7 +17,7 @@ import { projectPluginEpoch } from "./project-catalog.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { memberPermissionRecorder } from "./project-plugin-ports.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";

@@ -4,7 +4,7 @@ import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/mol
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 import { installedLocalAccess } from "./installed-local-access.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";

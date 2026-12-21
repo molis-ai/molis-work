@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";

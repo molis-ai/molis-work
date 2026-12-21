@@ -1,15 +1,12 @@
 import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
-import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
+import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession, hostLog, hostErrors, localizeActionErrorResponse, localizeWebErrorBody, activeLocale } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
-import { hostLog } from "./host-log.js";
-import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody } from "./ui-error-words.js";
-import { activeLocale, resolveWebLocale } from "./web-locale.js";
+import { resolveWebLocale } from "./web-locale.js";
 
 /**
  * A person's own navigation to a top-level page (address bar, link, refresh, history), as the browser reports it. A page's

@@ -25,7 +25,8 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 
 /** Feed's own words, so a refused plan carries its sentence. */
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 function feedText<T>(run: () => T) {
   installHostUiText();

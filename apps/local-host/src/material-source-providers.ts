@@ -7,9 +7,9 @@ import { extractUploadedMaterial, type UploadedMaterial, type MaterialUploadOpti
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialSourceErrors, isMaterialProxyConfigurationError, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
+import { DEFAULT_WEB_LOCALE, webLanguage } from "./web-locale.js";
+import { activeLocale, pageLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
-import { readWorkbenchText } from "./ui-error-words.js";
 
 export interface MaterialSourceOptions extends MaterialUploadOptions {
   /** Exact host names the whole read may contact (the page, its redirects, the API and images it follows to); unset, every public host. */

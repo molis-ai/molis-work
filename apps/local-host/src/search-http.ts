@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { searchActions, type SearchOpenRequest, type SearchQueryRequest, type SearchReferencesRequest, type SearchScope } from "@molis-ai/molis-work-contracts/services/search";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 import { responseAbortSignal } from "./web-entry-actions.js";

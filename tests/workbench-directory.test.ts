@@ -11,7 +11,7 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "../apps/local-host/dist/material-attachments.js";
 import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/workbench-directory-http.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

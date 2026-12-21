@@ -15,6 +15,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import * as hostModule from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as artifactsModule from "@molis-ai/molis-work-module-artifacts";
@@ -297,7 +298,7 @@ async function artifactEdge(t: TestContext, failure: { current: unknown }, invok
   const actions = { discoverOne: async () => undefined, discover: async () => [], declaredMatching: async () => [], invoke };
   const handle = hostModule.createLocalArtifactHttp();
   // As the server runs it: what the edge does not answer as a refusal goes to the Host's unhandled-error exit.
-  return serve((request, response, url) => hostModule.runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
+  return serve((request, response, url) => runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
     projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, openOriginal: async () => { throw new Error("unused"); }, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
   }).catch(error => { hostModule.sendUnhandledWebError(response, error, request); return true; })), t);
 }
@@ -514,8 +515,8 @@ test("the project-reference route answers by kind, and an escape that does not d
   const keyed = await get("project%3A%2F%2Fa.md");
   assert.deepEqual([keyed.status, keyed.body.code, keyed.body.error], [409, "account.conflict", messages["common.error.account-changed"]]);
   assert.equal(keyed.body.diagnostic_id, undefined);
-  const log: hostModule.HostLogEntry[] = [];
-  t.after(hostModule.captureHostLog(log));
+  const log: HostLogEntry[] = [];
+  t.after(captureHostLog(log));
   failure.current = new Error("读取失败");
   const failed = await get("project%3A%2F%2Fa.md");
   assert.deepEqual([failed.status], [500]);
@@ -539,7 +540,7 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
   const server = await serveNativeHttp(async (request, response, url) => {
     const handler = cases[url.pathname];
     if (!handler) return false;
-    hostModule.runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => handler(response, request));
+    runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => handler(response, request));
     return true;
   });
   try {

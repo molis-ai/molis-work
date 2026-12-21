@@ -6,7 +6,7 @@ import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 import {withPartitionEnablementReplica,partitionEnablementHasProtectedData} from './project-catalog-replication.js';
 import {partitionEnablementSyncSelection,projectCatalogSyncSelection} from './platform-sync-catalog.js';
 import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
-import {hostLog} from './host-log.js';
+import {hostLog} from '@molis-ai/molis-work-host-base';
 import {catalogErrors} from './project-catalog-contract.js';
 import {partitionEnablementTitle} from './personal-sync-words.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';

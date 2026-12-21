@@ -1,7 +1,7 @@
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readInstalledManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 // What the Home's shared data (a plugin's default rules) asks before it goes: does another installation of the plugin still depend on it?
 // Read-only and synchronous (cleanup runs inside the install boundary), over the Home's install records as they are on disk.

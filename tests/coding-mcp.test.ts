@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { MolisWorkLocalHost, ensureSystemAgentService, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { MolisWorkLocalHost, ensureSystemAgentService, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";

@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -5,8 +6,7 @@ import { PrologueInferenceError, type ResolvedModelSelection } from "@molis-ai/m
 import { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "../apps/local-host/dist/mcp-authority.js";
 import { REDACTED_CREDENTIAL_MARKER, testConfiguredModel } from "../apps/local-host/dist/model-provider-test.js";
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
-import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { resolveActionErrorText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-project-connection.js";
 
 const HAN = /\p{Script=Han}/u;

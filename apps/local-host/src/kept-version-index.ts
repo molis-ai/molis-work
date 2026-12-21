@@ -9,7 +9,7 @@ import { FIXED_VERSIONS_TABLE, fixedVersionRows, openHomeSqliteFile, type FixedV
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { assertOwnPartitionFile } from "./partition-plugin-scope.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { databaseStamp } from "./sync-status-revision.js";

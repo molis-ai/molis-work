@@ -4,7 +4,7 @@ import { authorizationSettingsControl } from "./authorization-settings-control.j
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
+import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 
 const PERSONAL_SCOPE: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
 const PERSONAL_SCOPE_KEY = permissionScopeKey(PERSONAL_SCOPE);

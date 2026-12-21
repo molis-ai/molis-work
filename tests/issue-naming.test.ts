@@ -5,7 +5,8 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, pluginPackageText, runWithLocale, runWithRegisteredText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, pluginPackageText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";

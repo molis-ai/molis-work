@@ -21,7 +21,7 @@ import { SKILLS_PROVIDER_ID, skillErrors,
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { textModelAvailability, textModelRequired, type HostTextCommitResult, hostTextForCommit, type HostCompleteText, type HostTextRequestOptions } from "../host-complete-text.js";
 import { observeHostTextUsage } from "../host-text-observation.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE, TRIAL_ASSISTANT } from "./system-prompts.js";
 import { isOwnSkill, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
 import { skillCases, type SkillCaseStore } from "./skill-cases.js";

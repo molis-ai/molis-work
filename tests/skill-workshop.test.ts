@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, request as httpRequest, type Server } from "node:http";

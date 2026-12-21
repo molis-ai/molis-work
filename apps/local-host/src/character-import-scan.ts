@@ -2,7 +2,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nativeSkill } from "./skill-portability.js";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep, basename, extname } from "node:path";
-import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
+import { resolveActionErrorText, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { characterErrors, CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

@@ -1,7 +1,7 @@
 import type { WebPeriodicTask as PeriodicTaskView } from "@molis-ai/molis-work-app-workbench";
 import { savedRefusal } from "./saved-refusal.js";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { resolveActionErrorText, readErrorWord, readWorkbenchRef } from "./ui-error-words.js";
+import { resolveActionErrorText, readErrorWord, readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { workbenchPlatformText } from "./ui-text-provider.js";
 
 type RunState = Pick<PeriodicTaskView, "runs" | "running" | "last_finished_at"> & { failure: ReturnType<typeof savedRefusal> | null };

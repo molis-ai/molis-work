@@ -9,7 +9,8 @@ import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
-import { activeLocale, currentLocale } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { ActionCallRecord } from "./action-call-log.js";
 

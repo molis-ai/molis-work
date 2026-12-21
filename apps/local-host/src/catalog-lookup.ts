@@ -1,4 +1,4 @@
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * A project looked up by id where "no such project" is an answer (a title, an existence check, a brief), not a failure. Only

@@ -11,7 +11,7 @@ import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/u
 import type { AddFollowUpInput } from "./assistant-action-schema.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantWords, savedFailure } from "./assistant-saved-text.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { PartitionReminder } from "../partition-reminders.js";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {

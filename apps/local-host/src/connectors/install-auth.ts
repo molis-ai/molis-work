@@ -5,7 +5,7 @@ import type { PluginAuthMethodDeclaration, PluginRemoteMcpMethodDeclaration } fr
 import { oauthPublicHostName } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { PREINSTALLED_LIST } from "../preinstalled-packages.js";
-import { publicAddress } from "../public-https.js";
+import { publicAddress } from "@molis-ai/molis-work-host-base";
 
 export const OAUTH_CALLBACK = "/api/settings/connectors/methods/oauth/callback";
 export const MCP_CALLBACK = "/api/settings/connectors/methods/mcp/callback";

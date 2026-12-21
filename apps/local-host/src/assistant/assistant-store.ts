@@ -24,7 +24,7 @@ import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot,
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { eachListener } from "../host-log.js";
+import { eachListener } from "@molis-ai/molis-work-host-base";
 import { attentionChanged } from "../attention-changes.js";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */

@@ -4,7 +4,8 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ShelfPart, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { ShelfPart, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
 test("D0304 D0308 ShelfPart reports no running record before ready and preserves a startup failure", async t => {

@@ -1,5 +1,5 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";

@@ -14,7 +14,7 @@ import { personalAccessAttention } from "./personal-access-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
 import { validSelectorId } from "./memory/memory-session-binding.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
+import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { refuseLocalWebRequest } from "./web-http.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
 import { handleUnscopedAgentReviews } from "./agent-review-http.js";

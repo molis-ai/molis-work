@@ -6,8 +6,7 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallCo
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
-import { pageLocale } from "./web-locale.js";
+import { captureWebSessionAuthority, pageLocale } from "@molis-ai/molis-work-host-base";
 import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 

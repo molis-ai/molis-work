@@ -1,4 +1,4 @@
-import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
+import { resolveActionErrorText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
@@ -11,7 +11,7 @@ import { providerHealth, type ModelProviderHealth, type ModelProviderRecord } fr
 import { renderModelSettingsDocument, settingsClientAsset, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pageText } from "./fixtures/page-text.js";
 
 installHostUiText();

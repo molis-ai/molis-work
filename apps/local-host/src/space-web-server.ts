@@ -1,4 +1,4 @@
-import { WebSessions, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse, webSurfaceSession } from "./web-sessions.js";
+import { WebSessions, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse, webSurfaceSession, controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachHostPresence } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -22,7 +22,7 @@ import { bindTeamAi } from './team-ai.js';
 import { bindTeamCatalogAuthority } from './team-catalog-access.js';
 import { handleTeamAiHttp } from './team-ai-http.js';
 import { handleTeamMemoryHttp } from './team-memory-http.js';
-import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
+import { resolveWebControlToken, sendWebHealth } from './web-control-token.js';
 import { shouldNotifySync, authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, writeLocalJson, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
 import { serveHomeSnapshot } from './home-maintenance-gateway.js';
@@ -37,9 +37,7 @@ import { trackHostListener } from './host-endpoints.js';
 import { serviceProcessId } from './web-runtime-settings.js';
 import { serveAccountFrameFile } from './project-plugin-http.js';
 import { installHostUiText } from './ui-text-provider.js';
-import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, readErrorWord } from './ui-error-words.js';
-import { resolveWebLocale, runWithLocale } from './web-locale.js';
+import { resolveWebLocale } from './web-locale.js';
 
 interface Surface {
   home:string; space:StorageSpace; token:string; server:SpaceWebSurface;

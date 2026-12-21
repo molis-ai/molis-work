@@ -1,5 +1,5 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SERVICE_LABEL, type MolisWorkWebServiceAction, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan } from "./web-service-contract.js";
 

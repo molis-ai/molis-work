@@ -13,7 +13,7 @@ import { readConnectorMcpSeen, connectorMcpCapabilityId, connectorMcpResourceCap
 import { EXTERNAL_MCP_PERMISSION } from "./connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { bindLocalWebActions, localPersonCaller } from "./local-web-actions.js";
 
 const PREFIX = "/api/settings/connectors/methods/mcp";

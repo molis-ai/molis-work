@@ -1,5 +1,6 @@
 import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
-import { pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { loadCodingClient } from "./coding-page.js";

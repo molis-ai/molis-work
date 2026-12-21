@@ -8,7 +8,8 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions, todoDateActions, todoManifest, todoOrganizeActions, todoSkills } from "@molis-ai/molis-work-plugin-todo";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";

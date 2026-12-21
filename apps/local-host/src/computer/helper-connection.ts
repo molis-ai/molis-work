@@ -8,7 +8,7 @@ import { type ActionError, requireSynchronous } from "@molis-ai/molis-work-contr
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { defaultSelfPids } from "./app-tiers.js";
 import { computerErrors, helperFailure, markHelper } from "./computer-errors.js";
-import { eachListener } from "../host-log.js";
+import { eachListener } from "@molis-ai/molis-work-host-base";
 
 /**
  * The connection to the macOS computer helper (specs/computer-use D09): local-host opens a Unix socket only this user can

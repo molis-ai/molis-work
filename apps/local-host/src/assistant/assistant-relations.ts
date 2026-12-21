@@ -6,7 +6,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import type { ContextAccess, ContextEdge, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRelation } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hasExternalSessionContext, isExternalSessionMaterial } from "./assistant-external-sessions.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;

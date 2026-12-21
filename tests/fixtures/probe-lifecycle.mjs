@@ -13,9 +13,8 @@ import { declaredUndo, objectLinkAt } from "@molis-ai/molis-work-contracts/platf
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
-  PluginHostExecutor, PREINSTALLED_PLUGINS_DIRECTORY,
-  installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference, PluginHostExecutor, PREINSTALLED_PLUGINS_DIRECTORY, installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 const [mode, scratch, saved] = process.argv.slice(2);
 const home = join(scratch, mode);

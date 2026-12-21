@@ -1,5 +1,5 @@
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { withAssistantNotices } from "./assistant-connection-notices.js";
 import { assistantWords } from "./assistant-saved-text.js";
 

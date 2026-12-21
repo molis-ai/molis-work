@@ -11,7 +11,8 @@ import { definePlugin, defineWorkEventsAction } from "@molis-ai/molis-work-plugi
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { captureHostLog, installHostUiText, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 // The Home events' issue lines are built with the platform's words (label separator, in-parens, source-unavailable): the

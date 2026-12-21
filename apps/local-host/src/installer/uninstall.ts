@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
 import { installerErrors, installerFailure } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -7,7 +7,6 @@ import type { HomeStoreRegistry, StorageOwner } from "@molis-ai/molis-work-stora
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { homeStores } from "../home-stores.js";
-import { hostLog } from "../host-log.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RuntimeIntegrationService } from "./runtime-integration.js";
 import { SUPPORTED_RUNTIME_IDS } from "./runtime-integration-contract.js";

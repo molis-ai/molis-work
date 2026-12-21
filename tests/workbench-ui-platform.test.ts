@@ -20,7 +20,8 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 

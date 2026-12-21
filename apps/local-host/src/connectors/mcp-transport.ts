@@ -31,7 +31,7 @@ import { PREINSTALLED_LIST, isPreinstalledRecord } from "../preinstalled-package
 import { withReadOnlyHomePluginStore } from "../home-plugin-store.js";
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { PRODUCT_VERSION } from "../product-version.js";
-import { publicAddress, sendPublicHttpsResponse, type PublicLookup } from "../public-https.js";
+import { publicAddress, sendPublicHttpsResponse, type PublicLookup } from "@molis-ai/molis-work-host-base";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, mcpOAuthOrigins } from "./install-auth.js";
 import { type ConnectorSetupPlan, beginConnectorAuthorization, checkConnectorSetupSubmission, connectorAuthorizationPending, connectorProductAuth, finishConnectorAuthorization, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission, submitConnectorActivation } from "./oauth.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, type ConnectorProtocolConfiguration, EXTERNAL_MCP_PERMISSION, connectorProtocolSecrets, mcpInputFingerprint, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";

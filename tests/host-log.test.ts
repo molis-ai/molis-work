@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { captureHostLog, hostLog, logMemoryLearning, logSearchIndexFailure, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { logMemoryLearning } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, hostLog, logSearchIndexFailure, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 
 /**

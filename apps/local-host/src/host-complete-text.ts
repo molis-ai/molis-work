@@ -18,7 +18,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { connectorChangeMark } from "./connectors/store.js";
 import { hostTextOrigin, observeHostTextUsage, promptIdFromKey } from "./host-text-observation.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
@@ -69,7 +69,7 @@ interface TextConfiguration { base_url: string; api_format: ModelApiFormat; mode
 const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is
-// filled at exit time in the viewer's locale (`ui-error-words.ts`), never baked at raise time (Decision 97).
+// filled at exit time in the viewer's locale (`@molis-ai/molis-work-host-base`'s error wording), never baked at raise time (Decision 97).
 // The only place that names it; the person, the panel and the model all read this reason (handbook 13.4).
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
 

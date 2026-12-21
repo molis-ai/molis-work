@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { assistantTextStream } from "@molis-ai/molis-work-app-workbench";
 import { agentRunPatch, isTerminalOrReconcilingAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRoundChange, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { readText } from "../web-locale.js";
+import { readText } from "@molis-ai/molis-work-host-base";
 import type { AssistantRunSource } from "./assistant-work-reads.js";
 import { stateOf } from "./assistant-present.js";
 import { drawAssistantTurn } from "./assistant-view-html.js";

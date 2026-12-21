@@ -1,5 +1,5 @@
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * What the Host says at start when the SQLite that comes with its Node is not the one the plugin statement check was read

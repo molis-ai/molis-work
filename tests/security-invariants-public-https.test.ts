@@ -1,5 +1,5 @@
 // C-04 (specs/slimming-and-unified-permissions/spec.md §1.3) and S-10 (docs/system/security-invariants/S-10.md): the Host's one
-// door to a public HTTPS address, `apps/local-host/src/public-https.ts`. Every way a plugin reaches the network on the Host's side
+// door to a public HTTPS address, `packages/host-base/src/public-https.ts`. Every way a plugin reaches the network on the Host's side
 // (connection slots, the generated plugins' network door, remote MCP and OAuth discovery, and the extension process after
 // `packages/plugin-sandbox` is removed) leaves through it, so its refusals are asserted here on the module itself rather than
 // through a door that a batch-113 line deletes.
@@ -20,7 +20,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createGzip, gzipSync } from "node:zlib";
 import test, { type TestContext } from "node:test";
-import { publicOAuthFetch, sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-app-local-host";
+import { publicOAuthFetch } from "@molis-ai/molis-work-app-local-host";
+import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-host-base";
 
 /**
  * Addresses no plugin request may reach, in each spelling a resolver can hand back. 198.18.0.0/15 is deliberately absent: the Host

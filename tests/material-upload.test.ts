@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";

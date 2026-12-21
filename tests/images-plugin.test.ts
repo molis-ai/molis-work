@@ -14,7 +14,8 @@ import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pagePluginDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 // Since batch 108 Images is a partition plugin like any other: added to the personal space or a project, not marked personal.

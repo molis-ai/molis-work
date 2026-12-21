@@ -7,7 +7,7 @@ import type { PersonalAccountLease } from './personal-auth.js';
 import { publications } from './team-memory-publications.js';
 import { requestTeamJson } from './team-cloud-request.js';
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from './web-http.js';
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 
 const memoryErrors = defineErrorCodes("team_memory", { unavailable: "unavailable", publication_changed: "conflict" });
 

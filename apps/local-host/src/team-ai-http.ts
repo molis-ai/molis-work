@@ -5,12 +5,11 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextReceipt } from "./host-complete-text.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { invokeManaged, managedTeamReceipt, memberModelHome, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendMethodNotAllowed } from "./web-http.js";
 
 export function teamAiInput(body: Record<string, unknown>) {

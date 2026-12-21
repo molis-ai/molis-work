@@ -3,7 +3,7 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import { draftReferenceActions } from "./draft-references.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, type ActionReference, type ActionView, type FragmentActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -18,7 +18,6 @@ import { modelRoundLocale } from "../reply-language.js";
 import { typeSafeSource } from "../typesafe-connection.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { activeLocale } from "../web-locale.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey, unavailableChoice } from "./contextual-choice.js";

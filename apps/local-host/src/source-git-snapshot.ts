@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { checkedAddress } from "./source-https.js";
+import { checkedAddress } from "@molis-ai/molis-work-host-base";
 import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 
 export type SnapshotGit = (directory: string, args: readonly string[], signal: AbortSignal, resolve: string) => Promise<string>;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { publicAddress } from '../apps/local-host/src/public-https.js';
+import { publicAddress } from '@molis-ai/molis-work-host-base';
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from './fixtures/public-address-policy.js';
 
 // The Host's public-address check (`public-https.ts`), which the connections service sends plugins' requests through.

@@ -9,7 +9,7 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
+import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 const PREFIX = "/api/project-guidance";
 const CONFIRMATION_KEYS: Record<string, string> = {

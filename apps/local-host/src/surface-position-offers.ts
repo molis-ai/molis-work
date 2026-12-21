@@ -4,7 +4,7 @@ import type { SurfaceConsequence } from "@molis-ai/molis-work-contracts/services
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { surfaceOfferLabel, surfaceOfferOperation, type HeldSurfaceOffer } from "./surface-offer-operation.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 
 type OfferIntent = { intent: "cancel"; prepared: string } | { intent: "confirm"; prepared: string; choice: string };
 export interface PositionOfferSource { current?(): void; beforeWrite?(): void }

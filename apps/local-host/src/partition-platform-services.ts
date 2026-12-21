@@ -16,7 +16,7 @@ import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-res
 import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import { platformChanged } from "./platform-changes.js";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";

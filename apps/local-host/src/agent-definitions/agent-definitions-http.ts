@@ -4,7 +4,7 @@ import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { localPersonCaller } from "../local-web-actions.js";
-import { captureWebSessionAuthority } from "../web-sessions.js";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { agentDisplayModel, displayAgentRole } from "./display-words.js";
 import { promptEditor } from "./instructions.js";
 

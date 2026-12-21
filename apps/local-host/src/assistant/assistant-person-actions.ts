@@ -3,7 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { withAutomationCardDecision } from "../automation-adoption-authority.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { activeLocale } from "../web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 
 const REUSE_MS = 2_000;

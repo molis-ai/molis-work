@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
 import { DEFAULT_HOST_PORT, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { HostPresence, RUN_DIRECTORY } from "./host-presence.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * Where this Home's Host listens (BL-108; specs/proactive-assistant/resident-runtime-design.md §6): `run/endpoint.json`, written once the

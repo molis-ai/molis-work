@@ -61,7 +61,6 @@ export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginP
 export { partitionMembersMoved, projectWorkspaceActionProvider, type ProjectMaterialPorts } from "./project-workspace-actions.js";
 export { directoryPage } from "./project-workspace-http.js";
 export { checkWorkspaceFile, readWorkspaceFile, type WorkspaceFileCheck } from "./workspace-files.js";
-export { isHostEndpointPort, trackHostChildEndpoint, trackHostPort } from "./host-endpoints.js";
 export { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-original-files.js";
 export type { PluginPlatform, PluginPlatformDatabase, PluginPlatformEntry, PluginPlatformOptions } from "./plugin-platform.js";
 export type { PluginHostExecutorOptions } from "./plugin-executor.js";
@@ -399,8 +398,6 @@ export {
   type DesktopActionRiskResult,
 } from "./computer/computer-action-risk.js";
 export { HelperConnection } from "./computer/helper-connection.js";
-export { BrowserHost } from "./browser/browser-host.js";
-export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
 export { helperFailure, isRefused } from "./computer/computer-errors.js";
 export {
   COMPUTER_RECORD_SOURCE_ID,

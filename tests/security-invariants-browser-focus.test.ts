@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { inflateSync } from "node:zlib";
-import { BrowserHost, createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost, createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { surfaceTarget } from "./fixtures/surface-target.js";
 import type { HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";

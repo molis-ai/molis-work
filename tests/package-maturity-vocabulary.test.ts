@@ -47,7 +47,8 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // 127-4c adds the shared translation checker to tooling.
   // 62-4B-2a adds production horizontal/code-intelligence (the language servers moved out of horizontal/agent-host).
   // 62-4B-2e adds production packages/host-base (what the Host's parts share below its services, moved out of apps/local-host).
-  assert.deepEqual(counts, { production: 45, experimental: 3, slice: 23 });
+  // 62-4B-2e also adds production horizontal/browser (the browser the Host drives, moved out of apps/local-host).
+  assert.deepEqual(counts, { production: 46, experimental: 3, slice: 23 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);

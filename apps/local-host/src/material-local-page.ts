@@ -4,7 +4,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { isHostEndpointPort } from "./host-endpoints.js";
+import { isHostEndpointPort } from "@molis-ai/molis-work-host-base";
 import { MATERIAL_PAGE_LIMITS, assertReadablePageType, extractMaterialPage } from "./material-web.js";
 import { isMaterialSourceFailure } from "@molis-ai/molis-work-contracts/services/materials";
 import { readMaterialPublicBody } from "./material-source-reader.js";

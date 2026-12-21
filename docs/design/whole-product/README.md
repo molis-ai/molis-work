@@ -38,11 +38,11 @@
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/120.md#batch-120-review)） | 原稿中间开始听写，保留光标。转写时又动过稿子，结果单独等你插入。回执就在原话旁，点开追到上一轮或材料，读不到和到限分开处理。 | `mic-first` `voice-denied` `voice` `voice-wait` `voice-fail` `voice-empty` `receipt` `receipt-handoff` `steer` `arrive` `arrive-limit` `arrive-off` `receipt-else` |
-| 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
+| 121-1 智能呈现（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/121.md#batch-121-review)） | 全宽和分屏都在输入框内推荐下一步。首页首次记录后可移动、隐藏、找回和撤销，智能整理先预览。项目只投影有工作在进行的对话。 | `next-in` `next-split` `choose` `choose-one` `workcard` `workcard-text` `home-empty` `home-personal` `home` `home-split` `home-first-split` `tidy` `tidy-error` `home-error` `home-off` `confirm` `worklist` `accept` |
 | 122-1 主线 | 事项和对话同一张表；一次只提一条发现，点了才连；轻事项能变待办、日程、Issue，也能变回来 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` |
-| 123-1 文稿与数据 | 问卷自动进表；图表旧了只提示，点了才刷新，定稿后冻结；AI 写的段落左边一道细线，改过就没了，来源一直查得到 | `data` `data-rows` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `flow` |
+| [123-1 文稿与数据](../../../specs/post-anticorruption-roadmap/reference/batches/123.md#batch-123-review)（**已确认**，2026-12-21） | 用[报名表](index.html#data)并入加映，再刷新、定稿。问卷可断开后补齐。文稿用原工具栏比较固定版本，选一版预览 Word，评论与出处各自留在右栏。模拟项在页末，切换场景重置样例 | `data` `data-rows` `data-save` `data-retry` `data-form` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `doc-split` `flow` |
 | 124-1 资料与连接 | 资料与连接只有一页：每个服务两行字，看、找、写、盯着写成一句话；判断与搜索两句话；一个框连新的；要你做什么的只在那一行亮橙点。附件读了哪个、没读哪个、为什么写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方。细节见 [124-1 怎么做](#sources-124) | `links` `links-empty` `links-load` `service-off` `service-rate` `service-menu` `remove` `judge-key` `judge-clash` `judge-nomodel` `search-key` `nolink` `mcp` `mcp-try` `mcp-bad` `mcp-ok` `flow-unknown` `attach` `captions` `no-captions` `recheck` `recheck-none` |
-| 125-1 日程、待办与提醒 | 重复用人话写，并列出接下来三次；同一个人的几件一封信催；通知四档，按平台和插件分；角标只算待确认的和 @ 你的 | `repeat` `todos` `nudge` `notify` `bell` `later` `dock-badge` |
+| 125-1 日程、待办与提醒（**已确认**，用户 2026-12-21；[做法](#time-125)，[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)） | 重复只有一个编辑器：人话一句、接下来三次、没有那天时放哪，能说一句定；等别人回的按人放、写清等了几天，同一个人一封信催；日历勾几件一起办，重复的先问哪几次；「定时」一张表，每次一段普通对话；通知四档按平台和插件分，推荐档画圈、能试一条；通知在「你」的圆里，点一条直达，能以后再说、这类少来点；卡叠「稍后」写清几点回来；角标只算「当场叫我」里还要你处理的 | `repeat` `repeat-say` `repeat-miss` `repeat-edge` `repeat-edit` `todos` `nudge` `nudge-wait` `nudge-nomodel` `nudge-fail` `replied` `waiting-none` `cal-many` `timers` `timer-nomodel` `notify` `notify-try` `notify-new` `notify-os` `notify-quiet` `bell` `bell-row` `bell-gone` `bell-empty` `bell-off` `later` `later-list` `banner` `banner-wake` `dock-badge` `banner-dnd` |
 | 126-1 外观与语言（**已确认**，用户 2026-12-21；[做法](#look-126)，[源码](b-look-126.js)） | 四套内置和你自己的排在一起，点一下就换、能撤销；复制一份改六个颜色，整个工作台跟着变，存了才算数；看不清只提醒不拦，能帮你调；导入导出只收名字和颜色；跟助理说感觉，给三种试；恢复默认那一行总用默认的样子画；换语言整页重新载入，存不下的先问 | `look` `look-mine` `palette` `palette-dark` `palette-faint` `palette-leave` `import` `import-bad` `palette-ask` `ask-wait` `ask-nomodel` `ask-fail` `ask-chat` `lang` `restore` `look-load` `look-bad` `look-save` `look-off` |
 | 128-1 空间传递 | 原样轻抬，走弧线收成一枚，落点接一下。推荐 440 毫秒、弧度 20%、收到 32 像素。只在你正看着的时候飞 | `motion` `motion-shelf` |
 | 114-4 改已装的 | 照现在用的做一个新的，旧的照常用；要拿掉已有的东西先给前后对照；旧数据拿副本试搬，哪些过来了一行一行写；搬不过来就不换；两个项目可以一个用新的一个用旧的 | `re-menu` `re-cut` `re-data` `re-swap` `re-fail` `re-which` |
@@ -50,6 +50,7 @@
 | 63-2 评测（**已定稿**，用户 2026-12-17；[源码](b-eval.js)） | 在设置里。先说对了多少、哪几题变了，没法判的单列，不算错。每道题点开能看试了几次、哪次真的生效、缺哪一步依据，能和上一版对着看，也能改判。停下后做完的留着，能接着做，上一次的完整结果不被顶掉。试过的改法留当时的想法和结果，没见过的题变差就不用。第一次进来只有一句说明、一句能改的条件和「开始做」。没允许用工作记录时说清为什么要，就地允许。**同日补画，用户看过：** 自己也能出题，从没做好的那句回复存，或从头写要它做什么、给它什么、怎样算对；存下能当场试做，单独算分 | `eval` `eval-set` `eval-one` `eval-mine` `eval-from` `eval-write` `eval-none` `eval-na` `eval-run` `eval-try` `eval-new` `eval-off` |
 | 75-A 用量和费用（12-19 细化，待用户确认） | 要你开了才算，拿已有的工作记录在这台电脑上算；几种币分开写，写明哪些是按你的单价估的；按天一组柱子，明细按模型、项目、插件看，另列常用的插件、技能、角色、提示词和 MCP；没单价的不估价，接口没告诉的写「没返回」，本机的写「本地免费」；记录有缺口时说一句；生图和 TypeSafe 不算在内。单价存进模型设置，从用量页也能填，币种加四档；模板里名字固定的模型预填参考价 | `usage-off` `usage` `usage-by` `usage-price` `usage-template` |
 | 129-6 插件列表分组 | 只有一种插件：默认按用途分，来源是一句小字；也能按来源分，行和操作一样 | `pl-use` `pl-src` |
+| 132-1 [项目讨论](../../../specs/project-discussion/spec.md#im-01-sample)（**已确认**，2026-12-21） | [从主群开题](index.html#im-release)，选中复测记录的一句放进草稿。用「发给」与「放到右栏」换位置。点「模拟」试断线或丢回执。指向回复或用键盘聚焦旗子记结论，分享、关联事项分开做。仅当屏模拟 | [个人首次](index.html#im-personal) · [丢回执](index.html#im-lost) · [查找](index.html#im-find) · [事项回查](index.html#im-record) |
 | REL-4 自动更新 | 后台备好才在通知里说一行，不弹窗；手上有活就办完再换；上一版留七天，能退回 | `up-bell` `up-ready` `up-busy` `up-back` |
 | SRV-1/2/5 自己的几台电脑 | 点你的圆看同步；附件没到齐不说都好了；两台都改了只问对不上的那一句；云上满了这台照常用；回收站留 30 天；换电脑重新指一次文件夹；模型密钥另设口令，默认不同步 | `sy-dot` `sy-ok` `sy-file` `sy-clash` `sy-full` `sy-bin` `sy-new` |
 | SRV-3/6 共享和一起写 | 能改、只看、能管理三档；谁在哪一句看得见，AI 写的标明是谁让它写的；同时改一句两份都留；断线接着写；被改成只看时把没存上的还给你；多人点头只算真人；表里只问冲突的那一格 | `sh-in` `sh-live` `sh-merge` `sh-off` `sh-cut` `sh-vote` `sh-row` |
@@ -149,6 +150,42 @@
 | 首卡写「把手边的资料带进来，几步整理成一个项目」 | 原型那句「说一句，半分钟帮你搭好」是 118 批才有的能力 |
 | 标签页的菜单里也有「放进待发布」 | 有的插件页面没有页头 |
 | 占用按插件看时，也列出「空间自己的」 | 各行加起来要等于总数 |
+
+<a id="time-125"></a>
+
+## 125-1 怎么做
+
+**已确认（用户 2026-12-21，「定这版」）。** `b-time-125.js` 一组 31 屏，从初版接着改；初版的 125-1 屏和代码从 `b-time.js` 搬了过来。日期按 2026 年 12 月 17 日（周四）10:20 算，每个日期和星期都算过。说一句定重复、起草、横幅和桌面上的样子是模拟的。这一组的日文写全了。体检结论在 [125.md](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)。
+
+| 在哪 | 做法 | 补上的状态 |
+| --- | --- | --- |
+| 重复 | 待办、日历、定时共用一个编辑器，开在右边那一列。最上面一句人话（「每年 2 月最后一天，09:00」），下面是多久一次、哪天、没有这天时放哪、几点、时区、到哪天，最后列接下来三次。月底、2 月 29 日这种会落空的，先写明放到哪天，能改成跳过。时区默认跟着这台电脑，夏令时里钟面时间不变。能说一句，回车由模型读成规则，原话留在框里 | 说一句在读；没读懂时说清哪儿没懂；没选模型时不出现这一行 |
+| 改重复的日程 | 改时间时先问「只改这一次 / 这次和以后 / 不改了」，写明下一次是哪天；1、2、3 直接答 | |
+| 待办 · 等别人回的 | 按人放在一起：人、在哪问的（邮件、讨论）、几件、最久几天。每件写哪天在哪问的、等了几天。回信挂在那一件下面，划不划掉你定 | 没有在等的：说怎么记一条 |
+| 合着催 | 同一个人一封信，勾掉的那件不写进信；写明从哪个邮箱发、发了收不回；只在点「发出」时发。没回的话哪天再提醒你，自己选 | 起草中能直接写；没选模型时自己写或去选；没发出去时说原因，信原样留着，能连上再发或复制自己发 |
+| 日历多选 | 同一张列表，勾几件后动作收进输入框：标成办完、删掉、改时间；删掉能撤销。勾上的里有重复的，先问删哪几次 | |
+| 定时（Schedule） | 一张表：做什么、什么时候、上次怎样、下次几点。详情里「做什么」是你写的原话；每次结果是一段新对话；办完按「定时」的通知档位告诉你；错过的不补跑，写在最近几次里 | 没选模型时列表顶上一句、有一个按钮，选完回到这里 |
+| 设置 › 通知 | 四档写在最上面，各一句话。按平台和每个插件分组，一行一种通知，推荐档画圈，改过的组能「恢复推荐」。每行「试一条」按现在的档发一条样子。方向键在一行里换档、上下换行。安静的时候：跟着系统勿扰（不能关）、自己定时段、静音一小时 | 新装的插件标「新装的」，按它推荐的开着；停用的插件整组变淡；系统里关了通知时最上面说少了什么、去哪打开；勿扰开着时写到几点 |
+| 「你」圆里的通知 | 新的、早些时候两组。每条写谁、哪儿、什么时候，点了直接到那里。「⋯」里：一小时后、明早再说；这类少来点（只往下调一档，能撤销）；删掉。↑↓ 走、回车开、L 以后再说、⌫ 删掉。静音一小时在头上 | 没有通知；连不上时一行说明，不转不闪，连上后补进来；点开的东西已经删了时，说明留在那一页，能从回收站找回 |
+| 卡叠「稍后」 | 列出几点回来：一小时后、傍晚、明早、有变化时、自己挑；L 打开，1～5 选。拿开的在事项清单「待确认」里单列「稍后」，点一件现在就看 | |
+| 横幅和角标 | 横幅点了直接到那一条，回复也在那里。那个项目没开着，先打开它再落到那一条。角标只算设成「当场叫我」、还要你处理的，看过、办了就减 | 勿扰开着时不弹不响，角标照记 |
+
+**和初版比改了什么**
+
+1. 重复从一个只有四个预设的小菜单，改成右边一列的编辑器，补上月、季、年和落空的日子、时区、结束、说一句。理由：Jelly 现在只能每周重复，125-4a 要新建平台规则，编辑器要和规则一一对应。
+2. 等别人回的补上在哪问的、最久几天、回信和划掉。初版只有人名和天数。
+3. 通知设置补上每档的说明、推荐档的圈、试一条、恢复推荐、新装和停用的插件、系统没给权限。初版只有四列点。
+4. 「待确认的事」推荐档从初版的「只亮状态」改成「当场叫我」，角标规则改成「只算当场叫我里还要你处理的」。初版的「角标只算待确认和 @ 你」正好是这两样的推荐档，两条规则合成一条，用户改档就跟着变。
+5. 通知列表补上分组、每条的出处、「⋯」、键盘、空、连不上、点开已不在。
+6. 卡叠「稍后」写出每个选项的时间，加「自己挑」，拿开的在事项清单里能找到。
+7. 新加日历多选、改重复日程、「定时」一张表。前两样 91B-3 移到 125-4，「定时」是 Schedule 改成纯触发器后的样子（决定 76）。
+
+**和现行产品不一样、实现时照这里改的**
+
+- 卡叠的「稍后」现在只是留在待处理里，要改成定时回来，并在事项清单单列。
+- 通知从 `assistant_notices` 和收件箱两条链合成一条，按渠道和档位走；「你」圆里的列表就是它。
+- Schedule 页面不再放提醒，提醒都在日历和待办里；缺模型用 `host.returns.go`，详情里不出现内部标识。
+- 待办等待加「从哪天开始等」和联系人，才有按人分组和天数。
 
 <a id="context-shelf"></a>
 

@@ -185,6 +185,7 @@
 | <a id="decision-109"></a>109 · 12-20 | **插件可以读到“本人正在做什么”，默认全开，本人可以关。** 一骏确认：① 上下文不另建一张表，作为能力目录里的一栏（`system.context`），12 项各占一条：本轮说的话、之前的对话、附的文件、带进来的资料、点名的技能、正在看的页面、选中的文字、打开的内容和光标位置、正在办的事、角色、工作文件夹、计划和验收要求；模型、回复语言和时区直接给。② 开发者不用声明，安装时不弹同意，安装卡片说明一句。③ 设置里可以对所有插件一次关掉，也可以只关一个插件或它的某一项。④ 用已有的工作记录记下哪个插件、什么时候、读了哪一项，不记内容。⑤ 身份凭证永远不给；记忆、账号、文件夹、终端、联网仍按原来的授权。再开放一项由用户定。**这放宽了“别的插件读不到对话里附件”的旧规则**：现在能读到 AI 这一轮拿到的文字，原文件和它的引用仍只归原主。 | [S-plugin-context](../../../docs/system/security-invariants/S-plugin-context.md) · [作者手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md#plugin-context) · [`62-4B-2c`](batches/62.md#batch-62-4b-2-scope) |
 | <a id="decision-108"></a>108 · 12-20 | **IM 独立编为[第 132 批](batches/132.md)，先于团队协作，纳入 1.0 前的本地体验验收。** 一骏确认本期在[第 90 批](batches/90.md)核对本地讨论。本次仅整理[需求书](../../project-discussion/spec.md)和[路线](dependencies.md#deps-2026-12-20-im)，不启动设计或开发。具体交互、候选功能和本人验收另记。 | [阶段 4](stages-and-acceptance.md)、[移交团队](../../team-collaboration/spec.md) |
 | <a id="policy-assistant-maximized"></a>助理最大化 · 12-21 | **只改助理放大后的界面，普通浮窗保持不变。** 一骏确认[可操作原型](../../../docs/design/assistant-maximized/README.md)的最大化部分。本次只登记[需求与验收](../../work-line/spec.md#assistant-maximized)，实施与本人实物验收另行安排。排期见 [133-1](batches/133.md#batch-133-item-1)。 |
+| <a id="policy-conversation-reading"></a>对话内体验 · 12-21 | **一骏要求单列[第 134 批](batches/134.md)，统一打磨个人助理和 Coding 对话内体验。** 范围包括回答下方看不出用途的「打开／速览」。先梳理[需求和优化方案](../../conversation-execution-ui/spec.md#conversation-134)，暂不开发。具体布局、操作与样稿未定。 |
 
 ---
 

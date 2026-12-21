@@ -71,7 +71,7 @@ test("105-1: a space's command tier saves and undoes at the Host, then follows t
   const outcome = "!document.querySelector('[data-authorization-tier-consent-status]').hidden && !document.querySelector('[data-authorization-tier-consent-mark]').hidden";
   await page.wait(`!document.querySelector('${consent}').hidden && !document.querySelector('${tick}').checked`);
   assert.equal(consented(), false);
-  const words = () => page.evaluate("[document.querySelector('[data-authorization-tier-consent-title]').textContent, document.querySelector('[data-authorization-tier-sandbox-hint]').textContent]");
+  const words = () => page.evaluate<[string, string]>("[document.querySelector('[data-authorization-tier-consent-title]').textContent, document.querySelector('[data-authorization-tier-sandbox-hint]').textContent]");
   const asking = await words();
   await page.click(tick);
   await page.wait(`document.querySelector('${tick}').checked && ${outcome}`);

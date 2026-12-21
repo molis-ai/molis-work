@@ -163,7 +163,7 @@ test("65-0: without a working sandbox a command card offers no lasting choice", 
   const state = createRoundState();
   state.activeRuns.set("run-rules", { stop: true, usePolicy: true, live: () => true } as never);
   const card = (sandbox: "present" | "absent") => createPendingPort({ runtime: { capabilities: { sandbox } }, state } as never)
-    .finalPresentation({ origin: { run: "run-rules" } } as never, permissionDocument);
+    .finalPresentation!({ origin: { run: "run-rules" } } as never, permissionDocument);
   const permissionDocument: AgentReviewDocument = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false };
   assert.equal((card("present") as { session_rule_blocked?: boolean }).session_rule_blocked, undefined, "with the sandbox the round may keep rules");
   assert.equal((card("absent") as { session_rule_blocked?: boolean }).session_rule_blocked, true);

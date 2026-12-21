@@ -1,6 +1,6 @@
 {
   "revision": "b6e2087b9265209574e40c53c514a2282211c257",
-  "generatedAt": "2026-12-21T16:36:21Z",
+  "generatedAt": "2026-12-21T16:39:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6725,8 +6725,8 @@
       "batch": "124",
       "title": "资料和服务连接定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6748,8 +6748,8 @@
       "batch": "125",
       "title": "日程、待办和提醒定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10038,6 +10038,10 @@
     {
       "number": 3641,
       "title": "fix(assistant): 旧窗口恢复发送失败的原文时保留另一窗口的新草稿"
+    },
+    {
+      "number": 3646,
+      "title": "fix(workbench): 补全 WebKit 下底栏输入框与圆形按钮的轮廓"
     }
   ]
 }

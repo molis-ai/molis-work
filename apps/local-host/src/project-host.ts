@@ -45,6 +45,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { createWebCatalogAccess } from "./web-catalog-access.js";
 import { HostHomeCatalog } from "./project-host-catalog.js";
+import { HostAuthorization } from "./project-host-authorization.js";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { charactersActionProvider } from "./characters-host.js";
 import { actionUsagesProvider } from "./action-usage-actions.js";
@@ -89,8 +90,7 @@ import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { closeConnectorResources } from "./connectors/store.js";
 import { randomUUID } from "node:crypto";
-import { assertStorageOwner, LocalSqliteJournal, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { LocalSqliteJournal, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { LocalHost, type HostCapabilityHandler, type LocalHostOptions } from "./local-host.js";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
@@ -101,14 +101,14 @@ import { projectRuntimeSettingProvider } from "./project-runtime-setting-actions
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory, type WorkspacePathCheck } from "./project-capabilities.js";
-import { actionPermission, catalogWorkspaceRoots, createHostPermissions, hostEnabledPlugins, recordEnabledPluginConsent, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
+import { actionPermission, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
 import { declarePartitionPlugins, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import { currentProjectPluginPlatforms, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionSubject, type BoundActionClient, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, isDirectHuman, permissionSubjectOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
@@ -221,7 +221,6 @@ export class MolisWorkLocalHost {
   readonly assistantStore?: SharedAssistantStore;
   private readonly host: LocalHost<MolisWorkProjectRuntime>;
   private readonly draftReferences = new DraftReferences();
-  private readonly besidePartitions = new Map<string, Set<EnabledPlugins>>();
   readonly synchronization: ReturnType<typeof projectSyncAccess>;
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
@@ -258,13 +257,11 @@ export class MolisWorkLocalHost {
   readonly placement?: PlacementHost;
   /** Shelf, the platform part the Host mounts in its Home (`ShelfPart`, 113-4); none without a Home. */
   readonly shelf?: ShelfPart;
-  private permissionHome?: { home: string; permissions: HostPermissions };
-  /** The Home's one permission service, available once a Home is bound to the Host. */
-  /** A Host with no Home answers from a permission service held in memory until a Home is bound (batch 113 P3: no plugin call goes unasked). */
-  private homelessPermissions?: HostPermissions;
-  /** Live workspace roots scoped strictly to one synchronous Host UPS path check (`C-03`), never cached across awaits (`C-09`). */
-  private activeWorkspaceRoots?: { readonly partitionId: string; readonly workspaceId: string; readonly roots: readonly string[] };
-  get permissions(): HostPermissions | undefined { return this.permissionHome?.permissions ?? this.homelessPermissions; }
+  /** The Host's permission service, its enabled plugins and workspace roots (`project-host-authorization.ts`). */
+  private readonly authorization = new HostAuthorization({ projects: () => this.host, shelf: () => this.shelf,
+    homeDirectory: () => this.options.homeDirectory, assertRunning: () => this.assertRunning() });
+  get permissions(): HostPermissions | undefined { return this.authorization.permissions; }
+  private readonly checkWorkspacePath: WorkspacePathCheck = request => this.authorization.checkWorkspacePath(request);
   private readonly callReports = hostCallReports(this, () => this.catalog.home);
   /** The declared rules of subject-offers scenes, by function key, and the offers they were last completed against (BL-531). */
   private readonly subjectOfferRules = new Map<string, DeclaredSceneRule>();
@@ -390,7 +387,7 @@ export class MolisWorkLocalHost {
       projectArtifacts: projectId => { const open = this.host.openRuntimes().find(runtime => runtime.project_id === projectId);
         return open ? { api: open.artifacts, process: open.processItems } : undefined; } });
     if (homeStorage) this.ensureHomePermissions(homeStorage.home, homeStorage.owner);
-    else this.homelessPermissions = createHostPermissions(undefined, this.enabledPlugins(), { workspaceRoots: this.workspaceRootsFor(undefined) });
+    else this.authorization.startWithoutHome();
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "Judgment directory requires a project runtime", { text_key: "common.error.forbidden" });
@@ -501,60 +498,11 @@ export class MolisWorkLocalHost {
     if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
   }
 
-  private enabledPlugins() {
-    return hostEnabledPlugins({ projects: this.host, shelf: () => this.shelf, beside: partitionId => [...this.besidePartitions.get(partitionId) ?? []] });
-  }
 
-  private workspaceRootsFor(home: string | undefined): (partitionId: string, workspaceId?: string) => readonly string[] {
-    const catalogRoots = home ? catalogWorkspaceRoots(home) : undefined;
-    return (partitionId, workspaceId) => {
-      const active = this.activeWorkspaceRoots;
-      if (active && active.partitionId === partitionId && (workspaceId === undefined || active.workspaceId === workspaceId)) {
-        return active.roots;
-      }
-      return catalogRoots ? catalogRoots(partitionId, workspaceId) : [];
-    };
-  }
 
-  private readonly checkWorkspacePath: WorkspacePathCheck = ({ projectId, workspaceId, folders, caller, resourcePath }) => {
-    const service = this.permissions?.service;
-    if (!service) return undefined;
-    const roots = folders
-      .filter(item => item.workspace_id === workspaceId && item.realpath_verified)
-      .map(item => item.canonical_path);
-    const previous = this.activeWorkspaceRoots;
-    this.activeWorkspaceRoots = { partitionId: projectId, workspaceId, roots };
-    try {
-      return service.check({
-        scope: { kind: "partition", partitionId: projectId },
-        subject: permissionSubjectOf(caller.principal),
-        caller,
-        capability: capability.dirRead(workspaceId),
-        effect: "read",
-        resourcePath,
-      });
-    } finally {
-      this.activeWorkspaceRoots = previous;
-    }
-  };
 
   /** A service can bind its owned Home after construction. Its actions share the Host's grant index and revocations. */
-  ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions {
-    this.assertRunning();
-    const home = resolveConfiguredHome(homeDirectory);
-    if (this.permissionHome) {
-      if (this.permissionHome.home !== home) throw new ActionError("actions.home_mismatch", "Permission service belongs to another home", { text_key: "common.error.forbidden" });
-      return this.permissionHome.permissions;
-    }
-    assertStorageOwner(agentRuntimeDirectory(home), owner);
-    const permissions = createHostPermissions(home, this.enabledPlugins(), { workspaceRoots: this.workspaceRootsFor(home) });
-    this.permissionHome = { home, permissions };
-    // The Home bound now answers from here on; what the Host held in memory before it is let go.
-    const homeless = this.homelessPermissions;
-    this.homelessPermissions = undefined;
-    homeless?.close();
-    return permissions;
-  }
+  ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions { return this.authorization.ensureHomePermissions(homeDirectory, owner); }
 
   /** A borrowed Web transport keeps the shared connection alive until its external Host closes. */
   ensureWebCatalog(home: string, open: Parameters<typeof createWebCatalogAccess>[1]) {
@@ -732,15 +680,10 @@ export class MolisWorkLocalHost {
    * popup 「两条路都算」). The press is their agreement to the plugins it turned on (行为即授权), recorded as if they had enabled each one
    * themselves; lasting and revocable like any other (C-09).
    */
-  async recordPersonEnabledConsent(projectId: string, enabled: readonly string[]): Promise<void> {
-    this.recordEnabledConsent({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, enabled);
-  }
+  recordPersonEnabledConsent(projectId: string, enabled: readonly string[]): Promise<void> { return this.authorization.recordPersonEnabledConsent(projectId, enabled); }
 
   /** Membership and installation switches share the original caller and its project (Q3, C-05). */
-  recordEnabledConsent(caller: PermissionCaller, enabled: readonly string[]): void {
-    const service = this.permissions?.service;
-    if (service && isDirectHuman(caller)) recordEnabledPluginConsent(service, this.permissionHome?.home ?? this.options.homeDirectory, caller, enabled);
-  }
+  recordEnabledConsent(caller: PermissionCaller, enabled: readonly string[]): void { this.authorization.recordEnabledConsent(caller, enabled); }
 
   /** Fills in the targets subject-offers rules still lack, once per change in the registered offers or the rules; the changed rules re-register. */
   private completeSubjectOfferTargets(homeDirectory: string, offers: readonly SubjectOfferSource[], manifestsChanged = false): void {
@@ -793,13 +736,7 @@ export class MolisWorkLocalHost {
    * Only the developer entry calls it (`local-plugin-development.ts`, `bindInstallation`): its trial run is not assembled through the
    * supervisors. Once that entry is assembled through them, this method and `HostPluginSources.beside` are deleted.
    */
-  runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void {
-    const partitionId = projectId;
-    const sets = this.besidePartitions.get(partitionId) ?? new Set();
-    sets.add(plugins);
-    this.besidePartitions.set(partitionId, sets);
-    return () => { sets.delete(plugins); if (!sets.size && this.besidePartitions.get(partitionId) === sets) this.besidePartitions.delete(partitionId); };
-  }
+  runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void { return this.authorization.runsPluginsBeside(projectId, plugins); }
 
   actionRegistry(reference?: LocalHostProjectReference): SurfaceInstallRegistry {
     return this.host.actionRegistry(reference);

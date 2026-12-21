@@ -277,14 +277,6 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   .feed-setup-panel .feed-capture-rule-rechoose { flex: none; width: 100%; }
   .feed-setup-panel :is(.feed-capture-rule-actions, .feed-capture-rule-rechoose-actions) .mw-btn { min-height: 44px; }
 }
-@media (pointer: coarse) {
-  ${F} .feed-scope { min-height: 48px; }
-  ${F} .feed-source-nav { min-height: 52px; }
-  ${F} .feed-quick-filter .mw-toggle { min-height: 36px; }
-  ${F} .feed-search-row { height: 44px; }
-  ${F} .feed-column .mw-stage-entry .feed-entry-copy strong { font-size: 15px; }
-  ${F} .feed-stage-item-detail .feed-reader-actions > .mw-btn { min-height: 44px; }
-}
 /* A short Feed (a split pane, a low window) gives its height to the list: a tighter heading and cards, with pagination kept reachable. */
 @container feed-workbench (max-height: 560px) {
   ${F} .feed-column-head { padding-top: 12px; }
@@ -304,6 +296,18 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   ${F} .feed-column-head { padding-top: 8px; }
   ${F} .feed-scope { min-height: 32px; }
   ${F} > .feed-column > .feed-stage-toolbar { gap: 4px; padding-block: 4px; }
+}
+
+@media (pointer: coarse) {
+  ${F} .feed-scope { min-height: 48px; }
+  ${F} .feed-source-nav { min-height: 52px; }
+  ${F} .feed-column-actions [data-mw-help-auto] { min-height: 44px; }
+  ${F} .feed-column-actions .mw-btn:not([data-mw-help-auto]),
+  ${F} .feed-search-row .feed-filter-trigger { width: 44px; height: 44px; min-height: 44px; }
+  ${F} .feed-quick-filter .mw-toggle { min-height: 44px; }
+  ${F} .feed-search-row, ${F} .feed-search-row .feed-stage-search { height: 44px; }
+  ${F} .feed-column .mw-stage-entry .feed-entry-copy strong { font-size: 15px; }
+  ${F} .feed-stage-item-detail .feed-reader-actions > .mw-btn { min-height: 44px; }
 }
 
 /* Feed base, filter panel, materials, rich content, connector cards and Source workbench styles (PEQ-08). */
@@ -330,6 +334,9 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-filter-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-filter-option svg { width: 12px; height: 12px; opacity: 0; }
 .feed-filter-option[aria-checked="true"] svg { opacity: 1; }
+@media (pointer: coarse) {
+  .feed-filter-panel :is([data-feed-filter-reset], .feed-filter-option) { min-width: 44px; min-height: 44px; }
+}
 .feed-workbench .feed-list-empty { margin: 8px 4px; padding: 24px 12px; border-radius: 12px; color: var(--muted); background: none; display: grid; justify-items: center; gap: 8px; text-align: center; }
 .feed-workbench .feed-list-empty[hidden] { display: none; }
 .feed-workbench .feed-list-empty strong { color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }

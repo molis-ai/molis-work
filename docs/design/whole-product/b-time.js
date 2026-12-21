@@ -1,19 +1,177 @@
-/* 122-1 主线 · 125-1 日程、待办与提醒 */
-const ROWS = () => [["m:guide", L("更新入场指引", "Update the entry guide"), isDone("guide") ? "ok" : "you", 1, L("第二段", "second paragraph"), L("文稿", "document"), "r"], ["", L("确认露台借用时间", "Confirm the terrace booking"), "run", null, L("给场地方的信", "letter to the venue"), F().c1 || "", "r"], ["m:signup", L("给报名页加场次选择", "Add sessions to signup"), "run", 3, L("看改动", "reviewing changes"), L("对话", "conversation"), "r"], ["", L("试映反馈汇总", "Preview feedback"), "", 2, "", F().c2 || "", "r"], ...(F().ac === "1" ? [["p:boat", L("校对节目单", "Proof the programme"), "run", null, L("片尾名单", "end credits"), L("文稿", "document"), "b"], ["", L("整理片单 2027", "Films for 2027"), "", null, "", L("文稿", "document"), "m"]] : [])];
-const SN = s => ({ you: L("待确认", "to confirm"), run: L("在办", "running"), ok: L("办完", "done"), "": L("没开始", "not started") })[s], PN = p => ({ r: L("河岸放映会", "Riverside"), b: L("纸船工作室", "Paper Boat"), m: L("个人空间", "Personal") })[p];
-const FINDS = () => [[L("两段对话都在改「入场指引」", "Two conversations are editing the entry guide"), L("报名页那边用的还是旧时间。", "The signup page still uses the old time."), L("让报名页等它", "Make signup wait")], [L("「加场次」等着「夜场容量」", "“Add sessions” waits on “night show capacity”"), L("容量还在待确认里。", "Capacity is still waiting for you."), L("连起来", "Link them")], [L("两个项目都要用那台投影仪", "Two projects need the same projector"), L("纸船工作室周六下午也借了。", "Paper Boat Studio booked it for Saturday afternoon."), L("去看看", "Take a look")]];
-REG.lines.render = id => {
-  const all = F().ac === "1", tl = F().lv === "time", n = +(F().fi || 0), f = FINDS()[n], by = String(F().gb || ""), G = by === "1" ? x => (x[3] === null ? L("我", "Me") : ROLES()[x[3]][0]) : by === "2" ? x => SN(x[2]) : all ? x => PN(x[6]) : () => "", R = ROWS(), gs = [...new Set(R.map(G))];
-  const conv = (r, i) => { const k = i === 1 ? "c1" : "c2"; return r[5] ? `<span class="low">${r[5]}</span>` : bt(L("轻事项", "Note") + I("down"), "conv", k, "s q", `id="cv-${k}" style="margin-left:-10px"`); };
-  const days = [L("周四", "Thu"), L("周五", "Fri"), L("周六", "Sat"), L("周日", "Sun")], bars = [[0, 1, 1], [0, 2, null], [0, 2, 3], [3, 1, 2], [1, 2, null], [2, 2, null]];
-  return `${hd(id)}<div class="sc"><div class="fx wrap"><h1 class="pg">${L("整理主线", "Organize matters")}</h1><span class="sp"></span>${seg("lv=" + (F().lv || ""), [["lv=", L("表格", "Table")], ["lv=time", L("时间线", "Timeline")]])}</div><div class="sm" style="margin:2px 0 16px"><button class="tok" style="font-weight:530;margin-left:0" data-a="pop" data-v="at|scope" id="scb">${all ? L("3 个空间", "3 spaces") : L("当前项目", "This project")}</button><span class="low">${L("，按", ", by")}</span>${tok("gb", [L("原来的顺序", "my order"), L("谁在办", "who has it"), L("状态", "status")])}</div>${f ? `<div class="box fx wrap" style="margin:0 0 8px"><div style="flex:1;min-width:220px"><div class="b">${f[0]}</div><div class="low sm">${f[1]}</div></div>${bt(f[2], "set", "fi=" + (n + 1), "s")}${bt(L("不用管", "Leave it"), "set", "fi=" + (n + 1), "s q")}<span class="low xs num">${n + 1}/3</span></div>` : ""}
-  ${tl ? `<div style="display:grid;grid-template-columns:clamp(104px,30cqw,210px) repeat(4,1fr);align-items:center;margin-top:8px"><span></span>${days.map(d => `<span class="low sm nw" style="padding:8px 0 8px 10px;border-left:1px solid var(--rule)">${d}</span>`).join("")}${R.map((r, i) => `<button class="el" style="border-top:1px solid var(--rule);min-height:46px;font-weight:530" data-a="${r[0] ? "ws" : "toast"}" data-v="${r[0] || none()}">${r[1]}</button><div style="grid-column:2/6;border-top:1px solid var(--rule);height:46px;display:grid;grid-template-columns:repeat(4,1fr);align-items:center;background:linear-gradient(90deg,var(--rule) 1px,transparent 1px) 0 0/25% 100%"><span style="grid-column:${bars[i][0] + 1}/span ${Math.min(bars[i][1], 4 - bars[i][0])};margin:0 6px;height:26px;border-radius:8px;background:${r[2] === "you" ? "color-mix(in srgb,var(--dot) 16%,var(--paper))" : r[2] ? "var(--hov2)" : "var(--mist)"};display:flex;align-items:center;padding:0 9px;gap:7px;font-size:12px;overflow:hidden;white-space:nowrap">${bars[i][2] === null ? "" : who(bars[i][2])}<span class="el hidn">${r[4] || ""}</span></span></div>`).join("")}</div>`
-    : `<div class="tw"><table class="tb"><thead><tr><th>${L("事项", "Matter")}</th><th>${L("状态", "Status")}</th><th class="hidn">${L("经手", "With")}</th><th class="hidn">${L("上次停在", "You left off at")}</th><th>${L("类型", "Type")}</th></tr></thead><tbody>${gs.map(g => `${g ? `<tr><td colspan="5" class="low sm" style="padding:16px 0 6px;border-top:0">${g}</td></tr>` : ""}${R.map((r, i) => (G(r) !== g ? "" : `<tr><td>${r[0] ? `<button class="b" data-a="ws" data-v="${r[0]}">${r[1]}</button>` : `<span class="b">${r[1]}</span>`}</td><td><span class="fx">${r[2] ? st(r[2]) : ""}<span class="low">${SN(r[2])}</span></span></td><td class="hidn">${r[3] === null ? L("我", "Me") : `<span class="fx">${who(r[3])}${ROLES()[r[3]][0]}</span>`}</td><td class="low hidn">${r[4]}</td><td>${conv(r, i)}</td></tr>`)).join("")}`).join("")}</tbody></table></div>`}<div style="margin:14px -10px">${bt(I("plus") + L("添加事项", "Add a matter"), "toast", L("起个名字就行", "A name is enough"), "q")}</div></div>`;
-};
-A.conv = v => { F().cvk = v; A.pop("at|conv"); };
-POPS.conv = () => ({ at: "#cv-" + (F().cvk || "c1"), w: 230, right: 1, h: gh(L("变成", "Turn into")) + [["check", L("待办", "To-do")], ["cal", L("日程", "Event")], ["code", "Issue"]].map(([i, n]) => rw({ i, n, a: "convgo", v: n })).join("") + `<div class="low xs" style="padding:6px 10px 8px">${L("随时能变回轻事项，说过的话都跟着", "Change back any time. The conversation follows")}</div>` });
-A.convgo = v => { const k = F().cvk; F()[k] = v; S.pop = null; draw(); toast(L("变成" + v + "了", "Now a " + v), () => { F()[k] = ""; draw(); }); };
-POPS.scope = () => ({ at: "#scb", w: 250, h: gh(L("看哪些空间", "Which spaces")) + [["r", "Riverside"], ["b", "x"], ["m", "x"]].map(([p], i) => rw({ i: i === 2 ? "home" : "folder", n: PN(p), a: "set", v: "ac=" + (i ? (F().ac === "1" ? "" : "1") : F().ac || ""), r: !i || F().ac === "1" ? st("ok") : "" })).join("") + `<div class="low xs" style="padding:6px 10px 8px">${L("没勾的不看，也不提醒", "Unticked ones are neither read nor mentioned")}</div>` });
+/* 122-1 · 只在样稿中模拟来源对象、项目板与空间授权。 */
+{
+  Object.assign(JA, {"Organize matters":"事項を整理","Entry guide":"入場案内","Signup page":"申込ページ","Editor":"編集","Producer":"制作","Developer":"開発者","Save this setup":"この配置を保存"});
+  const project = () => WS()[S.m].p || S.m;
+  const groups = () => [L("现在", "Now", "今"), L("接下来", "Next", "次"), L("等别人", "Waiting", "返事待ち")];
+  const kinds = () => [L("轻事项", "Note", "メモ"), L("待办", "To-do", "ToDo"), L("日程", "Event", "予定"), "Issue"];
+  const demo = (status = "") => ({
+    status, draft: "", editing: false, timeline: false, by: 0, menu: "", scope: [], across: false, dismissed: [], links: [],
+    order: ["guide","signup","venue","feedback","boat","film"], group: {venue: 2, feedback: 1, boat: 1},
+    types: {}, added: {}, pin: {}, custom: []
+  });
+  const state = () => ((F().matters ??= {})[project()] ??= demo());
+  const names = () => [...groups(), ...state().custom.map(esc)];
+  const items = () => {
+    const s = state(), here = project(), status = ["off","load","error"].includes(s.status);
+    if (status) return [];
+    const docs = L("文稿", "Document", "文書"), chat = L("对话", "Conversation", "会話");
+    const data = {
+      guide: ["p:river", L("更新入场指引", "Update the entry guide", "入場案内を更新"), docs, 1, L("核对第二段", "Check paragraph two", "第2段落を確認"), "m:guide", 0, 2],
+      signup: ["p:river", L("报名页加场次选择", "Add sessions to signup", "申込時に回を選べるようにする"), chat, 3, L("等入场时间", "Waiting for entry time", "入場時刻待ち"), "m:signup", 1, 2],
+      venue: ["p:river", L("确认露台借用时间", "Confirm terrace hours", "テラスの利用時間を確認"), "", null, L("给场地方的信", "Letter to the venue", "会場への手紙"), "", 1, 3],
+      feedback: ["p:river", L("试映反馈汇总", "Preview feedback", "試写の感想をまとめる"), "", 2, "", "", 3, 1],
+      boat: ["p:boat", L("校对节目单", "Proof the programme", "プログラムを校正"), docs, 1, L("片尾名单", "End credits", "エンドロール"), "", 2, 2],
+      film: ["p:me", L("整理片单 2027", "Films for 2027", "2027年の作品一覧"), "", null, "", "", 1, 2]
+    };
+    return s.order.flatMap(k => {
+      if (s.status === "empty" && !s.added[k]) return [];
+      const [p, title, type, who, step, target, start, span] = data[k] || [here, esc(s.added[k]), "", null, "", "", 0, 1];
+      if (p !== here && !(here === "p:me" && s.across && s.scope.includes(p))) return [];
+      return [{k, p, title, type, who, step, target, start, span, group:s.group[k] || 0}];
+    });
+  };
+  const offers = () => {
+    const s = state(), has = k => items().some(x => x.k === k);
+    if (!has("guide") || !has("signup")) return [];
+    const pair = has("boat") && project() === "p:me";
+    if (s.across && !pair) return [];
+    return pair ? [
+      ["gear", L("周六下午，两个项目都要用投影仪", "Both projects need the projector on Saturday", "土曜は両方のプロジェクトで映写機を使用"),
+        L("纸船工作室 16:00 结束，放映会 15:30 开始布场。", "Paper Boat finishes at 16:00. Setup starts at 15:30.", "紙舟スタジオは16時まで。上映会の設営は15時半から。"),
+        L("关联两项安排", "Link bookings", "予定を関連付ける"), L("设备占用有重叠", "Booking overlap", "機材の重複")]
+    ] : [
+      ["file",L("两段对话都在改入场指引", "Two conversations are editing the guide", "二つの会話で案内を編集中"),
+        L("报名页还在用旧的开门时间。先定指引，再改报名页。", "Signup still has the old opening time. Finish the guide first.", "申込ページは古い開場時刻のまま。先に案内を確定します。"),
+        L("让报名页等它", "Make signup wait", "申込を後にする"), L("报名页等入场指引", "Signup waits for the guide", "申込は案内待ち")],
+      ["time", L("露台还没定，场次怎么排？", "Terrace hours affect the schedule", "テラスの時間が未定です"),
+        L("场地确认后，才能排好夜场。", "The evening slot depends on the venue.", "夜の回は会場の返事待ちです。"),
+        L("关联场地确认", "Link the venue", "会場と関連付ける"), L("夜场等场地确认", "Evening slot waits for venue", "夜の回は会場待ち")]
+    ];
+  };
+  function renderOffers() {
+    const s = state(), all = offers(), next = all.find(([k]) => !s.dismissed.includes(k) && !s.links.includes(k));
+    const linked = all.filter(([k]) => s.links.includes(k)).map(([k,,,,t]) => `<div class="fx wrap sm">${I("check")}${t}${bt(L("解除","Unlink","解除"),"lineLink",k,"s q")}</div>`).join("");
+    if (!next) return linked;
+    const [k,title,why,accept] = next;
+    return linked + `<div class="box fx wrap" style="margin:12px 0"><div style="flex:1 1 236px"><div class="b">${title}</div><div class="low sm">${why}</div></div>${bt(accept,"lineLink",k,"s")}${bt(L("略过","Skip","見送る"),"linePass",k,"s q")}</div>`;
+  }
+  A.lineLink = k => {
+    const s = state();
+    if (!offers().some(row => row[0] === k)) return;
+    if (s.links.includes(k)) { s.links = s.links.filter(x => x !== k); s.dismissed.push(k); }
+    else s.links.push(k);
+    draw();
+  };
+  A.linePass = k => { state().dismissed.push(k); draw(); };
+  const showScope = () => {
+    if (project() !== "p:me") return "";
+    const s = state(), title = L("空间配置 · 跨空间", "Space settings · Include projects", "スペース設定 · 横断表示");
+    return `<div class="fx wrap sm" style="margin-block:12px">${title}${sw(s.across,"lineScope","",title)}${s.across ? ["p:river","p:boat"].map(p => bt((s.scope.includes(p)?I("check"):"")+WS()[p].t, "lineScope",p,"s", `aria-pressed="${s.scope.includes(p)}"`)).join(""):""}</div>`;
+  };
+  A.lineScope = p => {
+    const s = state();
+    if (!p) { s.across = !s.across; s.scope = []; }
+    else s.scope = s.scope.includes(p) ? s.scope.filter(x => x !== p) : s.scope.concat(p);
+    s.links = []; s.dismissed = []; s.menu = ""; S.pop = null; draw();
+    $(`[data-a=lineScope][data-v="${p}"]`)?.focus();
+  };
+  const viewGroup = r => {
+    const s = state();
+    if (s.across) return WS()[r.p].t;
+    if (s.by === 1) return r.who === null ? L("我","Me","自分") : ROLES()[r.who][0];
+    if (s.by === 2) return progress(r)[1];
+    return names()[r.group];
+  };
+  const progress = r => r.k === "guide" ? isDone("guide") ? ["ok", L("办完","Done","完了")] : ["you",L("待确认","Review","確認待ち")] :
+    r.step ? ["run", L("在办","Running","作業中")] : ["", L("未开始","Next","未着手")];
+  const canMove = () => !state().by && !state().across && !state().timeline;
+  const ordered = () => items().sort((a,b) => a.group-b.group || +!!state().pin[b.k] - +!!state().pin[a.k]);
+  const row = r => {
+    const s = state(), [mark, status] = progress(r), local = project() === r.p, key = r.k;
+    const title = r.target && local ? bt(r.title, "ws",r.target,"s q",'style="max-width:100%;white-space:normal;height:auto;min-height:32px;text-align:left;padding:3px 6px;overflow-wrap:anywhere"') : r.title;
+    const type = r.type || kinds()[s.types[key] || 0], menu = local && (!r.type || canMove()) ? bt(type + I("down"),"lineMenu",key,"s q",`id="ml-${key}" aria-label="${r.title} · ${type}"`) : type;
+    const first = `<td style="overflow-wrap:anywhere;width:42%">${s.pin[key] ? I("pin") : ""}${title}</td>`;
+    if (s.timeline) return `<tr>${first}<td colspan="4"><div style="display:grid;grid-template-columns:repeat(4,1fr)"><span class="el" style="grid-column:${r.start+1}/span ${r.span};border-radius:8px;background:var(--hov2);padding:5px">${mark?st(mark):""} ${r.step || status}</span></div></td></tr>`;
+    return `<tr data-ml="${key}" ${canMove()?'draggable="true"':""}>${first}<td><span class="fx sm">${mark?st(mark):""}${status}</span></td><td class="hidn">${r.who===null ? L("我","Me","自分") : who(r.who)}</td><td class="hidn low sm">${r.step}</td><td>${menu}</td></tr>`;
+  };
+  const addForm = () => {
+    const s = state(), label = s.editing === "group" ? L("组名","Group name","グループ名") : L("事项名","Matter name","事項名");
+    return s.editing ? `<div class="fx wrap"><input class="tx" style="min-width:100px;flex:1" id="ml-title" aria-label="${label}" placeholder="${label}" value="${esc(s.draft)}">${bt(L("取消","Cancel","キャンセル"),"lineEdit","","s q")}${bt(L("添加","Add","追加"),"lineSave","","p s")}</div>` :
+      bt(I("plus")+L("添加事项","Add a matter","事項を追加"),"lineEdit","matter","q") + (canMove()?bt(L("新建组","New group","グループを追加"),"lineEdit","group","q"):"");
+  };
+  REG.lines.render = id => {
+    const s = state(), rows = ordered(), tabs = [L("按组","By group","グループ"), L("按经手人","By person","担当者"), L("按状态","By status","状態")];
+    const head = `${hd(id)}<div class="sc"><div class="fx wrap"><h1 class="pg">${meta(id).t}</h1><span class="sp"></span>${seg(s.timeline?"time":"table",[["table",L("表格","Table","表")],["time",L("时间线","Timeline","時間軸")]],"lineView")}</div>${showScope()}`;
+    const msg = {load:L("正在读取事项…","Loading matters…","読み込み中…"),off:L("已无权查看这个项目。","Access to this project ended.","このプロジェクトは閲覧できません。"),error:L("没读到事项。","Couldn’t load matters.","読み込めませんでした。")}[s.status];
+    if (msg) return head + `<div role="status" class="box fx wrap">${msg}${s.status==="off"?bt(L("返回个人空间","Back to Personal","個人スペースに戻る"),"ws","p:me"):bt(s.status==="load"?L("模拟读完","Simulate completion","読み込みを再現"):L("重试","Retry","再試行"),"lineRead")}</div></div>`;
+    const cols = s.timeline ? [L("周四","Thu","木"),L("周五","Fri","金"),L("周六","Sat","土"),L("周日","Sun","日")] : [L("状态","Status","状態"),L("经手","Owner","担当"),L("停在","Last step","前回"),L("类型","Type","種類")];
+    const body = [...new Set(rows.map(viewGroup))].map(g => `<tr><td colspan="5" class="low sm" style="padding:14px 0 4px">${g}</td></tr>`+rows.filter(r=>viewGroup(r)===g).map(row).join("")).join("");
+    return head + (s.across ? "" : bt(tabs[s.by]+I("redo"),"lineBy","","q s")) + renderOffers() +
+      (rows.length ? `<table class="tb"><thead><tr><th>${L("事项","Matter","事項")}</th>${cols.map((c,i)=>`<th class="${!s.timeline && (i===1||i===2)?"hidn":""}">${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>` : `<p class="low">${L("还没有事项，先记个名字。","Start with a name.","名前を付けて始めましょう。")}</p>`) + `<div class="fx wrap" style="margin:16px 0">${addForm()}</div></div>`;
+  };
+  A.lineRead = () => { state().status = ""; draw(); };
+  A.lineBy = () => { const s = state(); s.by = (s.by + 1) % 3; draw(); $("[data-a=lineBy]").focus(); };
+  A.lineView = v => { state().timeline = v === "time"; draw(); $(`[data-a=lineView][data-v="${v}"]`).focus(); };
+  A.lineEdit = v => { const s = state(); s.editing = v; s.draft = ""; draw(); $(v?"#ml-title":"[data-a=lineEdit]")?.focus(); };
+  A.lineSave = () => {
+    const s = state(), title = s.draft.trim();
+    if (!title) return $("#ml-title").focus();
+    if (s.editing === "group") { s.custom.push(title); toast(L("从事项菜单移入这组","Move items here from their menus","各項目からこのグループに移動できます")); }
+    else { const k = "new"+s.order.length; s.added[k] = title; s.order.push(k); }
+    A.lineEdit("");
+  };
+  document.addEventListener("input",e=>{if(e.target.id==="ml-title")state().draft=e.target.value;});
+  A.lineMenu = k => { state().menu = k; $("#ml-"+k)?.scrollIntoView({block:"center"}); A.pop("at|matter"); $("#pop button")?.focus(); };
+  const finish = k => { S.pop = null; draw(); $("#ml-"+k)?.focus(); };
+  POPS.matter = () => {
+    const s = state(), k = s.menu, r = items().find(x=>x.k===k);
+    const option = (n,v) => rw({n,a:"lineChange",v});
+    let h = "";
+    if (r && !r.type) h = s.types[k] ? option(L("变回轻事项，保留原对象","Detach and keep original","元の項目を残しメモに戻す"),"type0") :
+      gh(L("变成","Turn into","変換先")) + kinds().slice(1).map((n,i)=>option(n,"type"+(i+1))).join("");
+    if (r && canMove()) h += "<hr>"+option(s.pin[k]?L("取消置顶","Unpin","固定解除"):L("置顶","Pin","固定"),"pin")+
+      gh(L("移到","Move to","移動先"))+names().map((n,i)=>i!==r.group?option(n,"group"+i):"").join("");
+    return {at:"#ml-"+k,right:1,w:275,h:h || gh(r?.step || L("没有更多操作","No other actions","操作はありません"))};
+  };
+  A.lineChange = v => {
+    const s = state(), k = s.menu, r = items().find(x=>x.k===k);
+    if (!r || r.p !== project()) return finish(k);
+    if (v.startsWith("type")) s.types[k] = +v.slice(4);
+    if (v==="pin") s.pin[k]=!s.pin[k];
+    if (v.startsWith("group")) s.group[k]=+v.slice(5);
+    finish(k);
+  };
+  const move = (from,to) => {
+    const s = state(), list=ordered(), a=list.find(r=>r.k===from), b=list.find(r=>r.k===to);
+    if(!canMove() || !a || !b || a.group!==b.group || !!s.pin[from]!==!!s.pin[to]) return;
+    const pos=s.order.indexOf(to); s.order.splice(s.order.indexOf(from),1); s.order.splice(pos,0,from); finish(from);
+  };
+  document.addEventListener("keydown", e=>{
+    if (e.isComposing || e.keyCode===229) return;
+    if(e.target.id==="ml-title" && ["Enter","Escape"].includes(e.key)) {e.preventDefault();e.stopPropagation(); e.key==="Enter"?A.lineSave():A.lineEdit("");}
+    if(S.pop==="at|matter" && e.key==="Escape"){e.stopPropagation();finish(state().menu);}
+    if(e.altKey && ["ArrowDown","ArrowUp"].includes(e.key) && e.target.closest?.("[data-ml]")){
+      e.preventDefault(); const k=e.target.closest("[data-ml]").dataset.ml, rows=ordered();move(k,rows[rows.findIndex(r=>r.k===k)+(e.key==="ArrowDown"?1:-1)]?.k);
+    }
+  },true);
+  let dragging;
+  document.addEventListener("dragstart",e=>{const r=e.target.closest?.("[data-ml][draggable]");if(r){e.stopPropagation();dragging=r.dataset.ml;e.dataTransfer.setData("text/plain",dragging);}},true);
+  document.addEventListener("dragover",e=>{if(dragging && e.target.closest?.("[data-ml]"))e.preventDefault();});
+  document.addEventListener("drop",e=>{const r=e.target.closest?.("[data-ml]");if(dragging && r){e.preventDefault(); move(dragging,r.dataset.ml);}dragging=null;});
+  document.addEventListener("dragend",()=>dragging=null);
+  const scene = (patch={},m="p:river") => () => {F().matters={[m]:Object.assign(demo(),structuredClone(patch))}; one("lines",{m});};
+  const personal = () => scene({across:true,scope:["p:river","p:boat"]},"p:me")();
+  batch("122-1", () => ({n:L("主线","Matters","事項"),s:[
+    ["lines",L("整理主线","Organize","整理"),L("模拟 · 只列在办或有交办的对话","Demo · Active work and handoffs only","デモ · 作業中と引き継ぎだけ"),scene()],
+    ["lines-group",L("换个分法","Group","分類"),L("按经手人或状态临时看","Regroup without losing order","元の順を維持"),scene({by:1})],
+    ["lines-time",L("时间线","Timeline","時間軸"),L("同一张表，换成时间看","Same matters over time","同じ事項を時間で表示"),scene({timeline:true})],
+    ["lines-conv",L("变成待办","Convert","ToDoに変換"),L("原对话留在事项里","Keep the conversation","会話は保持"),()=>{scene()();A.lineMenu("venue");}],
+    ["lines-all",L("跨项目","Projects","横断"),L("模拟 · 个人空间里逐个选","Demo · Choose projects in Personal","デモ · 個人スペースで選択"),scene({across:true},"p:me")],
+    ["finds",L("关联建议","Links","関連付け"),L("取消勾选就撤下建议","Untick to drop the suggestion","選択解除で提案を取り下げる"),personal],
+    ["switch-matter",L("换事项","Switch","切り替え"),L("选中才切换现场","Choose to switch contexts","選んだ時だけ切り替え"),()=>{one("doc:guide");A.pop("proj");}],
+    ...[["empty",L("空白","Empty","空")],["load",L("读取中","Loading","読み込み中")],["error",L("读取失败","Read error","読込失敗")],["off",L("没权限","No access","権限なし")]].map(([k,t])=>["lines-"+k,t,L("模拟状态","Simulated","デモ"),scene({status:k})])
+  ]}));
+}
 
 /* ---- 待办 ---- */
 const REPS = () => [[L("每年 2 月最后一天", "Last day of February"), [L("2027 年 2 月 28 日", "February 28, 2027"), L("2028 年 2 月 29 日", "February 29, 2028"), L("2029 年 2 月 28 日", "February 28, 2029")]], [L("每月最后一天", "Last day of the month"), [L("12 月 31 日", "December 31"), L("1 月 31 日", "January 31"), L("2 月 28 日", "February 28")]], [L("每季度第一个周一", "First Monday of the quarter"), [L("1 月 4 日", "January 4"), L("4 月 5 日", "April 5"), L("7 月 5 日", "July 5")]], [L("每两周的周五", "Every other Friday"), [L("12 月 18 日", "December 18"), L("1 月 1 日", "January 1"), L("1 月 15 日", "January 15")]]];
@@ -31,15 +189,6 @@ A.snooze = v => { $(".later")?.remove(); S.wi++; pops(); if (v) toast(L("好，�
 document.addEventListener("click", e => { if (!e.target.closest(".later,[data-a=lateron]")) $(".later")?.remove(); }, true);
 DESK.dock = () => `<div class="card" style="position:absolute;right:18px;top:18px;width:min(340px,86%);padding:13px 15px;box-shadow:var(--pop)"><div class="fx">${I("logo")}<span class="b el">${L("林夏 @ 了你", "Lin Xia mentioned you")}</span><span class="sp"></span><span class="low xs">${L("现在", "now")}</span></div><p style="margin:3px 0 10px">${L("东门的路灯开到十点，够用吗？", "The east gate lights stay on until ten. Enough?")}</p><div class="fx">${bt(L("回复", "Reply"), "dockgo", "", "s")}${bt(L("一小时后再说", "In an hour"), "x", "", "s q")}</div></div><div style="position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:12px;padding:10px 14px;border-radius:22px;background:color-mix(in srgb,var(--paper) 72%,transparent);box-shadow:var(--pop)">${[0, 1, 2, 3].map(i => `<button style="width:52px;height:52px;border-radius:13px;background:${i === 1 ? "var(--ink)" : "var(--edge)"};color:var(--paper);display:grid;place-items:center;position:relative" ${i === 1 ? `data-a="dockgo" aria-label="Molis Work"` : "tabindex='-1' aria-hidden='true'"}>${i === 1 ? `<span style="transform:scale(1.5)">${I("logo")}</span><span style="position:absolute;right:-6px;top:-6px;min-width:21px;height:21px;border-radius:11px;background:var(--bad);color:#fff;font:600 12px/21px var(--face);text-align:center">${Math.max(1, left().length)}</span>` : ""}</button>`).join("")}</div><p class="low sm" style="position:absolute;left:50%;bottom:112px;transform:translateX(-50%);white-space:nowrap">${L("数字只算待确认的和 @ 你的", "The number counts only things to confirm and mentions")}</p><div class="bk" style="position:absolute;left:26px;top:22px">${bt(L("回到工作台", "Back to the workbench"), "x", "")}</div>`;
 A.dockgo = () => { S.dsk = false; one("doc:guide", { side: "talk" }); $("#tkin")?.focus(); };
-batch("122-1", () => ({ n: L("主线", "Matters"), s: [
-  ["lines", L("整理主线", "Organize"), L("在办的事和对话一张表；一次只提一条发现", "Work and conversations in one table. One finding at a time"), () => { Object.assign(F(), { fi: 0, lv: "", gb: 0, ac: "" }); one("lines"); }],
-  ["lines-group", L("换个分法", "Grouped"), L("按谁在办、按状态，不动原来的顺序", "By person or status. Your order is kept"), () => { Object.assign(F(), { fi: 3, lv: "", gb: 1, ac: "" }); one("lines"); }],
-  ["lines-time", L("时间线", "Timeline"), L("同一批事换成时间看", "The same matters over time"), () => { Object.assign(F(), { fi: 3, lv: "time", gb: 0, ac: "" }); one("lines"); }],
-  ["lines-conv", L("轻事项变正式", "Note to object"), L("变成待办、日程、Issue，随时变回来", "To-do, event or issue, and back"), () => { Object.assign(F(), { fi: 3, lv: "", gb: 0, c1: "", ac: "" }); one("lines"); A.conv("c1"); }],
-  ["lines-all", L("跨项目", "Across projects"), L("勾了哪些空间才看哪些", "Only the spaces you tick"), () => { Object.assign(F(), { fi: 3, lv: "", gb: 0, ac: "1" }); one("lines"); }],
-  ["finds", L("发现的关联", "Links it found"), L("撞车、等待、抢同一样东西；点了才连", "Overlaps, waits and conflicts. Nothing links until you tap"), () => { Object.assign(F(), { fi: 2, lv: "", gb: 0, ac: "1" }); one("lines"); }],
-  ["switch-matter", L("换一件事", "Switch matters"), L("页签、分屏、右边开着的一起换，回来照旧", "Tabs, splits and side go with it"), () => { one("doc:guide"); A.pop("proj"); }]
-] }));
 batch("125-1", () => ({ n: L("日程、待办与提醒", "Time and reminders"), s: [
   ["repeat", L("重复", "Repeats"), L("说人话，并写出接下来三次是哪天", "Plain words, plus the next three dates"), () => { F().rp = 0; one("todos", { m: "p:me" }); A.pop("at|rep"); }],
   ["todos", L("等回复", "Waiting"), L("按人放一起，写清等了几天", "Grouped by person, with days waited"), () => { F().n1 = F().n2 = false; one("todos", { m: "p:me" }); }],

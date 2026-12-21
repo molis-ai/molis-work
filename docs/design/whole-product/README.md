@@ -2,7 +2,7 @@
 
 打开 [index.html](index.html)，点「按批次看」。每一批是一排屏，能前后翻；网址后面加 `#屏名` 直接到那一屏，例如 `index.html#mem-one`。
 
-**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
+**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20）。其余各批以表中标出的确认情况为准，未定稿的在第 ① 步细化后交用户确认。
 
 **怎么接着用**：各批开工时从这里对应的一组接着细化，不另起一版。对照实码，补全状态、键盘和三语；要改这里的做法可以改，在该批写清改了什么、为什么。
 
@@ -39,7 +39,7 @@
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执 | 第一次用麦克风先说清用什么听写；每句话下面写用在哪、没用上为什么；新材料到了接着办，到次数就停下问 | `mic-first` `voice` `voice-fail` `receipt` `steer` `arrive` `arrive-limit` `receipt-else` |
 | 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
-| 122-1 主线 | 事项和对话同一张表；一次只提一条发现，点了才连；轻事项能变待办、日程、Issue，也能变回来 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` |
+| 122-1 主线与事项整理（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)） | 表格、时间线和在办对话用同一批事项。拖动或 Alt 加上下键排序，类型菜单移组、置顶或转回轻事项。个人空间逐项选择项目，撤权同时撤下相关建议。 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` `lines-empty` `lines-load` `lines-error` `lines-off` |
 | 123-1 文稿与数据 | 问卷自动进表；图表旧了只提示，点了才刷新，定稿后冻结；AI 写的段落左边一道细线，改过就没了，来源一直查得到 | `data` `data-rows` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `flow` |
 | 124-1 资料与连接 | 一张表写清每个服务能看、找、写、盯；附件读了哪个、没读哪个写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方 | `links` `service-on` `service-off` `mcp` `attach` `captions` `no-captions` `recheck` |
 | 125-1 日程、待办与提醒 | 重复用人话写，并列出接下来三次；同一个人的几件一封信催；通知四档，按平台和插件分；角标只算待确认的和 @ 你的 | `repeat` `todos` `nudge` `notify` `bell` `later` `dock-badge` |

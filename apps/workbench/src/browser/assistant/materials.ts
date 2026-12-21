@@ -51,7 +51,14 @@ export function createMaterials({
 
   // Page picks and Skill chips belong to the same editor as dropped files.
   // The draft adapter survives a first receipt and is released with its owner.
-  const picks = new WeakMap<Draft, Pick<Tray, "files" | "joined" | "removed">>();
+  let scopeVersion = 0;
+  const picks = new WeakMap<Draft, Pick<Tray, "files" | "joined" | "removed"> & { scopeVersion: number }>();
+  document.addEventListener("molis-work:sessions-scope-changed", () => {
+    scopeVersion++;
+    for (const key of tray.joined) if (key.startsWith("external_session:")) tray.joined.delete(key);
+    if (tray.sel?.externalSession) { tray.sel = null; tray.joined.delete("selection"); }
+    paintMats();
+  }, { signal: session.signal });
   let active: Draft | undefined;
   const bindDraft = (draft: Draft) => {
     if (active === draft) return;
@@ -60,13 +67,15 @@ export function createMaterials({
       // A page handover in flight belongs to this editor, even if we later
       // return to the very same conversation after visiting another one.
       tray.materialRevision++;
-      picks.set(active, { files: tray.files, joined: new Set(tray.joined), removed: tray.removed });
+      picks.set(active, { scopeVersion, files: tray.files, joined: new Set(tray.joined), removed: tray.removed });
       const kept = picks.get(draft);
       picks.delete(draft);
       tray.files = kept?.files ?? [];
       // Work object membership reads this same set.
       tray.joined.clear();
-      for (const key of kept?.joined ?? []) tray.joined.add(key);
+      for (const key of kept?.joined ?? []) {
+        if (kept?.scopeVersion === scopeVersion || !key.startsWith("external_session:")) tray.joined.add(key);
+      }
       tray.removed = kept?.removed ?? new Set();
       tray.sel = null;
       lastSurface = null;
@@ -140,7 +149,8 @@ export function createMaterials({
     }
     // No declaration: the open tab still says which object the person is on.
     const tab = document.querySelector<HTMLElement>(".tab-item[aria-current='page'][data-item-id]");
-    if (!tab) return null;
+    // Only an authorized transcript can offer an external session. A restored tab may still carry a stale title.
+    if (!tab || tab.dataset.plugin === "sessions") return null;
     const kind = tab.dataset.plugin && Object.hasOwn(declaredKinds, tab.dataset.plugin) && declaredKinds[tab.dataset.plugin];
     const title = tab.getAttribute("title") || "";
     return { plugin_id: tab.dataset.tabOwner!, surface: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId!, title } } : {}) };
@@ -166,9 +176,26 @@ export function createMaterials({
     if (!page || page.included) return null;
     const key = objectKey(page.object);
     if (tray.files.some(file => file.object && objectKey(file.object) === key)) return null;
-    return { key, disabled: false, title: page.object.title || page.object.id,
-      add: () => { tray.joined.add(key); paintMats(); } };
+    const disabled = Boolean(page.externalSession && runningRoundNow());
+    return { key, disabled, title: disabled ? readText("workbench.assistant-context-strip.external-session-running-wait") : page.object.title || page.object.id,
+      add: () => {
+        if (page.externalSession && runningRoundNow()) return;
+        tray.joined.add(key);
+        paintMats();
+      } };
   };
+
+  // An explicit click uses the same one-send material as the composer’s + action.
+  document.addEventListener("click", event => {
+    const control = event.target instanceof Element && event.target.closest("[data-detail-cite]");
+    if (!control || !control.closest('[data-work-surface="sessions"] [data-assistant-context]')) return;
+    noteSurface(control);
+    const page = pageObject();
+    if (!page?.externalSession || !visible(lastSurface)) return;
+    if (runningRoundNow()) { paintMats(); return; }
+    pageToAdd(page)?.add();
+    input.focus({ preventScroll: true });
+  }, { signal: session.signal });
 
   /** The materials this Send would carry, each named and removable; page items are marked as coming from the page. */
   const materialsNow = () => {
@@ -187,7 +214,7 @@ export function createMaterials({
       inlineNote: page.externalSession ? (live ? runningWhy : untrustedOnce) : "", note: page.externalSession ? (live ? runningWhy : untrustedOnce) : page.related ? readText("workbench.assistant-materials.objects-work") : "" });
     else {
       const offer = pageToAdd(page);
-      if (offer) items.push({ key: "object", label, optional: true });
+      if (offer) items.push({ key: "object", label, optional: true, addDisabled: offer.disabled, disabledReason: offer.disabled ? runningWhy : "" });
     }
     if (page && page.included && !page.externalSession && ctx?.unsaved && ctx.draft_text && !tray.removed.has("draft")) items.push({ key: "draft", excerpt: ctx.draft_text, source: ctx.surface_title, label: readText("workbench.assistant-materials.unsaved-edits"), auto: true });
     if (page && !page.externalSession) {
@@ -213,7 +240,7 @@ export function createMaterials({
       const selLabel = readText("workbench.assistant-materials.selection-named", { text: clip(tray.sel.text.replace(/\s+/g, " "), 28) });
       if (tray.sel.externalSession) {
         if (tray.joined.has("selection")) items.push({ key: "selection", label: selLabel, auto: false, put: true, inlineNote: live ? runningWhy : untrustedOnce, note: live ? runningWhy : untrustedOnce });
-        else items.push({ key: "selection", label: selLabel, optional: true });
+        else items.push({ key: "selection", label: selLabel, optional: true, addDisabled: live, disabledReason: runningWhy });
       } else items.push({ key: "selection", excerpt: tray.sel.text, label: selLabel, auto: true });
     }
     tray.files.forEach((file) => {
@@ -258,13 +285,20 @@ export function createMaterials({
   });
   contextStrip = stripNode && createContextStrip({ signal: session.signal, settled, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => {
-      if (item.addDisabled) return;
+      if (item.addDisabled || (item.key === "selection" && tray.sel?.externalSession && runningRoundNow())) return;
       if (item.key === "selection") { tray.joined.add("selection"); paintMats(); }
       else pageToAdd()?.add();
     },
     drop: (item) => { dropMaterial(item); paintMats(); },
     go: (work) => { openRelated(work.work_id); input.focus({ preventScroll: true }); } });
-  function paintMats() { sideContext.paint(); heading.paintEmpty(); contextStrip?.paint(); }
+  function paintMats() {
+    sideContext.paint(); heading.paintEmpty(); contextStrip?.paint();
+    const live = runningRoundNow();
+    for (const cite of document.querySelectorAll<HTMLButtonElement>('[data-work-surface="sessions"] [data-detail-cite]')) {
+      cite.disabled = live;
+      cite.title = live ? readText("workbench.assistant-context-strip.external-session-running-wait") : "";
+    }
+  }
   island.addEventListener("focusin", () => contextStrip?.paint(), { signal: session.signal });
   island.addEventListener("focusout", event => {
     // focusin repaints once the next button or input has actually received focus.

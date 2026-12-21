@@ -2,7 +2,8 @@ import type { Readable } from "node:stream";
 import { ActionError, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { secretDecision } from "./context-onboarding-action-schema.js";
 import { presentContextJourney, withContextJourneys } from "./context-onboarding-store.js";
-import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, updateContextDraft,
+import { verifySessionReview } from "./context-onboarding-read.js";
+import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectAuthorizedContextSources, stageContextFile, startContextJourney, updateContextDraft,
   type ContextOnboardingPorts } from "./context-onboarding-service.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
@@ -47,7 +48,7 @@ export const contextOnboardingActions = {
   select: door.define({ capability_id: "onboarding.context.select", scope, effect: "local_write",
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
-  (entry, input) => selectContextSources(entry.home, input.journey, { ...input.body })),
+  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCurrent(caller))),
   start: door.define({ capability_id: "onboarding.context.start", scope, effect: "local_write", metered: true,
     title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
     input_schema: { type: "object", properties: { journey }, required: ["journey"] } },
@@ -61,7 +62,17 @@ export const contextOnboardingActions = {
   draft: door.define({ capability_id: "onboarding.context.draft", scope, effect: "local_write",
     title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
-  (entry, input) => updateContextDraft(entry.home, input.journey, { ...input.body })),
+  async (entry, input, caller) => {
+    const round = withContextJourneys(entry.home, store => store.get(input.journey));
+    if (round.session_keys) {
+      await verifySessionReview(entry.home, round, entry.ports, caller.signal, () => assertCurrent(caller));
+      assertCurrent(caller);
+      if (withContextJourneys(entry.home, store => store.get(input.journey)).epoch !== round.epoch) {
+        throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
+      }
+    }
+    return updateContextDraft(entry.home, input.journey, { ...input.body });
+  }),
   adopt: door.define({ capability_id: "onboarding.context.adopt", scope, effect: "local_write",
     title: "采用整理结果", description: "首次引导：固定确认的内容，建项目，把材料和摘要交给保存文档的插件、选中的草稿交给起草它们的插件，并存进成果库。",
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },

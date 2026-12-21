@@ -134,7 +134,11 @@ export class SessionsService {
         this.store.decisions.noteRevocation(event.scopeKey, event.capability);
         this.activeOps.abortProjectAiRead(event.scopeKey, errors.scope_changed("Project AI read permission changed during the session read", { key: "workbench.sessions.error.ai-permission-changed" }));
         if (!this.inOwnScopeWrite) {
-          this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
+          // A project toggle advances that project's permit revision. A direct grant removal
+          // can erase the revision, so still invalidate shared snapshots in that case.
+          if (!this.store.decisions.isPermitWrite(event)) {
+            this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
+          }
           this.ports.searchChanged();
         }
         return;

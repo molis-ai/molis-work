@@ -46,6 +46,11 @@ export interface ExternalToolEntry {
   id: string;
   display_name: string;
   display_name_en?: string;
+  /** Optional placement on the first-read screen. The client owns the drawing, not the list of tools. */
+  readonly session_feature?: {
+    readonly rank: number;
+    readonly glyph: "burst" | "terminal-cloud" | "sparkle" | "monogram-k" | "magnifier";
+  };
   vendor: string;
   surface: ExternalToolSurface;
   region: ExternalToolRegion;
@@ -119,7 +124,7 @@ const GEMINI_CHATS = { base: "home", segments: [".gemini", "tmp"] } as const;
 // R8 catalog data: tool IDs, paths, command arguments, environment keys and index layouts are the external tools’ contracts.
 const REGISTER = [
   // These six stay first, in this order: SUPPORTED_RUNTIME_IDS, TERMINAL_RUNTIMES and CHARACTER_IMPORT_RUNTIMES take their order from here.
-  { id: "codex", session_adapter: "codexAdapter", display_name: "Codex", vendor: "OpenAI", surface: "cli", region: "global", detect: { commands: ["codex"], ...VERSION_PROBE }, data_root: CODEX_HOME,
+  { id: "codex", session_feature: { rank: 2, glyph: "terminal-cloud" }, session_adapter: "codexAdapter", display_name: "Codex", vendor: "OpenAI", surface: "cli", region: "global", detect: { commands: ["codex"], ...VERSION_PROBE }, data_root: CODEX_HOME,
     mcp_integration: true, terminal: { command: "codex" }, session_env: ["CODEX_THREAD_ID"], character_import: { config_root: CODEX_HOME, argv_template: ["{prompt}"],
       plugin_index: { format: "enabled-toml", manifest: ".codex-plugin/plugin.json", include_default_skills: false } },
     project_instructions: { files: ["AGENTS.md", "AGENTS.override.md"] },
@@ -131,7 +136,7 @@ const REGISTER = [
       send: { via: "command", argv: ["exec", "resume", "{session_id}"], output: "text", trust: "help" },
       stop: { via: "protocol", protocol: "codex app-server", method: "turn/interrupt", trust: "official" } },
     checked: { on: "2026-11-05", version: "0.166.0" } },
-  { id: "claude-code", session_adapter: "claudeCodeAdapter", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
+  { id: "claude-code", session_feature: { rank: 1, glyph: "burst" }, session_adapter: "claudeCodeAdapter", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
     data_root: CLAUDE_PROJECTS, mcp_integration: true, terminal: { command: "claude" },
     session_env: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"], character_import: { config_root: { base: "home", segments: [".claude"] }, argv_template: ["{prompt}"],
       plugin_index: { format: "installed-json", manifest: ".claude-plugin/plugin.json", include_default_skills: true } },
@@ -196,7 +201,7 @@ const REGISTER = [
     sessions: { ...APP_ONLY, resume: inApp("官方说能恢复 CLI 会话，是否共用未实测") }, checked: CHECKED },
   { id: "claude-code-ide", display_name: "Claude Code VS Code", vendor: "Anthropic", surface: "ide", region: "global", data_root: null, sessions: APP_ONLY, checked: CHECKED },
   { id: "claude-code-web", display_name: "Claude Code 网页", display_name_en: "Claude Code Web", vendor: "Anthropic", surface: "cloud", region: "global", sessions: ALL_PENDING, checked: CHECKED },
-  { id: "gemini-cli", session_adapter: "geminiCliAdapter", display_name: "Gemini CLI", vendor: "Google", surface: "cli", region: "global", detect: { commands: ["gemini"], ...VERSION_PROBE }, data_root: GEMINI_CHATS,
+  { id: "gemini-cli", session_feature: { rank: 3, glyph: "sparkle" }, session_adapter: "geminiCliAdapter", display_name: "Gemini CLI", vendor: "Google", surface: "cli", region: "global", detect: { commands: ["gemini"], ...VERSION_PROBE }, data_root: GEMINI_CHATS,
     project_instructions: { files: ["GEMINI.md", ".gemini/GEMINI.md"] },
     sessions: { ...ALL_PENDING, discover: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" }, list: pending("`gemini --list-sessions` 存在，输出格式未查到"),
       read: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" },
@@ -277,7 +282,7 @@ const REGISTER = [
     checked: CHECKED },
   { id: "qoder-ide", display_name: "Qoder IDE（国际）", display_name_en: "Qoder IDE (Global)", vendor: "Qoder", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   // Whether it shares sessions with the international build is not written anywhere; taken as not shared.
-  { id: "qoder-cn", session_adapter: "qoderCnAdapter", display_name: "Qoder CLI（国内）", display_name_en: "Qoder CLI (CN)", vendor: "Qoder", surface: "cli", region: "cn", detect: { commands: ["qodercn"], ...VERSION_PROBE }, data_root: QODER_CN_PROJECTS,
+  { id: "qoder-cn", session_feature: { rank: 5, glyph: "magnifier" }, session_adapter: "qoderCnAdapter", display_name: "Qoder CLI（国内）", display_name_en: "Qoder CLI (CN)", vendor: "Qoder", surface: "cli", region: "cn", detect: { commands: ["qodercn"], ...VERSION_PROBE }, data_root: QODER_CN_PROJECTS,
     sessions: { ...ALL_PENDING, discover: { via: "local_record", root: QODER_CN_PROJECTS, format: "internal", trust: "official" }, list: pending("`qodercn --list-sessions` 存在，JSON 输出未写"),
       read: { via: "local_record", root: QODER_CN_PROJECTS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["-r", "{session_id}"], output: "interactive", trust: "official" } },
@@ -293,7 +298,7 @@ const REGISTER = [
   { id: "trae-cn", display_name: "TRAE（国内）", display_name_en: "TRAE (CN)", vendor: "ByteDance", surface: "ide", region: "cn", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
   { id: "solo", display_name: "SOLO（国际）", display_name_en: "SOLO (Global)", vendor: "ByteDance", surface: "desktop", region: "global", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
   { id: "solo-cn", display_name: "SOLO（国内）", display_name_en: "SOLO (CN)", vendor: "ByteDance", surface: "desktop", region: "cn", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
-  { id: "kimi-code", session_adapter: "kimiCodeAdapter", display_name: "Kimi Code", vendor: "Moonshot", surface: "cli", region: "unspecified", detect: { commands: ["kimi"], ...VERSION_PROBE }, data_root: KIMI_SESSIONS,
+  { id: "kimi-code", session_feature: { rank: 4, glyph: "monogram-k" }, session_adapter: "kimiCodeAdapter", display_name: "Kimi Code", vendor: "Moonshot", surface: "cli", region: "unspecified", detect: { commands: ["kimi"], ...VERSION_PROBE }, data_root: KIMI_SESSIONS,
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: KIMI_SESSIONS, format: "internal", trust: "official" },
       list: inApp("`/sessions`"), read: { via: "local_record", root: KIMI_SESSIONS, format: "internal", trust: "official" },

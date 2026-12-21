@@ -4,6 +4,8 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
 import { contextOnboardingErrors, type ContextFailure } from "./context-onboarding-errors.js";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { StagedText } from "./context-onboarding-staging.js";
 
 /** Where one part of a material, or the summary, went: the `documents` taker's object and where it opens (contract-design §2.5). */
 export type ContextDocumentPart = OnboardingDocumentsResult["parts"][number];
@@ -35,7 +37,7 @@ export interface ContextSkippedReasons {
  * One file of a source: staged in the journey by digest (an upload, a folder read), or bytes the Host itself read for this pass
  * (pasted web text, mail) that are staged before reading, or the reason it was not read. Bytes never reach the journey's row.
  */
-export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string; failure?: ContextFailure }
+export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string; failure?: ContextFailure; session_positions?: StagedText }
 export interface ContextReadIssue { path: string; failure: ContextFailure; reason?: string }
 export interface ContextFileMetadata { path: string; size: number; modified_ms: number; identity: string }
 /** A read material: its text and its original are staged in the journey (context-onboarding-staging.ts), named here by digest. */
@@ -56,6 +58,8 @@ export interface ContextReference {
   duplicate_of?: string;
   /** The external session this material was read from: adoption keeps one material per session in the project, so a re-import is not a new one. */
   session_key?: string;
+  /** Offsets of actual messages in this staged transcript, separate from headings and other generated text. */
+  session_positions?: StagedText;
   /** How a secret-like file was explicitly approved by the person (C2, S-onboarding-secret-hold). */
   secret_mode?: "strip";
 }
@@ -93,10 +97,18 @@ export interface ContextScopeDelta {
   removed_count: number;
   reused: number;
 }
+export interface SessionSummaryItem extends Pick<ExternalSessionEntry, "position" | "at" | "role"> {
+  kind: "decision" | "next"; text: string; keep: boolean; label: string; quote: string;
+}
 export interface ContextJourney {
   id: string; phase: "selecting" | "reading" | "review" | "failed" | "adopting" | "complete";
   sources: ContextSource[]; model: string | null; error: string | null; failure?: ContextFailure;
-  summary: { title: string; body: string; truncated: boolean; references: ContextReference[] } | null;
+  summary: { title: string; body: string; truncated: boolean; references: ContextReference[];
+    items?: SessionSummaryItem[]; kept?: "structure_invalid" | "truncated" } | null;
+  /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
+  session_keys?: string[];
+  session_revision?: string;
+  documents_taker?: string;
   project_id: string; updated_at: string;
   /** Where the work summary opens once adoption kept it (the `documents` taker's answer); none before. */
   summary_open?: ContextDocumentPart["open"] | null;
@@ -216,6 +228,7 @@ class ContextJourneyStore {
   latestIncomplete(projectId?: string | null): Pick<ContextJourney, "id" | "phase" | "updated_at"> & { title: string | null } | null {
     const row = this.db.prepare(`SELECT body FROM context_onboarding_journeys
       WHERE json_extract(body, '$.phase') != 'complete'
+      AND json_type(body, '$.session_keys') IS NULL
       AND (CASE WHEN ? IS NULL THEN COALESCE(json_extract(body, '$.existing'), 0) = 0
         ELSE json_extract(body, '$.existing') = 1 AND json_extract(body, '$.project_id') = ? END)
       AND (json_extract(body, '$.adoption') IS NOT NULL
@@ -226,6 +239,19 @@ class ContextJourneyStore {
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
     return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.summary?.title ?? null };
+  }
+  /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
+  sessionJourneys(projectId: string) {
+    const query = this.db.prepare(`SELECT id FROM context_onboarding_journeys
+      WHERE json_extract(body, '$.project_id') = ? AND json_type(body, '$.session_keys') = 'array'
+      AND (json_extract(body, '$.phase') != 'selecting' OR json_extract(body, '$.sources[0].selected') = 1)
+      AND (json_extract(body, '$.phase') = 'complete') = ?
+      ORDER BY updated_at DESC, rowid DESC LIMIT 1`);
+    const latest = (complete: boolean) => {
+      const row = query.get(projectId, Number(complete)) as { id: string } | undefined;
+      return row ? { id: row.id } : null;
+    };
+    return { resume: latest(false), saved: latest(true) };
   }
   /** A new round; with `projectId`, one that adds to that existing project (the caller checked it exists). */
   create(id: string, projectId?: string): ContextJourney {

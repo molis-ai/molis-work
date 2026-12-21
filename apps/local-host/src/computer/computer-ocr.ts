@@ -3,7 +3,8 @@
  * reads it from the same target-window screenshot the person already sees: a password field in the crop refuses the
  * capture, so no text is produced then. The text is the app's content, never an instruction.
  */
-import { activeLocale, dateTimeLocale } from "../web-locale.js";
+import { dateTimeLocale } from "../web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 
 type Helper = { call<T>(op: string, payload?: Record<string, unknown>): Promise<T> };
 

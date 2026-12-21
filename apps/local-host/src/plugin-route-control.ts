@@ -1,8 +1,7 @@
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority, activeLocale } from "@molis-ai/molis-work-host-base";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import { activeLocale } from "./web-locale.js";
 import { assertPluginRoutePermissions } from "@molis-ai/molis-work-plugin-runtime";
 import type { IncomingMessage } from "node:http";
 import { requestHost } from "./web-http.js";

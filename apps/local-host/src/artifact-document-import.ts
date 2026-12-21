@@ -15,7 +15,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
 import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { readErrorWord } from "./ui-error-words.js";
+import { readErrorWord } from "@molis-ai/molis-work-host-base";
 
 /**
  * What the Host's side of the document import refuses: reading the request, the HTML file and the connected service. Every code is

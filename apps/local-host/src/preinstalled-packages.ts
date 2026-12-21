@@ -18,7 +18,7 @@ import { assertPluginPackagePath, pluginLocaleReader, pluginManifestDigest, type
 import { freezeReleaseManifest } from '@molis-ai/molis-work-plugin-runtime/release-manifest';
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
-import { hostLog } from './host-log.js';
+import { hostLog } from '@molis-ai/molis-work-host-base';
 import type { InstalledRelease } from './installed-release.js';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 

@@ -19,7 +19,7 @@ import {
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
-import { readWorkbenchRef } from "./ui-error-words.js";
+import { readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activePermissionService } from "./permission-host.js";
 import { derivedDirectory } from "./plugin-vcs-files.js";

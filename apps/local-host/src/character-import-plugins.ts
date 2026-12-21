@@ -1,6 +1,6 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";

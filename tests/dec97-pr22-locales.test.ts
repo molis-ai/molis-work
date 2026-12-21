@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { accountActions, accountManagementActions } from "@molis-ai/molis-work-service-account";
 import { blueprintProvider } from "@molis-ai/molis-work-service-blueprints";
 import { buildDraft, builderUiContribution, PLUGIN_STUDIO_AGENT } from "@molis-ai/molis-work-plugin-studio";
@@ -16,7 +17,6 @@ import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACT
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-settings-actions.js";
 import { tierOf } from "../apps/local-host/dist/computer/app-tiers.js";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 
 const CJK = /[\u4e00-\u9fff\u3040-\u30ff]/u;
 const HAN = /[\u4e00-\u9fff]/u;

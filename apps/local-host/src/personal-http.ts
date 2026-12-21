@@ -1,4 +1,4 @@
-import { WEB_PAGE_SESSION_HEADER, webPageToken, type WebSessionConnection } from './web-sessions.js';
+import { WEB_PAGE_SESSION_HEADER, webPageToken, readErrorWord, type WebSessionConnection, type CommonErrorKey } from '@molis-ai/molis-work-host-base';
 import { createPersonalAccountProtocol } from './personal-account-protocol.js';
 import { createPersonalPageHttp, personalSignInRequired } from './personal-page-http.js';
 import { AccountRefreshPages } from './account-refresh-pages.js';
@@ -9,7 +9,6 @@ import { randomUUID, randomBytes } from "node:crypto";
 import { fileAccountSecrets, personalCloudConfig, PersonalAuth, type PersonalAccountLease } from "./personal-auth.js";
 import { sendLocalWebJson, writeLocalJson, respondLocalWebRefusal, sendLocalWebRefusal } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readErrorWord, type CommonErrorKey } from "./ui-error-words.js";
 import { PersonalWebSessions, type AccountNavigation, type WebAccountSession, WEB_ACCOUNT_COOKIE } from './personal-web-sessions.js';
 
 /** Only real local work surfaces can be resumed; never redirect to a caller's origin. */

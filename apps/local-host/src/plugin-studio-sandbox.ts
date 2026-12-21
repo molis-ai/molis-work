@@ -33,10 +33,9 @@ import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "./installed-code-definition.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
-import { actionErrorTextArgs, pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
+import { actionErrorTextArgs, pluginRefusalWords, readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
 import { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 import { homeBinding, homeTablesKey } from "./home-tables.js";
-import { hostLog } from "./host-log.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";

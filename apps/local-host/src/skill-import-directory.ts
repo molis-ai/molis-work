@@ -3,7 +3,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
 import { CharacterScan } from "./character-import-scan.js";
 import { pickLocalDirectory } from "./directory-picker.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 type Who = { actor_id: string; project_id: string };
 const TTL = 5 * 60_000;

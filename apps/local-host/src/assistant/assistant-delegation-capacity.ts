@@ -4,7 +4,7 @@ import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/
 import type { DelegationEvent } from "./assistant-inputs.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 /** Only the unconsumed assignment. The board owns the step and the Send ledger owns its receipt. */
 export interface PendingDelegation {

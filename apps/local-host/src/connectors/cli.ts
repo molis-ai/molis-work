@@ -11,8 +11,7 @@ import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/
 import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathNow, loadNodePty, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import type { RegisteredConnectionService } from "../integration-declarations.js";
-import { hostLog } from "../host-log.js";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "../observation-live.js";
 import { cliIdentity, containsSecret, credentialEcho } from "./account-identity.js";
 import { authorizationInput, localSetupInput } from "./action-schema.js";

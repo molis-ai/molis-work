@@ -6,18 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import {
-  captureHostLog,
-  collectRetained,
-  forgetHomeChoicesOf,
-  homeAgentDefinitions,
-  mayUseInstallationSlot,
-  pluginBindingScope,
-  pluginImageNamespace,
-  ProjectDeletionService,
-  withConnectorConnections,
-  type HostLogEntry,
-} from "@molis-ai/molis-work-app-local-host";
+import { collectRetained, forgetHomeChoicesOf, homeAgentDefinitions, mayUseInstallationSlot, pluginBindingScope, pluginImageNamespace, ProjectDeletionService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";

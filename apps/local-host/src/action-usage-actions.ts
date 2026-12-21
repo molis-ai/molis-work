@@ -1,5 +1,5 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
+import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ActionError, actionErrorFromAvailability, bindActionHandler, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";

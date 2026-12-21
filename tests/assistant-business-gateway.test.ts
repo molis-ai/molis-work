@@ -1,5 +1,5 @@
 import { assistantGateway as fixture, count, until, write } from "./fixtures/assistant-gateway.js";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";

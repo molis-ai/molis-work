@@ -1,7 +1,7 @@
 import { ACTION_ERROR_CODE } from '@molis-ai/molis-work-contracts/platform/actions';
 import { syncNamespace, type PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { partitionEnablementSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectCatalogSyncSelection } from './platform-sync-catalog.js';
-import { readWorkbenchText, readSyncReason } from './ui-error-words.js';
+import { readWorkbenchText, readSyncReason } from '@molis-ai/molis-work-host-base';
 
 export const projectCatalogTitle = () => readWorkbenchText('workbench.settings-sync.project-catalog');
 export const partitionEnablementTitle = () => readWorkbenchText('workbench.settings-sync.partition-enablement');

@@ -11,8 +11,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { localizeActionErrorResponse, captureHostLog, readWorkbenchText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -20,7 +20,6 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkPtyHost, buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { deferred, holdServicesAsGranted, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";

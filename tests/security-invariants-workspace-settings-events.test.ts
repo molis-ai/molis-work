@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectPluginPlatform, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard,
-  type HostLogEntry, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectPluginPlatform, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import assert from "node:assert/strict";

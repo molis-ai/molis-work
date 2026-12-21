@@ -5,7 +5,8 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers, inboxActions, type InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import nodeTest, { type TestContext } from "node:test";
-import { installHostUiText, readText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 import {
   INBOX_UI_CONTRIBUTION_ID,

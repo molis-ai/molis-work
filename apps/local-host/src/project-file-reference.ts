@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import fs from "node:fs";
 import path from "node:path";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 
 /** Reading a `project://` reference from the project's workspace: bounded, contained in the root, text only. */
 const MAX_PROJECT_REFERENCE_BYTES = 512 * 1024;

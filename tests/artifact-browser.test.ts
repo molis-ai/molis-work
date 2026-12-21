@@ -16,7 +16,8 @@ import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/plat
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";

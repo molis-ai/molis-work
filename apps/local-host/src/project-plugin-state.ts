@@ -4,7 +4,7 @@ import { pluginStopReason } from "./plugin-stop-words.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { resolveActionErrorText } from "./ui-error-words.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 // What runs of a project's plugins now, for whoever only reads it. A leaf: `project-plugins.ts` starts, refreshes and releases them and keeps
 // these tables; pages, words and the permission service ask here and can start nothing.

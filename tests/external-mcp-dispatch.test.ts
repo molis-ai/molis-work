@@ -12,7 +12,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { actionErrorFromResponse, actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

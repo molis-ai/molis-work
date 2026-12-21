@@ -1,4 +1,4 @@
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";

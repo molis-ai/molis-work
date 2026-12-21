@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
-import { repeatingFailure } from "./host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 /**
  * When Molis Work was not running here (specs/proactive-assistant/resident-runtime-design.md §3): the Host writes `run/presence.json`

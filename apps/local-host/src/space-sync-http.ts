@@ -7,7 +7,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import type { LocalPersonalSync } from './personal-sync-settings-status.js';
 import {readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal,writeLocalJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
-import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
 import { projectCatalogSyncSelection } from "./platform-sync-catalog.js";

@@ -13,7 +13,7 @@ import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-wor
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { WebLocale } from "../web-locale.js";
 import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "../connectors/action-schema.js";
 import { assistantErrors } from "./assistant-errors.js";

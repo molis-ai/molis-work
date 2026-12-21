@@ -15,7 +15,8 @@ import type { AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contr
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installHostUiText, LocalProjectDatabase, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { pageText } from "./fixtures/page-text.js";
 import { renderAgentReviewSurface } from "@molis-ai/molis-work-app-workbench";

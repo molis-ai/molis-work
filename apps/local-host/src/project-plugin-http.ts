@@ -24,7 +24,7 @@ import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } 
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
-import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
+import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";

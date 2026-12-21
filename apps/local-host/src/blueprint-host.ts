@@ -13,7 +13,7 @@ import { systemSettingOwners } from "./system-setting-owners.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { appearanceLocale } from "./web-locale.js";
+import { appearanceLocale } from "@molis-ai/molis-work-host-base";
 
 const changes = new WeakMap<MolisWorkLocalHost, EventEmitter>();
 export function onBlueprintProgress(host: MolisWorkLocalHost, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {

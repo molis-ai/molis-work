@@ -19,7 +19,7 @@ import { hostTextGeneration, type HostTextGeneration } from "./host-complete-tex
 import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } from "./host-text-observation.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
-import { outsideWebSessionRequest } from "./web-sessions.js";
+import { outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-types.js";
 
 export interface KnowledgeHostPorts {

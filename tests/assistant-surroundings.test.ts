@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";

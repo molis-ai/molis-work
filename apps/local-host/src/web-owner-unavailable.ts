@@ -5,7 +5,8 @@ import { describeUnavailable, diagnosticId, storeRefusal, type UnavailableOwner 
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WebRequestContext } from "./web-route-table.js";
-import { htmlLang, readText } from "./web-locale.js";
+import { htmlLang } from "./web-locale.js";
+import { readText } from "@molis-ai/molis-work-host-base";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";

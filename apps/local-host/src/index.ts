@@ -197,7 +197,6 @@ export { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 export { handleLocalConnectorsSettingsHttp } from "./web-connectors-settings.js";
 export { startSharedRefresh } from "./connectors/oauth.js";
 export { publicOAuthFetch } from "./connectors/oauth.js";
-export { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "./public-https.js";
 export { connectorAccountActionProvider, readConnectorAccount } from "./connectors/actions.js";
 export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 export {
@@ -229,7 +228,6 @@ export * from "./onboarding.js";
 
 export { attachMolisWorkPtySocket } from "./pty-socket.js";
 // The control-token binding the three page channels share; the socket regression test drives it directly.
-export { bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket, type SocketAuthority } from "./socket-authority.js";
 export { characterNativeExecution } from "./character-native-execution.js";
 
 export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-view.js";
@@ -440,7 +438,6 @@ export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, home
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 export { startWebProjectSchedulers } from "./web-project-schedulers.js";
 export { reportSqliteVersion, sqliteVersionNotice } from "./sqlite-version-notice.js";
-export { hostLog, captureHostLog, eachListener, logPreviewFailure, logSearchIndexFailure, repeatingFailure, type HostLogEntry, type HostLogField, type HostLogLevel } from "./host-log.js";
 export { PLUGIN_STOP_HOOK_MS } from "./plugin-stop-hook.js";
 
 
@@ -489,7 +486,6 @@ export { singleHomeWebServer } from "./single-home-web-server.js";
 
 export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 
-export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-ui-locales.js";
 export { pluginPackageText } from "./ui-text-provider.js";
 

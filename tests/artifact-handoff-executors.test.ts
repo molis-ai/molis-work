@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -19,7 +19,7 @@ import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/serv
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
 import { consentsChanged } from "../apps/local-host/dist/consent-revision.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";

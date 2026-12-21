@@ -5,7 +5,7 @@ import {
   type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionListOutput, type ExternalSessionRow, type ExternalSessionRowSummary,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { contextFailure, type ContextFailure } from "./context-onboarding-errors.js";
 import type { ImportFile } from "./context-onboarding-store.js";
 import type { StagedText } from "./context-onboarding-staging.js";

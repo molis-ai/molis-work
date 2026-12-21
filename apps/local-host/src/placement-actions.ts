@@ -49,7 +49,7 @@ export interface PlacementHost {
 import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.js";
 import { carryKeptVersions } from "./kept-version-carry.js";
 import { raisePublishedNotices } from "./assistant/assistant-publishing-notices.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { publisherOf } from "./fixed-local-refs.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";

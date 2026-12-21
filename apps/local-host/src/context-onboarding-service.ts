@@ -48,7 +48,7 @@ import { assertOnboardingWritable, completeMolisWorkOnboarding } from "./onboard
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";

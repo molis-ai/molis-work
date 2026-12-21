@@ -15,7 +15,7 @@ import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
 import { projectReviewPerson } from "./project-review-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { withProjectAcceptance } from "./acceptance-library.js";
 
 export const ACCEPTANCE_DECIDE_ACTION = {

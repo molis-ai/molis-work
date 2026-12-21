@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rememberUiLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionStop } from "./fixtures/partition-stop.js";

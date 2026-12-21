@@ -1,6 +1,6 @@
 import { savedFailure, type SavedFailure } from "./assistant-saved-text.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workPartition } from "./assistant-service-shared.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";

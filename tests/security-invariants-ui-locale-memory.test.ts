@@ -8,7 +8,8 @@ import os from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { LOCALE_COOKIE, pluginInstallRecords, readUiLocale, UI_LOCALE_RELATIVE_PATH, WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { LOCALE_COOKIE, pluginInstallRecords, readUiLocale, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { WebSessions } from "@molis-ai/molis-work-host-base";
 import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 // The production single-Home core: the installation's front door shows sign-in until an account is chosen, then hands each request to the chosen Home's core, so this is where `/locale` runs.
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";

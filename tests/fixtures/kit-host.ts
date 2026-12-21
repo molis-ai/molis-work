@@ -3,7 +3,8 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { KIT_READ_PERMISSION, kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILLS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/skills";
-import { PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { codingProductHost } from "./coding-product-host.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { contentBundle } from "./content-package.js";

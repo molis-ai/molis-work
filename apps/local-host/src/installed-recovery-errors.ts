@@ -1,6 +1,6 @@
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { ACTION_ERROR_CODE, ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
+import { resolveActionErrorText, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 const UNREADABLE = "plugin.package_invalid";
 type RecoveryFailure = Pick<ActionError, "code" | "text_key" | "text_args">;

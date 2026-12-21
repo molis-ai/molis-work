@@ -42,13 +42,19 @@ dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680
 .sessions-organizer .mw-step__what code{white-space:pre-wrap;overflow-wrap:anywhere}
 .sessions-organizer .mw-turn__head{flex-wrap:wrap}
 @media(max-width:480px),(max-height:480px){
-  .sessions-organizer :is(.mw-form__header,.mw-form__body,.mw-form__footer){padding:8px 16px}
-  .sessions-organizer .mw-form__footer{padding-bottom:12px}
+  dialog.sessions-organizer :is(.mw-form__header,.mw-form__body,.mw-form__footer){padding:8px 16px}
+  dialog.sessions-organizer .mw-form__footer{padding-bottom:12px}
 }
 @media(pointer:coarse),(max-width:480px){
-  .sessions-organizer .mw-btn,.so-open.mw-btn,.so-keep,.so-choose label,.sessions-organizer .mw-dialog__close{min-height:44px;min-width:44px}
-  .sessions-organizer .mw-form__footer .mw-btn:not(.mw-btn--icon-only){min-height:44px}
-  .so-item{gap:0}
-  .so-keep{margin-left:-9px}
+  dialog.sessions-organizer :is(.mw-btn,.so-keep,.so-choose label,.mw-dialog__close){min-height:44px;min-width:44px}
+  dialog.sessions-organizer .mw-form__footer .mw-btn:not(.mw-btn--icon-only){min-height:44px}
+  dialog.sessions-organizer .so-item{gap:0}
+  dialog.sessions-organizer .so-keep{margin-left:-9px}
+}
+/* Resume and saved notes sit on the page, outside the top-layer dialog. */
+@container plugin-stage (max-width:480px){.so-open.mw-btn{min-height:44px;min-width:44px}}
+@media(pointer:coarse){
+  .so-open.mw-btn{min-height:44px;min-width:44px}
+  .so-allow a[href]{display:inline-flex;align-items:center;min-height:44px}
 }
 `;

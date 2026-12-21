@@ -1,4 +1,5 @@
-import { activeLocale, DEFAULT_WEB_LOCALE, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
+import { DEFAULT_WEB_LOCALE, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 const NAMES: ReadonlyMap<string, string> = new Map(WORKBENCH_LANGUAGES.languages.map(({ tag, name }) => [tag, name]));

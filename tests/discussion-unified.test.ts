@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";

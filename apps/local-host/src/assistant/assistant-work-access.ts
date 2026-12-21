@@ -5,7 +5,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { localPersonCaller } from "../local-web-actions.js";
 import { responseAbortSignal } from "../web-entry-actions.js";
-import { webSurfaceSession } from "../web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { assistantErrors, originalDecisionRequired } from "./assistant-errors.js";
 import { assistantFailure } from "./assistant-error.js";
 import { ASSISTANT_LINE_ACTIONS } from "./assistant-line-actions.js";

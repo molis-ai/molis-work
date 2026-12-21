@@ -2,7 +2,8 @@ import { ActionError, type ActionDefinition, type BoundActionClient } from "@mol
 import { expectingRefusal } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkWebView, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 export type { MolisWorkWebView };
-import { inLanguagePreview, currentLocale } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
+import { inLanguagePreview } from "@molis-ai/molis-work-host-base";
 import { BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
 
 export interface WebViewOptions {

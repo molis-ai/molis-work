@@ -4,8 +4,7 @@ import { acquireStorageOwner, assertStorageOwner, releaseHeldHomeSqlite, readSto
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { endLeftoverMcpProcessGroups } from "./connectors/mcp-process-groups.js";
-import { hostErrors } from "./host-errors.js";
-import { hostLog } from "./host-log.js";
+import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { releaseHomeTables } from "./home-tables.js";
 
 /** A synchronous failed initializer still hands its caller the actual resource cleanup attempt. */

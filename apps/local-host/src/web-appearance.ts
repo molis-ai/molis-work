@@ -10,8 +10,8 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
 import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { appearanceLocale, type WebLocale } from "./web-locale.js";
-import { webPageToken, webRequestAuthenticated } from "./web-sessions.js";
+import { type WebLocale } from "./web-locale.js";
+import { appearanceLocale, webPageToken, webRequestAuthenticated } from "@molis-ai/molis-work-host-base";
 import { platformChanged } from "./platform-changes.js";
 
 const selectionPath = "/api/ui/appearance";

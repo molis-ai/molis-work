@@ -42,7 +42,7 @@ const PROBE = `
 /** The release's own text context, as a Host in it installs it: the workbench's words come from the language files the release carries. */
 const TEXT_PROBE = `
   const { installHostUiText, hostTextProblems } = await import(process.env.LOCAL_HOST + "/ui-text-provider.js");
-  const { runWithLocale } = await import(process.env.LOCAL_HOST + "/web-locale.js");
+  const { runWithLocale } = await import(process.env.HOST_BASE);
   const { t } = await import(process.env.SDK_UI);
   installHostUiText();
   console.log(JSON.stringify({ zh: runWithLocale("zh", () => t("workbench.skin.pure-studio")), en: runWithLocale("en", () => t("workbench.skin.pure-studio")), problems: hostTextProblems() }));
@@ -80,6 +80,7 @@ test("FSS-59 in a clean release the baseline files are readable and both offline
       env: {
         PATH: process.env.PATH,
         LOCAL_HOST: `file://${path.join(release, "node_modules/@molis-ai/molis-work-app-local-host/dist")}`,
+        HOST_BASE: `file://${path.join(release, "node_modules/@molis-ai/molis-work-host-base/dist/index.js")}`,
         SDK_UI: `file://${path.join(release, "node_modules/@molis-ai/molis-work-plugin-sdk/dist/ui.js")}`,
       },
     });

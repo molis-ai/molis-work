@@ -38,7 +38,7 @@ import { handleConnectorMethodsHttp } from "./web-connector-methods.js";
 import { molisWorkOnboardingStatus } from "./onboarding.js";
 import { createProjectArrivalHttp } from "./project-arrival-http.js";
 import { pruneProjectArrival } from "./project-arrival.js";
-import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
+import { UI_LANGUAGE_PREVIEW_HEADER } from "@molis-ai/molis-work-host-base";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import { dispatchWebRoutes, type WebRoute } from "./web-route-table.js";
 import { handlePluginSettingsPage, handleSettingsPage } from "./web-catalog-settings.js";

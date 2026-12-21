@@ -10,7 +10,8 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { compactPluginModule } from "../scripts/compact-plugin-module.mjs";
 import { renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "../apps/local-host/dist/web-assets.js";
-import { currentLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 test("W2-18-ASSET-JS-02: Workbench asset cache preserves locale, body, ETag and HEAD while avoiding repeated rendering", async t => {
   let generated = 0;

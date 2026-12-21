@@ -137,16 +137,24 @@ test("the narrow Goals toolbar leaves room for help next to the Japanese create 
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=ja&next=" + encodeURIComponent(next) }, b.sessionId));
   const help = "[data-goal-stage-chrome] [data-mw-help-trigger]";
   await b.goals.waitFor(`document.documentElement.lang === "ja" && document.querySelector('${help}')?.checkVisibility()`);
-  assert.equal(await b.goals.evaluate(`(() => {
-    const box = document.querySelector('${help}').getBoundingClientRect();
-    return box.left >= 0 && box.right <= innerWidth;
-  })()`), true);
-  await b.goals.click(help);
-  await b.goals.waitFor("document.querySelector('.mw-help-card')?.checkVisibility()");
-  for (const type of ["keyDown", "keyUp"]) {
-    await b.goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  // Repeat the same opening and keyboard return on touch, including the next toolbar layout.
+  for (const width of [390, 336, 457]) {
+    if (width !== 390) {
+      await b.command("Emulation.setTouchEmulationEnabled", { enabled: true }, b.sessionId);
+      await b.setViewport(width, 844);
+      await b.goals.waitFor(`matchMedia('(pointer: coarse)').matches && innerWidth <= ${width} && innerWidth >= ${width - 16}`);
+    }
+    assert.equal(await b.goals.evaluate(`(() => {
+      const box = document.querySelector('${help}').getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth;
+    })()`), true);
+    await b.goals.click(help);
+    await b.goals.waitFor("document.querySelector('.mw-help-card')?.checkVisibility()");
+    for (const type of ["keyDown", "keyUp"]) {
+      await b.goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    }
+    await b.goals.waitFor(`!document.querySelector('.mw-help-card') && document.activeElement.matches('${help}')`);
   }
-  await b.goals.waitFor(`!document.querySelector('.mw-help-card') && document.activeElement.matches('${help}')`);
 });
 
 test("a title longer than a tab caption opens its Goal with the original text", { timeout: 90_000 }, async t => {

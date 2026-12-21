@@ -3,7 +3,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { ObservationDetail, ObservationEvidenceInput, ObservationSubject } from "@molis-ai/molis-work-contracts/services/observation";
 import { ObservationLayer, observationKeys, type ObservationEnvironment } from "@molis-ai/molis-work-service-observation";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { PRODUCT_VERSION } from "./product-version.js";

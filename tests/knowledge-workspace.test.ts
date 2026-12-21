@@ -1,4 +1,4 @@
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";

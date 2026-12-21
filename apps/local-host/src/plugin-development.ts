@@ -13,7 +13,7 @@ import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-exe
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";
 import { hasHostUiText, installHostUiText } from "./ui-text-provider.js";
-import { activeLocale, runDevelopmentText } from "./web-locale.js";
+import { activeLocale, runDevelopmentText } from "@molis-ai/molis-work-host-base";
 
 /** Who the development run acts as: the Host fixes it for this door, so a caller's arguments never name it. */
 export const PLUGIN_DEVELOPMENT_ACTOR_ID = "local-plugin-developer";

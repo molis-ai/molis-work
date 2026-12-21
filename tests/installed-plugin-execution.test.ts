@@ -12,7 +12,8 @@ import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, type PluginDa
 import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, rememberUiLocale, runWithLocale, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, rememberUiLocale, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
+import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
 import { packageAuthor, codeBundle } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';

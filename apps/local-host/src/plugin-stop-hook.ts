@@ -2,7 +2,7 @@ import { pluginErrors, type PluginDefinition, type PluginStartContext } from "@m
 import { pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /** How long the Host waits for an author's asynchronous stop hook (BL-367, user 2026-11-09). */
 export const PLUGIN_STOP_HOOK_MS = 2_000;

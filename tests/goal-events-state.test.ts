@@ -13,7 +13,8 @@ import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-g
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 import { readFileSync } from "node:fs";
 import { goalsManifest, mergeGoalHistoryItems } from "@molis-ai/molis-work-plugin-goals";
-import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 const packMessages = (locale: string): Record<string, string> =>
   (JSON.parse(readFileSync(join(import.meta.dirname, `../plugins/native/goals/locales/${locale}.json`), "utf8")) as { messages: Record<string, string> }).messages;

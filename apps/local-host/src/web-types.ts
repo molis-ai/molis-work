@@ -11,7 +11,7 @@ export interface WebServerOptions {
   /** Realtime rooms for this exact live tenant surface. */
   teamRealtime?: import("./plugin-realtime.js").PluginRealtimeRooms;
   /** Installation-owned transport sessions, shared with the selected business core. */
-  webSessions?: import("./web-sessions.js").WebSessions;
+  webSessions?: import("@molis-ai/molis-work-host-base").WebSessions;
   /** Trusted Host-only account configuration/credential ports. Never populated from an HTTP request. */
   account?: import("./account-host.js").AccountHostOptions;
   /** Installation-owned presentation: keep business inert until its account page joins the refresh barrier. */

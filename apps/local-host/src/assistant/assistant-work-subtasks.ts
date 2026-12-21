@@ -10,7 +10,7 @@ import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { stateOf } from "./assistant-present.js";
 import { assistantFailureWords } from "./assistant-error.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { subtaskInputSessions } from "./assistant-subtask-inputs.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";

@@ -5,7 +5,7 @@ import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOL
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assistantFailure } from "./assistant-error.js";
 import type { ReadMaterial } from "./assistant-external-sessions.js";
-import { localizeActionErrorResponse } from "../ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantErrors } from "./assistant-errors.js";
 import { readWorkSubject, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";

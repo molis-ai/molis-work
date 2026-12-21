@@ -1,4 +1,4 @@
-import { readWorkbenchText, readWorkbenchRef } from "../ui-error-words.js";
+import { readWorkbenchText, readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { assistantChildActivity, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import { pendingAssistantControl, type AssistantServicePorts } from "./assistant-service-shared.js";

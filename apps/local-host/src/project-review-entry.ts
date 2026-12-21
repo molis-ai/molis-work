@@ -15,7 +15,7 @@ import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } fro
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
-import { shellPageRead, webManagementAuthenticated } from "./web-sessions.js";
+import { shellPageRead, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { requestHost } from "./web-http.js";
 import { castTeamApproval } from "./team-approval-vote.js";
 import type { PersonalAccountLease } from "./personal-auth.js";

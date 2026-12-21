@@ -11,7 +11,7 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { assertOnboardingWritable, molisWorkOnboardingStatus, dismissMolisWorkOnboarding, completeMolisWorkOnboarding } from "./onboarding.js";
 import { projectNavigation } from "./web-project-presentation.js";
 import { requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, readLocalWebBody as readBody } from "./web-http.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 

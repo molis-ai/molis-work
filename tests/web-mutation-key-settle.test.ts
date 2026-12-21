@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
 
-import { authorizeLocalWebRequest, finalizeLocalMutation, installHostUiText, markMutationResponseFailed, runWithLocale, sendLocalWebJson, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
+import { authorizeLocalWebRequest, finalizeLocalMutation, installHostUiText, markMutationResponseFailed, sendLocalWebJson, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 test.before(installHostUiText);
 

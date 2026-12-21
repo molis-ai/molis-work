@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceObservationKind, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { browserErrors } from "./errors.js";
 import type { SurfaceElementOutline } from "./surface-node-types.js";
 import type { BrowserSurfaceRound, BrowserSurfaceSession } from "./surface-round.js";

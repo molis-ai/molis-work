@@ -1,7 +1,7 @@
 import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { PrologueInferenceError, prologueProtocolFor, type ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** As long as a real model call waits for its answer to begin (Prologue's own default): a model on this machine may start cold. */
 const CHECK_WAIT_MS = 180_000;

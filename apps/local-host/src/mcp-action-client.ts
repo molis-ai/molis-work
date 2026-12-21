@@ -1,3 +1,4 @@
+import type { HostActionDirectory, HostAuthorizationAccess } from "./project-host-ports.js";
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isExternalRuntimeClient } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { matchesMcpActionTool } from "@molis-ai/molis-work-app-mcp";
@@ -32,7 +33,7 @@ function resolvedCaller(caller: ActionCallContext, reference?: LocalHostProjectR
 }
 
 /** A named MCP call may outlive its offer. Match only this project's refusals that this client is still authorized to call. */
-export async function refuseUnlistedMcpTool(host: MolisWorkLocalHost, caller: ActionCallContext, project: LocalHostProjectReference | undefined,
+export async function refuseUnlistedMcpTool(host: HostActionDirectory & HostAuthorizationAccess, caller: ActionCallContext, project: LocalHostProjectReference | undefined,
   name: string, pinned?: ActionReference, checkCurrent?: () => void) {
   caller = resolvedCaller(caller, project);
   requirePersonalConfirmation(host, caller);

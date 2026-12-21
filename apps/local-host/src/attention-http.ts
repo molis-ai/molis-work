@@ -1,10 +1,10 @@
+import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { matchingActions } from "./local-host-types.js";
@@ -88,7 +88,7 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
  * Resolve subjects once under the publishing Home’s local person and the installation’s own read action. The proof is the platform
  * checking who may hear a change, not the person’s work: its reads are recorded as a system check, apart from real work.
  */
-export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
+export function shellSubjectReader(host: HostActionClients & HostProjects): CheckSubjects {
   return (frame, signal) => withObservationSource("system_check", async () => {
     const partition = frame.partition_id;
     const project = partition === null ? undefined : host.projects().find(item => item.project_id === partition && item.state === "ready");

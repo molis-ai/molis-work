@@ -1,3 +1,4 @@
+import type { HostActionDirectory, HostAuthorizationAccess } from "../project-host-ports.js";
 import { readWorkbenchText, activeLocale, hostLog } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
@@ -35,7 +36,6 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { OUTBOUND_MCP_HOME_TABLES } from "../home-table-schemas.js";
 import { CONNECTOR_MCP_PROVIDER_PREFIX, connectorMcpProviderId } from "../local-provider-permissions.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkProjectRuntime } from "../project-host-options.js";
 import { observeConnectionCall, observeConnectorCall } from "./store.js";
 import { connectionEffectGuard, withConnectorConnections } from "./store.js";
@@ -200,7 +200,7 @@ export function createRegistrationSet() {
 
 /** One tool contract and one registration lifetime. Each transport keeps its own authorization and observation. */
 function registerMcpTool(options: {
-  registry: ReturnType<MolisWorkLocalHost["actionRegistry"]>;
+  registry: ReturnType<(HostActionDirectory & HostAuthorizationAccess)["actionRegistry"]>;
   set: ReturnType<typeof createRegistrationSet>;
   provider: ActionProvider;
   capabilityId: string;
@@ -377,7 +377,7 @@ export const connectorMcpResourceCapabilityId = (connectionId: string) =>
  * which checks the tool against the server's current list first.
  */
 export function createConnectorMcpDirectory(options: {
-  localHost: MolisWorkLocalHost;
+  localHost: HostActionDirectory & HostAuthorizationAccess;
   homeDirectory: string;
   call?: typeof callMcpConnectionTool;
   read?: typeof readMcpConnectionResource;
@@ -667,7 +667,7 @@ type ExternalSeen = ExternalPlace & { plugin_id: string; runtime_id: string; too
  * so its label groups its tools. A tool's version changes whenever the server's configuration or the tool's shape
  * does, so saved references never silently run a different tool.
  */
-export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalHost; homeDirectory?: string }) {
+export function createExternalMcpDirectory(options: { localHost: HostActionDirectory & HostAuthorizationAccess; homeDirectory?: string }) {
   let closed = false;
   type Registration = { assertCurrent: () => void; refreshTrust?: (scope: string, subject: string) => void; set?: ReturnType<typeof createRegistrationSet>; restoring?: Promise<void> };
   const registered = new Map<string, Registration>();

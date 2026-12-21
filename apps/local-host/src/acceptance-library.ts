@@ -1,16 +1,16 @@
+import type { HostProjects } from "./project-host-ports.js";
 import { findSubjectReader, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { acceptanceErrors, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 
 /**
  * The platform's requirements and acceptance of one project, on that project's library (contract-design §10.2). A decision made through
  * the trusted-decision entry counts where its record is in this same library; the project approvals answer that, not this module (§10.5).
  */
-export function withProjectAcceptance<T>(host: MolisWorkLocalHost, project: LocalHostProjectReference,
+export function withProjectAcceptance<T>(host: HostProjects, project: LocalHostProjectReference,
   work: (service: AcceptanceService, store: MolisWorkProjectRuntime["store"]) => T | Promise<T>): Promise<T> {
   return host.withProject(project, ({ store }) => {
     const decisions = projectReviewDecisions(store.db, project.project_id);

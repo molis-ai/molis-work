@@ -1,8 +1,8 @@
+import type { HostActionClients } from "../project-host-ports.js";
 import { bindActionClient, type ActionCallContext, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { withAutomationCardDecision } from "../automation-adoption-authority.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 
@@ -11,7 +11,7 @@ const scopeKey = (reference: LocalHostProjectReference | undefined) =>
   JSON.stringify([reference?.project_id ?? "", activeLocale()]);
 
 /** Several reads can share the person's directory snapshot. A confirmed operation binds only its own current request. */
-export function assistantPersonActions(localHost: MolisWorkLocalHost,
+export function assistantPersonActions(localHost: HostActionClients,
   makeContext: (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision, signal?: AbortSignal) => Promise<ActionCallContext>) {
   const contexts = new Map<string, { at: number; context: Promise<ActionCallContext> }>();
   const directories = new Map<string, { at: number; views: Promise<readonly ActionView[]> }>();

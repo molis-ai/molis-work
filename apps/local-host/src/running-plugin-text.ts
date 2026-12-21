@@ -1,3 +1,4 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -43,7 +44,7 @@ function runningShelfText(shelf: ShelfPart | undefined, release: RunningRelease)
 
 /** The running release behind a word in a project: its own Runtime, its installed plugins, then Shelf. */
 export function runningPluginTextIn({ store, localHost, projectId }: {
-  store: LocalProjectDatabase; localHost: MolisWorkLocalHost; projectId: string;
+  store: LocalProjectDatabase; localHost: HostHomeParts; projectId: string;
 }): (release: RunningRelease) => Promise<RunningPluginText | null> {
   let state: ReturnType<typeof runningProjectPluginState> | undefined;
   return async release => {

@@ -1,3 +1,4 @@
+import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -5,7 +6,6 @@ import { PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID, builderManifest } 
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PageActionRequest } from "./plugin-page-actions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { platformSurfaceText } from "./ui-text-provider.js";
 
 /**
@@ -16,9 +16,9 @@ import { platformSurfaceText } from "./ui-text-provider.js";
  * Strictly scoped: the page may invoke ONLY `PLUGIN_STUDIO_PROVIDER_ID` (`system.plugin-studio`) actions,
  * and every call executes under the authenticated human caller (`request.person()`) with `beforeEffect` + `signal`.
  */
-const registered = new WeakMap<MolisWorkLocalHost, { readonly release: () => void }>();
+const registered = new WeakMap<HostActionClients & HostProjects, { readonly release: () => void }>();
 
-export function ensurePluginStudioPageActivation(homeDirectory: string, localHost: MolisWorkLocalHost): void {
+export function ensurePluginStudioPageActivation(homeDirectory: string, localHost: HostActionClients & HostProjects): void {
   if (registered.has(localHost)) return;
   const assertRunning = () => {
     if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Studio host closed", { text_key: "common.error.unavailable" });
@@ -65,7 +65,7 @@ export function ensurePluginStudioPageActivation(homeDirectory: string, localHos
   registered.set(localHost, { release });
 }
 
-export function releasePluginStudioPageActivation(localHost: MolisWorkLocalHost): void {
+export function releasePluginStudioPageActivation(localHost: HostActionClients & HostProjects): void {
   const entry = registered.get(localHost);
   if (!entry) return;
   registered.delete(localHost);

@@ -365,7 +365,7 @@ export const GOAL_CANVAS_STYLES = `
   }
   /* A phone-width stage fits one row by giving way on the secondary controls, not on New Goal's words: the view switch
      shows its state by the pressed fill alone. Compact mouse controls give way to full touch targets below. */
-  @container plugin-stage (max-width: 440px) {
+  @container plugin-stage (max-width: 520px) {
     body.immersive-workbench [data-goal-stage-chrome] { inset-inline: 0; margin-inline: auto; max-width: 100%; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] .tree-create { padding: 0 10px 0 8px; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { gap: 4px; }
@@ -384,6 +384,11 @@ export const GOAL_CANVAS_STYLES = `
     body.immersive-workbench [data-goal-stage-chrome] :is([data-clear-status-filter], .tree-filter-option) { min-height: 44px; min-width: 44px; }
     .goal-stage-list .mw-collection-fold > summary { min-height: 44px; }
     body.immersive-workbench [data-goal-stage-chrome] :is(.tree-create, [data-tree-filter-trigger], .goal-work-planning-toggle, .mw-toggle) { min-width: 44px; min-height: 44px; }
+    /* At 320px the seven targets and the switch padding consume 316px. */
+    @container plugin-stage (max-width: 340px) {
+      body.immersive-workbench [data-goal-stage-chrome],
+      body.immersive-workbench [data-goal-stage-chrome] :is(.tree-tools, .goal-board-switch) { gap: 0; }
+    }
     @container plugin-stage (max-width: 420px) {
       body.immersive-workbench [data-goal-stage-chrome] .tree-create { width: 44px; padding: 0; }
       body.immersive-workbench [data-goal-stage-chrome] .tree-create span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }

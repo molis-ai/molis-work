@@ -47,3 +47,49 @@ test("a press that reaches another element than the one checked is held back who
     ["document capture", "other pointerdown", "other mousedown", "other focus", "other pointerup", "other mouseup", "other click"]);
   assert.equal(await page.evaluate("document.activeElement.id"), "other");
 });
+
+test("a press whose target moves before the release is held back from the release on and pressed again; one released over a cover while the target stayed put is left alone", { timeout: 60_000 }, async t => {
+  const chrome = locateTestChrome();
+  if (!chrome) { t.skip("Chrome is required for the press check"); return; }
+  const directory = await mkdtemp(join(tmpdir(), "molis-press-release-"));
+  const harness = await ChromeHarness.start(directory, { executable: chrome });
+  t.after(async () => { await harness?.close(); await rm(directory, { recursive: true, force: true }); });
+  assert.ok(harness);
+  const page = await harness.page();
+  await page.command("Page.navigate", { url: "data:text/html," + encodeURIComponent(PAGE) });
+  await page.wait("document.readyState === 'complete' && Array.isArray(window.heard)");
+  await page.evaluate("document.getElementById('field').focus()");
+  const measure = () => page.evaluate<PressBox>("(() => { const { x, y, width, height } = document.getElementById('target').getBoundingClientRect(); return { x, y, width, height }; })()");
+  const centre = (box: PressBox) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  const mouse = (type: "mousePressed" | "mouseReleased", point: { x: number; y: number }) =>
+    page.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+
+  // Pressed in place; the page moves before the release (the target goes up a row, the other button takes the point).
+  let box = await measure();
+  assert.equal(await page.evaluate(armPress("#target", box)), null);
+  await mouse("mousePressed", centre(box));
+  await page.evaluate("document.getElementById('other').before(document.getElementById('target'))");
+  await mouse("mouseReleased", centre(box));
+  assert.match(String(await page.evaluate(pressLanding)), /^button#other .*\(the release: the target had moved to /);
+  assert.deepEqual(await page.evaluate("heard"), ["document capture", "target pointerdown", "target mousedown", "target focus"],
+    "the press reached the target, and nothing of the release reached the button under it or brought a click anywhere");
+
+  // Measured again where it now is, the next press is the target's click.
+  await page.evaluate("heard.length = 0");
+  box = await measure();
+  assert.equal(await page.evaluate(armPress("#target", box)), null);
+  await mouse("mousePressed", centre(box)); await mouse("mouseReleased", centre(box));
+  assert.equal(await page.evaluate(pressLanding), null);
+  // Moving the button out of its place took its focus, so the press focuses it again.
+  assert.deepEqual(await page.evaluate("heard"), ["document capture", "target pointerdown", "target mousedown", "target focus", "target pointerup", "target mouseup", "target click"]);
+
+  // A cover over a target that stayed put takes the release: not a miss, since the target may have acted on the press.
+  await page.evaluate("heard.length = 0");
+  assert.equal(await page.evaluate(armPress("#target", box)), null);
+  await mouse("mousePressed", centre(box));
+  await page.evaluate(`(() => { const cover = document.createElement('div'); cover.id = 'cover';
+    cover.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh'; document.body.append(cover); })()`);
+  await mouse("mouseReleased", centre(box));
+  assert.equal(await page.evaluate(pressLanding), null);
+  assert.deepEqual(await page.evaluate("heard"), ["document capture", "target pointerdown", "target mousedown"]);
+});

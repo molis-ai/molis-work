@@ -218,3 +218,13 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .obn{display:flex;align-items:center;gap:8px}.obn>span{outline:none;border-radius:6px}.obn>span:focus{box-shadow:0 0 0 2px var(--accent)}.obn svg.i{width:16px;height:16px;color:var(--low);opacity:.6}
 .app.phone .obhint{display:none}.app.phone .obl3{grid-template-columns:1fr}.app.phone .oblk{flex-direction:row;align-items:center}.app.phone .obpv{width:84px;height:52px;flex:none}.app.phone .ob .set>div{flex-wrap:wrap}
 .app.phone .ob .set>div>span:first-child{min-width:55%}
+/* 118-1 引导改成助理说话：左边助理，说一句问一句；你答过的留在上面，像对话不像填表 */
+.oba{display:grid;grid-template-columns:30px minmax(0,1fr);gap:14px;align-items:start}.oba>.who{margin-top:3px}.obat{display:flex;flex-direction:column;gap:14px;min-width:0}.obat>h1{font-size:23px;font-weight:620;line-height:1.45;letter-spacing:-.012em;margin:0}.obat>h1+p{margin:-8px 0 0}
+.obhist{display:flex;flex-direction:column;gap:8px;align-items:flex-end}.obme{font-size:14px;padding:8px 14px;max-width:78%}.obme .chip{vertical-align:middle}
+.obch{display:flex;flex-wrap:wrap;gap:8px}.obc{height:36px;padding:0 14px;border-radius:18px;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;background:var(--paper);box-shadow:0 0 0 1px var(--line)}.obc:hover{background:var(--mist)}.obc svg.i{width:14px;height:14px}.obc:is([aria-checked=true],[aria-pressed=true]){background:var(--ink);color:var(--paper);box-shadow:none}
+.obqs{display:flex;flex-direction:column;gap:18px}.obqs .b{margin-bottom:10px}.obsets{display:flex;flex-direction:column;gap:2px}.obsets>.low{margin:2px 0 4px}.obac{margin-left:44px}
+.obplan{padding:18px 22px;font-size:16px;line-height:2}.obplan p{margin:0}.obplan p+p{margin-top:4px}.obplan .chip{height:24px;vertical-align:middle}.obplan .who{vertical-align:-5px}.obplan .bt{vertical-align:middle}.obed{outline:none;padding:0 2px;border-radius:4px}.obed:focus{box-shadow:0 0 0 2px var(--accent);border-color:transparent}
+.obprog{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--low)}.obprog>span{display:inline-flex;align-items:center;gap:6px}
+.obdots{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}.obdots i{width:5px;height:5px;border-radius:50%;background:var(--low);animation:obp .9s ease-in-out infinite alternate}.obdots i:nth-child(2){animation-delay:.2s}.obdots i:nth-child(3){animation-delay:.4s}.still .obdots i{animation:none}
+.app.phone .oba{grid-template-columns:1fr}.app.phone .oba>.who{display:none}.app.phone .obac{margin-left:0}.app.phone .obat>h1{font-size:20px}
+.obc:is([aria-checked=true],[aria-pressed=true]){background:var(--paper);color:var(--ink);box-shadow:0 0 0 1.5px var(--ink);font-weight:600}

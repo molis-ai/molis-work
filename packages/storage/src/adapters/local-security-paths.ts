@@ -8,7 +8,7 @@ import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contr
 import { SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-connection.js";
 
 const homeScope = new AsyncLocalStorage<string>();
-/** Shared with `@molis-ai/molis-work-app-cli` (`R59-ERROR-01`): marks the explicit Home-entry startup refusal (`EACCES`/`ELOOP`). */
+/** Shared with `@molis-ai/molis-work-app-local-host` (`apps/local-host/src/cli-protocol.ts`, `R59-ERROR-01`): marks the explicit Home-entry startup refusal (`EACCES`/`ELOOP`). */
 const HOME_ENTRY_ERROR = Symbol.for("molis.work.homeEntryError");
 
 export const DEFAULT_HOME_DIRNAME = ".molis-work";

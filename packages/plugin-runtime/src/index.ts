@@ -28,6 +28,7 @@ import {
   installPreinstalledRecord,
   joinOrStartPlugin,
   recoverPluginOnce,
+  redeemContribution,
   reportPluginCrashOnce,
   requireDefinition,
   requireInstall,
@@ -81,6 +82,7 @@ export interface PluginInstallInput {
 }
 
 export class PluginRuntime implements PluginRuntimeApi {
+  private readonly executor: PluginExecutor;
   private readonly state: RuntimeState;
 
   constructor(
@@ -89,10 +91,11 @@ export class PluginRuntime implements PluginRuntimeApi {
     options: RuntimeOptions,
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Missing ownership information for bundled plugins", { key: "common.error.invalid" });
+    this.executor = executor;
     const contexts: RuntimeState["contexts"] = new Map();
     this.state = {
       repository: lifecycleGuarded(repository, options.installationChanged),
-      executor,
+      executor: this.executor,
       options,
       definitions: new Map(),
       contributions: createOfferedContributions(installId => contexts.get(installId)?.context),
@@ -103,7 +106,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       startedAt: options.hostStartedAt ?? (options.now?.() ?? new Date()).toISOString(),
       register: given => this.register(given),
       capturePermission: (installId, permission) => this.capturePermission(installId, permission),
+      redeem: (definition, record, contribution, executorActorId, onCleanup) => this.redeem(definition, record, contribution, executorActorId, onCleanup),
     };
+  }
+
+  private redeem(definition: PluginDefinition, record: PluginInstanceRecord, contribution: PluginContribution, executorActorId?: string, onCleanup?: () => void): Promise<void> {
+    return redeemContribution(this.state, definition, record, contribution, executorActorId, onCleanup);
   }
 
   /** Capture the original activation, grants and optional upper bound; used by owners and route admission. */

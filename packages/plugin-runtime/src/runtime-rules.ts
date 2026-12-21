@@ -246,6 +246,7 @@ export interface RuntimeState {
   readonly startedAt: string;
   register(definition: PluginDefinition): void;
   capturePermission(installId: string, permission: string): () => void;
+  redeem(definition: PluginDefinition, record: PluginInstanceRecord, contribution: PluginContribution, executorActorId?: string, onCleanup?: () => void): Promise<void>;
 }
 
 export const runtimeNow = (s: RuntimeState): string => (s.options.now?.() ?? new Date()).toISOString();
@@ -301,7 +302,7 @@ function publishActivation(s: RuntimeState, previous: PluginInstanceRecord | nul
 }
 
 /** A started Plugin must deliver exactly what its Manifest declared (a partial half: nothing beyond it), or it does not run. */
-async function redeemContribution(s: RuntimeState, definition: PluginDefinition, record: PluginInstanceRecord, contribution: PluginContribution, executorActorId?: string, onCleanup?: () => void): Promise<void> {
+export async function redeemContribution(s: RuntimeState, definition: PluginDefinition, record: PluginInstanceRecord, contribution: PluginContribution, executorActorId?: string, onCleanup?: () => void): Promise<void> {
   try {
     assertContributionMatchesManifest(definition.manifest, contribution);
     const manifest = offeredManifest(definition.manifest, contribution);
@@ -531,7 +532,7 @@ async function startPluginOnce(s: RuntimeState, installId: string, control?: Par
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
       startedContext = null; // Redemption owns cleanup if it rejects the contribution.
-      await redeemContribution(s, definition, current, handle.contribution, handle.actor_id, onCleanup);
+      await s.redeem(definition, current, handle.contribution, handle.actor_id, onCleanup);
       startedContext = liveContext(s, installId);
       if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
     }
@@ -618,7 +619,7 @@ export async function recoverPluginOnce(s: RuntimeState, installId: string, rele
     if (handle) {
       startedContext = liveContext(s, installId);
       if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
-      await redeemContribution(s, definition, current, handle.contribution, handle.actor_id);
+      await s.redeem(definition, current, handle.contribution, handle.actor_id);
       startedContext = liveContext(s, installId);
     }
     if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });

@@ -72,15 +72,16 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   };
   process: Omit<PluginProcessItemClient, "record"> & { record(value: PluginArtifactActionInput<"record">): ReturnType<PluginProcessItemClient["record"]> };
 } {
-  const { api, process, project_id, actor_id } = input;
+  const { api, process, project_id, actor_id, author, authorize, assertCallerCurrent, assertInput, keptContent } = input;
+  const boundActor = { actor_id };
   const { plugin_uuid, artifacts, process_items, permissions } = input.manifest;
   const manifest = structuredClone({ plugin_uuid, artifacts, process_items, permissions });
   const requirePermission = (permission: "artifact:read" | "artifact:write") => {
     if (!manifest.permissions.some(item => item.permission === permission)) throw pluginArtifactErrors.plugin_denied("Undeclared artifact permission", { key: "common.error.forbidden" });
-    input.authorize(permission);
+    authorize(permission);
   };
   function checkInput<const K extends keyof typeof pluginArtifactContracts>(operation: K, value: unknown): asserts value is PluginArtifactActionInput<K> {
-    input.assertInput(pluginArtifactContracts[operation].input, value);
+    assertInput(pluginArtifactContracts[operation].input, value);
   }
   const declares = (list: PluginManifest["artifacts"]["produces"] | undefined, value: Pick<PluginArtifactActionInput<"record">, "artifact_type_id" | "schema_version">) =>
     (list ?? []).some(type => type.artifact_type_id === value.artifact_type_id && type.schema_version === value.schema_version);
@@ -89,10 +90,10 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     return value;
   };
   const bodyOf = async (record: ArtifactVersionRecord): Promise<unknown> => {
-    if (contentAssetOf(record) === null || !input.keptContent) {
+    if (contentAssetOf(record) === null || !keptContent) {
       throw pluginArtifactErrors.plugin_incompatible("Artifact body is unavailable", { key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
     }
-    return await input.keptContent(record);
+    return await keptContent(record);
   };
   return { client: {
     read(value) {
@@ -102,7 +103,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       const item = process.query.getArtifactVersion(project_id, reference);
       const artifact = item ?? api.query.getArtifactVersion(project_id, reference);
       if (!artifact) return null;
-      const problem = consumptionIssue(input, manifest, artifact, item ? "process_item" : "artifact");
+      const problem = consumptionIssue(boundActor, manifest, artifact, item ? "process_item" : "artifact");
       if (problem === "denied") throw pluginArtifactErrors.plugin_denied("Cannot read another actor’s personal process item", { key: "common.error.forbidden" });
       if (problem) {
         const { message, text_key } = UNCONSUMABLE[problem];
@@ -150,10 +151,10 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
         }
       };
       walk(api.query, manifest.artifacts.consumes, page => {
-        listed.push(...page.filter(value => !consumptionIssue(input, manifest, value, "artifact")).map(value => summary(value, "artifact", "title" in value ? value.title : null)));
+        listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "artifact")).map(value => summary(value, "artifact", "title" in value ? value.title : null)));
       });
       walk(process.query, manifest.process_items?.consumes ?? [], page => {
-        listed.push(...page.filter(value => !consumptionIssue(input, manifest, value, "process_item")).map(value => summary(value, "process_item", value.metadata.title)));
+        listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "process_item")).map(value => summary(value, "process_item", value.metadata.title)));
       }, actor_id);
       requirePermission("artifact:read");
       return listed;
@@ -165,15 +166,15 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       checkInput("record", projected);
       if (!declares(manifest.process_items?.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Undeclared process item type or schema version", { key: "common.error.invalid" });
       if (api.query.latestArtifactVersion(project_id, projected.artifact_id)) throw pluginArtifactErrors.plugin_incompatible("Identifier already used by an artifact", { key: "common.error.invalid" });
-      input.assertCallerCurrent();
+      assertCallerCurrent();
       const register = process.commands.registerVersion as (
         registration: Parameters<typeof process.commands.registerVersion>[0],
         options?: { beforeCommit?: () => void },
       ) => ReturnType<typeof process.commands.registerVersion>;
       return register.call(process.commands, {
-        ...projected, project_id, actor_id: input.author?.() ?? actor_id,
+        ...projected, project_id, actor_id: author?.() ?? actor_id,
         producer: { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid }, scope: "personal" as const,
-      }, { beforeCommit: input.assertCallerCurrent });
+      }, { beforeCommit: assertCallerCurrent });
     },
     head(artifactId) {
       requirePermission("artifact:read");

@@ -571,9 +571,13 @@ export abstract class ActionSceneService {
     return allScenes(this.state).map(scene => ({ scene_id: scene.definition.scene_id, version: scene.definition.version, provider: scene.provider }));
   }
 
+  private sceneDeclarations(context: ActionCallContext, selection?: ActionSceneSelection, reference?: SceneReference) {
+    return sceneDeclarations(this.state, context, selection, reference);
+  }
+
   /** Composition-only declarations. No handler, availability evaluation or execution authority is returned. */
   inspectSceneMetadata(context: ActionCallContext): Array<Pick<ActionSceneView, "definition" | "provider">> {
-    return sceneDeclarations(this.state, context).map(({ metadata }) => metadata);
+    return this.sceneDeclarations(context).map(({ metadata }) => metadata);
   }
 
   /** Pin the consuming owner's enabled bindings before an external action grant is written. */
@@ -582,14 +586,14 @@ export abstract class ActionSceneService {
   }
 
   discoverScenes(context: ActionCallContext, judgment?: ActionReference, reference?: SceneReference): ActionSceneView[] {
-    const declared = sceneDeclarations(this.state, context, undefined, reference);
+    const declared = this.sceneDeclarations(context, undefined, reference);
     const directory = judgment && declared.some(({ scene }) => scene.definition.recommendation_source === "subject-offers") ? this.actionHost.discover(context) : undefined;
     const fn = judgment ? (directory ? actionDirectoryLookup(directory)(judgment) : this.actionHost.discoverForProviderCheck(context, judgment)) : undefined;
     return projectScenes(context, declared, directory)(judgment, fn);
   }
 
   async discoverScenesAsync(context: ActionCallContext, judgment?: ActionReference, reference?: SceneReference): Promise<ActionSceneView[]> {
-    const declared = sceneDeclarations(this.state, context, undefined, reference);
+    const declared = this.sceneDeclarations(context, undefined, reference);
     const directory = judgment && declared.some(({ scene }) => scene.definition.recommendation_source === "subject-offers") ? await this.actionHost.discoverAsync(context) : undefined;
     const fn = judgment ? (directory ? actionDirectoryLookup(directory)(judgment) : await this.actionHost.discoverForProviderCheckAsync(context, judgment)) : undefined;
     return (await projectScenesAsync(context, declared, directory))(judgment, fn);
@@ -598,7 +602,7 @@ export abstract class ActionSceneService {
   discoverScenesFor(context: ActionCallContext, judgments: readonly ExactActionReference[], selection?: ActionSceneSelection): ActionSceneView[][] {
     if (!judgments.length) return [];
     return inDirectoryPass(() => {
-      const declared = sceneDeclarations(this.state, context, selection);
+      const declared = this.sceneDeclarations(context, selection);
       const directory = declared.some(({ scene }) => scene.definition.recommendation_source === "subject-offers") ? this.actionHost.discover(context) : undefined;
       const first = directory ? actionDirectoryLookup(directory) : (reference: ActionReference) => this.actionHost.discoverForProviderCheck(context, reference);
       const project = projectScenes(context, declared, directory);
@@ -609,7 +613,7 @@ export abstract class ActionSceneService {
   async discoverScenesForAsync(context: ActionCallContext, judgments: readonly ExactActionReference[], selection?: ActionSceneSelection): Promise<ActionSceneView[][]> {
     if (!judgments.length) return [];
     return inDirectoryPassAsync(async () => {
-      const declared = sceneDeclarations(this.state, context, selection);
+      const declared = this.sceneDeclarations(context, selection);
       const directory = declared.some(({ scene }) => scene.definition.recommendation_source === "subject-offers") ? await this.actionHost.discoverAsync(context) : undefined;
       const project = await projectScenesAsync(context, declared, directory);
       if (directory) {

@@ -1,6 +1,6 @@
 # Package boundary rules
 
-Status: current (confirmed in F1). There are **66 workspace packages** today: 65 runtime, plugin, core and tooling packages plus the development-only `tooling/design-board`.
+Status: current (confirmed in F1). There are **68 workspace packages** today: 67 runtime, plugin, core and tooling packages plus the development-only `tooling/design-board`.
 Fact owners and maturity of each package: [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md). Layer, status and manual review records: [Current package inventory](#7-current-package-inventory). The red lines that need the user first are in [`AGENTS.md`](../../AGENTS.md), the safety floors in [Security invariants](SECURITY-INVARIANTS.md), and the five most frequent architecture choices and code governance in [Code quality and anti-corruption rules](CODE-QUALITY-AND-ANTICORRUPTION.md).
 
 ## 1. Dependency direction
@@ -242,7 +242,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 434 | 139,398 | `connectors/store-connections.ts` 789 | 1 | 41 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 434 | 139,390 | `connectors/store-connections.ts` 789 | 1 | 41 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -262,11 +262,11 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 2 | in use | shallow | pending |
 | `horizontal/runtime-host` | horizontal | 3 | 765 | `adapters/terminal-pty.ts` 591 | 1 | 1 | 3 | in use | shallow | reviewed |
 | `horizontal/scheduler` | horizontal | 1 | 369 | `index.ts` 369 | 1 | 3 | 1 | in use | medium | reviewed |
-| `horizontal/search` | horizontal | 4 | 1,650 | `search-sync.ts` 574 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/search` | horizontal | 4 | 1,654 | `search-sync.ts` 574 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/sessions` | horizontal | 13 | 5,933 | `adapters/shared.ts` 755 | 1 | 3 | 1 | in use | medium | pending |
 | `horizontal/surfaces` | horizontal | 8 | 1,740 | `stores.ts` 520 | 1 | 2 | 1 | in use | medium | pending |
 | `modules/acceptance` | module | 3 | 886 | `replica.ts` 403 | 1 | 4 | 1 | in use | shallow | pending |
-| `modules/artifacts` | module | 14 | 3,284 | `artifact-actions.ts` 364 | 1 | 2 | 2 | in use | medium | pending |
+| `modules/artifacts` | module | 14 | 3,285 | `artifact-actions.ts` 364 | 1 | 2 | 2 | in use | medium | pending |
 | `modules/characters` | module | 7 | 1,372 | `roles.ts` 386 | 1 | 4 | 1 | in use | shallow | reviewed |
 | `modules/context-ledger` | module | 3 | 534 | `replication.ts` 196 | 1 | 1 | 1 | in use | shallow | reviewed |
 | `modules/judgment-rules` | module | 9 | 1,686 | `records.ts` 387 | 1 | 4 | 1 | in use | medium | reviewed |
@@ -278,8 +278,8 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `packages/contracts` | foundation | 145 | 39,267 | `platform/actions.ts` 1,026 | 117 | 0 | 67 | in use | deep | pending |
 | `packages/design-system` | foundation | 64 | 16,261 | `styles/craft-finish.ts` 1,074 | 9 | 2 | 4 | in use | deep | reviewed |
 | `packages/host-base` | foundation | 13 | 2,268 | `ui-error-words.ts` 521 | 1 | 6 | 2 | in use | medium | pending |
-| `packages/kernel` | foundation | 15 | 4,361 | `action-service-scenes.ts` 661 | 2 | 2 | 2 | in use | deep | reviewed |
-| `packages/plugin-runtime` | foundation | 27 | 9,996 | `runtime-rules.ts` 701 | 2 | 2 | 4 | in use | deep | pending |
+| `packages/kernel` | foundation | 15 | 4,365 | `action-service-scenes.ts` 665 | 2 | 2 | 2 | in use | deep | reviewed |
+| `packages/plugin-runtime` | foundation | 27 | 10,005 | `runtime-rules.ts` 702 | 2 | 2 | 4 | in use | deep | pending |
 | `packages/plugin-sdk` | foundation | 92 | 26,119 | `browser.ts` 792 | 22 | 1 | 62 | in use | medium | pending |
 | `packages/storage` | foundation | 19 | 5,874 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 26 | in use | medium | reviewed |
 | `packages/sync-journal` | foundation | 4 | 1,064 | `replica.ts` 666 | 1 | 3 | 10 | in use | medium | pending |

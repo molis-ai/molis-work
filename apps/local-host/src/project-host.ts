@@ -135,7 +135,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   actionClient(reference: LocalHostProjectReference, preparePlugins = true): HostActionClient { return this.actions.actionClient(reference, preparePlugins); }
   readonly syncActionClient: LocalHost<MolisWorkProjectRuntime>["syncActionClient"] = reference => this.actions.syncActionClient(reference);
   homeActionClient(): HostActionClient { return this.actions.homeActionClient(); }
-  readonly sceneClient: (reference?: LocalHostProjectReference) => HostSceneClient = reference => this.actions.sceneClient(reference);
+  sceneClient(reference?: LocalHostProjectReference): HostSceneClient { return this.actions.sceneClient(reference); }
   readonly localPersonContext: (reference?: LocalHostProjectReference, signal?: AbortSignal) => Promise<ActionCallContext> = (reference, signal) => localWebActionContext(this, reference, LOCAL_OWNER_PERMISSIONS, signal);
   readonly inspectActionMetadata: (caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectActionMetadata"]> = (caller, reference, select) => this.actions.inspectActionMetadata(caller, reference, select);
   readonly inspectOneActionMetadata: (caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectOneActionMetadata"]> = (caller, action, reference) => this.actions.inspectOneActionMetadata(caller, action, reference);

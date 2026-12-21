@@ -308,15 +308,19 @@ export class SearchService {
     }
     const changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
     const retryPendingNow = force || Boolean(notice) || (changed !== undefined && changed > (this.syncedSeq.get(source.key) ?? 0));
-    const task = syncSearchSource(this.options, {
-      syncedSeq: this.syncedSeq, changeSeq: () => this.changeSeq, isClosed: () => this.closed,
-      clearedAfter: (projectId, providerId, seq) => clearedSequence(this.cleared, projectId, providerId) > seq,
-      setPending: (sourceKey, pending) => { if (pending === null) this.pendingSources.delete(sourceKey); else this.pendingSources.set(sourceKey, pending); },
-    }, () => this.clock(), source, owner, retryPendingNow).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
+    const task = this.runSync(source, owner, retryPendingNow).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
       if (this.inflight.get(source.key) === task) this.inflight.delete(source.key);
     });
     this.inflight.set(source.key, task);
     return task;
+  }
+
+  private runSync(source: SourceView, owner: () => Promise<Owner>, retryPendingNow: boolean): Promise<void> {
+    return syncSearchSource(this.options, {
+      syncedSeq: this.syncedSeq, changeSeq: () => this.changeSeq, isClosed: () => this.closed,
+      clearedAfter: (projectId, providerId, seq) => clearedSequence(this.cleared, projectId, providerId) > seq,
+      setPending: (sourceKey, pending) => { if (pending === null) this.pendingSources.delete(sourceKey); else this.pendingSources.set(sourceKey, pending); },
+    }, () => this.clock(), source, owner, retryPendingNow);
   }
 }
 

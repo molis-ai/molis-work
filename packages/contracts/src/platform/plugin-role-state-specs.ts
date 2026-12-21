@@ -270,7 +270,7 @@ export type FormKind = (typeof PRESENTATION_FORM_KINDS)[number];
 
 /**
  * What the mark beside a state asks of the person. Display only: it colours the dot and the status tag and never makes an entry in 「等你」,
- * whose one owner is `modules/attention-resumption` (its `reason` says why something came in; this says what you are asked to do).
+ * whose one owner is each plugin's `molis_attention_entries` plus `apps/local-host/src/attention-dispositions.ts` (its `reason` says why something came in; this says what you are asked to do).
  */
 export const PRESENTATION_ATTENTION_STATES = ["needs_decision", "needs_acceptance", "failed", "partial", "stale"] as const;
 export type AttentionState = (typeof PRESENTATION_ATTENTION_STATES)[number];

@@ -302,7 +302,7 @@ export class AssistantDispatch {
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, recalled: this.recalled, chosenMemory: this.chosenMemory,
       link: this.link, host, adapter, role, autoSkills, original_input, inputEffect, handoff,
-      authority,
+      refreshAuthority: async () => { base = await roundAuthority(); authority = startAuthority(); return authority; },
       actionTools: auth => this.actionTools(auth),
       result: (...args) => this.result(...args),
     }, work, text, materials, context, writtenBy, stillCurrent, intent);
@@ -489,7 +489,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   original_input: SendIntent["original_input"];
   inputEffect: AgentActionReviewControl;
   handoff: MethodHandoff;
-  authority: AgentStartAuthority;
+  refreshAuthority: () => Promise<AgentStartAuthority>;
   actionTools: (authority: AgentStartAuthority) => Promise<ReturnType<typeof agentActions>>;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
   const { store, ports, actorId, now, starting, titles, recalled, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
@@ -501,7 +501,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const startedAt = now().toISOString();
   try {
     if (!work.reply_target) await link.memoryForRound(work, text, context);
-    let authority = deps.authority;
+    // Build the round's tools from the same frozen recipe that its materials and Runtime receive.
+    let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
     const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([

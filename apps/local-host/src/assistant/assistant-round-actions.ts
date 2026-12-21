@@ -389,7 +389,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   dispatched?: (view: ActionView) => void;
   changed?: (view: ActionView, input: unknown, output: unknown) => void;
 }, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5]) {
-  const { localHost, reference, base, sessionId, validate, catalog, accountChoice, supplemented, unsettled, dispatched, changed } = deps;
+  const { localHost, reference, base, sessionId, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed } = deps;
   const { knownViews, accepted, service } = catalog;
   memorySelection?.assert_current();
   const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
@@ -399,12 +399,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     return refused;
   };
   let caller: ActionCallContext;
-  let meta: Omit<ActionView, "availability"> | undefined;
-  try {
-    const resolved = await catalog.contextForOne(action, validate, signal, sessionId);
-    caller = resolved.caller;
-    meta = resolved.metadata;
-  }
+  try { caller = await currentContext(signal); }
   catch (error) {
     if (!signal?.aborted) throw error;
     const cached = knownViews.get(actionKey(action)) ?? catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
@@ -420,6 +415,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     if (view?.operation === "command") return await stoppedBeforeDispatch(view);
     throw error;
   }
+  const meta = catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
   const view = knownViews.get(actionKey(meta ? actionReference(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
   if (signal?.aborted && view && view.operation === "command") {
     return await stoppedBeforeDispatch(view);

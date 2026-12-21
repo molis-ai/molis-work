@@ -362,6 +362,12 @@ export const capability = {
   dirRead: (dirId: string) => `dir:read:${dirId}` as const,
   dirWrite: (dirId: string) => `dir:write:${dirId}` as const,
   workspaceAuto: "trust:workspace-auto",
+  /**
+   * The person's informed consent to let commands run while this computer has no working system sandbox (D-28, 65-0): a lasting allow
+   * in the `home` scope under `human`, set and withdrawn only by the person in 「命令执行」. It changes nothing where the sandbox works.
+   * Without the sandbox every command is still asked: no lasting command allow and no efficient workspace tier answers one (S-22).
+   */
+  commandsWithoutSandbox: "trust:commands-without-sandbox",
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,

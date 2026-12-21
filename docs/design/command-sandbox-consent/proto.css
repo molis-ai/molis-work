@@ -1,0 +1,67 @@
+/* 65-0 · how this specimen arranges the catalog's parts ([编排]) and the prototype's own frame and labels ([原型]). The 「命令执行」
+   section itself is the product's markup and the product's styles (settings-authorizations.ts, in ../kit/dist/settings.css). Tokens
+   only: colours, shadows, radii and durations are the kit's variables; nothing here defines a colour or a timing of its own. The
+   layout answers the frame's width (container queries), so the strip's 1440 / 1024 / 390 switch and a real window look the same. */
+
+/* [原型] the stage under the control strip, and the one line that says which state is on screen */
+body.cs-body { display: block; margin: 0; padding: 0; background: var(--desk, var(--page)); }
+.proto .proto-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.proto { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 4px; padding-block: 6px; }
+@media (max-width: 759px) { .proto { flex-wrap: nowrap; height: 40px; padding-block: 0; } }
+.cs-stage { position: fixed; inset: var(--strip-h, 40px) 0 0 0; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.cs-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; padding: 6px 12px; border-bottom: 1px dashed var(--line-strong); background: var(--surface-soft); color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.cs-note b { color: var(--ink); white-space: nowrap; }
+.cs-viewport { position: relative; display: grid; min-height: 0; overflow: hidden; }
+.cs-viewport.is-sim { place-items: start center; padding: 12px; }
+.cs-viewport.is-sim .cs-frame { border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--lift-2); }
+.cs-tag { margin-left: auto; padding: 0 6px; border: 1px dashed var(--line-strong); border-radius: var(--r-tag); background: repeating-linear-gradient(-45deg, var(--surface-soft), var(--surface-soft) 6px, var(--rail) 6px, var(--rail) 12px); color: var(--muted); font-size: 11px; line-height: 18px; white-space: nowrap; }
+
+/* [原型] the settings window: the product page fills the window; here the frame stands in for it */
+.cs-frame { container: frame / inline-size; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--paper); color: var(--ink); }
+body.cs-body .cs-chrome { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--line); background: var(--paper); color: var(--muted); font-size: 12px; }
+body.cs-body .cs-chrome > a { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); }
+body.cs-body .cs-chrome > a svg { width: 16px; height: 16px; }
+.cs-shell { height: auto; min-height: 0; }
+.cs-frame .settings-navigation { min-height: 0; overflow: auto; }
+.cs-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.cs-scope-select { display: none; width: 100%; }
+
+/* [编排] the consent: a well under 「本机系统沙箱」 (a related group set back, no inner frame or shadow: DESIGN.md · Appearance),
+   on the row's text axis. Three facts the person reads before the tick; the risk is the one fact with a colour, amber because it
+   is the person's decision. The tick is the control; what happened after it speaks in the same place. */
+.cs-consent { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px 14px 12px; border-radius: var(--r-row); background: var(--surface-soft); }
+.cs-consent__title { margin: 0; color: var(--ink); font-size: var(--type-body-size, 13px); font-weight: var(--weight-control); line-height: 1.5; }
+.cs-consent__facts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.cs-consent__facts li { display: flex; align-items: baseline; gap: 6px; color: var(--ink-soft); font-size: var(--type-note-size, 12px); line-height: 1.6; }
+.cs-consent__facts li svg { flex: none; width: 12px; height: 12px; color: var(--muted); transform: translateY(2px); }
+.cs-consent__facts li.is-risk { color: var(--ink); }
+.cs-consent__facts li.is-risk svg { color: var(--amber); }
+.cs-consent__act { display: grid; gap: 2px; padding-top: 4px; }
+.cs-consent__check { justify-self: start; color: var(--ink); font-size: var(--type-body-size, 13px); white-space: normal; }
+.cs-consent__check .mw-check { flex: none; }
+.cs-consent__status { margin: 0; padding: 2px 0 0 24px; }
+.cs-consent__status.is-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--type-note-size, 12px); }
+.cs-consent__set { margin: 0; padding-left: 24px; color: var(--muted); font-size: var(--type-note-size, 12px); }
+/* [原型] stands in for molisBusy on the affected control */
+.cs-spin { width: 12px; height: 12px; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: cs-spin 0.8s linear infinite; }
+@keyframes cs-spin { to { transform: rotate(360deg); } }
+
+/* the product page moves its navigation above the content on a phone (a media query, so it cannot see a simulated width);
+   here a narrow frame, simulated or real, leaves the navigation out so the section under review keeps the width */
+@container frame (max-width: 720px) {
+  body.cs-body .cs-shell.settings-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  body.cs-body .cs-frame .settings-navigation.project-settings-navigation { display: none; }
+}
+@container frame (max-width: 520px) {
+  .cs-frame .mw-setting-row { flex-wrap: wrap; }
+  .cs-frame .mw-setting-row__control { margin-left: auto; }
+  .cs-frame .up-scope { display: none; }
+  .cs-frame .cs-scope-select { display: block; }
+  .cs-frame .up-tier-facts__cols { grid-template-columns: minmax(0, 1fr); }
+  .cs-consent { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .cs-spin { animation-duration: 2.4s; } }
+/* the outcome line wraps on a narrow pane: its mark stays with the first line */
+.cs-consent__status.up-tier-msg { align-items: flex-start; }
+.cs-consent__status.up-tier-msg > svg { margin-top: 3px; }
+.cs-consent__status.up-tier-msg > .mw-btn { margin-top: -4px; }

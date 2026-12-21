@@ -336,7 +336,7 @@ test("105-1: only the person switches a space's command tier; the read shows the
   t.after(service.onRevoked(event => { if (event.capability === permissionCapability.workspaceAuto) revoked.push(event); }));
 
   for (const space of [project.project_id, PERSONAL_SPACE_PROJECT_ID]) {
-    assert.deepEqual(await read(space), { partition_id: space, exists: true, tier: "cautious", set_at: null, sandbox: reported });
+    assert.deepEqual(await read(space), { partition_id: space, exists: true, tier: "cautious", set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null, offered: !reported && process.platform !== "win32" } });
     assert.equal(service.check(command(space)).verdict, "prompt", "a cautious space asks before a command");
 
     // No one but the person: not an Agent, an outside client, a plugin or a call that did not come through the page's door, and not
@@ -372,7 +372,7 @@ test("105-1: only the person switches a space's command tier; the read shows the
 
   // A space that is gone reads as gone and cannot be switched.
   const gone = randomUUID();
-  assert.deepEqual(await read(gone), { partition_id: gone, exists: false, tier: "cautious", set_at: null, sandbox: reported });
+  assert.deepEqual(await read(gone), { partition_id: gone, exists: false, tier: "cautious", set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null, offered: !reported && process.platform !== "win32" } });
   await assert.rejects(change(gone, "workspace-auto"), { code: "actions.missing" });
   assert.equal(service.listGrantsSync({ scopeKey: `partition:${gone}`, capabilityPrefix: permissionCapability.workspaceAuto }).length, 0);
 
@@ -386,4 +386,90 @@ test("105-1: only the person switches a space's command tier; the read shows the
     else Reflect.deleteProperty(runtime, "commandSandbox");
   });
   assert.equal((await read(project.project_id)).sandbox, !reported);
+});
+
+// 65-0 (D-28, C-05, C-09): the consent to run commands while this computer has no working sandbox is the person's alone. Giving it
+// reaches the running Runtime; withdrawing it, in 「命令执行」 or from the permissions list under 「这台电脑」, is a revocation that
+// reaches the Runtime before the withdrawal answers.
+test("65-0: only the person gives or withdraws consent to run commands without a sandbox, and the Runtime follows each decision", { timeout: 60_000, skip: process.platform === "win32" && "not offered on Windows" }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("No sandbox");
+  const service = f.host.permissions!.service, path = "/api/settings/authorizations/command-tier?project=" + encodeURIComponent(project.project_id);
+  const read = () => settingsRead<CommandTierState>(f, { project: project.project_id }, "/api/settings/authorizations/command-tier");
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const runtime = agents.agentHost.adapter("prologue");
+  // What the Runtime was told, in order. A withdrawal's hand-over is held until the test lets it go, to see the withdrawal wait for it.
+  const told: boolean[] = [];
+  let hold: Promise<void> | undefined;
+  const real = runtime.setCommandSandboxConsent!.bind(runtime);
+  Object.defineProperty(runtime, "setCommandSandboxConsent", { value: async (approved: boolean) => { told.push(approved); if (!approved) await hold; await real(approved); }, configurable: true });
+  t.after(() => Reflect.deleteProperty(runtime, "setCommandSandboxConsent"));
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => { if (event.capability === permissionCapability.commandsWithoutSandbox) revoked.push(event); }));
+  const stored = () => service.listGrantsSync({ scopeKey: "home", subjectKey: "human", capabilityPrefix: permissionCapability.commandsWithoutSandbox });
+  /** Starts a withdrawal with the Runtime's hand-over held, checks it has not answered, then lets the hand-over go. */
+  const heldWithdrawal = async <T>(withdraw: () => Promise<T>): Promise<T> => {
+    let letGo!: () => void;
+    hold = new Promise<void>(resolve => { letGo = resolve; });
+    let answered = false;
+    const before = told.filter(value => !value).length;
+    const pending = withdraw().finally(() => { answered = true; });
+    for (let tries = 0; tries < 50 && told.filter(value => !value).length === before; tries += 1) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(told.filter(value => !value).length > before, "the Runtime was told");
+    // Long enough for the answer to come back if nothing held it (a local round trip takes a few milliseconds).
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal(answered, false, "the withdrawal waits for the Runtime");
+    letGo();
+    const result = await pending;
+    hold = undefined;
+    return result;
+  };
+
+  // Where the Runtime reports a working sandbox the consent is not offered and cannot be given.
+  const sandboxDescriptor = Object.getOwnPropertyDescriptor(runtime, "commandSandbox");
+  Object.defineProperty(runtime, "commandSandbox", { value: () => true, configurable: true });
+  assert.equal((await read()).unsandboxed.offered, false);
+  await assert.rejects(f.web.post(path, { unsandboxed: true }), { code: "actions.unavailable" });
+  assert.deepEqual([stored().length, told], [0, []]);
+  // From here on this computer has no working sandbox.
+  Object.defineProperty(runtime, "commandSandbox", { value: () => false, configurable: true });
+  t.after(() => { if (sandboxDescriptor) Object.defineProperty(runtime, "commandSandbox", sandboxDescriptor); else Reflect.deleteProperty(runtime, "commandSandbox"); });
+
+  assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null, offered: process.platform !== "win32" });
+  // No one but the person: not an Agent, an outside client or a plugin, and not the permission service for any of them (C-05).
+  for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, "runtime:test"),
+      project_id: null, permissions: [] }, commandTierActions.unsandboxed.definition, { allowed: true }),
+      { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
+  }
+  for (const principal of [{ kind: "plugin", plugin_uuid: randomUUID() }, { kind: "assistant" }, { kind: "mcp_client", client_id: "runtime:test" }] as const) {
+    await assert.rejects(service.patchToggle({ principal, project_id: null }, { scope: { kind: "home" }, subjectKey: "human", capability: permissionCapability.commandsWithoutSandbox, enabled: true }),
+      { code: "actions.forbidden", details: { floor: "C-05" } }, principal.kind);
+  }
+  await assert.rejects(f.web.post(path, { unsandboxed: "yes" }), { code: "actions.input_invalid" }, "only a yes or a no");
+  assert.deepEqual([stored().length, told], [0, []], "nothing was stored or told");
+
+  const on = await f.web.post<CommandTierState>(path, { unsandboxed: true });
+  assert.equal(on.unsandboxed.allowed, true);
+  assert.equal(typeof on.unsandboxed.set_at, "string");
+  assert.deepEqual(told, [true], "giving it reaches the running Runtime");
+  assert.deepEqual(stored().map(row => row.effect), ["allow"]);
+
+  // Withdrawn from the permissions list, under 「这台电脑」: a revocation, and the Runtime is told before the list answers.
+  const entry = (await settingsRead<AuthorizationList>(f)).entries.find(row => row.owner === "unsandboxed-commands");
+  assert.ok(entry && entry.project_id === null && entry.status === "active", JSON.stringify(entry));
+  await heldWithdrawal(() => f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "unsandboxed-commands", id: entry.id, expected: entry.expected, kind: "revoke" }));
+  assert.deepEqual(told, [true, false]);
+  assert.equal(revoked.length, 1);
+  assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null, offered: true });
+
+  // Given again and withdrawn in 「命令执行」 itself: the same revocation path.
+  await f.web.post<CommandTierState>(path, { unsandboxed: true });
+  const off = await heldWithdrawal(() => f.web.post<CommandTierState>(path, { unsandboxed: false }));
+  assert.deepEqual(off.unsandboxed, { allowed: false, set_at: null, offered: true });
+  // The settings answer hands the stored decision over once more after the revocation: the same `false`.
+  assert.deepEqual(told.slice(0, 4), [true, false, true, false]);
+  assert.ok(told.slice(4).every(value => value === false), JSON.stringify(told));
+  assert.equal(revoked.length, 2);
+  assert.equal(stored().length, 0);
 });

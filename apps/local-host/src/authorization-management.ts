@@ -30,7 +30,7 @@ const action = agentAuthorizationActions;
 const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
 /** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
-const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"]);
+const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands"]);
 
 const personSource = (grant: PermissionGrantRecord) => ({
   kind: "person" as const,
@@ -76,6 +76,19 @@ function commandAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<s
     status: "active", source: personSource(grant), recent_use_at: uses?.get(grant.grantId) ?? null, changes: ["revoke"],
   };
 }
+
+/**
+ * The person's consent to run commands while this computer has no working system sandbox (D-28): one allow for the whole computer.
+ * Each command is still asked, so it reads as confirming; the page names it in its own words. Revoking it stops what it allowed.
+ */
+function unsandboxedCommandsAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+  return {
+    owner: "unsandboxed-commands", id: grant.grantId, expected: grant.grantId, project_id: null, title: grant.capability, actor: grant.subjectKey,
+    scope: [], mode: "confirm", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+const unsandboxedQuery = { scopeKey: "home" as const, capabilityPrefix: capability.commandsWithoutSandbox, effect: "allow" as const };
 
 function clientNames(ports: AuthorizationManagementPorts, grants: readonly PermissionGrantRecord[]) {
   const clients = new Map(ports.clientNames.map(row => [row.id, row.title]));
@@ -175,6 +188,9 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       return [...new Set([...policies.disabled, ...policies.confirmation])].map(key => assistantPolicyEntry(key, policies.forAction(key), undefined, known.get(key)));
     },
     "uninstalled-plugin": () => uninstalledPluginAuthorizations(ports.home, caller),
+    "unsandboxed-commands": async () => service
+      ? (await service.listGrants(caller, unsandboxedQuery)).items.filter(row => row.capability === capability.commandsWithoutSandbox).map(unsandboxedCommandsAuthorization)
+      : [],
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   // A broken owner reports its own failure without hiding the healthy owners.
@@ -220,20 +236,24 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       return uninstalledPluginAuthorization(ports.home, key.id, caller, change?.owner === "uninstalled-plugin" ? change : undefined);
     case "desktop-app":
     case "browser":
-    case "command": {
+    case "command":
+    case "unsandboxed-commands": {
       const service = ports.host.permissions?.service;
       if (!service) throw missing();
-      const query = key.owner === "command"
-        ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
-        : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
+      const query = key.owner === "command" ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
+        : key.owner === "unsandboxed-commands" ? unsandboxedQuery
+          : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
       const grant = (await service.listGrants(caller, query)).items.find(row =>
         row.grantId === key.id
-        && (key.owner === "command" || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
+        && (key.owner === "command" || key.owner === "unsandboxed-commands" && row.capability === capability.commandsWithoutSandbox
+          || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
       if (!grant) throw missing();
-      const recent = key.owner === "browser" ? undefined : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
+      const recent = key.owner === "browser" || key.owner === "unsandboxed-commands" ? undefined
+        : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
       const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
         : key.owner === "browser" ? browserSiteAuthorization(grant)
-          : commandAuthorization(grant, recent);
+          : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant)
+            : commandAuthorization(grant, recent);
       if (!canManage(ports, current.project_id)) throw missing();
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor
         : (await resolveAuthorizationNames(ports, current.project_id)).owners.get(current.actor) ?? current.actor;

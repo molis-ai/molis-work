@@ -11,6 +11,7 @@
   });
   const state = () => ((F().matters ??= {})[project()] ??= demo());
   const names = () => [...groups(), ...state().custom.map(esc)];
+  const visibleSource = p => F().matters?.[p]?.status !== "off";
   const items = () => {
     const s = state(), here = project(), status = ["off","load","error"].includes(s.status);
     if (status) return [];
@@ -26,7 +27,7 @@
     return s.order.flatMap(k => {
       if (s.status === "empty" && !s.added[k]) return [];
       const [p, title, type, who, step, target, start, span] = data[k] || [here, esc(s.added[k]), "", null, "", "", 0, 1];
-      if (p !== here && !(here === "p:me" && s.across && s.scope.includes(p))) return [];
+      if (p !== here && !(here === "p:me" && s.across && visibleSource(p) && s.scope.includes(p))) return [];
       return [{k, p, title, type, who, step, target, start, span, group:s.group[k] || 0}];
     });
   };
@@ -66,20 +67,21 @@
   const showScope = () => {
     if (project() !== "p:me") return "";
     const s = state(), title = L("空间配置 · 跨空间", "Space settings · Include projects", "スペース設定 · 横断表示");
-    return `<div class="fx wrap sm" style="margin-block:12px">${title}${sw(s.across,"lineScope","",title)}${s.across ? ["p:river","p:boat"].map(p => bt((s.scope.includes(p)?I("check"):"")+WS()[p].t, "lineScope",p,"s", `aria-pressed="${s.scope.includes(p)}"`)).join(""):""}</div>`;
+    return `<div class="fx wrap sm" style="margin-block:12px">${title}${sw(s.across,"lineScope","",title)}${s.across ? ["p:river","p:boat"].filter(visibleSource).map(p => bt((s.scope.includes(p)?I("check"):"")+WS()[p].t, "lineScope",p,"s", `aria-pressed="${s.scope.includes(p)}"`)).join(""):""}</div>`;
   };
   A.lineScope = p => {
     const s = state();
     if (!p) { s.across = !s.across; s.scope = []; }
-    else s.scope = s.scope.includes(p) ? s.scope.filter(x => x !== p) : s.scope.concat(p);
+    else if (s.across && visibleSource(p)) s.scope = s.scope.includes(p) ? s.scope.filter(x => x !== p) : s.scope.concat(p);
     s.links = []; s.dismissed = []; s.menu = ""; S.pop = null; draw();
     $(`[data-a=lineScope][data-v="${p}"]`)?.focus();
   };
-  const viewGroup = r => {
-    const s = state();
+  const groupKey = r => state().across ? r.p : state().by===1 ? r.who : state().by===2 ? progress(r)[0] : r.group;
+  const groupName = r => {
+    const s=state();
     if (s.across) return WS()[r.p].t;
-    if (s.by === 1) return r.who === null ? L("我","Me","自分") : ROLES()[r.who][0];
-    if (s.by === 2) return progress(r)[1];
+    if (s.by===1) return r.who===null ? L("我","Me","自分") : ROLES()[r.who][0];
+    if (s.by===2) return progress(r)[1];
     return names()[r.group];
   };
   const progress = r => r.k === "guide" ? isDone("guide") ? ["ok", L("办完","Done","完了")] : ["you",L("待确认","Review","確認待ち")] :
@@ -105,7 +107,13 @@
     const msg = {load:L("正在读取事项…","Loading matters…","読み込み中…"),off:L("已无权查看这个项目。","Access to this project ended.","このプロジェクトは閲覧できません。"),error:L("没读到事项。","Couldn’t load matters.","読み込めませんでした。")}[s.status];
     if (msg) return head + `<div role="status" class="box fx wrap">${msg}${s.status==="off"?bt(L("返回个人空间","Back to Personal","個人スペースに戻る"),"ws","p:me"):bt(s.status==="load"?L("模拟读完","Simulate completion","読み込みを再現"):L("重试","Retry","再試行"),"lineRead")}</div></div>`;
     const cols = s.timeline ? [L("周四","Thu","木"),L("周五","Fri","金"),L("周六","Sat","土"),L("周日","Sun","日")] : [L("状态","Status","状態"),L("经手","Owner","担当"),L("停在","Last step","前回"),L("类型","Type","種類")];
-    const body = [...new Set(rows.map(viewGroup))].map(g => `<tr><td colspan="5" class="low sm" style="padding:14px 0 4px">${g}</td></tr>`+rows.filter(r=>viewGroup(r)===g).map(row).join("")).join("");
+    const sections = new Map();
+    for (const item of rows) {
+      const key=groupKey(item);
+      if (!sections.has(key)) sections.set(key,[]);
+      sections.get(key).push(item);
+    }
+    const body = [...sections.values()].map(list => `<tr><td colspan="5" class="low sm" style="padding:14px 0 4px">${groupName(list[0])}</td></tr>`+list.map(row).join("")).join("");
     return head + (s.across ? "" : bt(tabs[s.by]+I("redo"),"lineBy","","q s")) + renderOffers() +
       (rows.length ? `<table class="tb"><thead><tr><th>${L("事项","Matter","事項")}</th>${cols.map((c,i)=>`<th class="${!s.timeline && (i===1||i===2)?"hidn":""}">${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>` : `<p class="low">${L("还没有事项，先记个名字。","Start with a name.","名前を付けて始めましょう。")}</p>`) + `<div class="fx wrap" style="margin:16px 0">${addForm()}</div></div>`;
   };

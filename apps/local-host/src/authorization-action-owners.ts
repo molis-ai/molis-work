@@ -1,3 +1,4 @@
+import type { HostActionDirectory, HostHomeParts, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -5,7 +6,6 @@ import type { AuthorizationChange, AuthorizationDetail, AuthorizationEntry } fro
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
@@ -58,7 +58,7 @@ export async function readMcpAuthorization(service: UnifiedPermissionService, id
   return { ...current, status: "revoked", changes: [], availability: "unavailable" };
 }
 
-export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project?: LocalHostProjectReference,
+export async function authorizationOwnerTitles(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, project?: LocalHostProjectReference,
   otherScopes?: { home: string; projects: ReadonlySet<string> }): Promise<ReadonlyMap<string, string>> {
   const home = otherScopes?.home ?? host.shelf?.homeDirectory;
   const names = new Map<string, string>();
@@ -107,7 +107,7 @@ export function assistantPolicyEntry(key: string, policy: Pick<Policy, "enabled"
     ...(view ? { action: { capability_id: view.capability_id, provider_id: view.provider_id } } : {}) };
 }
 
-export async function readAssistantPolicy(host: MolisWorkLocalHost, owner: AssistantStore, reference: LocalHostProjectReference, id: string,
+export async function readAssistantPolicy(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, owner: AssistantStore, reference: LocalHostProjectReference, id: string,
   caller: ActionExecutionContext, change?: Extract<AuthorizationChange, { owner: "assistant-policy" }>): Promise<AuthorizationDetail> {
   const [capability_id, provider_id] = parsedArray(id);
   if (typeof capability_id !== "string" || typeof provider_id !== "string") throw missing();

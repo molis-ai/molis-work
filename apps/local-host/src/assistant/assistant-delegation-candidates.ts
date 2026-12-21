@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "../project-host-ports.js";
 import { unavailableWords } from "./assistant-error.js";
 import { workReference } from "./assistant-service-shared.js";
 import { actionReasonForModel, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,7 +8,6 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { type ManifestTextResolver, providerTextOwner, type TextOwner, t, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-capabilities.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
@@ -60,7 +60,7 @@ class CandidateTargets {
     this.#checks.add(owner.assertCurrent);
   }
 
-  async read(host: MolisWorkLocalHost, context: ActionCallContext, work: StoredWork): Promise<void> {
+  async read(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, context: ActionCallContext, work: StoredWork): Promise<void> {
     const project = workReference(work), client = host.actionClient(project, false);
     for (const [reader, rows] of this.#read) {
       const subjects = [...new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }])).values()];
@@ -139,7 +139,7 @@ function displayOperations(operations: readonly DisplayOperation[], word: ScopeW
 }
 
 /** Read the Assistant's real action directory once, and read names by target owner, without running the proposed action. */
-export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost, store: AssistantStore, work: StoredWork,
+export async function resolveAssistantDelegationChoices(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, store: AssistantStore, work: StoredWork,
   caller: ActionExecutionContext, choices: readonly AgentDelegationActionChoice[]) {
   const checks = new Set<() => void>(), scopes: AgentDelegationScope[] = [];
   const assertCurrent = () => { for (const check of checks) check(); };

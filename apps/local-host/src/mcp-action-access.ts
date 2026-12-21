@@ -1,9 +1,9 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PermissionDecision, PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { McpAccessEntry, McpAccessModel } from "@molis-ai/molis-work-app-workbench";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import {
   actionClientAudience, actionClientPrincipal, clientCheck, clientSubjectKey, clientSwitchOn, grantClientId, isHostAgentClient, listClientGrants,
   mcpActionGrantKey, openByDefault, resolveMcpActionContext,
@@ -53,7 +53,7 @@ function homeState(view: ActionView, stored: readonly PermissionGrantRecord[]): 
 }
 
 /** Derived management view only: the catalog's declarations and the permission service's answers, each read where it lives. */
-export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: ActionCallContext, reference?: LocalHostProjectReference, scopeMissing = false) {
+export async function readMcpActionAccess(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, caller: ActionCallContext, reference?: LocalHostProjectReference, scopeMissing = false) {
   const service = host.permissions?.service;
   const all = scopeMissing ? [] : await host.inspectActions(caller, reference);
   const context = resolveMcpActionContext(caller, all, service);
@@ -82,7 +82,7 @@ export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: Acti
 }
 
 export async function mcpAccessPageModel(options: {
-  host: MolisWorkLocalHost; url: URL; clients: readonly { id: string; title: string }[];
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects; url: URL; clients: readonly { id: string; title: string }[];
   projects: readonly { project_id: string }[];
   withCatalog: import("./web-project-settings.js").LocalWebCatalogRunner;
   home: string;

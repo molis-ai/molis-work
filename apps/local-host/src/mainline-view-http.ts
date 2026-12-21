@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionSubject, type BoundActionClient, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -13,7 +14,6 @@ import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
@@ -121,7 +121,7 @@ async function resolveSourceItem(
 }
 
 async function sourceDisplayLabels(
-  host: MolisWorkLocalHost,
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   project: LocalHostProjectReference,
   client: BoundActionClient,
   sources: readonly MainlineItemSource[],
@@ -214,7 +214,7 @@ type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 
 async function handleItemsView(
   response: ServerResponse,
-  host: MolisWorkLocalHost,
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   project: LocalHostProjectReference,
   client: BoundActionClient,
   forms: ReadForms,
@@ -315,7 +315,7 @@ export async function handleMainlineViewHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  host: MolisWorkLocalHost,
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
   project: LocalHostProjectReference,
 ): Promise<boolean> {
   const isItems = url.pathname === "/api/mainline/items/view";

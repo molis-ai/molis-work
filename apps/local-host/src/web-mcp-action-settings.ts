@@ -1,8 +1,8 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionCallContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpErrors } from "./mcp-errors.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -28,7 +28,7 @@ function readActionChange(input: Record<string, unknown>): ActionChange {
   return { capability_id, provider_id, enabled };
 }
 
-const serviceOf = (host: MolisWorkLocalHost): UnifiedPermissionService => {
+const serviceOf = (host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects): UnifiedPermissionService => {
   const service = host.permissions?.service;
   if (!service) throw new ActionError("actions.service_unavailable", "Grant service unavailable", { text_key: "workbench.mcp-access.error.grant-unavailable" });
   return service;
@@ -39,7 +39,7 @@ const serviceOf = (host: MolisWorkLocalHost): UnifiedPermissionService => {
  * that action, with the actions it declares it needs that are not let through yet; off is an explicit deny of that one action, every other
  * action of the space still passing on its default. Both are stored in the permission service, keyed by the action, never by its version.
  */
-export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHost, caller: ActionCallContext, input: ActionChange,
+export async function changeMcpActionAccess(home: string, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, caller: ActionCallContext, input: ActionChange,
   control: SettingsControl, project: () => Promise<LocalHostProjectReference | undefined>) {
   const service = serviceOf(host);
   const reference = await project();
@@ -82,7 +82,7 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
  * writes pass, a send out or a deletion waits for the person's allow of that action (C-08). Off, every call of the client there is refused at
  * its next check, before anything is written (C-09).
  */
-export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHost, clientId: string, projectId: string, on: boolean, control: SettingsControl,
+export async function changeMcpClientSwitch(home: string, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, clientId: string, projectId: string, on: boolean, control: SettingsControl,
   project: () => Promise<LocalHostProjectReference | undefined>) {
   if (isHostAgentClient(clientId)) throw mcpErrors.grant_invalid("The built-in Agent has no switch to turn on", { key: "workbench.mcp-access.host-agent-no-switch" });
   const service = serviceOf(host);
@@ -101,7 +101,7 @@ export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHo
 
 /** Called only behind the local Web origin/control-token gate. Clients cannot authorize themselves. */
 export async function handleMcpActionSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  homeDirectory: string | undefined, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
+  homeDirectory: string | undefined, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/actions") return false;
   if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "MCP settings require Home", { text_key: "common.error.invalid" })); return true; }
   if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }

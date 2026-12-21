@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,7 +7,6 @@ import { withCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { actionGatewayHomeId } from "./action-gateway.js";
 import { catalogManagementProject } from "./management-action-client.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { recordedCallIdField } from "./call-id-response.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
@@ -14,7 +14,7 @@ import { invokeProjectReviewManagement } from "./project-review-entry.js";
 
 /** The gateway's `management.invoke`, reached only after the resident service's Origin/token/one-time-key gate. */
 export async function serveManagementAction(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>,
-  home: string, host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<void> {
+  home: string, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, accountCurrent?: () => void): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Management connection closed", { text_key: "common.error.cancelled" }));
   try {
     const fields = ["operation", "home_id", "database_path", "project_id", "call_id", "capability", "input", "evidence"];

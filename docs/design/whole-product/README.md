@@ -35,7 +35,7 @@
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
 | 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线；终端开在允许的文件夹里，只有你能打字 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` `terminal` `term-shelf` `term-nodir` |
-| 118-1 引导 | 第一问、最多两句补问、一屏预览，每步都能跳过；中途走了都还在；存摆法不存内容 | `welcome` `ob-ask` `ob-preview` `ob-resume` `ob-new` `ob-open` `prep` `ob-save` |
+| 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执 | 第一次用麦克风先说清用什么听写；每句话下面写用在哪、没用上为什么；新材料到了接着办，到次数就停下问 | `mic-first` `voice` `voice-fail` `receipt` `steer` `arrive` `arrive-limit` `receipt-else` |
 | 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
@@ -82,6 +82,28 @@
 - 在别处继续：没有能接的插件时，这个按钮不出现，不做假的成功。
 - 主动帮手备好的东西只放首页「接下来」那一行虚线，点「开始办」前先核对一遍现在的情况（`offer-start`），外发、付钱、删掉找不回的仍走待确认卡。
 - 置物架上「带去终端」的入口属于 119-1 的置物架，这里只画到终端里。
+
+<a id="onboarding-118"></a>
+
+## 118-1 怎么做
+
+**用户 2026-12-21 确认先用这一版。** 代码在 [b-onboard.js](b-onboard.js)，体检和相对初版改了什么写在 [118 批文件](../../../specs/post-anticorruption-roadmap/reference/batches/118.md#batch-118-review)。
+
+| 第几步 | 什么时候出现 | 做什么 |
+| --- | --- | --- |
+| 1 语言、2 外观 | 只在第一次打开 | 跟这台电脑一样，回车就过；点一下就换，看着定 |
+| 3 想做什么 | 一直有 | 写一句话，或挑一套现成的：行业观察与写作、写代码、个人事务与每日简报。新建项目时多了「常用的三样」、存过的和打开文件夹 |
+| 4 读哪些 | 带了资料时 | 自己勾要读的；像密码的文件默认不读；原文件不动 |
+| 5 模型 | 写了一句话，这台电脑又没有模型时 | 用这台电脑上的，或去模型设置填密钥再回来；也可以不用 AI，挑现成的 |
+| 6 补两句 | 写了一句话，或挑的那套有要问的 | 先说「看起来像什么」，可以换；最多两句，可以不答 |
+| 7 看一眼 | 一直有 | 助理用一段话说清：叫什么、放在哪、打开哪些插件、谁来帮、首页和第一件事、资料和示例；下划线的地方点了就能改。点「就这样，开始」后下面一样样打勾 |
+
+- **照原来 Onboarding 的质感**（用户 12-21）：启动时先有一屏「Molis Work_」开场，接着登录页的动效，它属于启动流程，不算引导的一步，没有跳过。引导每一步是一张带暖色微光的纸：上面左边是名字、右边是跳过；左边是助理那句话，用大字，下面是带图标的大选项，选中是深色块加勾；右边一张随选择变化的大图（问好、外观小样、备好的几套、文件夹、模型、看起来像什么、摆出来的小工作台）；下面左边一块底板放上一步和进度短线，右边是主按钮。摆好时右边那张小工作台一样样亮起来，最后打一个勾。
+- **像对话，不像填表**（用户 12-21 评论）：每一步左边是助理，说一句、问一句；你答过的以你的话留在上面；选项是一排圆角按钮。
+- **整理这个项目**（12-21 补，待用户确认）：项目圆的菜单里多一行「整理这个项目」。助理先说现状，再问想怎么整理，最后给一张改动单：加什么、收什么、不动什么写成一段话，下面现在和改完并排；收起来的不删，整次能撤销。平时对话里说要整理，助理不在对话里动手，只给一个按钮打开整理。
+- **跳过**一直在右上角同一个位置。第一次打开时，跳过就进个人空间，第一张卡留着，可以接着弄完；新建项目时，跳过就建一个空项目。
+- **键盘**：回车走主按钮；在第一问里 Shift+回车换行；Esc 回上一步；Tab 走遍所有选项。
+- **没画的**：三套官方场景包每套里的具体角色提示词和技能，在 118-3、118-5 各自定；补问回到原任务的跨插件联调在 118-4。
 
 <a id="space-publish"></a>
 
@@ -178,7 +200,7 @@
 
 **别的**：
 
-- 日文界面：外观页里有选项，111-3a、116-1 和 117-1 的屏写了日文，其余各批只有中文和英文。
+- 日文界面：外观页里有选项，111-3a、116-1、117-1 和 118-1 的屏写了日文，其余各批只有中文和英文。
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。

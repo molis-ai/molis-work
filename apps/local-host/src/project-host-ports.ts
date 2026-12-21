@@ -28,8 +28,8 @@ import type { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearc
 
 /*
  * The narrow faces of the local Host (`MolisWorkLocalHost`, which implements all of them). A part of the Host that calls the Host takes
- * the faces it uses, not the whole Host; only what makes a Host or hands the whole of it on (the web entry's options and routes, the servers,
- * the Home services that compose the Agent Host and the Assistant) holds it whole (docs/platform/LOCAL-HOST.md).
+ * the faces it uses, not the whole Host; only what makes a Host, hands the whole of it on, or reads all six faces holds it whole (the list is
+ * in docs/platform/LOCAL-HOST.md).
  */
 
 type Actions = HostActionAccess<MolisWorkProjectRuntime>;

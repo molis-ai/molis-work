@@ -111,6 +111,13 @@ test("RAC-2651 a Host route file named for a built-in plugin belongs to an appro
   }
 });
 
+/** The Host's assembly: `project-host.ts` and the `project-host-*.ts` files its parts live in (62-4B-2e), read as one text. */
+const projectHostAssembly = async (): Promise<string> => {
+  const directory = join(repoRoot, "apps/local-host/src");
+  const names = (await readdir(directory)).filter(name => /^project-host.*\.ts$/.test(name)).sort();
+  return (await Promise.all(names.map(name => readFile(join(directory, name), "utf8")))).join("\n");
+};
+
 const hostSourceFiles = async (): Promise<string[]> => {
   const out: string[] = [];
   const walk = async (dir: string): Promise<void> => {
@@ -145,7 +152,7 @@ test("the lists name exactly what exists: no id, route file or Runtime plugin is
 
 /**
  * Plugins that the Runtime starts and the Host ALSO assembles by hand: a `<plugin>-native-plugin-http.ts` route file, a
- * `<plugin>…ActionProvider` registered in project-host.ts, or Host files named after the plugin. A hybrid is neither the
+ * `<plugin>…ActionProvider` registered in the Host's assembly (`project-host*.ts`), or Host files named after the plugin. A hybrid is neither the
  * Runtime shape (declarations only) nor the build-time shape of the approved exceptions, and the name list above cannot see it. Frozen on
  * 2026-10-08; a plugin leaves this list when its Host code is gone, and none joins.
  * PG-036 C9: Coding left with coding-surface.ts. Its page and its Git/Diff companion stages are the plugins' own
@@ -186,7 +193,7 @@ function hybridRuntimePlugins(
 
 test("Runtime plugins that the Host also assembles by hand are named, and no plugin joins them", async () => {
   const sources = await hostSourceFiles();
-  const projectHost = await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8");
+  const projectHost = await projectHostAssembly();
   const hybrid = hybridRuntimePlugins(SHIPPED_REGISTRATIONS, sources, projectHost);
   assert.deepEqual(hybrid, [...HYBRID_RUNTIME_PLUGINS].sort(),
     `Runtime plugins with hand-written Host code. A new one joins nothing: put the code in the plugin package. One that is clean leaves HYBRID_RUNTIME_PLUGINS.`);
@@ -255,7 +262,7 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
   const importing: string[] = [];
   for (const file of sources) if ((await readFile(join(repoRoot, file), "utf8")).includes("@molis-ai/molis-work-plugin-cognia")) importing.push(file);
   assert.deepEqual(importing, [], "the Host does not import Cognia, including its build entry");
-  assert.doesNotMatch(await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8"), /registerProvider\(\s*cognia/i);
+  assert.doesNotMatch(await projectHostAssembly(), /registerProvider\(\s*cognia/i);
 });
 
 // Shelf is mounted directly by the Host as a fixed platform part.

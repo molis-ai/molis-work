@@ -453,9 +453,10 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
   await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
   await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
   await waitFor("!!document.querySelector('[data-first-read]')");
-  // The other window's save reaches this one as an event: the list and the reader each repaint on it, not necessarily in one frame.
+  // The other window's save reaches this one as an event: the list, the reader and the Assistant's context strip each repaint on it,
+  // not necessarily in one frame. Each must end up without the revoked session.
   await waitFor("!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')");
-  assert.equal(await evaluate("document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')"), false);
+  await waitFor("!document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')");
 });
 
 for (const entry of ["paging", "list-search", "system-search"] as const) {

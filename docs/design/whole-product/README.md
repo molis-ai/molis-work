@@ -34,7 +34,7 @@
 | 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板见 91-2T。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆 | 分类、卡片、一条条三层；一条只有一份，范围能多选；会过期的写日期，会变的写「用前先查」；归纳出来的挂着依据；整理过的都能还原 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-dream` `mem-past` `mem-used` `mem-said` `mem-inc` |
-| 117-1 助理（12-20 细化，待用户确认；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线；终端开在允许的文件夹里，只有你能打字 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` `terminal` `term-shelf` `term-nodir` |
+| 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线；终端开在允许的文件夹里，只有你能打字 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` `terminal` `term-shelf` `term-nodir` |
 | 118-1 引导 | 第一问、最多两句补问、一屏预览，每步都能跳过；中途走了都还在；存摆法不存内容 | `welcome` `ob-ask` `ob-preview` `ob-resume` `ob-new` `ob-open` `prep` `ob-save` |
 | 119-1 情境与置物架 | 划选条五个位置固定，停半秒第四个换成推荐；轻的松手就放加撤销，重的先看样子；在一行上按 M 能用键盘放 | `pick` `pick-date` `pick-more` `make` `drag-light` `drag-heavy` `drag-key` `shelf` `recipe` `edge` `service` |
 | 120-1 输入与回执 | 第一次用麦克风先说清用什么听写；每句话下面写用在哪、没用上为什么；新材料到了接着办，到次数就停下问 | `mic-first` `voice` `voice-fail` `receipt` `steer` `arrive` `arrive-limit` `receipt-else` |
@@ -60,7 +60,7 @@
 
 ## 117-1 怎么做
 
-**待用户确认（12-20 细化）。** 细化都在 `b-assistant-117.js`；共用部件只动了三处：待确认可以说明「什么时候才算」（`core.js` 的 `left`），任务板上被拦住的那一步是橙点（`b-board.js` 的 `g3`），对话页头多一个「在别处打开或继续」。中、英、日三种文字都写了。对着代码核过的现状写在 [117 批「体检结论」](../../../specs/post-anticorruption-roadmap/reference/batches/117.md#batch-117-review)。
+**已确认（用户 2026-12-20 看原型后定）。** 细化都在 `b-assistant-117.js`；共用部件只动了三处：待确认可以说明「什么时候才算」（`core.js` 的 `left`），任务板上被拦住的那一步是橙点（`b-board.js` 的 `g3`），对话页头多一个「在别处打开或继续」。中、英、日三种文字都写了。对着代码核过的现状写在 [117 批「体检结论」](../../../specs/post-anticorruption-roadmap/reference/batches/117.md#batch-117-review)。
 
 **和 12 月 14 日初版相比改了什么**
 

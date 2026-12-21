@@ -13,13 +13,13 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { authorizationSettingsControl, webEffectControl } from "../authorization-settings-control.js";
 import { entryUserAction } from "../entry-user-action.js";
-import { hostLog } from "../host-log.js";
+import { hostLog, readText, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp, readNativePluginBytes, writeNativePluginJsonResponse, type NativePluginJsonResult } from "../native-plugin-http.js";
 import { effectivePageDirectory } from "../plugin-directory.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostHomeParts, HostPersonEntry } from "../project-host-ports.js";
 import { needsPositionWindow } from "../surface-position-offers.js";
 import { positionCorrection, positionRecovery } from "../surface-position-offers.js";
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "../surface-home-http.js";
@@ -27,9 +27,7 @@ import { positionOfferIntent, takePositionOffer, withPositionOfferWindow, type C
 import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.js";
 import { responseAbortSignal } from "../web-entry-actions.js";
 import { markSyncUnchanged, readLocalWebBody, sendLocalWebJson } from "../web-http.js";
-import { readText } from "../web-locale.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
-import { captureWebSessionAuthority } from "../web-sessions.js";
 import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -384,7 +382,7 @@ async function handleWorkRoute(ctx: RouteContext): Promise<NativePluginJsonResul
 }
 
 /** The one caller the thread routes use; the action gateway still checks the current authority on every call. */
-const threadCaller = (host: MolisWorkLocalHost, reference: LocalHostProjectReference, control?: { signal?: AbortSignal; assertCurrent?: () => void }) =>
+const threadCaller = (host: HostPersonEntry, reference: LocalHostProjectReference, control?: { signal?: AbortSignal; assertCurrent?: () => void }) =>
   localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {});
 
 /** Thread requests keep the page's trusted project and pass through the common action gateway. */
@@ -487,7 +485,7 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
 
 /** A work's original edges and object materials select the objects. No model or message text participates. */
 export function handleAssistantSurfaceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, openStore: () => AssistantStore) {
+  host: HostHomeParts, reference: LocalHostProjectReference | undefined, openStore: () => AssistantStore) {
   const match = /^\/api\/assistant\/works\/([A-Za-z0-9_-]{1,200})\/surfaces$/u.exec(url.pathname);
   if (!match) return undefined;
   return withSurfaceResponse(request, response, async signal => {

@@ -73,7 +73,6 @@ export class ShelfRouteJobRegistry {
       beforeEffect: async () => { signal.throwIfAborted(); if (retained) await retained(); },
       assert_authority_current: () => { signal.throwIfAborted(); retained?.assertCurrent(); },
       ...(execution?.locale ? { locale: execution.locale } : {}),
-      ...(execution?.page_context ? { page_context: execution.page_context } : {}),
     };
     const recordSettled = () => {
       if (entry.settled) return;

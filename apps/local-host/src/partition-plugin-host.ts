@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -8,7 +9,6 @@ import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
-import { hostLog } from "./host-log.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import {
   forgetInstallationPlatformRecords, markPartitionChanged, type PartitionPlatformServices,

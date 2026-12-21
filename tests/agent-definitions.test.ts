@@ -5,7 +5,7 @@ import { MATERIALS_NOTICE, sceneRulePrompt } from "@molis-ai/molis-work-contract
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { hashChoiceConfig, HOME_DOCK_INSTRUCTIONS, ruleFunctionReference, functionsActionProvider, functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SystemFunctionsActions } from "../apps/local-host/dist/judgment-rules-actions.js";
 import { openFunctionsService, seedSceneRules } from "../apps/local-host/dist/judgment-rules-host.js";

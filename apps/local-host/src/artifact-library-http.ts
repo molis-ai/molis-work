@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { logPreviewFailure } from "./host-log.js";
+import { logPreviewFailure, inLanguagePreview } from "@molis-ai/molis-work-host-base";
 import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind, objectLinkAt, type ActionReference, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
@@ -18,7 +18,7 @@ import { renderFilePreviewHtml } from "@molis-ai/molis-work-design-system";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile, isImportedDocumentVersion, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult, ArtifactReferrersResult, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalWebActionClient } from "./local-web-actions.js";
-import { currentLocale, inLanguagePreview } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
 import { stageArtifact } from "./side-files-http.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";

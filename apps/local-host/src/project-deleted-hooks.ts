@@ -2,11 +2,13 @@ import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modul
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, say, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeKey } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { homeSlot, homeTable } from "./home-tables.js";
 import { pluginManifestRevision } from "./partition-plugin-scope.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostProjects } from "./project-host-ports.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
+
+type CommittedDeletion = Readonly<Pick<ProjectDeletionRecord, "deletion_id" | "project_id">>;
 
 /**
  * An owner cannot clear the project's data in this process right now, though the data is still its to clear: the
@@ -22,8 +24,6 @@ export class ProjectDeletedDeferred extends Error {
   readonly code = "host.project_deleted_deferred";
   constructor(message: string, readonly elsewhere = false) { super(message); this.name = "ProjectDeletedDeferred"; }
 }
-
-type CommittedDeletion = Readonly<Pick<ProjectDeletionRecord, "deletion_id" | "project_id">>;
 
 /**
  * The priority of the steps that forget the project's work records (the `observation` block: the records and their evaluation). They run after
@@ -217,15 +217,11 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
   }
 }
 
-const registries = new Map<string, ProjectDeletedHooks>();
+// A catalog opened without a Host (the CLI, an MCP call) runs the owners a Host added while it ran (user decision 2026-12-21).
+const registries = homeSlot("project-deleted-owners", () => new ProjectDeletedHooks(), { lifetime: "process" });
 
 /** One Home's registry in this process, as `project-deletion-service.ts` completes it. It outlives a Host and needs no per-Home listener. */
-export function projectDeletedRegistry(homeDirectory: string): ProjectDeletedHooks {
-  const key = homeKey(homeDirectory);
-  let hooks = registries.get(key);
-  if (!hooks) registries.set(key, hooks = new ProjectDeletedHooks());
-  return hooks;
-}
+export const projectDeletedRegistry = (homeDirectory: string): ProjectDeletedHooks => homeTable(homeDirectory, registries);
 
 /**
  * For a service that only adds what it clears itself. It cannot read or run the owners: the Home's own may not be in yet, and a deletion
@@ -239,7 +235,7 @@ export const projectDeletedRegistrar = (homeDirectory: string): Pick<ProjectDele
  * (generated plugins, Plugin Studio's runners) and lets go of its database, so a project made again under the same path
  * never meets the old, unlinked database through a runtime that was left open.
  */
-export function registerProjectRuntimeOwner(host: MolisWorkLocalHost, home: string): () => void {
+export function registerProjectRuntimeOwner(host: HostProjects, home: string): () => void {
   return projectDeletedRegistrar(home).register({
     id: "project-runtime",
     label: null,

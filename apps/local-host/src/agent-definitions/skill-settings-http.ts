@@ -5,11 +5,11 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { localPersonCaller, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp, LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
-import { captureWebSessionAuthority } from "../web-sessions.js";
+import type { HostPersonEntry } from "../project-host-ports.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { agentDisplayModel, displayAgentRole } from "./display-words.js";
 import { promptEditor } from "./instructions.js";
@@ -65,7 +65,7 @@ const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/sk
 
 /** The partition URL (including personal space) supplies the caller's project; the global URL supplies no project. */
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };

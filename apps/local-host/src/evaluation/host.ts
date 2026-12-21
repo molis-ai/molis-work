@@ -23,13 +23,14 @@ import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions } from "../local-web-actions.js";
 import type { ModelProviderStore } from "../model-provider-store.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { SYSTEM_PROXY_ENV_NAMES } from "../public-https.js";
+import { SYSTEM_PROXY_ENV_NAMES } from "../pinned-http.js";
 import { platformChanged } from "../platform-sync-catalog.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "../project-deleted-hooks.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostPersonEntry } from "../project-host-ports.js";
+import { homeBinding } from "../home-tables.js";
 import type { RoomModel } from "./room.js";
 
 export const evaluationHostErrors = defineErrorCodes("evaluation_host", {
@@ -191,7 +192,7 @@ export interface EvaluationHostPorts {
   readonly completion?: HostCompleteText | null;
 }
 
-const owners = new Map<string, HostEvaluationOwner>();
+const owners = homeBinding<HostEvaluationOwner>("evaluation");
 
 /** Whether a Host starts with the evaluation mounted (BLIND-26): its own option, else the development switch `MOLIS_WORK_ENABLE_EVALUATION=1`. */
 export function evaluationEnabled(options: { readonly evaluation?: boolean }): boolean {
@@ -242,11 +243,11 @@ export function evaluationForHome(homeDirectory: string, ports: EvaluationHostPo
       if (closed) return;
       closed = true;
       disposeProjectOwner();
-      owners.delete(home);
+      unbind();
       await service.close();
     },
   };
-  owners.set(home, owner);
+  const unbind = owners.bind(home, owner);
   return owner;
 }
 
@@ -280,7 +281,7 @@ const EVALUATION_ROUTES: Readonly<Record<string, ActionDefinition>> = {
  * The person's local Web transport for 设置 › 评测 (`/api/evaluation/*`). It mounts the evaluation first: an ordinary Home has none until its page
  * is used (BLIND-26). Isolated plugin pages are refused, as the actions' own audience (`user`, not delegated) would refuse their callers too.
  */
-export async function handleEvaluationHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost): Promise<boolean> {
+export async function handleEvaluationHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry): Promise<boolean> {
   if (!url.pathname.startsWith("/api/evaluation/")) return false;
   const controller = new AbortController();
   const cancel = () => controller.abort(new ActionError("actions.cancelled", "Evaluation request closed", { text_key: "common.error.cancelled" }));

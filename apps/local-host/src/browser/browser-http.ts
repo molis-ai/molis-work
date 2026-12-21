@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import type http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
@@ -9,16 +8,15 @@ import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { browserErrors, isBrowserError, type BrowserHost, type BrowserListener, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { homePermissionServiceFor } from "../permission-host.js";
-import { bindWebSocketAuthority } from "../pty-socket.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
-import type { BrowserHost, BrowserListener, BrowserPage } from "./browser-host.js";
-import { browserErrors, isBrowserError } from "./cdp.js";
+import type { WebCoreAttachments } from "../web-routing.js";
 
 // --- Surface registry and per-site permission decisions ---
 
@@ -433,9 +431,9 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
  * The side panel's browser channel: screencast frames down, the person's input up. Authenticated like the terminal
  * channel — same-host origin, then the control token as the first message — and bound to one project's page.
  */
-export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
+export function attachMolisWorkBrowserSocket(core: WebCoreAttachments, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  core.onUpgrade((request: IncomingMessage, socket: Duplex, head: Buffer) => {
     let pathname = "";
     try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
     if (pathname !== BROWSER_SOCKET_PATH) return;

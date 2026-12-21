@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { MolisWorkWebView, WebInstallationDiagnostics, WebProjectNavigation, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { inLanguagePreview, type WebSessions } from "@molis-ai/molis-work-host-base";
 import { expectingRefusal } from "@molis-ai/molis-work-kernel";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -22,9 +23,8 @@ import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions, MolisWorkProjectRecord } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebComposition } from "./web-composition.js";
-import { currentLocale, inLanguagePreview } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import type { WebSessions } from "./web-sessions.js";
 
 export type { MolisWorkWebView };
 
@@ -69,6 +69,19 @@ export interface WebServerOptions {
   localHost?: MolisWorkLocalHost;
   /** How often (milliseconds, default one minute) the server finishes project deletions that other processes left pending. */
   deletionSweepMs?: number;
+  /**
+   * The listener that hands this Home's web core its requests. A core does not listen itself (`SpaceWebSurface`): what it says about its own
+   * address (the discussion page's host check, the plugin terminal's page address, the studio preview) is this listener's. `close` is given
+   * by a listener of the core's own (`singleHomeWebServer`): it runs once the core's streams have stopped and before anything else closes,
+   * so the requests under way on it finish first, whoever closes first, the core or its Host.
+   */
+  listener?: { address(): ReturnType<import("node:http").Server["address"]>; close?(): Promise<void> };
+}
+
+/** What a Home's web core lends what it attaches: the upgrades it is handed, in the order attached, and the signal that it has closed. */
+export interface WebCoreAttachments {
+  onUpgrade(handler: (request: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void): void;
+  readonly closed: AbortSignal;
 }
 
 export interface ResolvedWebBoardOptions {

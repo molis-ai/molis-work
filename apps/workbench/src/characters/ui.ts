@@ -119,6 +119,9 @@ export const CHARACTERS_STYLES = `
   .roles-ask__title:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: 4px; }
   .roles-ask__title svg { flex: none; width: 16px; height: 16px; color: var(--amber); }
   .roles-ask__body { margin: 0 0 8px 24px; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+  @media (pointer: coarse) {
+    .roles-drawer .roles-link { display: inline-flex; align-items: center; min-height: 44px; }
+  }
   @media (prefers-reduced-motion: reduce) { .roles-inset, .roles-more .mw-menu, .roles-ask, .roles-row.is-flash { animation: none; } }
   @container plugin-stage (max-width: 759px) { .roles-diff { grid-template-columns: minmax(0, 1fr); } }
   @container plugin-stage (max-width: 599px) { .roles-btns { width: 100%; justify-content: flex-end; } }

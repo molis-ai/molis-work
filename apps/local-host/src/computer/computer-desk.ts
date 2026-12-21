@@ -4,8 +4,7 @@ import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { eachListener } from "../host-log.js";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { eachListener, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { DesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import { defaultSelfPids, isMolisApp, isSelfProcess, refused } from "./computer-policy.js";

@@ -8,8 +8,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { type IntegrationRegistry, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { DOCUMENT_RESPONSE_BYTES } from "../public-https.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { DOCUMENT_RESPONSE_BYTES, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assertProviderEvents, bindingOf } from "./access-sources.js";
 import {
   type AccountAction, type PluginConnectionsPortOptions, type ReaderTarget, type SourceAccountCall, type UsableConnection,

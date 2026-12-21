@@ -7,3 +7,4 @@ export { CAPABILITY_PACK_BOARD_STYLES } from "./catalog-skill-packs.js";
 export { WORK_RECORDS_BOARD_STYLES } from "./catalog-patterns.js";
 export { DEV_BOARD_PLUGINS } from "./catalog-examples.js";
 export { PLUGIN_ROWS_CLIENT_SCRIPT } from "./catalog-examples.js";
+export { CATALOG_PRIMITIVE_STYLES } from "./catalog-primitives.js";

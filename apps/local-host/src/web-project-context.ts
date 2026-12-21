@@ -10,13 +10,13 @@ import { partitionUiDirectory, type ProjectPageRoute } from "./shelf-part-http.j
 import { observeReviewSettlements } from "./periodic-tasks.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { projectPluginEpoch } from "./project-catalog.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { memberPermissionRecorder } from "./project-plugin-ports.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import type { ResolvedWebBoardOptions, WebRequestContext } from "./web-routing.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";

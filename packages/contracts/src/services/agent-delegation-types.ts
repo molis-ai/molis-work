@@ -145,7 +145,7 @@ export const agentDelegationActions = {
 
 // ── agent-authorizations.ts ──
 
-export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
+export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 export type AuthorizationChangeKind = "narrow" | "revoke" | "confirm" | "read-only" | "disable" | "settle";
 export type AuthorizationStatus = "active" | "restricted" | "revoked" | "expired" | "ended" | "unavailable" | "settling";
@@ -180,7 +180,7 @@ export type AuthorizationDetail = AuthorizationEntry & {
 export type AuthorizationChange = AuthorizationKey & { readonly expected: string } & (
   | { readonly owner: "work-delegation"; readonly kind: "narrow"; readonly keep: AgentDelegationNarrowInput["keep"] }
   | { readonly owner: "work-delegation"; readonly kind: "revoke" | "confirm" | "read-only" | "settle" }
-  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin"; readonly kind: "revoke" }
+  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin" | "unsandboxed-commands"; readonly kind: "revoke" }
   | { readonly owner: "assistant-policy"; readonly kind: "confirm" | "disable" }
 );
 
@@ -203,7 +203,7 @@ export const agentAuthorizationActions = {
     inputSchemaFor<AuthorizationChange>()({ oneOf: [
       object({ ...key, owner: { const: "work-delegation" }, kind: { const: "narrow" }, expected: revision, keep: DELEGATION_KEEP_SCHEMA }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
-      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
+      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin", "unsandboxed-commands"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
     ] })),
 };

@@ -1,6 +1,6 @@
 import { Node } from "prosemirror-model";
 import { Decoration, DecorationSet, EditorView, ViewMutationRecord } from "prosemirror-view";
-import { SIZE_KEYS, actions, closePagesPopover, dsIcon, field, keepFocus, keepOut, overlayRoot, pagesPopoverAnchor, sizeHandle, t } from "./editor-ui.js";
+import { SIZE_KEYS, actions, bindCardAction, closePagesPopover, dsIcon, field, keepFocus, keepOut, overlayRoot, pagesPopoverAnchor, sizeHandle, t } from "./editor-ui.js";
 import type { PagesEditorMountOptions, Translate } from "./editor-ui.js";
 import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -39,9 +39,7 @@ export function cardNodeView(kind: "ref" | "task" | "event", node: Node, view: E
     words();
   };
   paint(node);
-  words();
-  dom.addEventListener("mousedown", (event) => {
-    event.preventDefault();
+  bindCardAction(dom, () => {
     const pos = getPos();
     if (pos == null) return;
     if (kind === "ref") {
@@ -409,8 +407,7 @@ export function mentionNodeView(node: Node, options: PagesEditorMountOptions) {
   const dom = document.createElement("span");
   dom.className = "pages-mention";
   dom.textContent = "@" + String(node.attrs.title || "");
-  dom.addEventListener("mousedown", (event) => {
-    event.preventDefault();
+  bindCardAction(dom, () => {
     if (node.attrs.page_id) options.onOpenPage?.(String(node.attrs.page_id));
   });
   return {

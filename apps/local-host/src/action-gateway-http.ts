@@ -8,13 +8,12 @@ import { recordedCallIdField } from "./native-plugin-http.js";
 import { authorizeMcpAction, authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import { actionClientAudience } from "./mcp-action-client.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
-import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
+import { gatewayActionErrorResponse, runBackgroundWork, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
 import { lastUsedLocale } from "./product-home.js";
-import { runBackgroundWork } from "./web-locale.js";
 import { serveHomeSnapshot } from "./home-backup.js";
 import { serveManagementAction } from "./management-action-client.js";
 import { servePluginInstall } from "./plugin-install-actions.js";
@@ -24,7 +23,7 @@ import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 /** What the one gateway serves besides the action directory, each still behind its own checks; the Host side of each lives in its file. */
 export interface ActionGatewayOwner {
   readonly home: string;
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly withCatalog: LocalWebCatalogRunner;
   readonly credentialHome: string;
   readonly deletion: ProjectDeletionPorts;
@@ -126,19 +125,14 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
             sendJson(response, 200, { instance_id: instance });
             return;
           }
-          const backgroundHostCurrent = () => {
+          const capability = body.operation === "invoke" ? parseGatewayCapability(body.capability) : undefined;
+          const { context, service } = await authorizeMcpActions(host, caller, reference, checkTransport, checkTransport, () => {
             if (host.instanceId !== instance || host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Original Host closed", { text_key: "common.error.unavailable" });
-          };
-          if (body.operation === "discover") {
-            const { context, service } = await authorizeMcpActions(host, caller, reference, checkTransport, checkTransport, backgroundHostCurrent);
-            sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) });
-            return;
-          }
-          const capability = parseGatewayCapability(body.capability);
-          const { context, service } = await authorizeMcpAction(host, caller, capability, reference, checkTransport, checkTransport, backgroundHostCurrent);
-          const target = host.inspectOneActionMetadata(context, capability, reference);
+          });
+          if (body.operation === "discover") { sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) }); return; }
+          const target = host.inspectOneActionMetadata(context, capability!, reference);
           invokedErrorOptions = target && target.provider.kind !== "system" ? { pluginTextPrefix: target.provider.text_prefix ?? null } : undefined;
-          const result = await service.invoke(context, capability, body.input);
+          const result = await service.invoke(context, capability!, body.input);
           invokedErrorOptions = undefined;
           // The forwarding process reads no response header (`postToResidentHost`): the number joins the body when a row was written for it.
           sendJson(response, 200, { instance_id: instance, result, ...recordedCallIdField() });

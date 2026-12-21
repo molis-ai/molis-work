@@ -10,6 +10,7 @@ import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDeve
 import { format, inspectLocaleSet, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { activeLocale, hostLog, runDevelopmentText, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
 import { closeInstallationMcpSessions } from "./connectors/mcp-transport.js";
 import { uninstallConnectionServices } from "./connectors/oauth.js";
@@ -17,7 +18,6 @@ import { declaredActivationSync } from "./declared-plugin-sync.js";
 import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";
 import { pluginHomeFor, type PluginPlatformHome } from "./home-side.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import { hostLog } from "./host-log.js";
 import { awaitPluginStopHook, type HostPluginDefinition, type PluginStopExecution } from "./installed-code-definition.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { observationPluginDataCleared } from "./observation-host.js";
@@ -34,7 +34,6 @@ import { refreshOnDelivery } from "./plugin-route-operations.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { hasHostUiText, installHostUiText } from "./ui-text-provider.js";
 import { noteRetained } from "./code-package.js";
-import { activeLocale, runDevelopmentText, runWithPluginText } from "./web-locale.js";
 
 /** A Home that could not be read (`holders` null) counts the installation as installed elsewhere: what it would take stays. */
 function installedElsewhereExcluding(holders: InstallHolders, installId: string, excludeScopes: readonly InstallScope[]): boolean {

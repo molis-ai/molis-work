@@ -16,7 +16,7 @@ import { codeIntelligenceConfig } from "./directory-picker.js";
 import type { LocalHost } from "./local-host.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { ProjectRuntimeSettings } from "./project-database-schema.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { personalPromptCommands, projectPromptCommands } from "./configured-text-port.js";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 

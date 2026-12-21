@@ -17,7 +17,7 @@ export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-ty
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
-export { requireSynchronous, type ActionClient, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
+export { requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
 export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
 export { delegationPersonEntry } from "./action-types-meta.js";
@@ -149,8 +149,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly class_restrictions: import("../services/agent-host-memory.js").AgentMemoryClassPolicy };
   /** Host-authenticated delivery of a completed discussion run; never accepted from business input. */
   readonly assistant_reply?: import("../services/assistant.js").AssistantReplyDelivery;
-  /** Optional page evidence supplied by a protected entry adapter, never business/model input. */
-  readonly page_context?: { readonly url: string | null; readonly title: string | null; readonly provenance: "host_snapshot" | "client_reported" };
+  /**
+   * Host-only: how the `context.*` actions read what the person is working on here (`plugin-context.ts`). Set where a page request or an AI
+   * turn enters, kept on every call made inside it, and never given to plugin code or taken from input. It grants nothing: those actions
+   * are asked of the permission service like any other.
+   */
+  readonly context_reader?: import("./plugin-context.js").PluginContextReader;
   /** The page's language (from the request: language cookie, else Accept-Language), or the one a delegating round hands on. It picks
    * only shown words and a round's reply language; grants nothing, is never business input; absent otherwise (handlers use a default). */
   readonly locale?: ActionLocale;

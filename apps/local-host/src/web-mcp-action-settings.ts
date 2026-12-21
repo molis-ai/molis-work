@@ -4,15 +4,15 @@ import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, platformErrorKind, 
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, type PermissionDecision, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { activeLocale, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, readText, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
-import { actionUsageActions, type ActionUsagesResult } from "./action-words.js";
-import { localizeCallRecords, resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
+import { actionUsageActions, localizeCallRecords, resolveActionLibraryWords, type ActionLocaleReaders, type ActionUsagesResult } from "./action-words.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import {
@@ -21,11 +21,10 @@ import {
 } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
 import { recordGrantChanges } from "./observation-host.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { localizeWebErrorMessage, pluginRefusalWords, readErrorWord, readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { actionProviderReaders } from "./ui-text-provider.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { activeLocale, currentLocale, readText, WEB_LOCALES } from "./web-locale.js";
+import { currentLocale, WEB_LOCALES } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // --- Call diagnostics ---
@@ -66,7 +65,7 @@ export function callDiagnosticsView(log: ActionCallLog | undefined, url: URL, wo
 
 /** Collect locale readers for installed project packages so sandboxed/pinned actions render in the active language alongside built-ins. */
 export async function projectActionLocaleReaders(
-  host: Partial<Pick<MolisWorkLocalHost, "withProject">>,
+  host: Partial<Pick<HostProjects, "withProject">>,
   reference?: LocalHostProjectReference,
 ): Promise<ReadonlyMap<string, PluginTextReader | null> & ActionLocaleReaders> {
   const scenes: PluginManifest[] = [];
@@ -92,7 +91,7 @@ function offeredIn(directory: readonly ActionView[], selected: ActionView, provi
 
 /** Read models are derived from the same Host clients used by actual consumers. */
 export async function capabilitiesView(options: {
-  section: CapabilitySection; url: URL; homeDirectory: string; host: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner;
+  section: CapabilitySection; url: URL; homeDirectory: string; host: HostPersonEntry; withCatalog: LocalWebCatalogRunner;
 }): Promise<CapabilitiesView> {
   const { section, url, homeDirectory, host, withCatalog } = options;
   const projectId = url.searchParams.get("project") || null;
@@ -165,7 +164,7 @@ function homeState(view: ActionView, stored: readonly PermissionGrantRecord[]): 
 }
 
 /** Derived management view only: the catalog's declarations and the permission service's answers, each read where it lives. */
-export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: ActionCallContext, reference?: LocalHostProjectReference, scopeMissing = false) {
+export async function readMcpActionAccess(host: HostPersonEntry, caller: ActionCallContext, reference?: LocalHostProjectReference, scopeMissing = false) {
   const service = host.permissions?.service;
   const all = scopeMissing ? [] : await host.inspectActions(caller, reference);
   const context = { ...caller, ...resolveMcpActionContext(caller, all, service) };
@@ -198,7 +197,7 @@ export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: Acti
 }
 
 export async function mcpAccessPageModel(options: {
-  host: MolisWorkLocalHost; url: URL; clients: readonly { id: string; title: string }[];
+  host: HostPersonEntry; url: URL; clients: readonly { id: string; title: string }[];
   projects: readonly { project_id: string }[];
   withCatalog: LocalWebCatalogRunner;
   home: string;
@@ -243,13 +242,18 @@ function readActionChange(input: Record<string, unknown>): ActionChange {
   return { capability_id, provider_id, enabled };
 }
 
-const serviceOf = (host: MolisWorkLocalHost): UnifiedPermissionService => {
+const serviceOf = (host: HostPersonEntry): UnifiedPermissionService => {
   const service = host.permissions?.service;
   if (!service) throw new ActionError("actions.service_unavailable", "Grant service unavailable", { text_key: "workbench.mcp-access.error.grant-unavailable" });
   return service;
 };
 
-export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHost, caller: ActionCallContext, input: ActionChange,
+/**
+ * Turns one action of a client on or off (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」). On is the person's lasting allow for
+ * that action, with the actions it declares it needs that are not let through yet; off is an explicit deny of that one action, every other
+ * action of the space still passing on its default. Both are stored in the permission service, keyed by the action, never by its version.
+ */
+export async function changeMcpActionAccess(home: string, host: HostPersonEntry, caller: ActionCallContext, input: ActionChange,
   control: SettingsControl, project: () => Promise<LocalHostProjectReference | undefined>) {
   const service = serviceOf(host);
   const reference = await project();
@@ -284,7 +288,12 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   return { client_id: caller.actor_id, project_id: caller.project_id, capability_id: view.capability_id, provider_id: view.provider.provider_id, enabled: input.enabled };
 }
 
-export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHost, clientId: string, projectId: string, on: boolean, control: SettingsControl,
+/**
+ * The person's switch for an outside client in one space (`client:use`). On, the client is an enabled part of the space: its reads and ordinary
+ * writes pass, a send out or a deletion waits for the person's allow of that action (C-08). Off, every call of the client there is refused at
+ * its next check, before anything is written (C-09).
+ */
+export async function changeMcpClientSwitch(home: string, host: HostPersonEntry, clientId: string, projectId: string, on: boolean, control: SettingsControl,
   project: () => Promise<LocalHostProjectReference | undefined>) {
   if (isHostAgentClient(clientId)) throw mcpErrors.grant_invalid("The built-in Agent has no switch to turn on", { key: "workbench.mcp-access.host-agent-no-switch" });
   const service = serviceOf(host);
@@ -301,7 +310,7 @@ export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHo
 
 /** Called only behind the local Web origin/control-token gate. Clients cannot authorize themselves. */
 export async function handleMcpActionSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  homeDirectory: string | undefined, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
+  homeDirectory: string | undefined, host: HostPersonEntry, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/actions") return false;
   if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "MCP settings require Home", { text_key: "common.error.invalid" })); return true; }
   if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }

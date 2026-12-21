@@ -26,18 +26,8 @@ import { buildSync } from "esbuild";
 import { WebSocket } from "ws";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
-import {
-  MolisWorkLocalHost,
-  PLUGIN_INSTALL_PERMISSIONS,
-  createLocalHostWorkbenchRenderer,
-  htmlLang,
-  installHostUiText,
-  pluginInstallActions,
-  readText,
-  readUiLocale,
-  runWithLocale,
-  UI_LOCALE_RELATIVE_PATH,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, pluginInstallActions, readUiLocale, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BROWSER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/browser";
 import { COMPUTER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/computer";

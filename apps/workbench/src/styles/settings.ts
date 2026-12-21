@@ -13,7 +13,7 @@ export const SETTINGS_STYLES = `
   .settings-shell { min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: grid; grid-template-columns: 228px minmax(0, 1fr); }
   .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
   .settings-shell--standalone .settings-document { margin-inline: auto; }
-  .settings-navigation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; background: var(--nav-bg); display: flex; flex-direction: column; gap: 4px; }
+  .settings-navigation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; background: var(--paper); display: flex; flex-direction: column; gap: 4px; }
   .settings-nav-group { min-width: 0; display: grid; gap: 4px; }
   .settings-nav-group + .settings-nav-group { margin-top: 24px; }
   .settings-nav-label { min-width: 0; padding: 0 12px 4px; display: grid; gap: 4px; color: var(--faint); }

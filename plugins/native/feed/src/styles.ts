@@ -13,10 +13,8 @@ ${F} {
 /* Focus ring */
 .feed-workbench :is(button:not(.mw-select), summary, select:not(.mw-select), input:not(.mw-input), textarea:not(.mw-textarea)):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
 
-/* Article column. Areas part by space and light, never a line or a grey desk (decision 101 ⑥, DESIGN「Sheet」), as the platform's list
-   stage does: the column sits on the ground (--page), the reading side stays the sheet (--paper). In light the two are one white; in
-   dark the column is the darker ground. */
-${F} > .feed-column { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--page); }
+/* Let the sheet show through to the directory in both themes. */
+${F} > .feed-column { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 ${F} .feed-column-head { flex: none; padding: 16px 16px 0; border: 0; }
 /* The tab names the page, so the column opens on the source menu with this page's own tools beside it. The menu's list drops
    under the whole row. */
@@ -277,14 +275,6 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   .feed-setup-panel .feed-capture-rule-rechoose { flex: none; width: 100%; }
   .feed-setup-panel :is(.feed-capture-rule-actions, .feed-capture-rule-rechoose-actions) .mw-btn { min-height: 44px; }
 }
-@media (pointer: coarse) {
-  ${F} .feed-scope { min-height: 48px; }
-  ${F} .feed-source-nav { min-height: 52px; }
-  ${F} .feed-quick-filter .mw-toggle { min-height: 36px; }
-  ${F} .feed-search-row { height: 44px; }
-  ${F} .feed-column .mw-stage-entry .feed-entry-copy strong { font-size: 15px; }
-  ${F} .feed-stage-item-detail .feed-reader-actions > .mw-btn { min-height: 44px; }
-}
 /* A short Feed (a split pane, a low window) gives its height to the list: a tighter heading and cards, with pagination kept reachable. */
 @container feed-workbench (max-height: 560px) {
   ${F} .feed-column-head { padding-top: 12px; }
@@ -306,6 +296,18 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   ${F} > .feed-column > .feed-stage-toolbar { gap: 4px; padding-block: 4px; }
 }
 
+@media (pointer: coarse) {
+  ${F} .feed-scope { min-height: 48px; }
+  ${F} .feed-source-nav { min-height: 52px; }
+  ${F} .feed-column-actions [data-mw-help-auto] { min-height: 44px; }
+  ${F} .feed-column-actions .mw-btn:not([data-mw-help-auto]),
+  ${F} .feed-search-row .feed-filter-trigger { width: 44px; height: 44px; min-height: 44px; }
+  ${F} .feed-quick-filter .mw-toggle { min-height: 44px; }
+  ${F} .feed-search-row, ${F} .feed-search-row .feed-stage-search { height: 44px; }
+  ${F} .feed-column .mw-stage-entry .feed-entry-copy strong { font-size: 15px; }
+  ${F} .feed-stage-item-detail .feed-reader-actions > .mw-btn { min-height: 44px; }
+}
+
 /* Feed base, filter panel, materials, rich content, connector cards and Source workbench styles (PEQ-08). */
 .feed-directory-tools { display: grid; gap: 8px; }
 .feed-directory-toolbar { min-width: 0; position: relative; display: flex; align-items: center; gap: 4px; }
@@ -315,7 +317,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-filter-trigger > svg { width: 16px; height: 16px; }
 .feed-filter-trigger > span { min-width: 14px; height: 14px; padding: 0 4px; border-radius: 7px; color: var(--action-ink); background: var(--action); display: grid; place-items: center; position: absolute; top: -4px; right: -4px; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1; box-shadow: var(--lift-1); }
 .feed-filter-trigger > span[hidden] { display: none; }
-.feed-filter-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: min(320px, calc(100dvh - 120px)); margin: 0; padding: 12px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--lift-3); overflow: auto; overscroll-behavior: contain; }
+.feed-filter-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: min(320px, calc(100dvh - var(--feed-filter-top, 120px) - 8px)); margin: 0; padding: 12px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--lift-3); overflow: auto; overscroll-behavior: contain; }
 .feed-filter-panel[hidden] { display: none; }
 .feed-filter-panel > header { min-height: 28px; display: flex; align-items: center; gap: 8px; }
 .feed-filter-panel > header strong { font-size: 12px; font-weight: var(--weight-control, 500); }
@@ -330,6 +332,9 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-filter-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-filter-option svg { width: 12px; height: 12px; opacity: 0; }
 .feed-filter-option[aria-checked="true"] svg { opacity: 1; }
+@media (pointer: coarse) {
+  .feed-filter-panel :is([data-feed-filter-reset], .feed-filter-option) { min-width: 44px; min-height: 44px; }
+}
 .feed-workbench .feed-list-empty { margin: 8px 4px; padding: 24px 12px; border-radius: 12px; color: var(--muted); background: none; display: grid; justify-items: center; gap: 8px; text-align: center; }
 .feed-workbench .feed-list-empty[hidden] { display: none; }
 .feed-workbench .feed-list-empty strong { color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }

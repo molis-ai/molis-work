@@ -1,3 +1,4 @@
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { createHash } from "node:crypto";
 import {
   ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, requireSynchronous,
@@ -21,12 +22,12 @@ import type { StoredWork } from "./assistant/assistant-store.js";
 import { attentionChanged } from "./attention-reader.js";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry, type ReadReviewEntry } from "./project-review-commands.js";
 import { commitProjectReview } from "./project-review-commands.js";
 import { projectReviewForSystemWrite } from "./project-review-commands.js";
 import { projectReviewPerson } from "./project-review-entry.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 // Both pinned to their owner (batch 113 W1-f): only the platform judges evidence, and a same-named plugin action never answers it.
 const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", provider_id: HOST_PROVIDER_ID } as const;
@@ -45,7 +46,7 @@ const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText
  * The platform's requirements and acceptance of one project, on that project's library (contract-design §10.2). A decision made through
  * the trusted-decision entry counts where its record is in this same library; the project approvals answer that, not this module (§10.5).
  */
-export function withProjectAcceptance<T>(host: MolisWorkLocalHost, project: LocalHostProjectReference,
+export function withProjectAcceptance<T>(host: HostProjects, project: LocalHostProjectReference,
   work: (service: AcceptanceService, store: MolisWorkProjectRuntime["store"]) => T | Promise<T>): Promise<T> {
   return host.withProject(project, ({ store }) => {
     const decisions = projectReviewDecisions(store.db, project.project_id);
@@ -95,7 +96,7 @@ export function acceptanceSubjectFromReview(input: AcceptanceReviewRequest): Acc
 export async function assertAcceptanceObjectReadable(
   caller: ActionCallContext,
   client: ActionClient,
-  host: MolisWorkLocalHost | undefined,
+  host: HostPersonEntry | undefined,
   project: LocalHostProjectReference | undefined,
   subject: AcceptanceSubject,
 ): Promise<void> {
@@ -281,7 +282,7 @@ function buildDraftAcceptanceOffer(
  * and commit through the same protected trusted-decision entry (APR-15, APR-16).
  */
 export function assistantLineAcceptance(ports: {
-  localHost: MolisWorkLocalHost;
+  localHost: HostPersonEntry;
   projectReference?: (projectId: string) => Promise<LocalHostProjectReference>;
 }): AssistantLineAcceptance {
   return {
@@ -397,7 +398,7 @@ function evidencePorts(caller: ActionExecutionContext, client: ActionClient): Ac
  */
 export function acceptanceProvider(
   clientFor: (caller: ActionCallContext) => ActionClient,
-  localHost: MolisWorkLocalHost,
+  localHost: HostPersonEntry,
   resolveProject: (projectId: string) => Promise<LocalHostProjectReference | null>,
 ): ActionProviderRegistration {
   const projectOf = async (projectId: string): Promise<LocalHostProjectReference> => {

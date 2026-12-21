@@ -11,7 +11,9 @@ import { browserSurfacesFor } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerSurfacesFor } from "./computer/computer-http.js";
 import { openConfiguredModels } from "./configured-models.js";
-import { agentRuntimeDirectory, hostErrors, molisWorkHostProjectReference } from "./host-log.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
@@ -64,7 +66,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
     } });
 }
 
-const owners = new WeakMap<MolisWorkLocalHost, { withCatalog?: LocalWebCatalogRunner; home: string; release?: () => void }>();
+const owners = new WeakMap<object, { withCatalog?: LocalWebCatalogRunner; home: string; release?: () => void }>();
 type WorkspacePorts = Pick<AgentHostCompositionOptions, "workspacesFor" | "directoriesFor" | "prepareDirectory"> & Partial<Pick<AgentHostCompositionOptions, "workspaceFor">>;
 
 /** Bind once without opening runtime storage or resolving credentials. Web/MCP may supply their Catalog owner later. */

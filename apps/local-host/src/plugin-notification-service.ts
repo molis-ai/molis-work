@@ -3,7 +3,7 @@ import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, type PluginInstanceRecord, type Plu
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, PluginNotificationQueue, type PluginNotificationRow, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type InstallationDirectoryClient, installedPluginManifest } from "./installed-stage-identity.js";
 import { NOTIFICATIONS_WRITE_PERMISSION } from "./plugin-callers.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";

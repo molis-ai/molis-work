@@ -5,6 +5,7 @@ import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@mo
 import { projectPluginActions, type ProjectPluginMembership, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { captureWebSessionAuthority, hostErrors, readText } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -14,7 +15,6 @@ import { webEffectControl } from "./authorization-settings-control.js";
 import { pluginChanged } from "./effective-plugin-manifests.js";
 import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
 import { describeUnavailable, diagnosticId, storeRefusal, type UnavailableOwner } from "./home-stores.js";
-import { hostErrors } from "./host-log.js";
 import { defaultNavigationPinSeed, isValidNavigationPinId, readNavigationPins, writeNavigationPins } from "./navigation-pins-store.js";
 import { effectivePageDirectory, keptPluginDeclarations, pagePluginDirectory } from "./plugin-directory.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -23,13 +23,12 @@ import { readUnpublishedCopyProjectIds } from "./personal-project-copy.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deleted-hooks.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostProjects } from "./project-host-ports.js";
 import { readCatalogAccess, type CatalogAccess } from "./team-spaces.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { htmlLang, readText } from "./web-locale.js";
+import { htmlLang } from "./web-locale.js";
 import { installationDiagnostics, projectNavigation, settingsProject, type WebRequestContext, type WebServerOptions } from "./web-routing.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostRecoveryPages, type OwnerUnavailableCard } from "./workbench-renderer.js";
 
 export { ownerLabel };
@@ -160,7 +159,7 @@ export async function handleProjectRecycleHttp(
   withCatalog: LocalWebCatalogRunner,
   ports: ProjectDeletionPorts,
   assertAccountCurrent?: () => void,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
 ): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/settings\/projects(?:\/([^/]+))?\/recycle$/);
   if (!match) return false;
@@ -236,7 +235,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
     homeDirectory: string | undefined,
     deletionPorts: ProjectDeletionPorts,
     assertAccountCurrent?: () => void,
-    host?: Pick<MolisWorkLocalHost, "lifecycle">,
+    host?: Pick<HostProjects, "lifecycle">,
   ): Promise<boolean> {
     if (await handleProjectRecycleHttp(request, response, url, homeDirectory ?? resolveConfiguredHome(), withMolisWorkProjectCatalog, deletionPorts, assertAccountCurrent, host)) return true;
     const scopeMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/delete-scope$/);
@@ -306,7 +305,7 @@ async function renameProjectFromHttp(
   homeDirectory: string | undefined,
   withCatalog: LocalWebCatalogRunner,
   assertAccountCurrent?: () => void,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
 ): Promise<void> {
   const control = webEffectControl(request, response, host, assertAccountCurrent);
   try {
@@ -354,7 +353,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: Pick<MolisWorkLocalHost, "lifecycle">): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: Pick<HostProjects, "lifecycle">): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (url.pathname === "/api/settings/navigation-pins") {
       if (request.method === "GET") {

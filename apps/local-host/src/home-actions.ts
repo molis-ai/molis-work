@@ -10,11 +10,10 @@ import { canonicalJsonText, compareCodeUnits, createActionDefinition, resolveAct
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { parseSceneFunctionKey, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 
 export { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID };

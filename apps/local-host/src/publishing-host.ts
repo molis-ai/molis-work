@@ -18,7 +18,7 @@ import { assetRefOf } from "./plugin-fixed-versions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { keptVersionIn, publisherOf, withdrawKeptVersion, withPartitionLibrary } from "./publishing-record.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { openAssetBlob } from "./version-bodies.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 

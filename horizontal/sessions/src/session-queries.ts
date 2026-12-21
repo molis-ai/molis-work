@@ -133,22 +133,33 @@ export async function runHistoryAuthorize(
     caller.signal?.throwIfAborted();
     caller.assert_authority_current?.();
     const permit = requireProjectAiRead(caller, store);
+    const { expected } = input, scope = store.scopeRevision();
+    if (expected && (expected.scope_revision !== scope || expected.permit_revision !== permit.revision ||
+      expected.attribution_revisions.length !== input.session_keys.length)) {
+      throw errors.scope_changed("Session selection changed before authorization", { key: "workbench.sessions.error.scope-changed" });
+    }
     const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
     const { dirDigest, dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
-    const scope_revision = digest([caller.project_id, permit.revision, store.scopeRevision(), dirDigest]);
+    const scope_revision = digest([caller.project_id, permit.revision, scope, dirDigest]);
     if (!input.session_keys.length) return { scope_revision, revision: scope_revision };
 
     const scopes = scopeMapOf(store.decisions.readScopes());
     const decisions = store.decisions.allAttributionDecisions();
     const suggestions = store.decisions.allSuggestions();
     const duplicates = store.duplicateLocalNativeKeys();
-    const sessions = [...input.session_keys].sort().map(key => {
+    const sessions = input.session_keys.map((key, index) => {
       const session = store.getSession(key);
       if (!session || !getSessionAdapter(session.entry_id)?.readHistory || !isSessionInScopeWithMaps(session, scopes, dirMap, workspaces, ports, false)) throw outsideScope();
       const { resolved } = materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates);
       if (resolved.effective_project_id !== caller.project_id) throw outsideScope();
-      return [key, decisions.get(key)?.revision ?? 0, session.directory_key];
+      const revision = decisions.get(key)?.revision ?? 0;
+      if (expected && expected.attribution_revisions[index] !== revision) {
+        throw errors.scope_changed("Session filing changed before authorization", { key: "workbench.sessions.error.project-changed" });
+      }
+      return [key, revision, session.directory_key] as const;
     });
+    // Compare against the picker's row order first. The authorization itself is independent of selection order.
+    sessions.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
     return { scope_revision, revision: digest([scope_revision, sessions]) };
   });
 }

@@ -7,7 +7,8 @@ import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitR
 import { kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { gatherKit, molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { gatherKit, molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { workbenchDisplayReader, workbenchPlatformText } from "../apps/local-host/dist/ui-text-provider.js";

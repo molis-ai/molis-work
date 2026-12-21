@@ -10,11 +10,11 @@ import { type EntryMessage, entryUserAction } from "./entry-user-action.js";
 import { type HostActionClient, matchingActions, resolveForCall } from "./local-host-project-line.js";
 import { routedMaterialLinks } from "./material-origins.js";
 import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
+import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import { activeLocale, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { checkedReference, invokePluginQuery, pluginActionDependencies, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, notePageCommand, routedPluginCaller, snapshotDraftInput } from "./plugin-callers.js";
 import { requestHost } from "./web-http.js";
-import { activeLocale } from "./web-locale.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
 
 type CommandPage = { readonly plugin_id: string; readonly origin_page?: string };
 const pageCommands = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, CommandPage>();
@@ -195,7 +195,7 @@ function buildOwnActionCaller(
   };
   return {
     actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
-    ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
+    ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory, context_reader: outer.caller.context_reader } : {}),
     // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
     // delegated or a scene call, never the person acting directly (`isDirectHuman`).
     ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
@@ -352,8 +352,10 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const providerId = own ? ownProvider : await pluginActionProvider(scope.client, { ...buildDependencyActionCaller(context, options, projectId, outer), ...(control?.signal ? { signal: control.signal } : {}) }, definition);
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
-      return passed(outer, definition, await bindActionClient(scope.client, () => buildDependencyActionCaller(context, options, projectId, outer,
-        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined)).invoke(pinned, request, trustedControl, transport));
+      // What the person is working on stays readable for what this call causes (`context.*`): from the action it is made in, or the page request.
+      const context_reader = outer ? outer.caller.context_reader : "caller" in scope ? scope.caller?.context_reader : undefined;
+      return passed(outer, definition, await bindActionClient(scope.client, () => ({ ...buildDependencyActionCaller(context, options, projectId, outer,
+        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined), context_reader })).invoke(pinned, request, trustedControl, transport));
     }),
   };
 }
@@ -410,12 +412,12 @@ export function pluginRouteControl(signal: AbortSignal, assertCurrent: () => voi
  * The page a route was called from, as the browser's same-origin Referer reports it: a client report that does not prove what was on
  * screen. Home and project routes report it alike (a plugin that moved into partitions in batch 108 still records where an entry came from).
  */
-export function clientPageContext(request: IncomingMessage, url: URL, titleOf: (page: URL) => string | null = () => null) {
+export function pageContextReader(request: IncomingMessage, url: URL, titleOf: (page: URL) => string | null = () => null): PluginContextReader | undefined {
   if (typeof request.headers.referer !== "string") return undefined;
   try {
     const page = new URL(request.headers.referer);
     if (page.protocol !== url.protocol || page.host !== requestHost(request)) return undefined;
-    return { url: page.pathname, title: titleOf(page), provenance: "client_reported" as const };
+    return { page: () => ({ url: page.pathname, title: titleOf(page), provenance: "client_reported" }) };
   } catch { return undefined; /* A Referer that is not a URL names no page. */ }
 }
 

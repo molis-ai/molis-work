@@ -1,8 +1,9 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { actionKey, assistantRoundActions } from "./assistant-round-actions.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
@@ -32,7 +33,6 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { localWebActionContext } from "../local-web-actions.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { withAutomationCardDecision } from "../automation-adoption.js";
-import { activeLocale } from "../web-locale.js";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 
 const metadataCaller = (reference: LocalHostProjectReference): ActionCallContext => ({
@@ -57,12 +57,12 @@ function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"
  * What the Assistant may use here. A plugin this project does not reach (taken out of it, BL-088) keeps its actions registered so a call
  * is refused as off here; they are not offered (S-72): the same judgement actions use (`projectPluginReach`).
  */
-async function reachable(host: MolisWorkLocalHost, reference: LocalHostProjectReference): Promise<(view: Metadata) => boolean> {
+async function reachable(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, reference: LocalHostProjectReference): Promise<(view: Metadata) => boolean> {
   const reaches = await host.projectPluginReach(reference.project_id);
   return view => !view.provider.plugin_id || reaches(view.provider.plugin_id) !== false;
 }
 
-export async function assistantActionPolicies(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference) {
+export async function assistantActionPolicies(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference) {
   const catalog = await host.inspectPreparedActionMetadata(metadataCaller(reference), reference);
   const listed = await reachable(host, reference);
   const visible = catalog.filter(listed);
@@ -71,7 +71,7 @@ export async function assistantActionPolicies(host: MolisWorkLocalHost, store: A
   return visible.map(view => policyOf(view, policies, words));
 }
 
-export async function assistantActionPolicyView(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,
+export async function assistantActionPolicyView(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference) {
   const caller = metadataCaller(reference), matches = (view: Metadata) => matchesAction(view, action);
   const selected = (await host.inspectPreparedActionMetadata(caller, reference)).find(matches);
@@ -86,7 +86,7 @@ export async function assistantActionPolicyView(host: MolisWorkLocalHost, store:
   return { ...policyOf(selected, store.policies.read(LOCAL_PERSON_ACTOR_ID), words), assertCurrent };
 }
 
-export async function changeAssistantActionPolicy(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,
+export async function changeAssistantActionPolicy(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference, input: { expected: string; enabled?: boolean; confirm_always?: boolean }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const selected = await assistantActionPolicyView(host, store, reference, action);
   if (!selected) throw assistantErrors.not_found("Action missing from the directory", { key: "workbench.assistant.error.action-gone" });
@@ -103,7 +103,7 @@ export async function writeAssistantActionPolicy(store: AssistantStore, selected
 }
 
 /** Restores only permission to read this session's own setup state, never an old round's general action grant. */
-async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalHost, scope: ConnectorSetupCheckScope, required: typeof connectorManagementActions.authorization | typeof connectorManagementActions.list, read: (actions: AgentActionClient, work: StoredWork) => Promise<T>): Promise<T> {
+async function withConnectionActions<T>(home: string, localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts, scope: ConnectorSetupCheckScope, required: typeof connectorManagementActions.authorization | typeof connectorManagementActions.list, read: (actions: AgentActionClient, work: StoredWork) => Promise<T>): Promise<T> {
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   try {
     const store = new AssistantStore(db, undefined, () => activePermissionService(home));
@@ -116,7 +116,7 @@ async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalH
     };
     // The role this work carries is the round's own: its pinned version is checked by the round's guards, not again here.
     const authority = assistantRoundActions(localHost, work, () => store.disabledActions(scope.actor_id));
-    const actions = await authority.actions!("prologue", current);
+    const actions = await authority.actions!("prologue", { validate: current });
     const expected = required;
     const available = !!(await exactBoundActionView(actions, { ...expected, provider_id: "system.connectors" }))?.availability.available;
     if (!available) throw new ActionError("actions.forbidden", "Assistant cannot read connection status", { text_key: "workbench.assistant.error.connection-forbidden" });
@@ -125,7 +125,7 @@ async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalH
 }
 
 /** The factory is shared by the composition root and isolated integration verification. */
-export function assistantConnectionCheckers(home: string, localHost: MolisWorkLocalHost): NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]> {
+export function assistantConnectionCheckers(home: string, localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts): NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]> {
   return [connectorSetupChecker(home, scope => withConnectionActions(home, localHost, scope, connectorManagementActions.authorization, async () => undefined)),
     connectorReadyChecker((scope, signal) => withConnectionActions(home, localHost, scope, connectorManagementActions.list, async (actions, work) => {
       const result = await actions.invoke({ capability_id: connectorManagementActions.list.capability_id, provider_id: "system.connectors" }, {}, signal) as { connections: ManagedConnectorView[] };
@@ -235,7 +235,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
  * personal original on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
  * installation and exact action. Every other call, and a second one, carries neither.
  */
-export function executorInputActions(host: MolisWorkLocalHost, project: LocalHostProjectReference, permissions: readonly string[],
+export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
   const client = host.actionClient(project), current = localWebActionContext(host, project, permissions);
@@ -287,7 +287,7 @@ const scopeKey = (reference: LocalHostProjectReference | undefined) =>
   JSON.stringify([reference?.project_id ?? "", activeLocale()]);
 
 /** Several reads can share the person's directory snapshot. A confirmed operation binds only its own current request. */
-export function assistantPersonActions(localHost: MolisWorkLocalHost,
+export function assistantPersonActions(localHost: HostActionClients,
   makeContext: (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision, signal?: AbortSignal) => Promise<ActionCallContext>) {
   const contexts = new Map<string, { at: number; context: Promise<ActionCallContext> }>();
   const directories = new Map<string, { at: number; views: Promise<readonly ActionView[]> }>();

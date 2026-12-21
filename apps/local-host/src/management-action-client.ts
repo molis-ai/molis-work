@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -13,15 +14,14 @@ import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-wo
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { probeMcpResident } from "./mcp-resident-start.js";
 import { recordedCallIdField } from "./native-plugin-http.js";
 import { readPersonalNativeSession } from "./personal-auth.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { invokeProjectReviewManagement } from "./project-review-entry.js";
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type UncertainDelivery } from "./resident-host-request.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-sessions.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
 
 /** An action as a management entry names it: by id and version. Only the platform's protected review operations are served (44B). */
 export type ManagementActionReference = Pick<ActionDefinition, "capability_id">;
@@ -96,7 +96,7 @@ export function reviewOnly(port: ReviewManagementActions): ReviewManagementActio
 }
 
 /** The standalone local entry of the command line and the management MCP: the protected review entry on the bound project, and nothing else. */
-export function bindStandaloneReviewActions(host: MolisWorkLocalHost, project: LocalHostProjectReference, signal?: AbortSignal): ReviewManagementActions {
+export function bindStandaloneReviewActions(host: HostPersonEntry, project: LocalHostProjectReference, signal?: AbortSignal): ReviewManagementActions {
   return {
     project_id: project.project_id,
     async invoke<Output>(reference: ManagementActionReference, input: object, evidence?: unknown) {
@@ -172,7 +172,7 @@ export async function serveManagementAction(
   response: ServerResponse,
   body: Record<string, unknown>,
   home: string,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   accountCurrent?: () => void,
 ): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Management connection closed", { text_key: "common.error.cancelled" }));

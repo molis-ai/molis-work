@@ -1,26 +1,22 @@
-import type http from "node:http";
 import type { Server } from "node:http";
 import timers from "node:timers/promises";
 import type { WorkbenchRenderer, WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { hostLog, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
+import { createBrowserSurfaceDriver, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "./assistant/assistant-service.js";
 import { onAttentionChangeOf } from "./attention-reader.js";
-import { lazyBrowserHost } from "./browser/browser-host.js";
 import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser-http.js";
-import { locateBrowser } from "./browser/cdp.js";
-import { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { CloudImClient } from "./cloud-im-client.js";
-import { cloudServiceEndpoint } from "./cloud-im-client.js";
+import { CloudImClient, cloudServiceEndpoint } from "./cloud-im-client.js";
 import { installComputerDesk, type ComputerShelf } from "./computer/computer-http.js";
 import { failInterruptedCliAuthorizations, registerConnectorDevicePolling } from "./connectors/oauth.js";
 import { registerOnboardingStagingCleanup } from "./context-onboarding-service.js";
-import { hostLog } from "./host-log.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
@@ -28,9 +24,10 @@ import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { createLocalWebAssets } from "./web-assets.js";
 import { LOCAL_PAGE_CSP } from "./web-http.js";
-import { runBackgroundWork, type WebLocale } from "./web-locale.js";
+import type { WebLocale } from "./web-locale.js";
 import { createLocalOnboardingHttp, createLocalProjectPagesHttp } from "./web-project-pages.js";
 import { createLocalProjectSettingsHttp, projectDeletionLabels, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { installationDiagnostics, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebServerOptions } from "./web-routing.js";
@@ -91,7 +88,7 @@ const PROJECT_IDLE_MS = 10 * 60_000;
 
 /** Periodic idle-sleep pass over open projects: every round checks open unused projects against `idleMs` and puts idle ones to sleep. */
 export function startWebProjectSchedulers(options: {
-  localHost: MolisWorkLocalHost;
+  localHost: HostProjects;
   homeDirectory: string;
   withCatalog?: LocalWebCatalogRunner;
   fixture: ResolvedWebBoardOptions | null;
@@ -144,7 +141,7 @@ export function startWebProjectSchedulers(options: {
 
 // --- Storage resources (IM, browser, computer desk) ---
 
-function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
+function homeShelf(localHost: HostPersonEntry): () => ComputerShelf {
   return () => {
     const client = localHost.homeActionClient();
     let caller: ReturnType<typeof localWebActionContext> | undefined;
@@ -167,7 +164,7 @@ export function createWebStorageResources(options: {
   fixture: ResolvedWebBoardOptions | null;
   periodic: PeriodicTasks;
   webViewCache: MolisWorkWebViewCache;
-  server(): Server;
+  listening(): ReturnType<Server["address"]>;
   resources: Array<readonly [string, () => unknown]>;
 }) {
   const { home, localHost, withCatalog, fixture, periodic, webViewCache, resources } = options;
@@ -192,7 +189,7 @@ export function createWebStorageResources(options: {
     });
   }, localHost, cloud, Boolean(teamId));
   resources.push(["discussion", () => im.close()]);
-  const browserHost = lazyBrowserHost(home, options.server);
+  const browserHost = lazyBrowserHost(home, options.listening);
   resources.push(["browser", () => browserHost.current()?.close()]);
   const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost));
@@ -215,19 +212,17 @@ export function createWebStorageResources(options: {
 // --- Background assistant & leftover deletion sweeps ---
 
 /** Assistant background activity belongs to the serving Host, never to an open page or the request that started it. */
-export function attachWebAssistant(server: Server, home: string, assistant: () => AssistantService,
+export function attachWebAssistant(closed: AbortSignal, home: string, assistant: () => AssistantService,
   agents: { readonly ready: Promise<void>; readonly started: Promise<void> }, lastLocale: () => WebLocale): void {
-  const stopped = new AbortController();
-  server.once("close", () => stopped.abort());
   void runWithMolisWorkHome(home, async () => {
     if (!assistant().notices.hasTimedWork()) await agents.started;
     let warned = false;
-    while (!stopped.signal.aborted) {
-      try { await agents.ready; if (!stopped.signal.aborted && await assistant().notices.attachSchedule(stopped.signal)) return; }
+    while (!closed.aborted) {
+      try { await agents.ready; if (!closed.aborted && await assistant().notices.attachSchedule(closed)) return; }
       catch (error) { if (!warned) hostLog.warn("assistant", "reminders_not_attached", error); warned = true; }
-      await timers.setTimeout(15_000, undefined, { signal: stopped.signal, ref: false });
+      await timers.setTimeout(15_000, undefined, { signal: closed, ref: false });
     }
-  }).catch(error => { if (!stopped.signal.aborted) hostLog.warn("assistant", "background_failed", error); });
+  }).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
   const look = <T>(fn: () => Promise<T>) => runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn)));
   let pending = new Set<string>(), catchUp = false, scanning = false;
   const changed = async (project?: string) => {
@@ -236,35 +231,35 @@ export function attachWebAssistant(server: Server, home: string, assistant: () =
     if (scanning) return;
     scanning = true;
     try {
-      while ((catchUp || pending.size) && !stopped.signal.aborted) {
+      while ((catchUp || pending.size) && !closed.aborted) {
         const projects = catchUp ? undefined : pending;
         pending = new Set();
         catchUp = false;
         try { await look(() => assistant().notices.scanNewMaterial(projects)); }
-        catch (error) { if (!stopped.signal.aborted) hostLog.warn("assistant", "new_material_scan_failed", error); }
+        catch (error) { if (!closed.aborted) hostLog.warn("assistant", "new_material_scan_failed", error); }
       }
     } finally { scanning = false; }
   };
   const off = onAttentionChangeOf(project => { if (project !== null) void changed(project); });
-  server.once("close", off);
-  void agents.started.then(() => changed()).catch(error => { if (!stopped.signal.aborted) hostLog.warn("assistant", "background_failed", error); });
+  closed.addEventListener("abort", off, { once: true });
+  void agents.started.then(() => changed()).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
   const stopReminders = onPartitionReminder(home, reminder => look(async () => { assistant().followUps.tellReminder(reminder); }));
-  server.once("close", stopReminders);
+  closed.addEventListener("abort", stopReminders, { once: true });
 }
 
 /** Deletions other processes left pending wait for owners only a Host has: the Agent runtime's memory and the search index. */
-export function finishLeftOverDeletions(server: http.Server, home: string, catalog: { warm(): Promise<unknown>; withCatalog: LocalWebCatalogRunner }, periodic: PeriodicTasks, intervalMs = 60_000): void {
-  let closed = false, running = false, warned = "";
+export function finishLeftOverDeletions(closed: AbortSignal, home: string, catalog: { warm(): Promise<unknown>; withCatalog: LocalWebCatalogRunner }, periodic: PeriodicTasks, intervalMs = 60_000): void {
+  let running = false, warned = "";
   const finish = async () => {
-    if (closed || running) return;
+    if (closed.aborted || running) return;
     running = true;
     try { await runWithMolisWorkHome(home, () => catalog.withCatalog({ homeDirectory: home }, opened => opened.projectDeletion.finishAll())); }
     catch (error) {
       const kind = `${error instanceof Error ? error.name : typeof error}:${String((error as { code?: unknown } | null)?.code ?? "")}`;
-      if (!closed && kind !== warned) { warned = kind; hostLog.warn("projects", "leftover_deletion_unfinished", error); }
+      if (!closed.aborted && kind !== warned) { warned = kind; hostLog.warn("projects", "leftover_deletion_unfinished", error); }
     } finally { running = false; }
   };
   const cancel = periodic.every({ id: "projects.deletions", title: { key: "workbench.periodic-tasks.project-deletions" }, owner: "local-host", intervalMs, run: finish });
-  server.once("close", () => { closed = true; cancel(); });
+  closed.addEventListener("abort", cancel, { once: true });
   void catalog.warm().then(finish, () => undefined);
 }

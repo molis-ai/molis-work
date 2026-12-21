@@ -8,8 +8,9 @@ import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@m
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import { LocalActionGatewayClient } from "./action-gateway.js";
 import { workspaceRefFor } from "./agent-host-composition.js";
+import { localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { homeHostUrl } from "./host-endpoint.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import {
   assembleMcpCatalog, assertMcpProjectConnected, assertMcpStartInput, assertMcpToolAllowed, findAssembledMcpTool,
@@ -19,18 +20,14 @@ import {
 import { forwardMcpContext, frozenRuntimeHost, localMcpContextTools, lookupContextTool, type ContextCacheUpdate } from "./mcp-context-gateway.js";
 import { callMcpV1Tool, ensureMcpRequestResident, handleLocalMcpRequest, mcpFailureWords, mcpRequestSignal, mcpResidentManagement } from "./mcp-request-lifetime.js";
 import { waitForAttempt, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
-import { resolveConfiguredHome } from "./product-home.js";
+import { lastUsedLocale, resolveConfiguredHome } from "./product-home.js";
 import { projectActionAvailability } from "./project-plugin-state.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { ProjectDeletionService } from "./project-deletion-service.js";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { connectResidentAccount, modelAccountUncertain, type ResidentAccountConnection } from "./management-action-client.js";
-import { runtimeContextHostFromEnvironment } from "./runtime-context.js";
-import { createRuntimePanelSessionLinker } from "./runtime-context.js";
-import { RuntimeProjectConnection } from "./runtime-context.js";
+import { createRuntimePanelSessionLinker, runtimeContextHostFromEnvironment, RuntimeProjectConnection } from "./runtime-context.js";
 import { ensureSystemAgentService } from "./system-agent-service.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
-import { lastUsedLocale } from "./product-home.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";

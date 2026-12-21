@@ -40,6 +40,9 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:packages/design-system
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:packages/host-base
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:packages/kernel
@@ -94,6 +97,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:horizontal/blueprints
+      '@molis-ai/molis-work-service-browser':
+        specifier: workspace:*
+        version: link:horizontal/browser
       '@molis-ai/molis-work-service-code-intelligence':
         specifier: workspace:*
         version: link:horizontal/code-intelligence
@@ -239,6 +245,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
       prosemirror-model:
         specifier: ^1.25.11
         version: 1.25.11
@@ -300,6 +309,9 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -354,6 +366,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
+      '@molis-ai/molis-work-service-browser':
+        specifier: workspace:*
+        version: link:../../horizontal/browser
       '@molis-ai/molis-work-service-code-intelligence':
         specifier: workspace:*
         version: link:../../horizontal/code-intelligence
@@ -543,6 +558,34 @@ importers:
       '@molis-ai/molis-work-sync-journal':
         specifier: workspace:*
         version: link:../../packages/sync-journal
+
+  horizontal/browser:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
 
   horizontal/code-intelligence:
     dependencies:
@@ -859,6 +902,27 @@ importers:
       lucide:
         specifier: ^1.31.0
         version: 1.31.0
+
+  packages/host-base:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@molis-ai/molis-work-kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@molis-ai/molis-work-ui-host':
+        specifier: workspace:*
+        version: link:../ui-host
 
   packages/kernel:
     dependencies:
@@ -1639,7 +1703,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-8rj5KhzAdVkKH37NMaB29/iRLYEjjGYUicvMGN/X7FzDeqzOPbe9IQ84Q+Cx8jERREt0ed7rkfXz6sMmYzo8fw==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-ZvOF2e6fDXymvsGC6igE+uGCUDvfd4Vp+O/JhtZAZVRcIhmCaXVS3b43UE+4sB7zScUsC7gqKHkuhrW3BEp4EQ==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

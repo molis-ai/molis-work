@@ -14,13 +14,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 import { assertPluginPackagePath, pluginLocaleFilePaths, pluginLocaleReader, pluginManifestDigest, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
 import { freezeReleaseManifest } from "@molis-ai/molis-work-plugin-runtime/release-manifest";
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { packagedMethodBodies } from "./code-package.js";
 import { PREINSTALLED_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
-import { hostLog } from "./host-log.js";
 import type { InstalledRelease } from "./installed-release.js";
 
 /** The list of a release's preinstalled packages, beside them in their folder. */

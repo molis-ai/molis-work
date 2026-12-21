@@ -6,7 +6,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PERMISSION_WORDS, permissionWords } from "../../../permission-words.js";
+import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "../../../permission-words.js";
 import { actionButton, element as el } from "../elements.js";
 import { enable as enableSkills, preview as previewSkills } from "../skills.js";
 
@@ -278,6 +278,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     if (shown.takes_over_uninstalled.data_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-kept-data")));
     if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
   }
+  panel.append(el("p", "settings-muted", readText(seesWorkKey([...view.permissions.map(item => item.permission), ...(shown.local_access?.network ? ["local:network"] : [])]))));
   panel.append(permissions(view.permissions), artifactReads(view.artifact_reads), jobs(view.jobs));
   if (shown.local_access) {
     const local = shown.local_access;

@@ -6,6 +6,7 @@ import { type ConnectorCallObservation, type ConnectorCheckObservation, type Con
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFileSecretStore, homeKey, idempotentSqliteSchema, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "../home-tables.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { setOffByPluginPage } from "../plugin-callers.js";
 import { CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore, type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase, forgetPluginBindings, hasPluginBindings } from "./store-connections.js";
@@ -51,44 +52,32 @@ export function currentConnectorNoticeCallbacks(): ConnectorNoticeCallbacks | un
   return noticeCallbacks;
 }
 
-const listeners = new Map<string, Set<(id: string) => void>>();
-export function subscribeConnectorChanges(home: string, listener: (id: string) => void): () => void {
-  const name = homeKey(home);
-  const rows = listeners.get(name) ?? new Set();
-  rows.add(listener);
-  listeners.set(name, rows);
-  return () => { rows.delete(listener); if (!rows.size) listeners.delete(name); };
-}
+const listeners = homeListeners<(id: string) => void>("connector-changes");
+export const subscribeConnectorChanges = (home: string, listener: (id: string) => void): (() => void) => listeners.add(home, listener);
 
 // How many times each connection was invalidated since this Host first asked about its Home. A rename invalidates nothing, so it moves no
 // mark; a disable, a removal, a new token or a new account does, and a mark that moved stays moved when the connection comes back.
-const changeMarks = new Map<string, { counts: Map<string, number>; unsubscribe: () => void }>();
+const changeMarks = homeSlot("connector-change-marks", home => {
+  const counts = new Map<string, number>();
+  return { counts, unsubscribe: subscribeConnectorChanges(home, changed => { counts.set(changed, (counts.get(changed) ?? 0) + 1); }) };
+}, { release: entry => entry.unsubscribe() });
 /** This connection's revocation count: work that read it before a model was sent reads it again before keeping the answer (C-09). */
-export function connectorChangeMark(home: string, id: string): number {
-  const name = homeKey(home);
-  let entry = changeMarks.get(name);
-  if (!entry) {
-    const counts = new Map<string, number>();
-    const unsubscribe = subscribeConnectorChanges(name, changed => { counts.set(changed, (counts.get(changed) ?? 0) + 1); });
-    changeMarks.set(name, entry = { counts, unsubscribe });
-  }
-  return entry.counts.get(id) ?? 0;
-}
+export const connectorChangeMark = (home: string, id: string): number => homeTable(home, changeMarks).counts.get(id) ?? 0;
 
-const requests = new Map<string, Map<AbortController, { done: Promise<void>; binding?: string }>>();
+// Requests under way, by connection: each leaves when it settles, so they are not dropped with a Host (`closeConnectorResources` ends them).
+type PendingRequests = Map<AbortController, { done: Promise<void>; binding?: string }>;
+const requests = homeSlot("connector-requests", () => new Map<string, PendingRequests>(), { lifetime: "process" });
 const requestKey = (home: string, id: string) => JSON.stringify([homeKey(home), id]);
 const bindingKey = (binding: ConnectorBindingKey) => JSON.stringify([binding.scope_id, binding.plugin_id, binding.slot_id]);
 
 // A receipt can outlive its network request. Keep one marker per observed, bound slot until its connector or binding is invalidated.
-const boundUses = new Map<string, Map<string, { connectionId: string; id: string }>>();
+const boundUses = homeSlot("connector-bound-uses", () => new Map<string, { connectionId: string; id: string }>());
 export function connectorBindingUseId(home: string, connectionId: string, binding: ConnectorBindingKey): string {
-  const name = homeKey(home), slot = bindingKey(binding);
-  const slots = boundUses.get(name) ?? new Map<string, { connectionId: string; id: string }>();
+  const slot = bindingKey(binding), slots = homeTable(home, boundUses);
   const use = slots.get(slot);
   if (use?.connectionId === connectionId) return use.id;
   const id = randomUUID();
   slots.set(slot, { connectionId, id });
-  boundUses.set(name, slots);
   return id;
 }
 
@@ -97,20 +86,19 @@ export const connectorRequestErrors = defineErrorCodes("connector.request", { ch
 
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
-  const name = homeKey(home), slots = boundUses.get(name);
+  const slots = existingHomeTable(home, boundUses);
   if (slots) for (const [slot, use] of slots) if (use.connectionId === id) slots.delete(slot);
-  for (const listener of listeners.get(name) ?? []) listener(id);
-  for (const controller of requests.get(requestKey(home, id))?.keys() ?? []) {
+  for (const listener of listeners.of(home)) listener(id);
+  for (const controller of existingHomeTable(home, requests)?.get(id)?.keys() ?? []) {
     controller.abort(connectorRequestErrors.changed("Connection changed during a request", { key: "workbench.connectors.error.request-changed" }));
   }
 }
 
 /** A binding change permanently cancels only requests using that exact slot, including A->B->A. */
 export function invalidateConnectorBindingRequests(home: string, binding: ConnectorBindingKey): void {
-  const name = homeKey(home), changed = bindingKey(binding);
-  boundUses.get(name)?.delete(changed);
-  for (const [connectionKey, pending] of requests) {
-    if ((JSON.parse(connectionKey) as string[])[0] !== name) continue;
+  const changed = bindingKey(binding);
+  existingHomeTable(home, boundUses)?.delete(changed);
+  for (const pending of existingHomeTable(home, requests)?.values() ?? []) {
     for (const [controller, request] of pending) {
       if (request.binding === changed) controller.abort(connectorRequestErrors.changed("Account binding changed during a request", { key: "workbench.connectors.error.request-binding-changed" }));
     }
@@ -120,19 +108,19 @@ export function invalidateConnectorBindingRequests(home: string, binding: Connec
 export async function withConnectorRequest<T>(home: string, id: string, signal: AbortSignal | undefined,
   run: (signal: AbortSignal) => Promise<T>, binding?: ConnectorBindingKey): Promise<T> {
   const controller = new AbortController();
-  const connectionKey = requestKey(home, id);
   let finish!: () => void;
   const done = new Promise<void>(resolve => { finish = resolve; });
-  const pending = requests.get(connectionKey) ?? new Map<AbortController, { done: Promise<void>; binding?: string }>();
+  const byConnection = homeTable(home, requests), pending: PendingRequests = byConnection.get(id) ?? new Map();
   pending.set(controller, { done, ...(binding ? { binding: bindingKey(binding) } : {}) });
-  requests.set(connectionKey, pending);
+  byConnection.set(id, pending);
   const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   try { combined.throwIfAborted(); const result = await run(combined); combined.throwIfAborted(); return result; }
   finally {
     controller.abort(new ActionError("actions.cancelled", "Connection request ended", { text_key: "workbench.connectors.error.request-ended" }));
     finish();
     pending.delete(controller);
-    if (!pending.size) requests.delete(connectionKey);
+    if (!pending.size && byConnection.get(id) === pending) byConnection.delete(id);
+    if (!byConnection.size) dropHomeTable(home, requests, byConnection);
   }
 }
 
@@ -172,15 +160,11 @@ export function onConnectorResourcesClose(closer: (home: string) => Promise<void
 /** Stop only this Home's active operations and await their owned children before the Host releases its directory. */
 export async function closeConnectorResources(home: string | undefined, directory: { close(): void } | undefined): Promise<void> {
   const name = home === undefined ? undefined : homeKey(home);
-  if (name !== undefined) {
-    boundUses.delete(name);
-    const entry = changeMarks.get(name);
-    if (entry) {
-      entry.unsubscribe();
-      changeMarks.delete(name);
-    }
+  if (home !== undefined) {
+    dropHomeTable(home, boundUses);
+    dropHomeTable(home, changeMarks);
   }
-  const closing = [...requests.entries()].filter(([connection]) => name !== undefined && (JSON.parse(connection) as string[])[0] === name).flatMap(([, pending]) => [...pending.entries()]);
+  const closing = home === undefined ? [] : [...existingHomeTable(home, requests)?.values() ?? []].flatMap(pending => [...pending.entries()]);
   for (const [controller] of closing) controller.abort(new ActionError("actions.host_closed", "Host closed during connection setup", { text_key: "workbench.connectors.error.closed" }));
   await Promise.all(closing.map(([, request]) => request.done));
   if (name !== undefined) await Promise.all([...closers].map(close => close(name)));

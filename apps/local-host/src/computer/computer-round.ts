@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction, HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { activeLocale, dateTimeLocale } from "../web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
+import { dateTimeLocale } from "../web-locale.js";
 import type { AppState, DeskContext } from "./computer-driver.js";
 import { isHelperFailure, refuseCapture, refused, tierOf, type ComputerWindowTarget } from "./computer-policy.js";
 

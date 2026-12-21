@@ -10,7 +10,7 @@ import {
   type openHomeSqliteDatabase,
   type SqliteBaseline,
 } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 // The Agent definitions SQLite tables in `home/home.db`:
 // - `agent_declarations`: each installation's last registered Agent declaration (PG-051 Q1 b, SLIM-05).

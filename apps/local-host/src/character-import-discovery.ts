@@ -11,7 +11,7 @@ import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/pla
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { externalToolPath } from "./directory-access.js";
-import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 // ---- Skill portability check ----
 

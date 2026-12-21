@@ -8,7 +8,7 @@ import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
 import { assistantReviewDisplay } from "./assistant-present.js";
-import { activeLocale } from "../web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isIrreversible, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";

@@ -7,7 +7,7 @@ import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryChange, MemoryItem, MemoryCandidate, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { type MemoryCaller, type MemoryService, characterOwner, consumerAccess, formationAllowed, memoryDuplicateState, memoryErrors, theirMessage, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";

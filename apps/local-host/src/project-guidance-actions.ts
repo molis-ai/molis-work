@@ -1,3 +1,4 @@
+import type { HostActionClients } from "./project-host-ports.js";
 import { createHash } from "node:crypto";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceEntryRecord, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,9 +9,8 @@ import { defaultAgentRuntime, resolveProjectRuntime, type AgentRuntimeDescriptor
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { bindSettingsHandlers, canonicalJsonText, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostErrors } from "./host-log.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { ProjectRuntimeSettings } from "./project-database-schema.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);
@@ -60,7 +60,7 @@ export async function readProjectGuidance(client: ActionClient, reference: Local
  * The project's confirmed guidance, for the project layer of every round (`AgentProjectGuidance`): the Agent Host reads it for the
  * round's own project, whoever starts the round. A refusal leaves the round without the layer.
  */
-export async function projectGuidanceEntries(localHost: Pick<MolisWorkLocalHost, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[]> {
+export async function projectGuidanceEntries(localHost: Pick<HostActionClients, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[]> {
   try { return (await readProjectGuidance(localHost.actionClient(reference), reference)).entries; }
   catch { return []; }
 }

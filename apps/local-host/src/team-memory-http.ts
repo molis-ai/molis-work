@@ -2,11 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { containsSensitiveTeamKey, isSensitiveTeamKey } from "@molis-ai/molis-work-contracts/platform/sensitive-keys";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { accountSpace, requestTeamJson } from "./team-spaces.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /** Device-local, inside the selected member's team replica. No personal-memory read or sync registration. */

@@ -5,13 +5,12 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../host-log.js";
+import { hostErrors, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { exists, readTextOrNull } from "../directory-access.js";
 import { acquireHomeOwner, ensureHomeStorageOwner, retainHomeStorageResources } from "../home-storage-lifetime.js";
-import { hostErrors } from "../host-log.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../web-sessions.js";
+import type { HostProjects } from "../project-host-ports.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../web-control-token.js";
 import { digest, installerErrors, type InstallerFailure } from "./errors.js";
 import { CURRENT_LAUNCHER_NAMES, isCurrentInstallManifest, isCurrentReleaseManifest, isOwnedLauncherText } from "./home-contract.js";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
@@ -53,7 +52,7 @@ export interface MolisWorkUninstallResult {
 
 export interface MolisWorkUninstallServiceOptions {
   homeDirectory?: string;
-  localHost?: MolisWorkLocalHost;
+  localHost?: HostProjects;
   projects: UninstallProjectAccess;
   runtimeIntegrationService?: RuntimeIntegrationService;
   webServiceManager?: MolisWorkWebServiceManager;
@@ -202,7 +201,7 @@ function parseOwnedJson(text: string): unknown {
 // ── Storage ownership & purge safety guards (S-07, S-12) ─────────────────────
 
 /** Admission and retention are synchronous; the existing Host close waits for the operation's final settlement. */
-export async function withUninstallOwner<T>(home: string, host: MolisWorkLocalHost | undefined, operation: (owner: StorageOwner) => Promise<T>, purge = false): Promise<T> {
+export async function withUninstallOwner<T>(home: string, host: HostProjects | undefined, operation: (owner: StorageOwner) => Promise<T>, purge = false): Promise<T> {
   if (!host || purge) {
     let owner: StorageOwner;
     try { owner = purge ? acquireStorageOwner(agentRuntimeDirectory(home)) : acquireHomeOwner(home); }

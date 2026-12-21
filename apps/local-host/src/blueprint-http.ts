@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, retainActionAuthority,
@@ -19,22 +20,21 @@ import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions, restrictLocalCallerToHome
 import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import { appearanceLocale, captureWebSessionAuthority, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { projectRuntimeSettingOwner, runtimeSettingSnapshot } from "./project-guidance-actions.js";
 import { systemSettingOwners } from "./platform-identities.js";
 import { projectTextPacks } from "./ui-text-provider.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
-import { appearanceLocale, currentLocale } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { captureWebSessionAuthority, webManagementAuthenticated } from "./web-sessions.js";
 
 // ---- Blueprint host provider & progress events ----
 
-const changes = new WeakMap<MolisWorkLocalHost, EventEmitter>();
+const changes = new WeakMap<object, EventEmitter>();
 
-export function onBlueprintProgress(host: MolisWorkLocalHost, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {
+export function onBlueprintProgress(host: HostPersonEntry, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {
   const events = changes.get(host);
   if (!events) throw blueprintsErrors.dependency_unmet("Scene service not configured", { key: "common.error.unavailable" });
   const key = JSON.stringify([actor, previewId]);
@@ -53,7 +53,7 @@ function validateCaller(caller: ActionExecutionContext) {
   caller.signal?.throwIfAborted();
 }
 
-export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: () => LocalWebCatalogRunner | undefined,
+export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () => LocalWebCatalogRunner | undefined,
   clientFor: (caller: ActionCallContext) => ActionClient, runtimes: () => Promise<readonly AgentRuntimeDescriptor[]>) {
   const events = new EventEmitter();
   changes.set(host, events);
@@ -181,7 +181,8 @@ function installedSettingOwners(home: string, project: string | undefined) {
   });
 }
 
-async function progress(host: MolisWorkLocalHost, client: BoundActionClient, response: ServerResponse, previewId: string, project: string | null,
+/** Baseline and subsequent events share the same actor, preview and page session. Listener setup precedes the asynchronous read. */
+async function progress(host: HostPersonEntry, client: BoundActionClient, response: ServerResponse, previewId: string, project: string | null,
   assertCurrent: () => void, opening: string | null) {
   let ready = false, changed = false;
   const send = (event: string, value: unknown) => {
@@ -220,7 +221,8 @@ async function progress(host: MolisWorkLocalHost, client: BoundActionClient, res
   }
 }
 
-export async function handleBlueprintHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
+/** Home and project pages use the same actions, with authority derived from the actual request route. */
+export async function handleBlueprintHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   pageProof: string, composition: LocalWebComposition, reference?: LocalHostProjectReference, assertAccount?: () => void, homeDirectory?: string): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/onboarding" && url.searchParams.has("scene")) {
     if (pluginPageRequest(request)) { refuseLocalWebRequest(response); return true; }

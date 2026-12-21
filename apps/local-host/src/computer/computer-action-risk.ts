@@ -7,7 +7,7 @@ import { materialPrompt, promptRequest } from "../agent-definitions/instructions
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { isRefused } from "./computer-policy.js";
 
 /**

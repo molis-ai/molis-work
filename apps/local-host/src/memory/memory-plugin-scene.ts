@@ -17,7 +17,7 @@ import {
   acquireStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, onHeldHomeSqliteReleased,
   readStorageSpace, resolveHomeDirectory, scopedMolisWorkHome, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../host-log.js";
+import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { effectivePluginManifests } from "../effective-plugin-manifests.js";
 import { pluginManifestRevision } from "../partition-plugin-scope.js";
 

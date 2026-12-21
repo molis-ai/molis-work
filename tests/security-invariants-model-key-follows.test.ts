@@ -1,7 +1,7 @@
 // S-model-key-follows: a saved model key follows its provider to a new address only when the person changes that address on the
 // settings page and nothing else relies on the key (user decision 108, 2026-12-04). What stays refused: a connection something else
 // uses, any entry that is not the person's own page, the pin every other consumer keeps (`assertTarget`), and switching accounts.
-import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";

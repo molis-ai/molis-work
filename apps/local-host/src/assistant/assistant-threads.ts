@@ -1,6 +1,6 @@
 import { savedFailure, type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workPartition, type StartThreadReply } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";

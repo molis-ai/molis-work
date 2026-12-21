@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -7,18 +8,18 @@ import { frameUiLanguage, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedAppearanceChoices, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { pluginTextForOwner, type PluginTextReader, type WorkbenchAppearance, type WorkbenchAppearancePorts } from "@molis-ai/molis-work-ui-host";
 import { bindLocalWebAction } from "./local-web-actions.js";
+import {
+  appearanceLocale, captureWebSessionAuthority, shellPageRead, UI_LANGUAGE_PREVIEW_HEADER,
+  WEB_PAGE_SESSION_HEADER, webPageToken, webRequestAuthenticated,
+} from "@molis-ai/molis-work-host-base";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { pluginPageRequest, pluginPagesFor, type ReadShownProjectPlugins } from "./plugin-page-authority.js";
 import { markProjectOpened, pruneProjectArrival } from "./project-arrival.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { projectTextPacks } from "./ui-text-provider.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
 import { isTopLevelNavigation, readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { appearanceLocale, isWebLocale, localePreference, localeSetCookie, resolveWebLocaleChoice, webLanguage, type WebLocale } from "./web-locale.js";
+import { isWebLocale, localePreference, localeSetCookie, resolveWebLocaleChoice, webLanguage, type WebLocale } from "./web-locale.js";
 import type { WebRequestContext } from "./web-routing.js";
-import { captureWebSessionAuthority, shellPageRead, UI_LANGUAGE_PREVIEW_HEADER, WEB_PAGE_SESSION_HEADER, webPageToken, webRequestAuthenticated } from "./web-sessions.js";
-
-export { UI_LANGUAGE_PREVIEW_HEADER } from "./web-sessions.js";
 
 const selectionPath = "/api/ui/appearance";
 const same = (first: UiDefinitionRef, second: UiDefinitionRef): boolean => first.id === second.id && first.revision === second.revision;
@@ -51,7 +52,7 @@ export function createWorkbenchAppearancePorts(owner: AppearanceOwner<WebLocale>
  * The Home's appearance over HTTP: read it, or put a choice to use. A change, from here or anywhere else, is said once on the Home's
  * page bus (`platform` frame, topic `appearance`); every top-level page rereads it from `GET /api/ui/appearance`.
  */
-export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: MolisWorkLocalHost, controlToken: string, home: string, assertAccountCurrent?: () => void) {
+export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: HostPersonEntry, controlToken: string, home: string, assertAccountCurrent?: () => void) {
   const ports = createWorkbenchAppearancePorts(owner);
   const unsubscribe = owner.subscribe(() => platformChanged(home, "appearance"));
 

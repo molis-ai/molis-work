@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -12,7 +14,7 @@ import { startSurfaceRead, type SurfaceComposePorts } from "@molis-ai/molis-work
 import type { LocalHost } from "./local-host.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
 import { pluginRouteControl } from "./plugin-actions-client.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { surfaceHomeDirectory, withSurfaceSample, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
   assertHomeDisplayReader, displayedFallback, displayedRoute, homeChanged, homeObjectClick, homeOwnsView,
@@ -26,7 +28,6 @@ import {
   type CaptureOfferSource, type HeldSurfaceOffer, type OfferWindow, type PlacementKind, type PositionChoice,
   type PositionOfferSource, type SurfacePlacementTarget, type positionCorrection,
 } from "./surface-position-offers.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 
 type Transport = ReturnType<typeof pluginRouteControl>;
 type DiscussionViews = NonNullable<SurfaceComposePorts["discussion"]>["views"];
@@ -38,7 +39,7 @@ export type SurfaceProjectContext = ReturnType<typeof openProjectPersonContext> 
 };
 
 /** A protected display position may use only providers of an already opened project and running installations. */
-export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, owner: MolisWorkLocalHost, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
+export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, owner: HostPersonEntry, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
   return <Result>(reference: LocalHostProjectReference, signal: AbortSignal, assertSource: (() => void) | undefined,
     use: (context: SurfaceProjectContext) => Result | Promise<Result>, retained?: Retention) => {
     const slot = retained && "slot" in retained ? retained : undefined;

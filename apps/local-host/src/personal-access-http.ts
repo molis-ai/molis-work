@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -6,16 +7,15 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
+import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { clientSubjectKey, settingsPerson } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
 import { recordGrantChanges } from "./observation-host.js";
 import type { PersonalAccessRequest } from "./personal-space.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { settingsReader } from "./web-mcp-action-settings.js";
 import type { WebRequestContext } from "./web-routing.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
 export const PERSONAL_ACCESS_ANSWERS = ["allow", "conversation", "deny"] as const;
@@ -32,7 +32,7 @@ const PERSONAL_SUBJECT_KEY = `space:${PERSONAL_SPACE_PROJECT_ID}`;
 const SPACE_USE_PREFIX = capability.spaceUse("");
 
 /** What the card on the person's page lists: the outside clients waiting to use the personal space, named as the person knows them. */
-export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
+export function personalAccessAttention(host: Pick<HostAuthorizationAccess, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
   return () => {
     const clients = integrations.clientDescriptors();
     return (host.permissions?.personalRequests.pending() ?? []).map(request => ({
@@ -49,7 +49,7 @@ export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissi
  * The card is taken once, after the request checks and before the first write: an answer to a card that is no longer waiting (answered,
  * expired, raced by a second press) or naming another conversation than the card's is refused and changes nothing.
  */
-export async function answerPersonalAccess(home: string, host: MolisWorkLocalHost, clientId: string, answer: PersonalAccessAnswer,
+export async function answerPersonalAccess(home: string, host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
   conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const service = host.permissions?.service, requests = host.permissions?.personalRequests;
   if (!service || !requests) throw new ActionError("actions.service_unavailable", "Personal access service unavailable", { text_key: "common.error.unavailable" });
@@ -81,7 +81,7 @@ export async function answerPersonalAccess(home: string, host: MolisWorkLocalHos
 
 /** `POST /api/settings/mcp/personal-access`: the person answers the card. Only the local management entry reaches it, never a plugin page. */
 export async function handlePersonalAccessHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
-  host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
+  host: HostAuthorizationAccess & HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/personal-access") return false;
   if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Personal access requires Home", { text_key: "common.error.invalid" })); return true; }
   if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }

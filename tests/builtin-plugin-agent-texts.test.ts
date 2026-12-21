@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";

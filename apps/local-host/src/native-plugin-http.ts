@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { recordedCallId } from "@molis-ai/molis-work-kernel";
 import { withPluginInteraction } from "./plugin-callers.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 /** The header that carries the number of the operation an answer belongs to. */
 const CALL_ID_HEADER = "x-molis-work-call-id";

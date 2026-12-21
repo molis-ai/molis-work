@@ -18,7 +18,7 @@ import { connect, isIP, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { selectSystemProxy } from "../public-https.js";
+import { selectSystemProxy } from "../pinned-http.js";
 import {
   createNetworkForwarderCore,
   type ForwarderAddress, type ForwarderPorts, type ForwarderReply, type ForwarderRequest, type ForwarderStart,

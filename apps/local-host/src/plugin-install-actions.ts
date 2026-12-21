@@ -8,14 +8,14 @@ import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { confirmInput, disableInput, enableInput, noInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./installed-plugin-consent-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import type { BundledPluginList, PluginInstallConfirmResult, PluginInstallPreviewResult, PluginInstallService } from "./plugin-install-service.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { cliAccountUncertain, connectResidentAccount } from "./management-action-client.js";
 import { postToResidentHost, RESIDENT_HOST_URL_ENV, residentHostAddress, residentHostOrigin } from "./resident-host-request.js";
 import { pluginPermissionSettingsDoor } from "./board-permission.js";
@@ -294,7 +294,7 @@ const ref = (action: { capability_id: string }): ActionReference => ({ capabilit
  The gateway's `plugin.install`, reached only after the resident service's Origin/token/one-time-key gate.
  */
 export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
-  host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
+  host: HostPersonEntry, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Plugin install request disconnected", { text_key: "common.error.cancelled" }));
   try {
     const fields = ["operation", "home_id", "project_id", "bundle"];

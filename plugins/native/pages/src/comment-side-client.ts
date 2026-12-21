@@ -155,8 +155,10 @@ export function mountComments(host: CommentSideHost): void {
       : '';
     q('form').hidden = mode !== 'comments' || !context;
     q('scope').hidden = !d.ai;
+    const previouslyHidden = q('unsaved').hidden;
     q('unsaved').hidden = !context?.unsaved || !d.ai || d.anchor?.kind === 'text';
     q('include-draft').checked = !!d.includeDraft;
+    if (previouslyHidden && !q('unsaved').hidden && mode === 'comments') q('unsaved').scrollIntoView({ block: 'nearest' });
     const waiting = needsSave();
     send.disabled = !active || busy || waiting || !d.body.trim();
     const label = uiText.text(waiting ? 'pages.comments.waiting-save' : d.ai ? 'pages.comments.send-ask' : 'pages.comments.send');
@@ -315,7 +317,16 @@ export function mountComments(host: CommentSideHost): void {
     }
   };
   q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persistComment();});
-  q('ai').addEventListener('click',()=>{draft().ai=!draft().ai;persistComment();paintDraft();});
+  const contextPanel = root.querySelector<HTMLElement>('.pages-comment-context')!;
+  let beforeScope = 0;
+  q('ai').addEventListener('click', () => {
+    if (!draft().ai) beforeScope = contextPanel.scrollTop;
+    draft().ai = !draft().ai;
+    persistComment();
+    paintDraft();
+    if (!draft().ai) contextPanel.scrollTop = beforeScope;
+    else if (q('unsaved').hidden) q('scope').scrollIntoView({ block: 'nearest' });
+  });
   q('include-draft').addEventListener('change',()=>{draft().includeDraft=q('include-draft').checked;persistComment();paintDraft();});
   q('reload').addEventListener('click',()=>{error('');void load();if(mode==='notes')void notes();});
   q('new').addEventListener('click', () => fresh(null));
@@ -520,10 +531,11 @@ export function mountComments(host: CommentSideHost): void {
       context = data.context;
       epoch = data.context_epoch;
       if (context?.plugin_id !== PAGES_PLUGIN_ID || context.object_ref.kind !== 'pages_document') context = null;
-      q('title').textContent = context?.object_ref.title || uiText.text('pages.comments.pick-doc');
+      q('title').textContent = context ? context.object_ref.title || uiText.text('pages.doc.untitled') : uiText.text('pages.comments.pick-doc');
       q('title').title = q('title').textContent!;
       paintMode();
       if (id !== context?.object_ref.id) {
+        beforeScope = contextPanel.scrollTop = 0;
         loadSeq++;
         notesSeq++;
         q('picker').open = false;

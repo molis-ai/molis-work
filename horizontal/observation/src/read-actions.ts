@@ -83,7 +83,7 @@ interface RecordFilters { readonly where: string[]; readonly params: (string | n
  * The filters `records.query` and `records.summarize` share, so a count and the rows behind it are the same records. `simulated`: whether
  * trials, replays, demonstrations and self-checks are in when the input names no source class.
  */
-export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects">,
+export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects" | "newest_first">,
   projFilter: ReturnType<typeof recordsProjectFilter>, simulated: boolean): RecordFilters {
   const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
@@ -96,7 +96,7 @@ export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "afte
     baseParams.push(JSON.stringify(input.record_ids));
   }
 
-  for (const key of ["work_ref", "call_id", "invocation_id", "runtime_session_id", "run_id", "fact", "owner_kind", "owner_id", "entry", "actor_id"] as const) {
+  for (const key of ["work_ref", "call_id", "invocation_id", "runtime_session_id", "run_id", "fact", "provider_id", "owner_kind", "owner_id", "entry", "actor_id"] as const) {
     const val = input[key];
     if (val !== undefined) { baseWhere.push(`${key} = ?`); baseParams.push(val); }
   }
@@ -155,7 +155,7 @@ export async function handleRecordsQuery(
 
   const { where: baseWhere, params: baseParams } = recordFilters(input, projFilter, input.include_simulated === true || (input.include_simulated === undefined && effectiveUse === "lookback"));
 
-  const limit = Math.max(input.limit ?? 100, 1);
+  const limit = Math.max(input.limit ?? 100, 1), newest = input.newest_first === true;
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 
@@ -164,7 +164,8 @@ export async function handleRecordsQuery(
     const stored = readStoredSettings(db);
     authorizeObservationUse(caller, effectiveUse, stored);
     let maxSeenOccurredAt: string | null = null;
-    if (input.after_seq !== undefined && input.after_seq > 0) {
+    // Going back in time, a record that happened before the one just read is in its place, not late.
+    if (!newest && input.after_seq !== undefined && input.after_seq > 0) {
       const prevWhere = projFilter.sql ? `WHERE seq <= ? AND ${projFilter.sql}` : "WHERE seq <= ?";
       maxSeenOccurredAt = (db.prepare(`SELECT MAX(occurred_at) AS latest FROM records ${prevWhere}`)
         .get(input.after_seq, ...projFilter.params) as { latest: string | null } | undefined)?.latest ?? null;
@@ -172,12 +173,12 @@ export async function handleRecordsQuery(
 
     const collected: Array<{ row: RecordRowRead; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
     if (!emptyKinds) {
-      let cursor = input.after_seq ?? 0;
+      let cursor = input.after_seq ?? (newest ? Number.MAX_SAFE_INTEGER : 0);
       const batchSize = kindFilter ? Math.max(limit * 2, 200) : limit + 1;
       while (collected.length <= limit) {
-        const stepWhere = ["seq > ?", ...baseWhere];
+        const stepWhere = [newest ? "seq < ?" : "seq > ?", ...baseWhere];
         const rows = rowsAs<RecordRowRead>(
-          db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq LIMIT ?`).all(cursor, ...baseParams, batchSize),
+          db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq ${newest ? "DESC" : "ASC"} LIMIT ?`).all(cursor, ...baseParams, batchSize),
         );
         if (rows.length === 0) break;
         for (const row of rows) {
@@ -186,7 +187,7 @@ export async function handleRecordsQuery(
           const operation = typeof base.detail.operation === "string" ? base.detail.operation : undefined;
           const kind = classifyRecordKind({ ...row, operation }, flowOwners);
           const lagLate = Date.parse(row.received_at) - Date.parse(row.occurred_at) > LATE_ARRIVAL_LAG_MS;
-          const outOfOrderLate = maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
+          const outOfOrderLate = !newest && maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
           if (maxSeenOccurredAt === null || row.occurred_at > maxSeenOccurredAt) maxSeenOccurredAt = row.occurred_at;
           if (kindFilter && !kindFilter.has(kind)) continue;
           collected.push({ row, base, kind, late: lagLate || outOfOrderLate });

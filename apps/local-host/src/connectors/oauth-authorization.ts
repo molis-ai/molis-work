@@ -11,7 +11,7 @@ import { connectionChanged } from "../periodic-tasks.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
 import { builtinIntegrationDeclarations, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
 import { platformChanged } from "../platform-sync-catalog.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import { currentLocale, htmlLang } from "../web-locale.js";
 import type { LocalMcpLaunch, LocalMcpSetup, McpConfiguration, McpSourceCheck, McpSourceSnapshot } from "./mcp-transport.js";

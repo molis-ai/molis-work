@@ -180,6 +180,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
     const exportsByCommand = EXTERNAL_TOOLS.find((tool) => tool.id === meta.id)!.sessions.export.via === "command";
     const group = adapterOf.get(meta.id as never) === "available" ? "connected" : exportsByCommand ? "export_only" : "unsupported";
     assert.equal(meta.group, group, meta.id);
+    assert.deepEqual(meta.session_feature, EXTERNAL_TOOLS.find(tool => tool.id === meta.id)?.session_feature, meta.id);
     assert.equal(meta.export_command !== null, exportsByCommand, `${meta.id}: an export command exactly when the tool exports by command`);
     assert.equal(meta.unsupported_kind !== null, group === "unsupported", `${meta.id}: only unsupported tools say why`);
   }

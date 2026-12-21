@@ -8,6 +8,7 @@ import {
 import { isPluginWiringError, portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { hostErrors, logLinkSubjectsFailure, logPreviewFailure } from "@molis-ai/molis-work-host-base";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS,
   createArtifactActionHandlers, openArtifactProjectReference, pluginArtifactErrors,
@@ -19,15 +20,13 @@ import { documentImportConnections, documentImportConnectionStatus, documentImpo
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { hostErrors } from "./host-log.js";
-import { logLinkSubjectsFailure, logPreviewFailure } from "./host-log.js";
 import { refreshKeptVersionIndex } from "./publishing-record.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { assertIssuedArtifactReader, setOffByPluginPage } from "./plugin-callers.js";
 import { bindDeclaredDefaults, type PluginPlatform } from "./plugin-platform.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
-import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { openLibraryOriginal, versionBodyContent } from "./version-bodies.js";

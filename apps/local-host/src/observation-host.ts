@@ -19,7 +19,7 @@ import {
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { modelBillingLookup } from "./model-provider-setup.js";
 import { observationShellDoor } from "./observation-http.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";

@@ -11,7 +11,7 @@ import {
 import { assertSecretStoreWritable, createFileSecretStore, personalStorageSpace, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { configuredAccountEnvironment, localAccountGeneration } from "./active-release-profile.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { connectionClosed, pageOwnRequest, type WebSessionConnection } from "./web-sessions.js";
+import { connectionClosed, pageOwnRequest, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
 
 /**
  * Where the account's credentials are kept, and the question asked before anything is sent: can `security/secrets.json` take this login's

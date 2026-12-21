@@ -11,8 +11,8 @@ import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, 
 import { requireSynchronous, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
+import { readWorkbenchText, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { replyLanguage } from "../product-home.js";
-import { runBackgroundWork } from "../web-locale.js";
 import { agentActions, type AssistantRoundMaterials } from "./assistant-round-materials.js";
 import { ExecutorSessions, WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
 import { identity } from "./assistant-relations.js";
@@ -29,7 +29,6 @@ import { activityLocale, activityTitles, type CapabilityTitles } from "./assista
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
-import { readWorkbenchText } from "../ui-error-words.js";
 
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
@@ -241,7 +240,7 @@ export class AssistantDispatch {
       const file = chosenFile(item);
       return file ? [structuredClone(file)] : [];
     });
-    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, files); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
+    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
     const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -522,8 +521,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     }
     if (ready.skillHandles?.size && authority.actions) {
       const originalActions = authority.actions, handles = ready.skillHandles, parentSessionId = work.session_id;
-      authority = { ...authority, actions: async (runtimeId, validate, session, skillRound, memory) => {
-        const client = await originalActions(runtimeId, validate, session, skillRound, memory);
+      authority = { ...authority, actions: async (runtimeId, round) => {
+        const client = await originalActions(runtimeId, round), session = round?.session;
         // Child subagent sessions never inherit the parent round's ephemeral skill handles (S-skill-delegation).
         if (!session || session.session_id !== parentSessionId) return client;
         return withRoundSkillHandles(client, handles);

@@ -6,6 +6,7 @@ import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contrac
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
+import { activeLocale, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -25,8 +26,6 @@ import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./scope-installations.js";
-import { activeLocale } from "./web-locale.js";
-import { webSurfaceSession } from "./web-sessions.js";
 
 // ---- Mainline host & action provider ----
 

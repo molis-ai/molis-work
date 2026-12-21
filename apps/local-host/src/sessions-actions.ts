@@ -1,10 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolve } from "node:path";
 import {
   ActionError, bindActionHandler,
   type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EXTERNAL_TOOLS, type ExternalToolGap, type ExternalToolRegion, type ExternalToolSurface } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { EXTERNAL_TOOLS, externalTool, type ExternalToolEntry, type ExternalToolGap, type ExternalToolRegion, type ExternalToolSurface } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   SESSIONS_PROVIDER_ID, sessionsActions,
   type ExternalSessionHistoryInput, type ExternalSessionListInput, type ExternalSessionListOutput,
@@ -12,6 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SessionsService, evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
+import { homeBinding } from "./home-tables.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";
@@ -28,20 +28,14 @@ export interface HostSessions {
   close(): void;
 }
 
-const running = new Map<string, HostSessions>();
+const running = homeBinding<HostSessions>("sessions");
 
-export const liveSessions = (home: string): HostSessions | undefined => running.get(resolve(home));
+export const liveSessions = (home: string): HostSessions | undefined => running.get(home);
 
-export function setLiveSessions(home: string, host: HostSessions): () => void {
-  const key = resolve(home);
-  running.set(key, host);
-  return () => {
-    if (running.get(key) === host) running.delete(key);
-  };
-}
+export const setLiveSessions = (home: string, host: HostSessions): (() => void) => running.bind(home, host);
 
 export function notifySessionsDirectoriesChanged(home: string): void {
-  running.get(resolve(home))?.service.directoriesChanged();
+  running.get(home)?.service.directoriesChanged();
 }
 
 // ---- Host sessions action provider ----
@@ -138,6 +132,7 @@ function invokeBody<Input, Output>(client: BoundActionClient, definition: Action
 }
 
 export interface SessionToolMetaEntry {
+  readonly session_feature?: ExternalToolEntry["session_feature"];
   readonly id: string;
   readonly display_name: string;
   readonly vendor: string;
@@ -170,6 +165,7 @@ export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSourc
     return {
       id: tool.id,
       display_name: localizedToolName(tool.id, tool.display_name),
+      session_feature: tool.session_feature,
       vendor: tool.vendor,
       surface: tool.surface,
       region: tool.region,
@@ -184,7 +180,10 @@ export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSourc
 
 function localizeSessionRow<Row extends { tool: { entry_id: string; display_name: string } }>(row: Row): Row {
   const displayName = localizedToolName(row.tool.entry_id, row.tool.display_name);
-  return displayName === row.tool.display_name ? row : { ...row, tool: { ...row.tool, display_name: displayName } };
+  const feature = externalTool(row.tool.entry_id)?.session_feature;
+  return !feature && displayName === row.tool.display_name
+    ? row
+    : { ...row, tool: { ...row.tool, display_name: displayName, session_feature: feature } };
 }
 
 function withToolMeta(view: ExternalSessionScopeView) {

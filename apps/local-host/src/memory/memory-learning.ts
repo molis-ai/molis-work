@@ -16,7 +16,7 @@ import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLea
 import { assistantMemorySources, assistantMemorySourceWork } from "../assistant/assistant-memory-bridge.js";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { runningPluginPlatform } from "../project-plugin-state.js";
 import { controlledMemoryService, prologueMemoryBackend } from "./memory-effect.js";
 import { memoryInputSnapshots, readMemoryInputSource } from "./memory-plugin-scene.js";
@@ -139,7 +139,7 @@ interface PluginLearningPayload {
   session_id: string; run_id: string; sources: AgentMemorySourceRef[];
 }
 interface PluginLearningPorts {
-  home: string; localHost: MolisWorkLocalHost; service: MemoryService; ports: MemoryServicePorts;
+  home: string; localHost: HostActionDirectory & HostPluginReach & HostProjects; service: MemoryService; ports: MemoryServicePorts;
   adapter(): AgentRuntimeAdapter; store(): Promise<AgentMemoryCapability>; ready(): Promise<void>;
   alive(): boolean; attachQueue(): void; projectReference?(projectId: string): Promise<LocalHostProjectReference>;
   projectExists?(projectId: string): Promise<boolean | null>;

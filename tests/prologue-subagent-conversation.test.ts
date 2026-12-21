@@ -578,7 +578,7 @@ test("a gateway subagent's first run binds its own action session and keeps writ
     const prompts = [agentPrompt("child", "Use the available business actions to finish the assigned task.")];
     const session = await f.adapter.createSession({ ...owner, title: "Business", role_id: "parent" });
     const parent = await f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
-      { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, _validate, target) => { assert.ok(target); return client(target.session_id); } });
+      { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, { session: target } = {}) => { assert.ok(target); return client(target.session_id); } });
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
     assert.equal(writes, 1); assert.deepEqual(actionSessions, [child.child_run.session_id]); assert.notEqual(actionSessions[0], session.session_id);

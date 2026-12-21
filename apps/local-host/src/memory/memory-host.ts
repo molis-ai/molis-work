@@ -11,6 +11,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import {
   isMemorySessionBindingAction, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryPageResponse,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import {
   decodePreferenceSetting, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_SETTING_KEYS,
@@ -19,13 +20,10 @@ import {
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
-import { hostLog } from "../host-log.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
-import { localWebActionContext } from "../local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
-import { localizeActionErrorResponse } from "../ui-error-words.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import {
   controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody,
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
@@ -75,14 +73,14 @@ interface MemoryHost {
   close(): void;
 }
 
-const hosts = new WeakMap<MolisWorkLocalHost, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void }>();
+const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void }>();
 
-export function memoryHostFor(localHost: MolisWorkLocalHost): MemoryHost | undefined {
+export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
   return hosts.get(localHost)?.host;
 }
 
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
-export async function recordMemoryUsage(localHost: MolisWorkLocalHost, receipt: AgentMemoryUseReceipt): Promise<void> {
+export async function recordMemoryUsage(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, receipt: AgentMemoryUseReceipt): Promise<void> {
   const held = hosts.get(localHost);
   if (!held) throw memoryErrors.unavailable("Memory usage recording is unavailable", { key: "common.error.unavailable" });
   const { host } = held;
@@ -95,7 +93,7 @@ export async function recordMemoryUsage(localHost: MolisWorkLocalHost, receipt: 
 }
 
 interface MemoryHostPorts {
-  localHost: MolisWorkLocalHost;
+  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects;
   homeDirectory: string;
   storageOwner: StorageOwner;
   agentHost: AgentHost;
@@ -231,7 +229,7 @@ function memoryBackgroundWork(input: {
  * The memories an Agent run is given, for Agent work (Coding, plugin Agents, scheduled runs): the platform recall with
  * this Home's person and the run's project, under the Agent consumer's switch. Null when there is no memory host yet.
  */
-export async function memoryForAgentRun(localHost: MolisWorkLocalHost, input: { project_id: string | null; task: string; used_for: string; plugin_id?: string;
+export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; task: string; used_for: string; plugin_id?: string;
   memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
@@ -392,7 +390,7 @@ async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: stri
 }
 
 /** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
-export function memoryRuntime(localHost: MolisWorkLocalHost, home: string, adapter: () => AgentRuntimeAdapter,
+export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
   projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
   const current = () => {
     const memory = memoryHostFor(localHost);
@@ -430,7 +428,7 @@ function parseMemorySessionRoute(parts: string[], url: URL): { kind: string; id:
   return { kind: parts[1]!, pluginId: parts[2]!, ...(providerId !== undefined ? { providerId } : {}), id: parts[3]!, rest: parts.slice(4) };
 }
 
-function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: ActionCallContext, projectRef?: LocalHostProjectReference): Record<string, string> | undefined {
+function projectSessionPluginTitles(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, caller: ActionCallContext, projectRef?: LocalHostProjectReference): Record<string, string> | undefined {
   if (!projectRef) return undefined;
   const titles: Record<string, string> = {};
   for (const view of localHost.inspectActionMetadata(caller, projectRef)) {
@@ -446,7 +444,7 @@ function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: Actio
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
  */
 export async function handleMemoryHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
+  ports: { localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
   const abort = new AbortController();
   let releaseSession: (() => void) | undefined;
   const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "Memory request cancelled", { text_key: "common.error.cancelled" })); };

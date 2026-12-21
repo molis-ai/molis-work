@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
@@ -25,7 +26,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
-import { readText, pageLocale, type WebLocale } from "../web-locale.js";
+import { hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
+import type { WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../product-home.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
@@ -57,11 +59,10 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "../connectors/oauth.js";
 import { assistantSetupMaterial } from "./assistant-round-materials.js";
-import { currentRoundPageContext } from "./assistant-external-sessions.js";
+import { assistantTurnContext } from "./assistant-turn-context.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { hostLog } from "../host-log.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../host-log.js";
+import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
@@ -131,7 +132,7 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */
-const services = new WeakMap<MolisWorkLocalHost, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; reports: AssistantTaskReports; workChanges: () => void }>();
+const services = new WeakMap<object, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; reports: AssistantTaskReports; workChanges: () => void }>();
 
 /** The Host owns the shared Assistant; closing a borrowed HTTP transport does not release it. */
 export function closeAssistantService(host: MolisWorkLocalHost): void {
@@ -188,14 +189,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
-    authority: async (work, origin, locale, namedSkills, autoSkills, categories, files) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
+    authority: async (work, origin, locale, namedSkills, autoSkills, categories, sent) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"), service.delegation(work),
       (view, call) => service.dispatcher.trackUnsettled(work, view, call), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
-      view => service.dispatcher.noteDispatched(work, view), () => {
-        const snapshot = currentRoundPageContext(store.rounds(work.work_id).at(-1)?.context);
-        return snapshot ? { url: null, title: snapshot.source.title ?? snapshot.source.surface, provenance: "client_reported" } : undefined;
-      }, locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
-      assistantWorkConnections(ports.homeDirectory, store, work, categories), files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: files }),
+      view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
+      assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files }),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
@@ -301,7 +299,7 @@ async function assertPinnedWorkspacePathAllowed(actions: BoundActionClient, ref:
  * (`audience: "agent"`, `principal: { kind: "assistant" }`) so live workspace reads enforce UPS `C-03` while direct
  * human previews in `materials-http.ts` stay untouched. Pinned (`snapshot` / `fixed`) reads also enforce `C-03`.
  */
-function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantServicePorts["readMaterial"]> {
+function personMaterialReader(host: HostPersonEntry): NonNullable<AssistantServicePorts["readMaterial"]> {
   return async (project, ref, signal) => {
     assertPinnedMaterialNotCredential(ref);
     const actions = bindLocalWebProjectAiActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS], { signal });

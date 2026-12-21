@@ -1,3 +1,4 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import { fragmentCandidateKey } from "@molis-ai/molis-work-kernel/contextual";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -28,15 +29,14 @@ import { capability, mcpActionReference, type UnifiedPermissionService } from "@
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { activeLocale, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { ActionCallRecord } from "./action-call-log.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
-import { activeLocale, currentLocale } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
   readonly scenes?: readonly PluginManifest[];
@@ -87,7 +87,7 @@ function sceneLabels(project: ActionLocaleReaders | undefined, home: string | un
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
   actions: readonly T[],
   options: {
-    readonly host?: Pick<MolisWorkLocalHost, "shelf">;
+    readonly host?: Pick<HostHomeParts, "shelf">;
     readonly homeDirectory?: string;
     readonly projectReaders?: ActionLocaleReaders;
     readonly locale?: string | null;

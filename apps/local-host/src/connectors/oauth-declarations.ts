@@ -38,7 +38,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, integrationRegistryFor } from "../integration-registry.js";
-import { type PublicHttpsTestServer, type PublicLookup, publicAddress, sendPublicHttps } from "../public-https.js";
+import { type PublicHttpsTestServer, type PublicLookup, publicAddress, sendPublicHttps } from "@molis-ai/molis-work-host-base";
 import type { McpServerConfiguration, StartMcpConnectionInput } from "./mcp-transport.js";
 import { CUSTOM_MCP_SERVICE, type ConnectorWordReader, literalConnectorWord } from "./store.js";
 

@@ -84,10 +84,7 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: 
 }
 export const iconSvg = (name: string) => svgIcon(name);
 export function arrive(node: HTMLElement | null): void {
-  if (!node) return;
-  node.classList.remove("is-arriving");
-  void node.offsetWidth;
-  node.classList.add("is-arriving");
+  window.molisCraft?.land(node);
 }
 export function fitArea(area: HTMLInputElement | HTMLTextAreaElement): void {
   if (area instanceof HTMLTextAreaElement) window.molisFit?.(area);

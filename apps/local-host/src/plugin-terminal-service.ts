@@ -8,8 +8,9 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginIns
 import { localSearchPath, type MolisWorkPtyHost, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { pluginCatalogFor } from "./home-side.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
+import { homeBinding, homeListeners } from "./home-tables.js";
 import { type StoredServiceAllowsOf, TERMINAL_RUN_PERMISSION, whileStoredServiceAllowed } from "./plugin-callers.js";
 
 /** The coding runtimes a terminal can run by name (S-103 ⑤): the register's rows with a `terminal`, also read by onboarding and the Desktop launch. */
@@ -240,7 +241,7 @@ function record(row: Record<string, unknown>): PluginTerminalPanelRecord {
 }
 
 interface TerminalHostBinding { readonly host: MolisWorkPtyHost; readonly webUrl: () => string }
-const hosts = new Map<string, TerminalHostBinding>();
+const hosts = homeBinding<TerminalHostBinding>("plugin-terminal-host");
 const WORKSPACE_READ_PERMISSION = "workspace:read";
 const INPUT_KEYS = new Set(["key", "title", "program", "subject", "directory"]);
 const TEXT_LIMIT = 4096, ARGS_LIMIT = 32, SUBJECT_LIMIT = 200;
@@ -248,7 +249,7 @@ const TEXT_LIMIT = 4096, ARGS_LIMIT = 32, SUBJECT_LIMIT = 200;
 const COMMAND_RUNTIME = "command";
 
 /** Each Home's running activations, by plugin: what ends a plugin's terminals in one project when it is taken out of that project (S-103). */
-const activations = new Map<string, Set<{ readonly pluginId: string; endIn(projectId: string): void }>>();
+const activations = homeListeners<{ readonly pluginId: string; endIn(projectId: string): void }>("plugin-terminal-activations");
 
 /**
  * A plugin taken out of a project ends the terminals it opened there; its terminals in other projects keep running. A project instance is
@@ -256,16 +257,13 @@ const activations = new Map<string, Set<{ readonly pluginId: string; endIn(proje
  * stay, as a stop leaves them: put back, the same key starts the recorded program again.
  */
 export function endPluginTerminalsInProject(home: string, pluginId: string, projectId: string): void {
-  for (const activation of activations.get(resolve(home)) ?? []) if (activation.pluginId === pluginId) activation.endIn(projectId);
+  for (const activation of activations.of(home)) if (activation.pluginId === pluginId) activation.endIn(projectId);
 }
 
 /** The same PTY host that serves page attachments; a second process is never created here. `webUrl` is the server's own origin. */
 export function bindPluginTerminalHost(home: string, host: MolisWorkPtyHost, options: { webUrl: () => string }): () => void {
-  const key = resolve(home);
-  if (hosts.has(key)) throw new ActionError("actions.unavailable", "A terminal host is already bound to this Home", { text_key: "common.error.unavailable" });
-  const binding = { host, webUrl: options.webUrl };
-  hosts.set(key, binding);
-  return () => { if (hosts.get(key) === binding) hosts.delete(key); };
+  if (hosts.get(home)) throw new ActionError("actions.unavailable", "A terminal host is already bound to this Home", { text_key: "common.error.unavailable" });
+  return hosts.bind(home, { host, webUrl: options.webUrl });
 }
 
 type TerminalProgram = { readonly runtime: TerminalRuntime; readonly session?: string } | { readonly command: string; readonly args: readonly string[] };
@@ -297,9 +295,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
   const activation = { pluginId: manifest.plugin_uuid, endIn(projectId: string) {
     for (const [id, panel] of [...panels]) if (panel.project_id === projectId) { forget(id); panel.host.kill(id); }
   } };
-  const homeKey = resolve(home);
-  const live = activations.get(homeKey) ?? new Set();
-  activations.set(homeKey, live.add(activation));
+  const leave = activations.add(home, activation);
   /** The running call, if it may use terminals: this instance's own user action that declares terminal:run; a change only from a command. */
   const invocation = (change: boolean) => {
     const scope = currentPluginInvocation();
@@ -418,8 +414,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
   return {
     client, live: () => [...panels].some(([id, { host }]) => host.alive(id)),
     dispose() {
-      live.delete(activation);
-      if (!live.size && activations.get(homeKey) === live) activations.delete(homeKey);
+      leave();
       for (const [id, { host }] of [...panels]) { forget(id); host.kill(id); }
     },
   };
@@ -432,7 +427,7 @@ function terminalPanelId(owner: TerminalOwner, key: string): string {
 }
 
 function terminalHost(home: string): TerminalHostBinding {
-  const binding = hosts.get(resolve(home));
+  const binding = hosts.get(home);
   if (!binding) throw new ActionError("actions.unavailable", "Terminal host is not bound", { text_key: "common.error.unavailable" });
   return binding;
 }

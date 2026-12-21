@@ -10,7 +10,7 @@ import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import { ownerOf, RUNTIME } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /** How often its owner is asked: after 15 s, then twice as long each time, at most every 5 minutes. */
 const JOB_LOOKS = { first_ms: 15_000, max_ms: 300_000 };

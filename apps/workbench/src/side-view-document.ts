@@ -141,7 +141,7 @@ function renderSideEnableDocument(input: SideViewDocumentInput, directory: Plugi
     body_html: `${renderIconSprite()}<main class="side-view side-enable" data-side-view-root><p>${escapeHtml(input.translate("workbench.side-view.enable-personal", { name: view.title }))}</p>
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
       <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>
-    <script>${UI_REQUEST_CLIENT_SCRIPT}</script>
+    <script>${UI_REQUEST_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}</script>
     <script>${homeToolKeysScript(homePluginKeys(directory))}${SIDE_ENABLE}(${space}, ${id});</script>`,
   });
 }

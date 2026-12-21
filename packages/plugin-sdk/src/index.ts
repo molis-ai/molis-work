@@ -17,7 +17,7 @@ export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure
 export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
-export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, finishCursorPage, finishMappedPage, pageByKey, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
+export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, finishCursorPage, finishMappedPage, pageByKey, pageInOrder, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./pagination.js";
 export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
@@ -328,6 +328,8 @@ export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isIsoTimestamp
 export { portableCell, readFields, readRow, splitFields } from "./json-value.js";
 
 export { controlledConnectorFetch, createAccountFetch, STRIPPED_ACCOUNT_HEADERS } from "./errors.js";
+export { readPluginContext } from "./plugin-context.js";
+export type { PluginContextItem, PluginContextValue, PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 export { parseRetryAfter } from "./errors.js";
 export { safeJsonScriptLiteral } from "./ui/html.js";
 export {

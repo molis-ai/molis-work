@@ -6,9 +6,9 @@ import path, { join } from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment, isForbiddenDeclaredEnvKey } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
-import { readWorkbenchText } from "./ui-error-words.js";
 
 const run = promisify(execFile);
 

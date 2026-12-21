@@ -1,7 +1,7 @@
 import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import type {
   ImageModelTemplate,

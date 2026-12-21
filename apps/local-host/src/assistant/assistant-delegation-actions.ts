@@ -1,8 +1,8 @@
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionHandler, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput, type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope, type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput, type AgentDelegationWorkChoice, type AgentDelegationActionChoice, type AgentDelegationCandidate, type AgentDelegationOperationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { assistantWorkPermission } from "./assistant-work-permissions.js";
 import { assistantErrors, unavailableWords } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -18,7 +18,7 @@ import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners, actionKey, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
 
 interface Ports {
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly works: () => AssistantStore;
   readonly permissions: () => Promise<WorkDelegationStore | undefined>;
 }
@@ -202,7 +202,7 @@ class CandidateTargets {
     this.#checks.add(owner.assertCurrent);
   }
 
-  async read(host: MolisWorkLocalHost, context: ActionCallContext, work: StoredWork): Promise<void> {
+  async read(host: HostPersonEntry, context: ActionCallContext, work: StoredWork): Promise<void> {
     const project = workReference(work), client = host.actionClient(project, false);
     for (const [reader, rows] of this.#read) {
       const subjects = [...new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }])).values()];
@@ -281,7 +281,7 @@ function displayOperations(operations: readonly DisplayOperation[], word: ScopeW
 }
 
 /** Read the Assistant's real action directory once, and read names by target owner, without running the proposed action. */
-export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost, store: AssistantStore, work: StoredWork,
+export async function resolveAssistantDelegationChoices(host: HostPersonEntry, store: AssistantStore, work: StoredWork,
   caller: ActionExecutionContext, choices: readonly AgentDelegationActionChoice[]) {
   const checks = new Set<() => void>(), scopes: AgentDelegationScope[] = [];
   const assertCurrent = () => { for (const check of checks) check(); };

@@ -1,5 +1,5 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { homeSqlitePath, openHomeSqliteDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { existsSync } from "node:fs";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, assertJsonMatches, isTimeZone, bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";

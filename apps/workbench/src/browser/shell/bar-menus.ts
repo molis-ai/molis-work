@@ -610,6 +610,15 @@ export function trackWindowActive(): () => void {
 /** What the page keeps beside the directory before the list stands over it instead (docs/design/whole-product: the list floats, the page blurs). */
 const PAGE_MIN = 560;
 
+/** The same control opens and closes the list, including on the chooser, which has no project shell. */
+export function paintDirectorySwitch(workspace: HTMLElement, toggle: HTMLElement, position: "open" | "over" | "closed", label: string): void {
+  const over = position === "over";
+  for (const region of workspace.querySelectorAll<HTMLElement>(":scope > :is(.workbench-bar, [data-side-panel], .side-panel-divider)")) region.inert = over;
+  toggle.querySelector("use")?.setAttribute("href", over ? "#icon-x" : "#icon-sidebar");
+  toggle.setAttribute("aria-expanded", String(position !== "closed"));
+  toggle.title = toggle.ariaLabel = label;
+}
+
 function bindImmersiveListeners(
   workspace: HTMLElement,
   toggle: HTMLElement,
@@ -632,7 +641,11 @@ function bindImmersiveListeners(
     }
     actions.saveUiState();
   });
-  scrim.addEventListener("click", actions.hideDirectory);
+  scrim.addEventListener("click", () => {
+    if (workspace.dataset.assistantDirectory) return;
+    actions.hideDirectory();
+    toggle.focus({ preventScroll: true });
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], .mw-help-card"))
       return;
@@ -711,13 +724,9 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     }
     treePane.inert = now === "closed";
     stage.inert = over;
-    scrim.hidden = !over;
-    toggle.setAttribute("aria-expanded", String(now !== "closed"));
-    toggle.title = toggle.ariaLabel = globalThis.t.text(
-      now === "closed"
-        ? "workbench.settings-navigation.expand-directory"
-        : "workbench.settings-navigation.collapse-directory",
-    );
+    paintDirectorySwitch(workspace, toggle, now, globalThis.t.text(
+      now === "closed" ? "workbench.settings-navigation.expand-directory" : "workbench.settings-navigation.collapse-directory",
+    ));
     if (was === "over" && stage.contains(document.activeElement) === false && treePane.contains(document.activeElement))
       toggle.focus({ preventScroll: true });
     try {

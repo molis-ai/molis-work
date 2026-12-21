@@ -1,13 +1,14 @@
 import { AsyncResource } from "node:async_hooks";
 import { type ActionCallContext, type ActionClient, ActionError, type ActionReference, type ActionView, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginHoldsNow, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { assertPluginConsentActionEntry } from "./installed-plugin-consent-actions.js";
 import { type HostActionClient, resolveForCall } from "./local-host-project-line.js";
 import { artifactReadCallers, carriedPermissions, carries, routedPluginCaller, snapshotDraftInput } from "./plugin-callers.js";
-import { activeLocale } from "./web-locale.js";
 
 /** Resolve the provider from this caller's real project directory, then pin that exact owner for the invocation. */
 export async function pluginActionProvider(client: HostActionClient, caller: ActionCallContext, reference: ActionReference): Promise<string> {
@@ -44,45 +45,6 @@ export function checkedReference(reference: ActionReference): ActionReference {
   return ref;
 }
 
-/**
- * Hop-scoped Host-issued trust fields that belong solely to the outer call and must never ride along into
- * a plugin's nested query or delegated action call (F-hc2-10).
- */
-const HOP_SCOPED_CALLER_FIELDS = [
-  "acting_for",
-  "memory_session",
-  "memory_operation_id",
-  "memory_read_mode",
-  "memory_context_selection",
-  "assert_memory_sources_current",
-  "runtime_memory",
-  "original_file",
-  "original_input",
-  "named_skills",
-  "skill_round",
-  "stage_scene_metadata",
-  "subject_state_capture",
-  "calling_plugin_uuid",
-  "calling_install_id",
-  "direct_person_entry",
-  "assistant_reply",
-  "delegated_action",
-  "retain_background_authority",
-  "on_progress",
-  "scene_binding",
-  "provideSubjectState",
-  "current_action",
-  "parent_action",
-  "beforeEffect",
-  "retainAuthority",
-  "retainBackgroundAuthority",
-] as const;
-
-export function stripPluginDelegatedFields<T extends object>(caller: T): T {
-  for (const key of HOP_SCOPED_CALLER_FIELDS) Reflect.deleteProperty(caller, key);
-  return caller;
-}
-
 /** Delegate a query under the active caller, with the source installation's additional restrictions. */
 export async function invokePluginQuery<Output>(context: PluginStartContext, manifest: PluginManifest,
   options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }, reference: ActionReference, input: unknown): Promise<Output> {
@@ -106,7 +68,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
     requireSynchronous(original.assert_authority_current?.());
   };
   const check = async () => { source(); await original.beforeEffect(); source(); };
-  const inherited: ActionCallContext = stripPluginDelegatedFields({ ...original });
+  const inherited: ActionCallContext = callFieldsFor<ActionCallContext>(original, "nested");
   if (own) Reflect.deleteProperty(inherited, "allowed_actions");
   if (original.audience !== "plugin") {
     Reflect.deleteProperty(inherited, "plugin_install_id");
@@ -154,7 +116,7 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
       // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
       // plugin's holding, or what the person left on for it, to the plugin that called it.
       ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...artifactReadCallers(scope!.caller, options.pluginCaller),
-      host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id),
+      host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id), context_reader: scope!.caller.context_reader,
       signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,
       validate_authority: AsyncResource.bind(async (reference) => { check(reference); await control?.beforeEffect(); check(reference); }),

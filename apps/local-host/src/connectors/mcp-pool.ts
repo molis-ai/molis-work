@@ -12,7 +12,7 @@ import { homeKey } from "@molis-ai/molis-work-storage";
 import { withReadOnlyHomePluginStore } from "../home-plugin-store.js";
 import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry } from "../integration-registry.js";
 import { PREINSTALLED_LIST, isPreinstalledRecord } from "../preinstalled-packages.js";
-import { type PublicLookup, publicAddress, sendPublicHttpsResponse } from "../public-https.js";
+import { type PublicLookup, publicAddress, sendPublicHttpsResponse } from "@molis-ai/molis-work-host-base";
 import { type LocalMcpConfiguration, type McpDispatch, type McpDispatchWatch, type McpInspection, businessMcpRequestId } from "./mcp-local.js";
 import { connectorAuthorizationPending, submitConnectorActivation } from "./oauth-authorization.js";
 import { mcpEndpointFor, mcpServerFor } from "./oauth-declarations.js";

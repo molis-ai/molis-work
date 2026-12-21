@@ -7,6 +7,7 @@ import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/pl
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { hostErrors, hostLog, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
@@ -34,9 +35,7 @@ import { handleEvaluationHttp } from "./evaluation/host.js";
 import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
 import { handleHomeDockJudgmentHttp } from "./home-actions.js";
 import { backgroundTaskAttention } from "./home-overview.js";
-import { hostErrors } from "./host-log.js";
-import { hostLog } from "./host-log.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleKitSettingsHttp } from "./side-files-http.js";
@@ -53,14 +52,12 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { personalAccessAttention } from "./personal-access-http.js";
 import { handlePersonalCrossSpaceHttp } from "./personal-access-http.js";
 import { handlePlacementHttp } from "./placement-actions.js";
-import { handlePluginConsentSettingsHttp } from "./plugin-page-install-http.js";
-import { handleDirectoryGrantHttp } from "./plugin-page-install-http.js";
+import { handlePluginContextSettingsHttp } from "./plugin-context-settings-http.js";
+import { handlePluginConsentSettingsHttp, handleDirectoryGrantHttp, handlePluginPermissionSettingsHttp, handlePluginTrustHttp } from "./plugin-page-install-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import { isPluginEventManagementPath } from "./plugin-stage-data-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handlePluginPageHttp } from "./plugin-page-http.js";
-import { handlePluginPermissionSettingsHttp } from "./plugin-page-install-http.js";
-import { handlePluginTrustHttp } from "./plugin-page-install-http.js";
 import { projectReachState } from "./project-plugin-state.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { webProjectDeletionPorts } from "./project-deletion-service.js";
@@ -84,7 +81,6 @@ import { htmlLang } from "./web-locale.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { WebRequestContext, WebRoute } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
 
 /** One plugin's part of the directory as the page draws it: words resolved, or that it could not be read just now. */
 export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number }
@@ -191,6 +187,7 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "directory-grant", handle: context => handleDirectoryGrantHttp(context) },
   { id: "plugin-consents", handle: handlePluginConsentSettingsHttp },
   { id: "plugin-permissions", handle: handlePluginPermissionSettingsHttp },
+  { id: "plugin-context", handle: handlePluginContextSettingsHttp },
   { id: "authorization-management", handle: handleAuthorizationManagementHttp },
   { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
   { id: "assistant-session-memory-settings", handle: ({ request, response, url, assistant, serverOptions }) => {

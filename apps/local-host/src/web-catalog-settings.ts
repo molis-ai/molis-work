@@ -4,6 +4,7 @@ import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/m
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
+import { inLanguagePreview } from "@molis-ai/molis-work-host-base";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { documentImports } from "./artifact-document-import.js";
@@ -13,7 +14,7 @@ import { connectorManagementActions, supportsConnectorRecords } from "./connecto
 import { connectorDirectory } from "./connectors/directory.js";
 import { connectorAuthorizationStatus, readConnectorAuthorizationPresentation } from "./connectors/oauth.js";
 import { withConnectorConnections } from "./connectors/store.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
@@ -25,13 +26,13 @@ import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } fro
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
 import { selectedTypeSafeConnection } from "./configured-models.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { currentLocale, inLanguagePreview } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
 import { callDiagnosticsView, capabilitiesView, mcpAccessPageModel } from "./web-mcp-action-settings.js";
 import {
   buildPluginSettingsContent, discoverDynamicSettingsPlugins, discoverHomeSettingsPlugins, findInactiveSettingsPlugin,
@@ -41,7 +42,7 @@ import { refusedOwner } from "./web-project-settings.js";
 import { webSearchActions } from "./web-search-actions.js";
 
 /** Settings asks the same management action as the Assistant, under the local person's own authority. */
-export async function connectorSettingsView(host: MolisWorkLocalHost, home: string | undefined, url: URL, project?: LocalHostProjectReference): Promise<Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "plugin_slots">> {
+export async function connectorSettingsView(host: HostPersonEntry, home: string | undefined, url: URL, project?: LocalHostProjectReference): Promise<Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "plugin_slots">> {
   const request = home && url.searchParams.has("setup") ? connectorAuthorizationStatus(home, url.searchParams.get("setup")!) : null;
   const { connections } = home ? await bindLocalWebActions(host, undefined, LOCAL_OWNER_PERMISSIONS).invoke(connectorManagementActions.list, {}) : { connections: [] };
   const accounts = connections.map(row => row.source === "project_mcp" ? {
@@ -77,11 +78,11 @@ export async function connectorSettingsView(host: MolisWorkLocalHost, home: stri
 
 const WEB_SEARCH_DEFAULT_PATH = "/api/settings/web-search/default";
 
-export async function webSearchSettingsView(host: MolisWorkLocalHost): Promise<WebSearchSettingsView | undefined> {
+export async function webSearchSettingsView(host: HostPersonEntry): Promise<WebSearchSettingsView | undefined> {
   return await bindLocalWebActions(host, undefined, LOCAL_OWNER_PERMISSIONS).invoke(webSearchActions.sources, {}) as WebSearchSettingsView;
 }
 
-export async function handleWebSearchSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
+export async function handleWebSearchSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== WEB_SEARCH_DEFAULT_PATH) return false;
   if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
   if ([...url.searchParams.keys()].length) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Unexpected web search parameters", { text_key: "common.error.invalid" })); return true; }

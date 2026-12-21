@@ -1,6 +1,6 @@
 import { isMaterialExcerpt, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
-import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { type RelatedInput, storedCharacter, ownerOf, sessionProblem, RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts, pendingAssistantControl, characterSelectionView } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -18,7 +18,6 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { identity } from "./assistant-relations.js";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { repeatingFailure } from "../host-log.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";

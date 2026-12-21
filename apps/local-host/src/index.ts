@@ -61,7 +61,6 @@ export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginP
 export { partitionMembersMoved, projectWorkspaceActionProvider, type ProjectMaterialPorts } from "./project-workspace-actions.js";
 export { directoryPage } from "./project-workspace-actions.js";
 export { checkWorkspaceFile, readWorkspaceFile, type WorkspaceFileCheck } from "./workspace-files.js";
-export { isHostEndpointPort, trackHostChildEndpoint, trackHostPort } from "./host-endpoint.js";
 export { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-origins.js";
 export type { PluginPlatform, PluginPlatformDatabase, PluginPlatformEntry, PluginPlatformOptions } from "./plugin-platform.js";
 export type { PluginHostExecutorOptions } from "./plugin-executor.js";
@@ -78,7 +77,7 @@ export { MolisWorkWebServiceManager } from "./installer/web-service.js";
 export { type MolisWorkWebServiceAction, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceManagerOptions } from "./installer/web-service-platform.js";
 export { MolisWorkUninstallService } from "./installer/uninstall.js";
 export { type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallChange, type UninstallProjectAccess } from "./installer/uninstall-files.js";
-export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-sessions.js";
+export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
 export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
 export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-resident-start.js";
@@ -106,11 +105,9 @@ export { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 export { openProjectVersionStores, restoreArtifactVersions, assertRestorableArtifactVersions, WORK_ASSET_RESTORE_ACTOR_ID, type RestoredArtifactVersion, type ProjectVersionStores } from "./project-version-stores.js";
 
 export {
-  runWithLocale, runBackgroundWork, runDevelopmentText, runWithPluginText, runWithRegisteredText, activeLocale, textScope,
   DEFAULT_WEB_LOCALE, LOCALE_COOKIE, WEB_LOCALES, LOCALE_SWITCH_STYLES, WORKBENCH_LANGUAGES, webLanguage,
-  inLanguagePreview, languagePreviewUnavailable, pageLocale, appearanceLocale, isWebLocale, currentLocale, htmlLang,
-  dateTimeLocale, resolveWebLocale, resolveWebLocaleChoice, safeNextPath, localePreference, localeSetCookie,
-  localeSwitchHref, renderLocaleSwitch, readText,
+  isWebLocale, currentLocale, htmlLang, dateTimeLocale, resolveWebLocale, resolveWebLocaleChoice,
+  safeNextPath, localePreference, localeSetCookie, localeSwitchHref, renderLocaleSwitch,
   type WebLocale, type WebLocalePreference,
 } from "./web-locale.js";
 
@@ -218,7 +215,6 @@ export { handleConnectorApiMethodsHttp } from "./web-connector-connections.js";
 export { handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
 export { startSharedRefresh } from "./connectors/oauth.js";
 export { publicOAuthFetch } from "./connectors/oauth.js";
-export { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "./public-https.js";
 export { connectorAccountActionProvider, readConnectorAccount } from "./connectors/actions.js";
 export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 export {
@@ -254,8 +250,6 @@ export {
 
 
 export { attachMolisWorkPtySocket } from "./pty-socket.js";
-// The control-token binding the three page channels share; the socket regression test drives it directly.
-export { bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket, type SocketAuthority } from "./pty-socket.js";
 export { characterNativeExecution } from "./character-native-execution.js";
 
 export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-routing.js";
@@ -300,7 +294,7 @@ export {
   projectSyncAccess, createMolisWorkLocalHost, MolisWorkLocalHost,
   type MolisWorkProjectRuntime, type MolisWorkLocalHostOptions,
 } from "./project-host.js";
-export { molisWorkHostProjectReference } from "./host-log.js";
+export { molisWorkHostProjectReference } from "./host-project-reference.js";
 export { projectActionAvailability } from "./project-plugin-state.js";
 export { AccountRefreshPages } from "./account-host.js";
 export { runLocalPluginDevelopment, developInPrivateHost, createPrivateDevelopmentHost } from "./local-plugin-development.js";
@@ -309,7 +303,7 @@ export { handleLocalProjectReferenceHttp } from "./web-project-platform-routes.j
 export { readProjectReference } from "./artifact-document-import.js";
 export { createLocalProjectPagesHttp } from "./web-project-pages.js";
 export { createLocalWebCoreFactory, createLocalWebServerFactory } from "./web-server.js";
-export type { WebServerOptions } from "./web-routing.js";
+export type { WebCoreAttachments, WebServerOptions } from "./web-routing.js";
 export type { LocalWebPlatform } from "./web-composition.js";
 export { createLocalUninstallService } from "./web-runtime-settings.js";
 export { LocalMcpServer } from "./mcp-server.js";
@@ -437,8 +431,6 @@ export {
   type DesktopActionRiskResult,
 } from "./computer/computer-action-risk.js";
 export { HelperConnection } from "./computer/helper-connection.js";
-export { BrowserHost } from "./browser/browser-host.js";
-export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
 export { helperFailure, isRefused } from "./computer/computer-policy.js";
 export {
   COMPUTER_RECORD_SOURCE_ID,
@@ -477,7 +469,6 @@ export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, home
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 export { startWebProjectSchedulers } from "./web-composition.js";
 export { reportSqliteVersion, sqliteVersionNotice } from "./navigation-pins-store.js";
-export { hostLog, captureHostLog, eachListener, logPreviewFailure, logSearchIndexFailure, repeatingFailure, type HostLogEntry, type HostLogField, type HostLogLevel } from "./host-log.js";
 export { PLUGIN_STOP_HOOK_MS } from "./installed-code-definition.js";
 
 
@@ -521,11 +512,11 @@ export { createWebCatalogAccess } from "./web-routing.js";
 
 /** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
+export { singleHomeWebServer } from "./single-home-web-server.js";
 
 
 export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./management-action-client.js";
 
-export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-appearance.js";
 export { pluginPackageText } from "./ui-text-provider.js";
 

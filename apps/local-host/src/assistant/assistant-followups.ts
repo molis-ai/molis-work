@@ -9,7 +9,7 @@ import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type
 import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { PartitionReminder } from "../partition-plugin-scope.js";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {

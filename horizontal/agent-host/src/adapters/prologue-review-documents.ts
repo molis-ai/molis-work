@@ -134,9 +134,11 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     if (permit && index) permit(commandPermission(index.owner, { executable: review.executable, argv: review.argv, cwd: review.cwd,
       envAllowlist: review.envAllowlist, timeoutMs: review.timeoutMs, escalate: review.escalate, ...(review.grants !== undefined ? { grants: review.grants } : {}),
       background: review.background === true, outlivesRun: review.outlivesRun === true, workspacePath: directory },
-    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection)));
+    // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
+    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present")));
+    // An exact command kept for this Work answers later ones by itself, so it is offered only inside a working sandbox (D-28).
     if (hold && index && !index.parent_run && work && run?.useExact && directories && directory && !grants && review.escalate === false
-      && !check && ordinary) {
+      && !check && ordinary && deps.runtime.capabilities.sandbox === "present") {
       const input = reusableInput({ command: review.executable, args: review.argv, cwd: review.cwd, timeout_ms: review.timeoutMs,
         env_allowlist: review.envAllowlist, background: review.background === true, outlives_run: review.outlivesRun === true });
       if (input) {
@@ -212,6 +214,8 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const presented = surfaceReviews.get(pending)?.present() ?? document;
       const runId = pending.origin?.run;
       const run = runId ? state.activeRuns.get(runId) : undefined;
+      // A command that runs without a working sandbox is asked every time: the card offers no lasting choice for it (D-28).
+      if (presented.kind === "command" && runtime.capabilities.sandbox !== "present") return { ...presented, session_rule_blocked: true };
       if (run?.stop && run.usePolicy && !run.workSelection) return presented;
       if (presented.kind === "command") return { ...presented, session_rule_blocked: true };
       if (presented.kind !== "tool-operation" || !presented.round_allow) return presented;
@@ -249,7 +253,9 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rule = permission?.lasting || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
         || rule && { ...rule, activate: rule.assertCurrent }
-        || exact && run.useExact && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
+        // Never an exact command without a working sandbox, even one kept for this Work before the sandbox went (D-28).
+        || exact && run.useExact && (exact.scope.kind !== "command-exact" || runtime.capabilities.sandbox === "present")
+          && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); selected?.assertCurrent();
         if (facts && !mcp?.trusted_read && run.work?.permission.mode === "read-only") throw agentErrors.review_not_permitted("Work is read-only", { key: "workbench.agent-host.error.work-read-only" });

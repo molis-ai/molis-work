@@ -24,7 +24,7 @@ const prop = (name: string, glyph: Parameters<typeof icon>[0], label: string) =>
 const listPaneHtml = () => `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree todo-list" data-todo="directory">
       <header class="todo-chrome">
-        <nav class="mw-toggle-group todo-views" data-slot="toggle-group" data-overflow-fade aria-label="${uiText("todo.chrome.views-label")}">
+        <nav class="mw-toggle-group todo-views" data-slot="toggle-group" aria-label="${uiText("todo.chrome.views-label")}">
           ${LIST_VIEWS.map((view, index) => `<button class="mw-toggle${index === 0 ? " is-current" : ""}" type="button" data-todo-view="${view}" aria-pressed="${index === 0}" data-todo-view-label="${uiText(VIEW_KEYS[view]!)}">${uiText(VIEW_KEYS[view]!)}</button>`).join("")}
           <button class="mw-toggle todo-review-toggle" type="button" data-todo-view="review" data-todo-view-label="${escapeHtml(uiText.text("todo.view.review"))}" aria-pressed="false" hidden>${uiText("todo.view.review")}</button>
         </nav>

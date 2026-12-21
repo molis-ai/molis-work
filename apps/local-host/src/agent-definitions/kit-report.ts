@@ -13,7 +13,7 @@ import { isPromptEditBody, PROMPT_USES_KEPT, type PromptEditor, type PromptRegis
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { builtinRegistrations } from "./builtin-agents.js";

@@ -1,0 +1,209 @@
+import {
+  ActionError, PERSONAL_SPACE_PROJECT_ID,
+  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
+import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
+import { accountActionProvider } from "@molis-ai/molis-work-service-account";
+import { resolveHostProjectReference } from "./acceptance-http.js";
+import { acceptanceProvider } from "./acceptance-review.js";
+import { accountSessionForHost } from "./account-host.js";
+import type { ActionCallLog } from "./action-call-log.js";
+import { actionUsagesProvider } from "./action-words.js";
+import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
+import type { AgentHostComposition } from "./agent-host-composition.js";
+import { agentReviewProvider } from "./agent-review-http.js";
+import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
+import { assistantPanelProvider } from "./assistant/assistant-http.js";
+import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
+import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import { authorizationManagementProvider } from "./authorization-management.js";
+import { automationAdoptionProvider } from "./automation-adoption.js";
+import type { RecommendationEntry } from "./automation-recommendations.js";
+import type { AutomationRecommender } from "./automation-recommender/index.js";
+import { hostBlueprints } from "./blueprint-http.js";
+import { commandTierProvider } from "./board-permission.js";
+import { computerHolderFor } from "./computer/computer-http.js";
+import { connectorAccountActionProvider } from "./connectors/actions.js";
+import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
+import { contextOnboardingProvider } from "./context-onboarding-service.js";
+import { stateMachineRegistryProvider } from "./effective-plugin-manifests.js";
+import { hostOverviewSource } from "./home-overview.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { pluginConsentProvider } from "./installed-plugin-consent-actions.js";
+import { currentInstalledPluginHost } from "./installed-plugin-host.js";
+import { installedPluginManifest, installedPluginManifestFor } from "./installed-stage-identity.js";
+import { kitProviders, withConnectorsKitReport } from "./kit-actions.js";
+import type { LocalHost } from "./local-host.js";
+import type { HostActionClient } from "./local-host-project-line.js";
+import { mainlineHeldReviews, mainlineHost, mainlineProvider } from "./mainline-actions.js";
+import type { HostObservation } from "./observation-host.js";
+import type { HostPermissions } from "./permission-host.js";
+import { withPreparedActions } from "./plugin-actions-client.js";
+import { pluginContextProvider } from "./plugin-context-provider.js";
+import { pluginDataActionProvider } from "./plugin-data-export.js";
+import { pluginInstallProviderFor } from "./plugin-install-composition.js";
+import { ownerFilesRoot } from "./plugin-owner-files.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
+import { settledPluginRefresh } from "./plugin-route-operations.js";
+import { pluginStudioAgentFor, pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
+import { appearanceForHome } from "./product-home.js";
+import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
+import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { refreshRunningProjectPlugins } from "./project-plugins.js";
+import { projectApprovalsProvider } from "./project-review-entry.js";
+import { projectPluginMembershipActionProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
+import { overviewReadProvider } from "./scope-installations.js";
+import type { HostSessions } from "./sessions-actions.js";
+import type { ShelfPart } from "./shelf-part.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+
+/** The Host's own providers are `system` and belong to no plugin; this is not a way to hand-register a plugin's actions. */
+export function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>, providers: readonly ActionProviderRegistration[], catalogOwner: ProjectCatalogOwner,
+  prepareHome: () => Promise<void>, reports: CallReports, catalogProviders: readonly ActionProviderRegistration[],
+  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void) {
+  const systemRegistry = host.actionRegistry(), catalogRegistry = host.actionRegistry(undefined, "project-catalog");
+  const membership = projectPluginMembershipActionProvider(catalogOwner, async projectId => {
+    const reference = host.projects().find(project => project.project_id === projectId);
+    return reference ? host.withExistingRuntime(reference, current => refreshRunningProjectPlugins(current.store, projectId)) : null;
+  }, async projectId => {
+    const reference = host.projects().find(project => project.project_id === projectId);
+    if (reference) await host.withExistingRuntime(reference, current => currentInstalledPluginHost(current.store, projectId)?.refreshPublicActions());
+  }, recordConsent);
+  for (const [registry, registrations] of [[systemRegistry, providers], [catalogRegistry, [...catalogProviders, membership]]] as const) {
+    for (const registration of registrations) {
+      if (registration.provider.kind !== "system" || registration.provider.plugin_id) throw new Error("Platform actions require a system provider: " + registration.provider.provider_id);
+      registry.registerProvider(registration);
+    }
+  }
+  const passiveClient = (reference: LocalHostProjectReference): HostActionClient => host.actionClient(reference, false, "project-catalog");
+  return {
+    descriptor: (reference: ActionReference) => host.projectCatalogActionDescriptor(reference),
+    passiveClient,
+    client: (reference: LocalHostProjectReference): ActionClient => {
+      const client = passiveClient(reference);
+      const { invoke } = withPreparedActions(client, prepareHome, (caller, action, error) => refuseCall(reports, caller, action, error));
+      return { discover: client.discover, discoverOne: client.discoverOne, invoke };
+    },
+  };
+}
+
+/** Keep the action log and view invalidation coupled to the same settled outcome. */
+export function hostCallReports(host: { readonly callLog?: ActionCallLog; readonly observation?: HostObservation }, home: () => string | undefined): Required<CallReports> {
+  return {
+    observed: (caller, action, observation) => {
+      try { host.observation?.observed(caller, action, observation); }
+      finally {
+        const directory = home();
+        if (directory && action.plugin && observation.outcome.ok && !observation.aborted) {
+          settledPluginRefresh(pluginPagesFor(directory), caller, action, observation);
+        }
+      }
+    },
+    settled: (caller, action, outcome) => { host.callLog?.record(caller, action, outcome); },
+  };
+}
+
+/** A query that calls others as its caller (where actions are used, the AI kit): the caller's own client, in the caller's own scope. */
+export function callerOwnClient(
+  host: { projects(): readonly LocalHostProjectReference[]; actionClient(reference: LocalHostProjectReference): HostActionClient; homeActionClient(): HostActionClient },
+  caller: ActionCallContext,
+): HostActionClient {
+  const project = caller.project_id ? host.projects().find(row => row.project_id === caller.project_id) : undefined;
+  if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "Missing project runtime", { text_key: "common.error.forbidden" });
+  return project ? host.actionClient(project) : host.homeActionClient();
+}
+
+/** Turning on the Assistant's automation card (specs/automation-recommender §7), keyed by the project's incarnation as the recommender sees it. */
+function adoptionProvider(
+  local: { projects(): readonly LocalHostProjectReference[]; automationRecommendationEntry(reference: LocalHostProjectReference, scan: boolean): Promise<RecommendationEntry> },
+  home: string,
+  clientFor: (caller: ActionCallContext) => ActionClient,
+): ActionProviderRegistration {
+  return automationAdoptionProvider({
+    home, clientFor,
+    incarnation: async caller => {
+      const reference = local.projects().find(row => row.project_id === caller.project_id);
+      if (!reference) throw new ActionError("actions.scope_mismatch", "Missing project runtime", { text_key: "common.error.forbidden" });
+      return (await local.automationRecommendationEntry(reference, false)).incarnation;
+    },
+  });
+}
+
+/** What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's. */
+export function buildHostPlatformProviders(parts: {
+  readonly localHost: Parameters<typeof assistantDelegationProvider>[0]["host"]
+    & Parameters<typeof acceptanceProvider>[1]
+    & Parameters<typeof hostBlueprints>[1]
+    & Parameters<typeof hostOverviewSource>[0]
+    & {
+      readonly observation?: HostObservation;
+      readonly sessions?: HostSessions;
+      readonly shelf?: ShelfPart;
+      readonly permissions?: HostPermissions;
+      projects(): readonly LocalHostProjectReference[];
+      partitions(): Promise<Array<{ project_id: string; display_name: string }>>;
+      actionClient(reference: LocalHostProjectReference): HostActionClient;
+      homeActionClient(): HostActionClient;
+      inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference): ReturnType<LocalHost<MolisWorkProjectRuntime>["inspectActions"]>;
+      withProject<Result>(reference: LocalHostProjectReference, operation: (runtime: MolisWorkProjectRuntime) => Result | Promise<Result>): Promise<Result>;
+      automationRecommendationEntry(reference: LocalHostProjectReference, scan: boolean): Promise<RecommendationEntry>;
+    };
+  readonly host: LocalHost<MolisWorkProjectRuntime>;
+  readonly options: MolisWorkLocalHostOptions;
+  readonly plugins: ProjectPluginHost;
+  readonly catalogRunner: () => LocalWebCatalogRunner | undefined;
+  readonly agents: () => AgentHostComposition | undefined;
+  readonly recommendations?: AutomationRecommender;
+  readonly assistantStore?: SharedAssistantStore;
+  readonly projectMcp: ProjectMcpManagementPort;
+  readonly connectorMcp: () => ConnectorMcpDirectory | undefined;
+}): ActionProviderRegistration[] {
+  const { localHost, host, options, plugins, catalogRunner, agents, recommendations, assistantStore, projectMcp, connectorMcp } = parts;
+  const home = options.homeDirectory;
+  const callerClient = (caller: ActionCallContext) => callerOwnClient(localHost, caller);
+  const taskReviews = mainlineHeldReviews(async () => (await readyAgentHost(plugins))?.reviews, () => computerHolderFor(localHost)?.() ?? null);
+  const resolveProject = (projectId: string) => resolveHostProjectReference(host.projects(), home!, catalogRunner(), molisWorkHostProjectReference, projectId);
+  const platform: ActionProviderRegistration[] = [
+    accountActionProvider(() => accountSessionForHost(localHost)),
+    ...(localHost.observation ? [localHost.observation.provider] : []),
+    ...(localHost.sessions ? [localHost.sessions.provider] : []),
+    actionUsagesProvider(callerClient, home ? () => localHost.permissions?.service : undefined),
+    contextOnboardingProvider(),
+    ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
+    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(),
+    mainlineProvider(callerClient, home ? mainlineHost(home, plugins) : undefined, taskReviews),
+    ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
+    overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
+    ...(assistantStore ? [
+      assistantSettingsProvider(assistantStore),
+      assistantDelegationProvider({ host: localHost, works: assistantStore, permissions: async () => (await readyAgentHost(plugins))?.workDelegations("prologue") }),
+    ] : []),
+    stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
+  ];
+  if (home) {
+    platform.push(
+      acceptanceProvider(callerClient, localHost, resolveProject),
+      pluginDataActionProvider({ homeDirectory: home, resolveProject }),
+      appearanceForHome(home).provider(),
+      pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(localHost), sandbox: () => pluginStudioSandboxFor(home) }),
+      skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
+      pluginConsentProvider(new HomeConsentLedger(home), home),
+      pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),
+      withConnectorsKitReport(connectorAccountActionProvider(home, (...args) => connectorMcp()!.remember(...args), projectMcp,
+        caller => localHost.inspectActions(caller, host.projects().find(project => project.project_id === caller.project_id)),
+        caller => caller.project_id ? localHost.actionClient(host.projects().find(project => project.project_id === caller.project_id)!) : localHost.homeActionClient(), {
+          manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, localHost.shelf,
+            reference => localHost.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)),
+            projectId == null ? undefined : host.projects().find(project => project.project_id === projectId) ?? null),
+          projectNames: async () => new Map(catalogRunner()
+            ? await catalogRunner()!({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))
+            : []),
+        }, localHost.permissions?.service), home, plugins),
+      hostBlueprints(home, localHost, catalogRunner, callerClient, async () => (await readyAgentHost(plugins))?.descriptors() ?? []),
+    );
+  }
+  return platform;
+}

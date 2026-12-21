@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type ActionCallContext, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -12,15 +12,15 @@ import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueEx
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
 import { attentionOverviewNotificationRows } from "./attention-reader.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
+import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
 import { onHostWake } from "./host-endpoint.js";
-import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { platformChanged } from "./platform-sync-catalog.js";
-import { resolveConfiguredHome } from "./product-home.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -68,7 +68,7 @@ export const ATTENTION_OVERVIEW_SOURCE = "system.attention";
 
 /** The partition's "waiting on you" entries as an overview library: `notification` rows, read-only, waking nothing. */
 export function attentionOverviewLibrary(home: string, partitionId: string): OverviewLibrary {
-  const realHome = realpathSync(home);
+  const realHome = homeTablesKey(home);
   const file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
   return { partition_id: partitionId, install_id: ATTENTION_OVERVIEW_SOURCE, plugin_id: ATTENTION_OVERVIEW_SOURCE,
     path: file, kinds: ["notification"], table: "attention" };
@@ -102,7 +102,7 @@ function readAttentionLibrary(home: string, library: OverviewLibrary, request: {
 function onPartitionMainDatabase(home: string, partitionId: string, work: (db: ReturnType<typeof openHomeSqliteFile>) => void): void {
   let file: string;
   try {
-    const realHome = realpathSync(home);
+    const realHome = homeTablesKey(home);
     file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
   } catch {
     return;
@@ -151,7 +151,7 @@ export function forgetPartitionAttentionHandling(home: string, partitionId: stri
  */
 export function forgetAttentionHandlingEverywhere(home: string, ownerPluginUuid: string): void {
   let partitions: string[];
-  try { partitions = partitionIdsOnDisk(realpathSync(home)); } catch { return; }
+  try { partitions = partitionIdsOnDisk(homeTablesKey(home)); } catch { return; }
   for (const partitionId of partitions) forgetPartitionAttentionHandling(home, partitionId, ownerPluginUuid);
 }
 
@@ -172,12 +172,12 @@ export interface PartitionPlatformServicesOptions {
   readonly now?: () => Date;
 }
 
-const running = new Map<string, PartitionPlatformServices>();
-const canonical = (home: string) => { try { return realpathSync(home); } catch { return home; } };
+// Its partition host closes it first; one left running when the Home is let go is closed here, not lost.
+const running = homeBinding<PartitionPlatformServices>("partition-platform-services", { release: services => services.close() });
 
 /** The services the Host runs for this Home now, if it runs them: a plugin's own due entry then arms the timer at once. */
 export function runningPartitionPlatformServices(home: string): PartitionPlatformServices | undefined {
-  return running.get(canonical(home));
+  return running.get(home);
 }
 
 /** Persist a wake before or after the timer starts. A running timer immediately observes the committed entry. */
@@ -201,7 +201,7 @@ export class PartitionPlatformServices {
   private unwatchWake?: () => void;
 
   constructor(options: PartitionPlatformServicesOptions) {
-    this.home = canonical(options.home);
+    this.home = homeTablesKey(options.home);
     const now = options.now ?? (() => new Date());
     this.resolveLibraries = options.libraries;
     this.due = openDueRegistry(options.home, { now });
@@ -241,7 +241,7 @@ export class PartitionPlatformServices {
     });
     this.timer.arm();
     this.unwatchWake = onHostWake(() => this.timer.arm());
-    running.set(this.home, this);
+    running.bind(this.home, this);
   }
 
   private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
@@ -342,7 +342,7 @@ export class PartitionPlatformServices {
   close(): void {
     this.unwatchWake?.();
     this.unwatchWake = undefined;
-    if (running.get(this.home) === this) running.delete(this.home);
+    running.drop(this.home, this);
     void this.timer.close();
     this.due.close();
     this.overviewIndex.close();
@@ -352,7 +352,7 @@ export class PartitionPlatformServices {
   async closeAsync(): Promise<void> {
     this.unwatchWake?.();
     this.unwatchWake = undefined;
-    if (running.get(this.home) === this) running.delete(this.home);
+    running.drop(this.home, this);
     await this.timer.close();
     this.due.close();
     this.overviewIndex.close();
@@ -496,18 +496,20 @@ function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsC
   return scope.caller;
 }
 
-const settingsListeners = new Map<string, Set<() => void | Promise<void>>>();
-const pendingSettings = new Set<string>();
-const settingsKey = (home: string, installId: string) => JSON.stringify([resolveConfiguredHome(home), installId]);
+// Each installation's subscribers leave with them, never with a Host; a notice waiting for them is the Host's.
+const settingsListeners = homeListeners<{ readonly installId: string; readonly notify: () => void | Promise<void> }>("person-settings-listeners");
+const pendingSettings = homeSlot("person-settings-pending", () => new Set<string>());
 
 /** Read after the owner's transaction has returned, including the sync receiver's surrounding transaction. */
 export function personSettingsChanged(home: string, installId: string): void {
-  const key = settingsKey(home, installId);
-  if (!settingsListeners.has(key) || pendingSettings.has(key)) return;
-  pendingSettings.add(key);
+  if (!settingsListeners.of(home).some(listener => listener.installId === installId)) return;
+  const pending = homeTable(home, pendingSettings);
+  if (pending.has(installId)) return;
+  pending.add(installId);
   queueMicrotask(() => {
-    pendingSettings.delete(key);
-    for (const listener of settingsListeners.get(key) ?? []) {
+    pending.delete(installId);
+    if (!pending.size) dropHomeTable(home, pendingSettings, pending);
+    for (const { notify: listener } of settingsListeners.of(home).filter(listener => listener.installId === installId)) {
       try { void Promise.resolve(listener()).catch(() => {}); } catch { /* A subscriber cannot prevent another instance from refreshing. */ }
     }
   });
@@ -542,7 +544,6 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
     onChange(listener) {
       assertActive();
       if (currentPluginInvocation()) throw new ActionError("actions.forbidden", "Personal settings subscriptions must be registered at startup", { text_key: "common.error.forbidden" });
-      const key = settingsKey(home, owner.install_id), listeners = settingsListeners.get(key) ?? new Set<() => void | Promise<void>>();
       // A remote apply can roll back after writing its business row. Compare committed records once its transaction ends.
       const stamp = () => useRead((store, caller) => JSON.stringify(store.list(caller, owner.install_id)));
       let previous = stamp();
@@ -552,13 +553,11 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
         previous = current;
         return listener();
       });
+      const leave = settingsListeners.add(home, { installId: owner.install_id, notify });
       const stop = () => {
         lifetime.removeEventListener("abort", stop);
-        listeners.delete(notify);
-        if (!listeners.size && settingsListeners.get(key) === listeners) settingsListeners.delete(key);
+        leave();
       };
-      listeners.add(notify);
-      settingsListeners.set(key, listeners);
       lifetime.addEventListener("abort", stop, { once: true });
       return stop;
     },

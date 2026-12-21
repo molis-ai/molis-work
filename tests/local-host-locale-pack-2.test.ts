@@ -15,9 +15,9 @@ import { detectMaterialSecret } from "../apps/local-host/src/context-onboarding-
 import { readContextSource } from "../apps/local-host/src/context-onboarding-sources.ts";
 import { createDirectoryPicker } from "../apps/local-host/src/directory-picker.ts";
 import { extractMaterialText } from "../apps/local-host/src/material-extraction.ts";
-import { readWorkbenchText } from "../apps/local-host/src/ui-error-words.ts";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
-import { runWithLocale, type WebLocale } from "../apps/local-host/src/web-locale.ts";
+import type { WebLocale } from "../apps/local-host/src/web-locale.ts";
 import { buildAcceptanceReviewOffer } from "../apps/local-host/src/acceptance-review.ts";
 import { homeBackgroundTaskOf } from "../apps/local-host/src/home-overview.ts";
 import { PERSONAL_SPACE_PROJECT_ID } from "../apps/local-host/src/personal-space.ts";

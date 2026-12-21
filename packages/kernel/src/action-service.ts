@@ -135,9 +135,9 @@ export class ActionService extends ActionSceneService implements ActionClient, A
     return invokeAction(this.state, context, reference, input);
   }
 
-  /** `entryCheck`: the caller's own synchronous checks, made inside the settled call so that what they refuse is settled too. */
-  invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown, entryCheck?: () => void): unknown {
-    return invokeActionSync(this.state, context, reference, input, entryCheck);
+  /** As `invoke`, without waiting: what `admitSync` refuses is settled like any other refusal. */
+  invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown): unknown {
+    return invokeActionSync(this.state, context, reference, input);
   }
 
   /**

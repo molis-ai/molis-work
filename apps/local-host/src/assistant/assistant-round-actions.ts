@@ -1,6 +1,7 @@
+import type { HostActionClients, HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
-import { actionCancelledBeforeDispatch, type AgentStartAuthority, boundReferenceKinds, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
+import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -8,14 +9,14 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
 import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "../connectors/store.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
+import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
@@ -130,7 +131,8 @@ export function assistantRoundActions(
   confirmAlways?: () => ReadonlySet<string>,
   /** Told the moment a change is really handed to its owner (a stopped round's step that never was reads as not run). */
   dispatched?: (view: ActionView) => void,
-  pageContext?: () => ActionCallContext["page_context"],
+  /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
+  turn?: PluginContextReader,
   locale?: WebLocale,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
   roundSkills: readonly SkillSelection[] = [],
@@ -151,7 +153,8 @@ export function assistantRoundActions(
   // The Skills the round's role works with, as the Agent Host froze them when the round started (`skill_round.assembled`).
   let assembled: readonly SkillRef[] | undefined;
   const supplemented = new Set<string>();
-  const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, page_context: pageContext?.(),
+  let context_reader = turn;
+  const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, context_reader,
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
@@ -171,8 +174,10 @@ export function assistantRoundActions(
       if (!metadata) return [];
       return (await catalog.service().invoke({ ...caller, skill_round: { ...caller.skill_round!, assembled: refs } }, SKILL_LIST, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills;
     },
-    actions: async (_runtimeId, validate, session, skillRound) => {
+    actions: async (_runtimeId, { validate, session, skillRound, context: round } = {}) => {
       if (skillRound?.assembled) assembled = skillRound.assembled;
+      // The Skills the person named are this round's own list, which a supplement may add to.
+      if (round) context_reader = { ...round, skills: () => namedSkills(roundSkills), ...turn };
       const sessionId = session?.session_id ?? work.session_id ?? undefined;
       const currentContext = (signal?: AbortSignal) => catalog.context(validate, signal, sessionId);
       return {
@@ -212,9 +217,9 @@ export function assistantRoundActions(
   };
 }
 
-type RoundActionHost = Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
+type RoundActionHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
   & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check"> } | undefined }
-  & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>;
+  & Partial<Pick<HostActionDirectory & HostHomeParts, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>;
 
 function createRoundActionCatalog(
   localHost: RoundActionHost,
@@ -436,7 +441,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   return output;
 }
 
-type Host = Pick<MolisWorkLocalHost, "shelf" | "projectActionInstallations">;
+type Host = Pick<HostActionDirectory & HostHomeParts, "shelf" | "projectActionInstallations">;
 
 type Owner = { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void };
 

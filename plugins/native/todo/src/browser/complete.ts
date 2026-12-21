@@ -71,7 +71,6 @@ export function installComplete(page: TodoPage): void {
     const closedBefore = item.status === "cancelled" || item.archived_at !== null;
     const status = finishing ? "done" : "open";
     paintMark(row, done, item.title, finishing, closedBefore);
-    if (finishing) done.classList.add("is-ticking");
     done.setAttribute("aria-busy", "true");
     try {
       let payload: ItemPayload;
@@ -99,7 +98,6 @@ export function installComplete(page: TodoPage): void {
       page.showNote(uiText.text(finishing ? "todo.note.completed" : "todo.note.reopened", { title }), { undo: undoOf(payload) });
     } finally {
       inFlight.delete(id);
-      done.classList.remove("is-ticking");
       done.removeAttribute("aria-busy");
     }
   };

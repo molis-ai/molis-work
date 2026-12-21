@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";

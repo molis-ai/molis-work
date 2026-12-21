@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { captureWebSessionAuthority, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
   createLocalCollabService, createServerRequestHandler, ImError,
   type ContinuityService, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
@@ -13,16 +14,14 @@ import { cloudImHttp } from "./cloud-im-http.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostHomeParts } from "./project-host-ports.js";
 import { confirmPositionOffer, positionOfferScope } from "./surface-home-http.js";
 import {
   needsPositionWindow, positionCorrection, positionOfferIntent, positionRecovery,
   takePositionOffer, withPositionOfferWindow,
 } from "./surface-position-offers.js";
 import { discussionSurfaceRequest } from "./surface-project-read.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
 
 export { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
 
@@ -64,7 +63,7 @@ function discussionInputOf(body: Record<string, unknown>): DiscussionIntent {
 }
 
 export function discussionSurfaces(
-  host: MolisWorkLocalHost,
+  host: HostHomeParts,
   projectFor: DiscussionProjectLookup,
   identity: Identity,
   continuity: ContinuityService,
@@ -178,7 +177,7 @@ export function discussionSurfaces(
 export function createLocalImServer(
   homeDirectory: string,
   projectFor?: DiscussionProjectLookup,
-  localHost?: MolisWorkLocalHost,
+  localHost?: HostHomeParts,
   cloud?: CloudImClient,
   teamSpace = false,
 ) {

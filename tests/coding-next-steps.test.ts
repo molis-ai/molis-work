@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installHostUiText, NEXT_STEP, pluginInteraction, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, NEXT_STEP, pluginInteraction, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { codingInteractionData, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { InteractionOperationView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";

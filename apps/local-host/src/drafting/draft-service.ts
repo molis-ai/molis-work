@@ -13,7 +13,7 @@ import { materialPrompt, promptRequest } from "../agent-definitions/instructions
 import { CONTEXTUAL_DRAFT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextRequestOptions } from "../host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
  * Drafting a creation entry's input (quick-create §5, context-program §6): the destination's own input schema is the form,

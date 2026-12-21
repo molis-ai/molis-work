@@ -8,11 +8,10 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentReviewKind, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { hostLog, readErrorWord, readWorkbenchRef, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { HostEventRecipient, PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginOperationOf, type AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { hostLog } from "./host-log.js";
-import { readErrorWord, readWorkbenchRef, resolveActionErrorText } from "./ui-error-words.js";
 import { workbenchPlatformText } from "./ui-text-provider.js";
 
 /** A receipt keeps the cause and its words, never the diagnostic, stack or request details. */

@@ -9,7 +9,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ENTERED_VIA, ISSUE_IMAGE_LIMIT, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
   discardInput, draftInput, id, images, listInput, namingInput, text, title, type, updateInput, validateIssueImages, version,
-  type CreatedIssue, type Issue, type IssueCapture, type IssueDraft, type IssueImage, type IssueListResult, type IssueNamingInput, type IssueStore, type IssueType,
+  type CreatedIssue, type Issue, type IssueCapture, type IssueDraft, type IssueImage, type IssueListResult, type IssueNamingInput, type IssuePage, type IssueStore, type IssueType,
 } from "./store.js";
 
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
@@ -132,7 +132,6 @@ function activeCaller(waitersMap: Map<string, Set<WaiterEntry>>, draftId: string
     signal,
     get actor_id() { return chosen.caller.actor_id; },
     get audience() { return chosen.caller.audience; },
-    get page_context() { return chosen.caller.page_context; },
     beforeEffect: async () => {
       signal.throwIfAborted();
       const tried = new Set<symbol>();
@@ -174,7 +173,7 @@ export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
   private readonly saveLane = createLane<CreatedIssue>();
   private readonly nameLane = createLane<IssueNamed>();
-  constructor(private readonly store: IssueStore) {}
+  constructor(private readonly store: IssueStore, private readonly currentPage: () => Promise<IssuePage | null>) {}
 
   private async runCoalesced<T>(
     lane: CoalescedLane<T>,
@@ -328,11 +327,14 @@ export class IssueCaptures {
       ...caller,
       get actor_id() { return caller.actor_id; },
       get audience() { return caller.audience; },
-      get page_context() { return held.input.page ? { ...held.input.page, provenance: "client_reported" as const } : caller.page_context; },
       beforeEffect: async () => { await caller.beforeEffect(); current(); },
     };
-    const saved = await this.store.create({ description: held.input.description, images: held.input.images, title: input.title, type: input.type }, control,
-      { id: input.draft_id, validate, named: Boolean(named) });
+    const saved = await this.store.create(
+      { description: held.input.description, images: held.input.images, title: input.title, type: input.type },
+      control,
+      held.input.page ? { ...held.input.page, provenance: "client_reported" } : await this.currentPage(),
+      { id: input.draft_id, validate, named: Boolean(named) },
+    );
     held.saved = saved.id; held.input = { draft_id: input.draft_id, description: "" };
     return saved;
   }
@@ -398,9 +400,9 @@ function editing(input: IssueNamingInput): IssueNamingInput {
   validateIssueImages(input.images ?? []);
   return input;
 }
-
-export function issueActionHandlers(store: IssueStore, model?: PluginModelClient): ActionHandlerBinding[] {
-  const captures = new IssueCaptures(store);
+/** `currentPage` reads which page the person is on for the call being answered; null when there is none, or they keep it from Issues. */
+export function issueActionHandlers(store: IssueStore, currentPage: () => Promise<IssuePage | null>, model?: PluginModelClient): ActionHandlerBinding[] {
+  const captures = new IssueCaptures(store, currentPage);
   return [
     bindActionHandler(issuesActions.prepare, (input, caller) => captures.prepare(input, caller)),
     bindActionHandler(issuesActions.cancel, ({ draft_id }, caller) => captures.cancel(draft_id, caller)),
@@ -420,7 +422,7 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
         title: issue.title, content: issue.description, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }, input, caller);
     }),
     bindActionHandler(issuesActions.read, input => store.read(input.id)),
-    bindActionHandler(issuesActions.create, (input, caller) => store.create(input, caller)),
+    bindActionHandler(issuesActions.create, async (input, caller) => store.create(input, caller, await currentPage())),
     bindActionHandler(issuesActions.update, (input, caller) => store.update(input, caller)),
     bindActionHandler(issuesActions.delete, (input, caller) => store.delete(input, caller)),
   ];

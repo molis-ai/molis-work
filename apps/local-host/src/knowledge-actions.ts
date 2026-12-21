@@ -17,6 +17,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import {
   KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
   knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
@@ -26,15 +27,12 @@ import {
 import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } from "./host-complete-text.js";
+import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, type HostTextGeneration, type HostTextObservationOrigin } from "./host-complete-text.js";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { runBackgroundWorkIn } from "./product-home.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
-import { outsideWebSessionRequest } from "./web-sessions.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 
 // ---- Knowledge dispatch freshness control ----
 
@@ -504,7 +502,7 @@ const GET_ROUTES: ReadonlySet<string> = new Set(["overview", "receipts", "states
 const POST_ROUTES: ReadonlySet<string> = new Set(["states", "edit", "exclude", "organize"]);
 
 export async function handleKnowledgeHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference }): Promise<boolean> {
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/knowledge", maxBodyBytes: 200_000,
     async handle({ method, pathname, query, body }) {
       const route = pathname.slice("/api/knowledge/".length);

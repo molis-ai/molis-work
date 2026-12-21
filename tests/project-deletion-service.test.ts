@@ -1,7 +1,7 @@
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, runWithLocale, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 

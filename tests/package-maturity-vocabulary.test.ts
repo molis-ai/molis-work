@@ -48,7 +48,9 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // 62-4B-2a adds production horizontal/code-intelligence (the language servers moved out of horizontal/agent-host).
   // Phase 2C B-01 folds 4 single-consumer packages (production horizontal/kit, slice modules/attention-resumption, production apps/cli
   // into apps/local-host; experimental apps/server into apps/desktop; 70 -> 66 packages).
-  assert.deepEqual(counts, { production: 42, experimental: 2, slice: 22 });
+  // 62-4B-2e adds production packages/host-base (what the Host's parts share below its services, moved out of apps/local-host).
+  // 62-4B-2e also adds production horizontal/browser (the browser the Host drives, moved out of apps/local-host; 66 -> 68 packages).
+  assert.deepEqual(counts, { production: 44, experimental: 2, slice: 22 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);

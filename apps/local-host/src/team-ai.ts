@@ -11,13 +11,13 @@ import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt } from "./host-complete-text.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { hostTextOrigin, observeHostTextUsage, promptIdFromKey } from "./host-complete-text.js";
 import { liveObservation } from "./observation-live.js";
+import { homeBinding } from "./home-tables.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { accountReplicaHome, accountSpace, requestTeamJson } from "./team-spaces.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendMethodNotAllowed } from "./web-http.js";
 
 export function recordTeamInference(home: string, user: string, label: string, requestId: string, track: "byok" | "managed") {
@@ -82,12 +82,8 @@ export function memberModelHome(installation: string, authority: TeamAiAuthority
 }
 
 // The selected account owns the binding. A retained team directory alone cannot start a call.
-const owners = new Map<string, { installation: string; authority: TeamAiAuthority }>();
-export function bindTeamAi(home: string, installation: string, authority: TeamAiAuthority) {
-  const owner = { installation, authority };
-  owners.set(home, owner);
-  return () => { if (owners.get(home) === owner) owners.delete(home); };
-}
+const owners = homeBinding<{ installation: string; authority: TeamAiAuthority }>("team-ai");
+export const bindTeamAi = (home: string, installation: string, authority: TeamAiAuthority): (() => void) => owners.bind(home, { installation, authority });
 
 /** Plugin Runtime supplies the page/action authority separately through `beforeDispatch` and its signal. */
 export function teamPluginModelHome(home: string) {

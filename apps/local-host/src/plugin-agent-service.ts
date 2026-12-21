@@ -16,12 +16,12 @@ import { agentQuestionView } from "./agent-question-card.js";
 import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, pageLocale, readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { onHomePermissionRevoked, onPluginAuthorityChanged } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import { installHostUiText } from "./ui-text-provider.js";
-import { isWebLocale, pageLocale, readText, runWithLocale } from "./web-locale.js";
+import { isWebLocale } from "./web-locale.js";
 
 const permission = AGENT_RUN_PERMISSION;
 

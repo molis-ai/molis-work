@@ -399,6 +399,9 @@ export async function matchFolderGrant(permissions: UnifiedPermissionService, pr
 export async function matchRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
   if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+  // Without a working sandbox a command runs unconfined, so it is always asked: the person's lasting allows of exact commands were
+  // given for sandboxed runs, and the efficient workspace tier answers only sandboxed ones (D-28, 65-0).
+  if (permission.effect === "exec" && !sandboxed) return undefined;
   if (permission.byFolder && scope.kind === "partition") return matchFolderGrant(permissions, scope.partitionId, permission, now);
   if (!permission.lasting && !permission.mcp?.trust) return undefined;
   const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project;

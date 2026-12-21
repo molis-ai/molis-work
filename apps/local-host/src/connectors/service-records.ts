@@ -13,7 +13,7 @@ import { createFileSecretStore, createLazyFileSecretStore, runWithMolisWorkHome,
 import { connectorWords, serviceDeclaration, type RegisteredConnectionService } from "../integration-declarations.js";
 import { platformChanged } from "../platform-sync-catalog.js";
 import { PREINSTALLED_LIST } from "../preinstalled-packages.js";
-import { publicAddress } from "../public-https.js";
+import { publicAddress } from "@molis-ai/molis-work-host-base";
 import { type ConnectorsDatabase, inConnectorTransaction } from "./store-connections.js";
 import { hasConnectorsStore, invalidateConnectorRequests, readConnectorsStore, withConnectorProtocols, withConnectorsStore } from "./store-lifecycle.js";
 

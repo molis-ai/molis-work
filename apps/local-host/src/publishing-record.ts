@@ -9,11 +9,12 @@ import type { PushLocalRefDeclaration } from "@molis-ai/molis-work-contracts/pla
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { lineageIdOf, publishingTargets, type PublishingDatabase } from "@molis-ai/molis-work-service-placement";
-import { FIXED_VERSIONS_TABLE, fixedVersionRows, openHomeSqliteFile, resolveHomeDirectory, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { FIXED_VERSIONS_TABLE, fixedVersionRows, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { hostLog } from "./host-log.js";
+import { homeListeners } from "./home-tables.js";
 import { assertOwnPartitionFile, partitionPluginScope, readPartitionReachSync } from "./partition-plugin-scope.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
 import { databaseStamp } from "./sync-owner-connections.js";
@@ -38,13 +39,9 @@ export function recordedPublishing(home: string, partitionId: string, assetUuid:
   return withPartitionLibrary(home, PERSONAL_SPACE_PROJECT_ID, false, db => publishingTargets(db).get(partitionId, assetUuid));
 }
 
-const arrivals = new Map<string, Set<(partitionIds: readonly string[]) => void>>();
-export function publishingArrived(home: string, partitionIds: readonly string[]): void { for (const heard of arrivals.get(resolveHomeDirectory(home)) ?? []) heard(partitionIds); }
-export function onPublishingArrived(home: string, heard: (partitionIds: readonly string[]) => void): () => void {
-  const key = resolveHomeDirectory(home), listeners = arrivals.get(key) ?? new Set();
-  arrivals.set(key, listeners.add(heard));
-  return () => { listeners.delete(heard); if (!listeners.size) arrivals.delete(key); };
-}
+const arrivals = homeListeners<(partitionIds: readonly string[]) => void>("publishing-arrivals");
+export function publishingArrived(home: string, partitionIds: readonly string[]): void { for (const heard of arrivals.of(home)) heard(partitionIds); }
+export const onPublishingArrived = (home: string, heard: (partitionIds: readonly string[]) => void): (() => void) => arrivals.add(home, heard);
 
 // ---- Owner-kept version index reconciliation ----
 

@@ -17,7 +17,8 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";

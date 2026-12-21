@@ -14,12 +14,12 @@ import {
 import { isDirectHuman, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MATERIAL_ORIGIN_NOTES, MATERIAL_ORIGINS_COMPARE, type MaterialOrigin, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialPin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
 import { createInFlightCoalescer, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, type HomeTables, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { activationPartition } from "./directory-access.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 import type { WorkspaceFileCheck } from "./workspace-files.js";
 
 /** Only a live Host route registers its frozen user action. The queue preserves that object and plugin callbacks receive a copy. */

@@ -9,7 +9,7 @@ import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-per
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { attentionChanged } from "../attention-reader.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";

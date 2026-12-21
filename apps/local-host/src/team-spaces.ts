@@ -12,11 +12,10 @@ import {
   readDatabaseSpace, readSqliteStore, readStorageSpace, retainStorageOwner, syncPath, teamStorageSpace,
   type PartitionLibrary, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "./host-log.js";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
-import { withExistingImCache } from "./cloud-im-client.js";
-import { revokeCachedTeamIm } from "./cloud-im-client.js";
-import { cloudServiceEndpoint } from "./cloud-im-client.js";
+import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
+import { homeBinding } from "./home-tables.js";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
@@ -89,13 +88,10 @@ interface TeamCatalogAuthority {
   readStatus(): Promise<TeamSpaceStatus>;
 }
 
-const catalogAuthorities = new Map<string, TeamCatalogAuthority>();
+const catalogAuthorities = homeBinding<TeamCatalogAuthority>("team-catalog-access");
 
 /** Only the resident Home's selected account can bind a team replica to live Auth policy. */
-export function bindTeamCatalogAuthority(home: string, authority: TeamCatalogAuthority): () => void {
-  catalogAuthorities.set(home, authority);
-  return () => { if (catalogAuthorities.get(home) === authority) catalogAuthorities.delete(home); };
-}
+export const bindTeamCatalogAuthority = (home: string, authority: TeamCatalogAuthority): (() => void) => catalogAuthorities.bind(home, authority);
 
 export function teamReadOnlyError(): ActionError {
   return new ActionError("host.team_sync_read_only", "Team space is read-only", { kind: "conflict", text_key: "common.error.sync-read-only" });

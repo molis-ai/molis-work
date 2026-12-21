@@ -24,7 +24,6 @@ import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/service-records.js";
 import { HomeServices } from "./connectors/service-records.js";
 import { anonymousWebSearch } from "./anysearch-transport.js";
-import { homeKey } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
@@ -38,7 +37,8 @@ import {
   type RegisteredConnectionService,
   type RegisteredIntegration,
 } from "./integration-declarations.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
+import { existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 export type { IntegrationDeclarationsView } from "./integration-declarations.js";
 
@@ -408,19 +408,12 @@ export function builtinIntegrationDeclarations(): IntegrationDeclarationsView & 
   return builtinDeclarations;
 }
 
-const registries = new Map<string, IntegrationRegistry>();
+// It outlives a Host: the connectors and sessions read the same registry with or without one (user decision 2026-12-21).
+const registries = homeSlot("integrations", home => new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES }, home), { lifetime: "process" });
 
-export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => home ? registries.get(homeKey(home)) : undefined;
+export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => home ? existingHomeTable(home, registries) : undefined;
 
-export function integrationRegistryFor(home: string): IntegrationRegistry {
-  const key = homeKey(home);
-  let registry = registries.get(key);
-  if (!registry) {
-    registry = new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES }, home);
-    registries.set(key, registry);
-  }
-  return registry;
-}
+export const integrationRegistryFor = (home: string): IntegrationRegistry => homeTable(home, registries);
 
 /** Resolves a service's Manifest-declared outbound request profile from the Home's live registry (including attached packages) or shipped Manifests. */
 export function declaredRequestService(serviceId: string, home?: string): ConnectorRequestService | undefined {

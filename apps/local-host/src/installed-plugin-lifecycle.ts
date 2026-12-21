@@ -15,7 +15,7 @@ import { hasPackage, sameInstalledRelease, type InstalledPackageControl, type In
 import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
-import { hostLog } from './host-log.js';
+import { hostLog } from '@molis-ai/molis-work-host-base';
 import { installationChanged, installationMarked } from './partition-plugin-host.js';
 import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 

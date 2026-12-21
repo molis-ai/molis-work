@@ -16,7 +16,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { hostLog } from "./host-log.js";
+import { activeLocale, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import {
@@ -24,8 +24,6 @@ import {
   isMaterialFailure, materialErrors, materialFailure, materialWorkerRefusal,
   type RawMaterialTextExtraction, type TextWorkerIssue,
 } from "./material-text-core.js";
-import { readWorkbenchText } from "./ui-error-words.js";
-import { activeLocale } from "./web-locale.js";
 
 export {
   boundedMaterialText, decodeMaterialText, extractMaterialHtml, extractMaterialTextRaw,

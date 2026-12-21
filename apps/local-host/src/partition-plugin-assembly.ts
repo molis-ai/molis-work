@@ -10,7 +10,7 @@ import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type CodeDefinitionPorts, codePackageDefinition, installedLocalAccess } from "./installed-code-definition.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { CLOCK_ENTRY } from "./observation-host.js";

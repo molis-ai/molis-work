@@ -2,7 +2,7 @@ import type { DelegationEvent } from "./assistant-inputs.js";
 import { roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { type AgentReportRange, isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial, type AgentDelegatedAcceptance } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partSteps, takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
@@ -17,7 +17,6 @@ import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, Assi
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
-import { repeatingFailure } from "../host-log.js";
 import type { AssistantStepGate } from "./assistant-continuations.js";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 

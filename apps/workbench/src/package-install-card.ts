@@ -1,6 +1,6 @@
 import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PERMISSION_WORDS, permissionWords } from "./permission-words.js";
+import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-words.js";
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
@@ -145,9 +145,9 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + pad + foot);
-  const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
+  const tiles = packageInstallTiles(sheet), strips = 1 + (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
-  const body = tiles.length || strips ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap) : 0;
+  const body = title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap);
   const news = sheet.replacing && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 44 : 40) : 0;
   const predecessorNotice = sheet.predecessor ? (wide ? 44 : 40) : 0;
@@ -272,11 +272,11 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     types: listArg(sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`)),
   })) : "";
   const body = `<div class="${PART}grid" data-single>`
-      + (asked.length || sheet.jobs.length || prompts || artifactReads ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`
+      + `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`
         + (asked.length ? `<ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>` : "")
-        + artifactReads
+        + strip("eye", t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission)))) + artifactReads
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
-        + prompts + "</section>" : "") + "</div>";
+        + prompts + "</section></div>";
   if (sheet.installed_elsewhere && view.stage !== "working") {
     // The same bytes are installed in another space: the person agreed to them once, so nothing is asked again; one press adds it here.
     const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t("workbench.package-install-card.already-installed-join"))}</span></p>`;

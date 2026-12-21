@@ -12,7 +12,7 @@ import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation
 import { readDatabaseSpace, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { servicePermission } from "./permission-host.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { TeamApprovalBallot } from "./team-spaces.js";
 
 /** Host-issued data for the exact transaction the trusted review commits. */
@@ -136,7 +136,7 @@ const fullId = (owner: TrustedReviewReference["owner"], action: ExactActionRefer
   ]);
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 const MAX_DRAFTS = 100;
-const drafts = new WeakMap<MolisWorkLocalHost, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
+const drafts = new WeakMap<object, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
 
 export interface ProtectedReviewEntry {
   readonly caller: ActionCallContext;
@@ -151,7 +151,7 @@ export interface ReadReviewEntry {
   assertCurrent(): void;
 }
 
-export async function readProjectReview(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: unknown, entry: ReadReviewEntry): Promise<ReviewRequest> {
+export async function readProjectReview(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, input: unknown, entry: ReadReviewEntry): Promise<ReviewRequest> {
   // The read as the schema declares it: an undeclared field is dropped, as on the action chain (batch 113 W1-b).
   const read = assertActionInput(TRUSTED_REVIEW_READ_SCHEMA, input) as TrustedReviewRead;
   if ("reference" in read) return readByReference(host, project, read.reference, entry);
@@ -163,7 +163,7 @@ export async function readProjectReview(host: MolisWorkLocalHost, project: Local
   return presentReview(held, record);
 }
 
-async function readByReference(host: MolisWorkLocalHost, project: LocalHostProjectReference, reference: TrustedReviewReference, entry: ReadReviewEntry) {
+async function readByReference(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, reference: TrustedReviewReference, entry: ReadReviewEntry) {
   if (reference.owner.project_id !== project.project_id) throw missing();
   const locator = reviewLookup(reference);
   const registered = await holdCommand(host, project, locator, entry);
@@ -215,7 +215,7 @@ function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: Proj
 }
 
 /** The operation is the same for Web and management MCP. Only either authenticated transport supplies entry authority. */
-export async function decideProjectReview(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: unknown, entry: ProtectedReviewEntry) {
+export async function decideProjectReview(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, input: unknown, entry: ProtectedReviewEntry) {
   const command = structuredClone(assertActionInput(TRUSTED_REVIEW_COMMAND_SCHEMA, input)) as TrustedReviewCommand;
   if (command.reference.owner.project_id !== project.project_id) throw missing();
   const space = await host.withProject(project, ({ store }) => readDatabaseSpace(store.db));
@@ -310,7 +310,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   }));
 }
 
-async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry) {
+async function holdCommand(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry) {
   entry.assertCurrent();
   const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
@@ -361,7 +361,7 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
 }
 
 async function loadOffer(
-  host: MolisWorkLocalHost,
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects,
   project: LocalHostProjectReference,
   lookup: TrustedReviewLookup,
   entry: ReadReviewEntry,
@@ -419,7 +419,7 @@ async function loadOffer(
   return { ...held, view, teamBallot, commands, wholeChoices: whole_choices, rules, rulesRevision };
 }
 
-function holdDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, lookup: TrustedReviewLookup) {
+function holdDraft(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: string, actor: string, reference: TrustedReviewReference, lookup: TrustedReviewLookup) {
   const current = drafts.get(host) ?? new Map();
   if (current.has(reference.version)) current.delete(reference.version);
   else if (current.size >= MAX_DRAFTS) {
@@ -430,7 +430,7 @@ function holdDraft(host: MolisWorkLocalHost, project: string, actor: string, ref
   drafts.set(host, current);
 }
 
-function heldDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, locator: TrustedReviewLookup): TrustedReviewLookup {
+function heldDraft(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: string, actor: string, reference: TrustedReviewReference, locator: TrustedReviewLookup): TrustedReviewLookup {
   const cached = drafts.get(host)?.get(reference.version);
   if (cached && (cached.project !== project || cached.actor !== actor
     || !same(cached.lookup.action, locator.action) || cached.lookup.request_id !== locator.request_id)) throw stale();
@@ -483,7 +483,7 @@ function reviewLookup(reference: TrustedReviewReference): TrustedReviewLookup {
 }
 
 async function inReviewLibrary<T>(
-  host: MolisWorkLocalHost,
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects,
   project: LocalHostProjectReference,
   entry: ReadReviewEntry,
   read: (decisions: ReturnType<typeof projectReviewDecisions>) => T,

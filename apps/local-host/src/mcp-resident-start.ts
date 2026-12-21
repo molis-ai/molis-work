@@ -10,7 +10,7 @@ import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loop
 import { actionGatewayHomeId } from "./action-gateway.js";
 import { mcpErrors } from "./mcp-authority.js";
 import { residentHostOrigin } from "./resident-host-request.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-sessions.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
 
 export const MCP_WEB_STARTUP_ENV = "MOLIS_WORK_MCP_WEB_STARTUP";
 export type EnsureMcpResidentHost = (home: string, origin: string, signal: AbortSignal) => Promise<void>;

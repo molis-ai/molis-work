@@ -7,7 +7,7 @@ import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agen
 import { ownerOf, workPartition, RUNTIME, sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 

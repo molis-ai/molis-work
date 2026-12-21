@@ -7,7 +7,9 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
+import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 import { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } from "./installed-plugin-consent-actions.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
@@ -19,9 +21,8 @@ import { directoryForHome } from "./plugin-directory-service.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { WebRequestContext } from "./web-routing.js";
 
@@ -127,28 +128,17 @@ interface Sheet {
   project_id: string;
   home: boolean;
 }
-const homeSheets = new Map<string, Map<string, Sheet>>();
+const homeSheets = homeSlot("plugin-install-sheets", () => new Map<string, Sheet>());
 const homelessSheets = new WeakMap<object, Map<string, Sheet>>();
-onHeldHomeSqliteReleased((covers) => {
-  for (const key of homeSheets.keys()) {
-    if (covers(key)) homeSheets.delete(key);
-  }
-});
+onHeldHomeSqliteReleased(covers => dropHomeTablesWhere(homeSheets, covers));
 
 function sheetsForContext(context: WebRequestContext, create: boolean): { sheets: Map<string, Sheet> | undefined; dropIfEmpty(): void } {
   const configuredHome = context.serverOptions.homeDirectory;
   if (configuredHome) {
-    const key = homeKey(configuredHome);
-    let bucket = homeSheets.get(key);
-    if (!bucket && create) {
-      bucket = new Map();
-      homeSheets.set(key, bucket);
-    }
+    const bucket = create ? homeTable(configuredHome, homeSheets) : existingHomeTable(configuredHome, homeSheets);
     return {
       sheets: bucket,
-      dropIfEmpty: () => {
-        if (bucket && bucket.size === 0 && homeSheets.get(key) === bucket) homeSheets.delete(key);
-      },
+      dropIfEmpty: () => { if (bucket?.size === 0) dropHomeTable(configuredHome, homeSheets, bucket); },
     };
   }
   let bucket = homelessSheets.get(context.localHost);
@@ -345,7 +335,7 @@ export async function handlePluginPermissionSettingsHttp({ request, response, ur
  * entry's own (a different one from the consent door's), and a plugin's page is refused (S-94, BL-915).
  */
 export async function handlePluginTrustHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference }): Promise<boolean> {
   const prefix = "/api/plugin-trust";
   if (!matchesNativePluginPrefix(url.pathname, prefix)) return false;
   return withRequestAbort(request, response, "Plugin management request ended", signal => dispatchNativePluginJsonHttp(request, response, url, {

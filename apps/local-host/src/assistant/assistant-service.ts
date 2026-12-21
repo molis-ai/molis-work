@@ -1,6 +1,6 @@
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
@@ -17,8 +17,7 @@ import { AssistantFollowUps } from "./assistant-followups.js";
 import type { AgentDelegation, AgentDelivery, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { runBackgroundWork, type WebLocale } from "../web-locale.js";
-import { hostLog } from "../host-log.js";
+import type { WebLocale } from "../web-locale.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -342,7 +341,7 @@ function wireAssistantCollaborators(
   const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
     personUndo: (work, view, output) => service.outcomes.recordUndo(work, view, output),
-    readSubject: (work, subject) => materials.readSubject(work, subject), authority: work => ports.authority(work, { source: "card" }), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
+    readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
     work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,

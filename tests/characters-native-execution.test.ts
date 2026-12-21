@@ -12,8 +12,9 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
 import { CHARACTER_ACTION_PERMISSIONS, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { characterNativeExecution, characterNativeArgs } from "../apps/local-host/dist/character-native-execution.js";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 const storedRuns = (home: string, actorId: string, projectId: string) => {
   const handle = openCharacterRuns(home, actorId, projectId);
@@ -116,7 +117,7 @@ test("server-dispatched native PTY reads the saved bundle, shows its output, rea
   const command=join(home,"fixture-agent");
   writeFileSync(command,'#!/usr/bin/env node\nconst fs=require("fs"),path=require("path");const guide=process.argv[2].match(/"([^\\"]+\\/CHARACTER\\.md)"/)[1];const root=path.dirname(guide);console.log("FIXTURE_OUTPUT:"+fs.readFileSync(path.join(root,"rules/1.md"),"utf8"));setInterval(()=>{},1000);',{mode:0o700});
   const server=createServer();
-  const pty=attachMolisWorkPtySocket(server,'fixture-control-token-123456789');
+  const pty=attachMolisWorkPtySocket(listenerAttachments(server),'fixture-control-token-123456789');
   t.after(async()=>{pty.killAll();await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   const ports=characterNativeExecution({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],spawn:(request: Parameters<typeof pty.spawn>[0])=>pty.spawn(request),executable:()=>command,

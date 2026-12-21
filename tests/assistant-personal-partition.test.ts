@@ -1,5 +1,5 @@
 import type { RoundMaterials } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";

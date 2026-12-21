@@ -5,24 +5,24 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, renderFontScope, renderMonoScope, renderSkinScope } from "@molis-ai/molis-work-design-system";
+import { localizeActionErrorResponse, localizeWebErrorMessage, readText, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
 import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, fontFaceRules } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
 import { directoryEntryEnabled, pluginTextReader, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import { localOwnerContext } from "./local-web-actions.js";
-import { clientPageContext, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
+import { pageContextReader, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
 import { runningPluginDirectory } from "./plugin-directory.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { captureRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "./project-plugin-state.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
 import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { htmlLang, readText, runWithPluginText } from "./web-locale.js";
+import { htmlLang } from "./web-locale.js";
 
 /** The project a Shelf route names: where its library is and whether it reaches the plugin (`projectPluginJudge`); null when there is none. */
 export type ShelfRouteProjectPlugins = (projectId: string) => Promise<{ readonly database_path: string; readonly display_name?: string; reaches(pluginId: string): boolean } | null>;
@@ -46,7 +46,7 @@ export async function handleShelfHttp(
   request: IncomingMessage,
   response: ServerResponse,
   incomingUrl: URL,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   controlToken: string,
   csp: string,
   projectPlugins?: ShelfRouteProjectPlugins,
@@ -131,13 +131,13 @@ export async function handleShelfHttp(
         throw new ActionError("actions.plugin_unavailable", "Shelf installation unavailable", { text_key: "common.error.plugin-unavailable" });
       }
     }, pageAuthority?.assertCurrent),
-    page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null),
     project_title: project?.display_name,
   };
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     abort.signal.throwIfAborted();
-    const caller = await localOwnerContext(host, project);
+    const caller = { ...await localOwnerContext(host, project),
+      context_reader: pageContextReader(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null) };
     abort.signal.throwIfAborted();
     routed = projectRouteControl(plain, project?.project_id ?? null, project ? host.actionClient(project) : host.homeActionClient(), async () => {
       if (!project || !prefixed) return;

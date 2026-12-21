@@ -419,6 +419,8 @@ function mountDeclaredHelp(side: boolean, root: HTMLElement, scope: FrameScope):
     Object.assign(btn.dataset, { slot: "button", mwHelpTrigger: "true", mwHelpAuto: "true", helpTopic: "page" });
     btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "mw-help-region");
     const label = document.createElement("span"); label.dataset.slot = "button-label"; label.textContent = uiText.text("common.help.title");
+    btn.title = label.textContent;
+    btn.setAttribute("aria-label", label.textContent);
     btn.append(createSvgIcon("question"), label);
     return btn;
   };

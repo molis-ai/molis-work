@@ -11,6 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/search";
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import type { KnowledgeAccess } from "@molis-ai/molis-work-service-knowledge";
 import { SearchService, findReferenceCandidates, openTextSearchIndex, readReferences, type SearchAccess } from "@molis-ai/molis-work-service-search";
 import { createKnowledgeHost, type KnowledgeHost, type KnowledgeHostPorts } from "./knowledge-actions.js";
@@ -20,10 +21,8 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { SEARCH_OWNER } from "./project-deletion-service.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
-import { outsideWebSessionRequest } from "./web-sessions.js";
 
 // ---- System search & knowledge host ----
 

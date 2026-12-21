@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { codeLanguage, codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 import * as sdkUi from "@molis-ai/molis-work-plugin-sdk/ui";
 import * as diffView from "@molis-ai/molis-work-plugin-sdk/diff-view";

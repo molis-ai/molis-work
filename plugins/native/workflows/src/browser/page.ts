@@ -1,4 +1,4 @@
-import { createFailureToast, motionCurve, motionDuration, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, isCraftStill, motionCurve, motionDuration, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { dateArg, icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -259,14 +259,12 @@ export const required = requiredQuery(selector => `Workflows page: ${selector} i
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 /** Motion: nothing moves for a person who asked for less of it. */
-export const calm = () => Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+export const calm = isCraftStill;
 type Clock = () => number;
 export const motion = (node: Element | null | undefined, frames: Keyframe[], { duration, delay, ...options }: Omit<KeyframeAnimationOptions, "duration" | "delay"> & { duration: Clock; delay?: Clock }) =>
   (!node || !node.animate || calm()) ? null : node.animate(frames, { easing: motionCurve(), ...options, duration: duration(), ...(delay ? { delay: delay() } : {}) });
 export const arrive = (node: HTMLElement | null) => {
-  if (!node || calm()) return;
-  node.classList.remove("is-arriving"); void node.offsetWidth; node.classList.add("is-arriving");
-  node.addEventListener("animationend", () => node.classList.remove("is-arriving"), { once: true });
+  window.molisCraft?.land(node);
 };
 export const HOVER = () => motionDuration("--dur-hover", 130);
 export const MOVE = () => motionDuration("--dur-move", 250);

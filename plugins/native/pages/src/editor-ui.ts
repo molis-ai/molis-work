@@ -6,7 +6,7 @@ import { freezePagesFocus, pagesFocusKey, releasePagesFrozen, resolvePagesFrozen
 import type { PagesFocus } from "./focus.js";
 import { acceptedImageFile, safePagesImageSrc, safePagesImageWidth } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
-import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scrollChildIntoView } from "./floating.js";
 import type { Node } from "prosemirror-model";
@@ -153,6 +153,20 @@ export const keepOut = (event: Event): void => event.stopPropagation();
 export function stopEvent(event: Event): void {
   event.preventDefault();
   event.stopPropagation();
+}
+
+/** ProseMirror owns the wrapper element. Preserve the selection on press and
+ * activate on click so dragging off the card or opening its menu never follows it. */
+export function bindCardAction(node: HTMLElement, activate: () => void) {
+  node.tabIndex = 0;
+  node.setAttribute("role", "button");
+  node.addEventListener("mousedown", keepFocus);
+  node.addEventListener("click", activate);
+  node.addEventListener("keydown", event => {
+    if (composing(event) || (event.key !== "Enter" && event.key !== " ")) return;
+    stopEvent(event);
+    if (!event.repeat) activate();
+  });
 }
 
 const transients = new WeakMap<EditorView, Set<() => void>>();

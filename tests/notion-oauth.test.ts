@@ -3,7 +3,7 @@ import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import assert from "node:assert/strict";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";

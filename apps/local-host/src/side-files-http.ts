@@ -15,14 +15,13 @@ import { materialsActions, materialsFileSource } from "@molis-ai/molis-work-cont
 import type { UiStageArtifact, UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
+import { localizeActionErrorResponse, localizeWebErrorMessage, logPreviewFailure, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
 import { subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, safeExternalHref, say, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { promptOverrideActions } from "./agent-definitions/kit-report.js";
-import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-type-registry.js";
-import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
-import { logPreviewFailure } from "./host-log.js";
+import { artifactProducerSources, declaredArtifactTypes, importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-type-registry.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-project-line.js";
@@ -31,10 +30,9 @@ import { dispatchNativePluginJsonHttp, LOCAL_JSON_CONTROL_BYTES, writeNativePlug
 import { PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";
 import { pluginPackageExport } from "./plugin-install-composition.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { pinOwnerRead, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
@@ -49,7 +47,7 @@ const artifactsRead = { capability_id: artifactsActions.read.capability_id, prov
  * cannot read, or a plugin turned off here, is simply not there. Nothing is copied or cached on the Host.
  */
 interface SideFilesPorts {
-  readonly localHost: MolisWorkLocalHost;
+  readonly localHost: HostPersonEntry;
   readonly reference: LocalHostProjectReference;
   /** The plugins this project shows (project ids): a hidden one's files are not listed, like its page. */
   readonly shownPlugins?: () => Promise<ReadonlySet<string>>;
@@ -261,7 +259,7 @@ export async function handleKitSettingsHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/kit/")) return false;
@@ -294,7 +292,7 @@ export async function handleKitSettingsHttp(
 
 /** Invoke an action from a workbench-owned request after its route has excluded plugin pages. */
 export function invokePersonPageAction<Input, Output>(
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   definition: ActionDefinition<Input, Output>,
   input: Input,
@@ -314,7 +312,7 @@ export async function handlePersonActionRoutes(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   doors: { prefix: string; routes: ReadonlyMap<string, ActionDefinition>; refusal: string },
 ): Promise<boolean> {
@@ -358,7 +356,7 @@ export async function handleMaterialsHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference },
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference },
 ): Promise<boolean> {
   return dispatchNativePluginJsonHttp(request, response, url, {
     prefix: "/api/materials",

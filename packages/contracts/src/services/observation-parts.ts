@@ -55,6 +55,7 @@ export const OBSERVATION_QUERY_FIELDS = {
   replay_id: observationToken,
   subject: objectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
   fact: { type: "string", minLength: 1 },
+  provider_id: observationToken,
   owner_kind: { enum: ["plugin", "service", "shell"] },
   owner_id: observationToken,
   entry: { enum: OBSERVATION_ENTRIES },
@@ -69,6 +70,7 @@ export const OBSERVATION_QUERY_FIELDS = {
   after_seq: { type: "integer", minimum: 0 },
   limit: { type: "integer", minimum: 1 },
   resolve_subjects: { type: "boolean" },
+  newest_first: { type: "boolean" },
 } as const;
 
 // ── observation-holds.ts ──
@@ -275,13 +277,13 @@ export type ObservationSummaryGroupBy = (typeof OBSERVATION_SUMMARY_GROUPS)[numb
 /** At most this many groups come back, the largest (for days, the latest) first; `groups_omitted` says how many more there were. A caller's own sets all come back. */
 export const OBSERVATION_SUMMARY_MAX_GROUPS = 500;
 
-const { kinds: _kinds, after_seq: _afterSeq, limit: _limit, resolve_subjects: _resolve, ...SUMMARY_FILTERS } = OBSERVATION_QUERY_FIELDS;
+const { kinds: _kinds, after_seq: _afterSeq, limit: _limit, resolve_subjects: _resolve, newest_first: _newest, ...SUMMARY_FILTERS } = OBSERVATION_QUERY_FIELDS;
 
 /**
  * The same filters as `observation.records.query`, over every record they match. Trials, replays, demonstrations and self-checks are left out
  * for statistics. Other uses can ask for them with `include_simulated`, `source_classes` or `replay_id`.
  */
-export interface ObservationSummaryInput extends Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects"> {
+export interface ObservationSummaryInput extends Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects" | "newest_first"> {
   readonly group_by?: ObservationSummaryGroupBy;
   /** The IANA time zone whose days `group_by: "day"` uses; the Host's own when absent. */
   readonly time_zone?: string;

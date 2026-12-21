@@ -18,7 +18,7 @@ import { listConnectorSettingsCards } from "./connectors/directory.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
 import type { OnboardingTaker } from "./onboarding.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
 // ---- Proactive automation offers ----
@@ -120,7 +120,7 @@ export interface RecommendationEntry {
   readonly source: Pick<AutomationScanPorts, "directories" | "assertCurrent">;
   readonly files: ActionClient;
   readonly candidates: (caller: ActionCallContext) => ReturnType<AutomationScanPorts["candidates"]>;
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   readonly documentTakers: () => Promise<readonly OnboardingTaker<"documents">[]>;
   readonly home: string;

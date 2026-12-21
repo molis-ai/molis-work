@@ -26,15 +26,22 @@ import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 import { accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
-import { localizeActionErrorResponse, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, readErrorWord, webPageScope, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { requestHost, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { WebServerOptions } from "./web-routing.js";
-import { resolveWebControlToken, webPageScope, webSurfaceSession } from "./web-sessions.js";
+import { resolveWebControlToken } from "./web-control-token.js";
 
-export interface SpaceWebSurface extends http.Server {
-  /** Resolves after the runtime and background writers have released their Home. */
-  spaceDisposed?: Promise<void>;
+/**
+ * One Home's web core. It does not listen: the installation's one listener hands it the requests and upgrades for its Home and tells it
+ * where it listens (`WebServerOptions.listener`).
+ */
+export interface SpaceWebSurface {
+  /** Settles once the request has been answered, for a caller that waits for it. */
+  handleRequest(request: IncomingMessage, response: ServerResponse): void | Promise<void>;
+  handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  /** Stops its streams, then the Home's transport and the Host it owns; settles once they have released the Home. */
+  close(): Promise<void>;
   storageOwner?(): StorageOwner;
   projectSyncLifecycle?: ProjectDeletionService;
   withSyncCatalog?: LocalWebCatalogRunner;
@@ -98,7 +105,7 @@ export function dispatchPersonalSurface(entry: Surface, request: IncomingMessage
       if (shouldNotifySync(response) && valid()) notify(entry.space.spaceId);
     });
   }
-  entry.server.emit("request", request, response);
+  entry.server.handleRequest(request, response);
 }
 
 /** A system browser has no WebView cookie. Only a pending native attempt on the live Home can complete here. */
@@ -111,7 +118,7 @@ export function dispatchNativeAccountCallback(request: IncomingMessage, response
   if (!entry.server.matchesNativeAccountCallback?.(callbackUrl, request.headers.origin)) return false;
   entry.responses.set(response, valid);
   response.once("close", () => entry.responses.delete(response));
-  entry.server.emit("request", request, response);
+  entry.server.handleRequest(request, response);
   return true;
 }
 
@@ -143,14 +150,6 @@ export function bootstrapSpace<T>(directory: string, expected: StorageSpace | un
     prepareMemoryHome(directory, owner);
     return open(space);
   } finally { if (!host) owner.release(); }
-}
-
-export async function closeSpaceSurface(core: SpaceWebSurface): Promise<void> {
-  await new Promise<void>((resolve, reject) => core.close(error => {
-    if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(error);
-    else resolve();
-  }));
-  await core.spaceDisposed;
 }
 
 interface TeamChoiceState { owner: AbortSignal; id: string; status: TeamSpaceStatus | null; check?: Promise<void> }
@@ -225,7 +224,7 @@ function retireSurface(state: SpaceState, entry: Surface, graceful = false): voi
   resetSecretStoreCache();
   state.surfaces.delete(entry.space.spaceId);
   disconnectSurface(entry, graceful);
-  const disposed = closeSpaceSurface(entry.server);
+  const disposed = entry.server.close();
   const retirement: RetiringEntry = { home: entry.home, disposed, token: entry.token };
   state.retiring.set(entry.space.spaceId, retirement);
   void disposed.then(
@@ -354,10 +353,10 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
     ...coreOptions, controlToken: token, webSessions: state.options.webSessions, accountRegistration: true, teamReadOnly: readOnly, teamRealtime, onTeamRevoked,
     ...(auth ? { account: { environment: auth.config, session: auth.sessions } } : {}),
     mcpCredentialHomeDirectory: state.home, runtimeIntegrationService: state.options.runtimeIntegrationService,
+    listener: { address: state.address },
     webServiceManager: state.options.webServiceManager, installationDiagnostics: state.options.installationDiagnostics,
     ...(surfaceLease ? { cloudImLease: surfaceLease, isNativeAccountRequest: request => !!state.account.context(request, true), assertAccountCurrent } : {}),
   }));
-  core.address = state.address;
   const result: Surface = { home: directory, space, token, server: core, readOnly, teamRealtime, users: new Map(), connections: new Map(), responses: new Map() };
   if (space.kind !== "local") {
     let bootstrapping = true;

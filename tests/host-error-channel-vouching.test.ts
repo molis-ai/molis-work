@@ -25,7 +25,7 @@ import { pluginStopped } from "../apps/local-host/dist/extension-host/extension-
 import { pluginAgentsFor } from "../apps/local-host/dist/plugin-agent-service.js";
 import { issuePluginCaller } from "../apps/local-host/dist/plugin-callers.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "../apps/local-host/dist/plugin-reviews-service.js";
-import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { openInstallTestDatabase, openPluginTestDatabase } from "./fixtures/plugin-test-database.js";

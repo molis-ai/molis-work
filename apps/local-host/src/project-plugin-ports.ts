@@ -1,9 +1,10 @@
+import type { HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
 import { hasPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { preinstalledPackageOf } from "./preinstalled-packages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable, hostLog } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -17,7 +18,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./installed-stage-identity.js";
 import type { InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
-import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { ensureProjectPlugins, refreshRunningProjectPlugins } from "./project-plugins.js";
 import {
   personalSpaceMembershipOf,
@@ -31,7 +32,6 @@ import {
 } from "./project-plugin-state.js";
 import { readCatalogAccess } from "./team-spaces.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
-import { hostLog } from "./host-log.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -51,7 +51,7 @@ import { runningPluginTextIn } from "./running-plugin-text.js";
  */
 export interface ProjectPluginHost {
   readonly host: LocalHost<MolisWorkProjectRuntime>;
-  readonly localHost?: MolisWorkLocalHost;
+  readonly localHost?: HostAuthorizationAccess & HostHomeParts & HostPluginReach;
   readonly options: MolisWorkLocalHostOptions;
   agents(): AgentHostComposition | undefined;
   ownerClosing?(): boolean;
@@ -388,7 +388,7 @@ export async function installationPresentationCatalog(source: ProjectPluginHost,
 }
 
 /** The installation facts and live display words behind an already prepared action directory. */
-export function projectActionInstallationsIn({ store, project_id }: MolisWorkProjectRuntime, localHost: MolisWorkLocalHost) {
+export function projectActionInstallationsIn({ store, project_id }: MolisWorkProjectRuntime, localHost: HostAuthorizationAccess & HostHomeParts) {
   const records = pluginInstallRecords(store.db);
   return {
     get: records.get, list: records.list,
@@ -470,7 +470,7 @@ export function withPartitionPluginPorts<Result>(source: ProjectPluginHost, refe
 }
 
 /** HTTP and action requests can each open the first instance. Confirm current membership at the write on either path. */
-export function memberPermissionRecorder(localHost: MolisWorkLocalHost | undefined, home: string | undefined, projectId: string): InstalledPluginHostOptions["recordBuildMemberPermissions"] {
+export function memberPermissionRecorder(localHost: HostAuthorizationAccess & HostHomeParts | undefined, home: string | undefined, projectId: string): InstalledPluginHostOptions["recordBuildMemberPermissions"] {
   const permissions = localHost?.permissions?.service;
   if (!permissions || !home) return undefined;
   return async pluginIds => {

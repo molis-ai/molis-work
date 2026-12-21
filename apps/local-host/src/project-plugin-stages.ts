@@ -4,12 +4,12 @@ import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-lin
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { isFrozenRegisteredManifest, type PluginRuntime, type PluginSupervisor, type PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { stageRequestParams, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { describePluginTablesRefusal } from "./home-stores.js";
-import { hostLog } from "./host-log.js";
 import { hasPackage } from "./installed-release.js";
 import { installedManifestMatches, installedStageIdentity, installedStagePath, runningInstallationMatches } from "./installed-stage-identity.js";
 import type { PluginPlatform } from "./plugin-platform.js";

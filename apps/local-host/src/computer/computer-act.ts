@@ -7,7 +7,7 @@ import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/moli
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DeskContext, Target, TreeNode } from "./computer-driver.js";
 import { computerErrors, refused } from "./computer-policy.js";
 

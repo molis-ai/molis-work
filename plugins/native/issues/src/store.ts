@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration, PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -108,9 +109,11 @@ export type IssueDelete = InferActionInput<typeof deleteInput>;
 export const discardInput = object({ id, creation_token: creationToken });
 export type IssueDiscard = InferActionInput<typeof discardInput>;
 
+export type IssuePage = PluginContextValue<"page">;
 export interface IssueContext {
   recorded_at: string;
-  page: { url: string | null; title: string | null; provenance: "host_snapshot" | "client_reported" } | null;
+  /** Where the person was, when the platform or the page could say and the person leaves it readable to Issues. */
+  page: IssuePage | null;
   caller: { actor_id: string; audience: string };
 }
 export interface IssueSummary {
@@ -180,13 +183,13 @@ export class IssueStore {
     return finishMappedPage(rows, limit, row => [String(row.created_at), String(row.id)], decodeRow);
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
-  async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
+  async create(input: IssueCreate, caller: ActionExecutionContext, page: IssuePage | null = null, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
     checkFields(input);
     return this.db.transaction(caller.beforeEffect, db => {
       capture?.validate();
       if (capture && db.get("SELECT id FROM issues WHERE id=? AND submitter_id=?", [capture.id, this.owner])) return this.read(capture.id, db);
       const now = new Date().toISOString(), issueId = capture?.id ?? crypto.randomUUID();
-      const context: IssueContext = { recorded_at: now, page: caller.page_context ? { ...caller.page_context } : null,
+      const context: IssueContext = { recorded_at: now, page,
         caller: { actor_id: caller.actor_id, audience: caller.audience } };
       const entered = caller.audience === "mcp" ? "mcp" : caller.audience === "agent" || capture?.named ? "assistant" : "manual";
       db.run("INSERT INTO issues (id,title,type,description,context_json,images_json,submitter_id,entered_via,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,1)",

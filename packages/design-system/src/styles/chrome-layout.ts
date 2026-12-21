@@ -202,6 +202,7 @@ export const WORKSPACE_FRAME_STYLES = `
   @media (max-width: 600px) { .mw-bar-circles { --bar-circle-size: 44px; } }
   .mw-bar-circle {
     ${BAR_CIRCLE}
+    box-shadow: var(--bar-circle-shadow);
     &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 1px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
     &[data-dot="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 11px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
@@ -219,7 +220,7 @@ export const WORKSPACE_FRAME_STYLES = `
     &:is([hidden], [data-tucked]) { display: none; }
   }
 
-  @media (pointer: coarse) { .mw-text-dir :is(.mw-text-dir__row, .mw-text-dir__group) { min-height: 44px; } .mw-text-dir .mw-text-dir__key { width: 44px; height: 44px; opacity: 1; } :is(.mw-bar-circle, .mw-bar-tool) { width: 44px; height: 44px; } }
+  @media (pointer: coarse) { .mw-side-block__title { min-width: 44px; min-height: 44px; } .mw-text-dir :is(.mw-text-dir__row, .mw-text-dir__group) { min-height: 44px; } .mw-text-dir .mw-text-dir__key { width: 44px; height: 44px; opacity: 1; } :is(.mw-bar-circle, .mw-bar-tool) { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { :is(.mw-bar-circle, .mw-bar-tool), .mw-text-dir button { transition: none; } }
 `;
 
@@ -248,7 +249,7 @@ const MODE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > .mw-comp
 
 export const CAPSULE_COMPOSER_STYLES = `
   :is(${DOCK}, .work-line-row) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
-  ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; --capsule-shadow: var(--lift-2); --capsule-corner: 22px; border-radius: var(--capsule-corner); background: var(--paper); box-shadow: var(--capsule-shadow); transition: box-shadow var(--dur-hover) var(--ease-quint); }
+  ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; --capsule-shadow: var(--bar-input-shadow); --capsule-corner: 22px; border-radius: var(--capsule-corner); background: var(--paper); box-shadow: var(--capsule-shadow); transition: box-shadow var(--dur-hover) var(--ease-quint); }
   ${DOCK}:not([data-child-record]):has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { --capsule-corner: calc(var(--capsule-radius) + var(--capsule-pad)); }
   ${DOCK}:has(${BOX}:focus-within) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
   ${DOCK}:has(${BOX}[data-dropping]) { --capsule-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
@@ -406,7 +407,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${ASSISTANT} .mw-composer__end [data-composer-mode] > [data-slot=button-label] { color: var(--ink); }
   }
   /* How things stand, at its start: amber while something waits for the person, the accent while work is under way. */
-  .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad);
+  .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad); box-shadow: var(--bar-circle-shadow);
     &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); }
   }
   ${DOCK}:has(> .mw-capsule__state:not([hidden])) { --capsule-state: var(--capsule-h); }

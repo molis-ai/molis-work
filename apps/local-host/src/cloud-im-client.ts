@@ -12,6 +12,7 @@ import {
   type PartitionLibrary,
 } from "@molis-ai/molis-work-storage";
 import { configuredAccountEnvironment, configuredSyncOrigin, localEnvironmentName } from "./active-release-profile.js";
+import { homeListeners } from "./home-tables.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 
@@ -245,11 +246,12 @@ export class CloudImCache {
 
 // ── Cloud IM client ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-const clients = new Map<string, Set<CloudImClient>>();
+// A client is here from its start until it closes, whether or not a Host still serves its Home.
+const clients = homeListeners<CloudImClient>("cloud-im-clients");
 
 /** Revoke only this tenant's bindings and fence any of its in-flight room requests. */
 export function revokeCachedTeamIm(home: string, tenant: string): void {
-  for (const client of clients.get(home) ?? []) client.fenceTenant(tenant);
+  for (const client of clients.of(home)) client.fenceTenant(tenant);
   withExistingImCache(home, undefined, cache => cache.isolateTenant(tenant));
   platformChanged(home, "cloud-im");
 }
@@ -275,6 +277,7 @@ export class CloudImClient {
   private closed = false;
   private tenantEpochs = new Map<string, number>();
   private readonly origin: string;
+  private readonly leave: () => void;
   constructor(
     private home: string,
     origin: string,
@@ -284,9 +287,7 @@ export class CloudImClient {
     private onTeamRevoked?: () => void,
   ) {
     this.origin = origin; // Resolved exclusively by the Host cloudServiceEndpoint configuration.
-    const members = clients.get(home) ?? new Set<CloudImClient>();
-    members.add(this);
-    clients.set(home, members);
+    this.leave = clients.add(home, this);
     lease.signal.addEventListener("abort", () => this.close(), { once: true });
   }
   get member() {
@@ -502,8 +503,6 @@ export class CloudImClient {
   }
   close() {
     this.closed = true;
-    const members = clients.get(this.home);
-    members?.delete(this);
-    if (!members?.size) clients.delete(this.home);
+    this.leave();
   }
 }

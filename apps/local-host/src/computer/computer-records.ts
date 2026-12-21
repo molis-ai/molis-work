@@ -17,9 +17,8 @@ import {
 import { bindFileEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertVersionedFileWritable, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
+import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { sendLocalWebRefusal } from "../web-http.js";
 import { computerErrors } from "./computer-policy.js";
 

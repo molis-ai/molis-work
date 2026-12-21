@@ -16,7 +16,7 @@ import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-k
 import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /**
  * The one place that prepares what can be done with an object (specs/archive/contextual-interaction §6.4.3): the context row,

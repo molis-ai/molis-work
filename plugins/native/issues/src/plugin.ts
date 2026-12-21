@@ -1,6 +1,6 @@
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginRouteBinder } from "@molis-ai/molis-work-plugin-sdk";
+import { createPluginRouteBinder, readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
 import { issueActionHandlers, issuesActions } from "./actions.js";
 import { issuesManifest, issuesSkills } from "./manifest.js";
 import { promptBodies } from "./native-markdown.js";
@@ -18,10 +18,13 @@ export function createIssuesPlugin(): PluginDefinition {
         throw new ActionError("actions.unredeemed", "Issue needs the plugin database service of its partition", { text_key: "common.error.unavailable" });
       }
       const store = new IssueStore(context.services.database, context.actor_id);
+      const { actions, model } = context.services;
+      // Where the person was is a note on the Issue: one that cannot be read now never costs them the Issue.
+      const currentPage = async () => (actions && await readPluginContext(actions, "page").catch(() => null)) ?? null;
       const routes = createPluginRouteBinder(context);
       const bodyRoute = <I, O>(def: ActionDefinition<I, O>) => routes.route(def as ActionDefinition, (_request, fields) => fields as I);
       return {
-        actions: issueActionHandlers(store, context.services.model),
+        actions: issueActionHandlers(store, currentPage, model),
         views: [issuesUiContribution],
         routes: [
           bodyRoute(issuesActions.prepare),

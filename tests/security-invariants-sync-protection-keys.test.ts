@@ -68,6 +68,38 @@ test('S-109 PCSYNC-06 revocation while pinning a key returns no protected body a
   assert.equal(f.secrets.get(keyRef),key);assert.equal(Buffer.from(provider.open(sealed,'asset')).toString(),'private');
 });
 
+for (const loseIdentity of [false, true]) {
+  test(`S-109 PCSYNC-23 first use between reads: ${loseIdentity ? 'a lost registration still refuses the write' : 'both handles use the same registration'}`, t => {
+    const f = fixture(t), peer = f.make();
+    let first: Uint8Array | undefined;
+    const concurrent = f.make(undefined, {
+      ...f.secrets,
+      get(ref) {
+        const observed = f.secrets.get(ref);
+        if (!first) {
+          // Finish the other handle's real write before returning the earlier observation.
+          first = peer.seal(Buffer.from('first'), 'asset');
+          f.markUsed();
+        } else if (loseIdentity && ref === keyRef + ':identity' && observed !== null) {
+          f.secrets.delete(ref);
+        }
+        return observed;
+      },
+      createIfAbsent() { return assert.fail('the observing handle must not initialize over a registered key'); },
+    });
+    const seal = () => concurrent.seal(Buffer.from('second'), 'asset');
+    if (loseIdentity) {
+      assert.throws(seal, { code: 'storage.local_payload_key_unavailable' });
+      assert.equal(f.secrets.get(keyRef + ':identity'), null);
+    } else {
+      const second = seal();
+      assert.ok(first);
+      assert.equal(Buffer.from(peer.open(second, 'asset')).toString(), 'second');
+      assert.equal(Buffer.from(concurrent.open(first, 'asset')).toString(), 'first');
+    }
+  });
+}
+
 test('S-109 PCSYNC-23 separate processes racing first initialization pin the same actual SecretStore key',async t=>{
   const f=fixture(t),entry=import.meta.resolve('@molis-ai/molis-work-storage');
   const workers=Array.from({length:2},(_,i)=>{

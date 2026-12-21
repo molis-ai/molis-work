@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostProjects } from "../project-host-ports.js";
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,7 +9,6 @@ import type { AgentSessionWriteObservation } from "@molis-ai/molis-work-contract
 import { isMemorySessionBindingAction, type MemorySessionBinding, type MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors } from "@molis-ai/molis-work-service-memory";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { installedPluginManifest } from "../installed-stage-identity.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isMemorySessionScene } from "@molis-ai/molis-work-contracts/services/memory";
@@ -50,7 +50,7 @@ function validateSessionSelector(input: {
 }
 
 async function resolvePluginBindingAction(input: {
-  localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference; caller: ActionCallContext;
+  localHost: HostActionClients & HostActionDirectory & HostProjects; projectRef: LocalHostProjectReference; caller: ActionCallContext;
   kind: MemorySessionTarget["kind"]; pluginId: string; providerId?: string;
 }): Promise<ActionView> {
   const projectId = input.projectRef.project_id;
@@ -75,7 +75,7 @@ async function resolvePluginBindingAction(input: {
 
 /** One request's original business owner and canonical Session. Never a Session registry or a creation path. */
 export async function bindMemorySession(input: {
-  localHost: MolisWorkLocalHost; agentHost: AgentHost; projectRef?: LocalHostProjectReference;
+  localHost: HostActionClients & HostActionDirectory & HostProjects; agentHost: AgentHost; projectRef?: LocalHostProjectReference;
   caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
   mode: "read" | "write" | "delete";
   assistantBinding?: AssistantMemoryBindingReader; acceptedPlan?(binding: MemorySessionBinding): boolean; assertBusiness(): void;

@@ -1,9 +1,9 @@
 import type { IncomingMessage } from "node:http";
-import type http from "node:http";
 import type { Duplex } from "node:stream";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { bindWebSocketAuthority, localizeWebErrorMessage, type CommonErrorKey } from "@molis-ai/molis-work-host-base";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkPtyHost, type PtySpawnRequest } from "@molis-ai/molis-work-service-runtime-host";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
@@ -11,49 +11,8 @@ import { pluginCatalogFor } from "./home-side.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
-import { localizeWebErrorMessage, type CommonErrorKey } from "./ui-error-words.js";
 import { resolveWebLocale } from "./web-locale.js";
-import { webSocketAuthority } from "./web-sessions.js";
-
-/** What binding a socket's authority needs from the socket: close it when the session is revoked, and stop listening when it closes. */
-export interface AuthoritySocket {
-  close(): void;
-  once(event: "close", listener: () => void): unknown;
-  /** A WebSocket's state (2 closing, 3 closed): a socket already closing holds no session open. */
-  readonly readyState?: number;
-}
-
-/** The request the authority reads: the headers the page session and the control token live in. */
-interface AuthorityRequest {
-  readonly headers: IncomingMessage["headers"];
-}
-
-/** The one authority handle the three page channels (pty, browser, computer) bind their socket to. */
-export type SocketAuthority = NonNullable<ReturnType<typeof webSocketAuthority>>;
-
-/**
- * Close the socket when the authority's session is revoked, and remove that listener again when the socket closes first.
- * The same pairing every page channel needs (S-28/S-41); `snapshot` never keeps the listener after the socket is gone.
- */
-export function bindSocketAuthority(authority: SocketAuthority, socket: AuthoritySocket): void {
-  const close = () => socket.close();
-  authority.signal?.addEventListener("abort", close, { once: true });
-  socket.once("close", () => authority.signal?.removeEventListener("abort", close));
-}
-
-/**
- * Bind one WebSocket connection to the control-token authority: `proof` is the token the client sends as its first message,
- * checked by the same `webSocketAuthority` the page session uses. `null` means the proof was refused and the caller closes
- * the socket with its own error message; a returned authority also closes the socket if its session is revoked later.
- */
-export function bindWebSocketAuthority(request: AuthorityRequest, controlToken: string, proof: unknown, socket: AuthoritySocket): SocketAuthority | null {
-  const authority = webSocketAuthority(request as IncomingMessage, controlToken, proof);
-  if (!authority) return null;
-  bindSocketAuthority(authority, socket);
-  // An open page socket keeps its sessions from expiring until it closes (S-web-sessions, S-account-refresh).
-  authority.hold?.(socket);
-  return authority;
-}
+import type { WebCoreAttachments } from "./web-routing.js";
 
 type TerminalOwner = { install_id: string; project_id: string | null; actor_id: string };
 export interface PageTerminalAccess {
@@ -297,7 +256,7 @@ export function activePtyCount(host: MolisWorkPtyHost | null | undefined): numbe
 }
 
 export function attachMolisWorkPtySocket(
-  server: http.Server,
+  core: WebCoreAttachments,
   controlToken: string,
   homeDirectory?: string,
 ): MolisWorkPtyHost {
@@ -359,10 +318,10 @@ export function attachMolisWorkPtySocket(
   ptyActiveCounters.set(host, () => activePanels.size);
   const wss = new WebSocketServer({ noServer: true, maxPayload: PTY_MESSAGE_MAX_BYTES });
 
-  server.on("upgrade", (request, socket, head) => upgradeTerminal(wss, request, socket, head));
+  core.onUpgrade((request, socket, head) => upgradeTerminal(wss, request, socket, head));
   wss.on("connection", (ws, request) => attachPtyConnection(ws, request, { host, controlToken, sockets, pageSockets, ownership }));
 
-  server.on("close", () => {
+  core.closed.addEventListener("abort", () => {
     host.killAll();
     ownership.clear();
     for (const socket of sockets) socket.close();

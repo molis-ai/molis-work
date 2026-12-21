@@ -1,6 +1,6 @@
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { HOST_WORKSPACE_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { PluginPlatform } from "./plugin-platform.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { bindCall } from "@molis-ai/molis-work-kernel";

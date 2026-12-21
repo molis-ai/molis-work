@@ -9,8 +9,9 @@ import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type Evaluat
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "../model-provider-store.js";
-import { MolisWorkLocalHost, type MolisWorkLocalHostOptions } from "../project-host.js";
-import { molisWorkHostProjectReference } from "../host-log.js";
+import { molisWorkHostProjectReference } from "../host-project-reference.js";
+import { MolisWorkLocalHost } from "../project-host.js";
+import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
 import { projectActionAvailability } from "../project-plugin-state.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";

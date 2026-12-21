@@ -27,6 +27,7 @@ import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
 import { conversationText } from "./material-instructions.js";
+import { turnContext } from "./turn-context.js";
 import { ActionError, parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./run-prompts.js";
 import type {
@@ -57,7 +58,7 @@ import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
-  type AgentHostWorktree, type AgentProjectGuidance,
+  type ActionSource, type AgentHostWorktree, type AgentProjectGuidance,
 } from "./run-start.js";
 
 export { AgentReviewQueue } from "./reviews.js";
@@ -88,6 +89,7 @@ export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSele
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-registration.js";
+export { namedSkills } from "./turn-context.js";
 export { subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
@@ -101,6 +103,22 @@ export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/no
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
 export type { PrologueModelConfiguration } from "./adapters/prologue.js";
+
+/** The round its calls are made for: what `AgentStartAuthority.actions` writes on them, each part the Host's own word. */
+export interface AgentRoundCalls {
+  /** Asked before each call: the round's role may still be used. */
+  validate?: () => void | Promise<void>;
+  session?: AgentSessionRef;
+  /**
+   * The round's frozen consumer and named list, written on the Host's own calls to `system.skills` for this round
+   * (`ActionCallContext.skill_round`, specs/capability-pack/contract-design.md §2.3) and on no other action's call.
+   */
+  skillRound?: ActionSkillRound;
+  /** The round's memory recipe: its scene and class restrictions travel with its tool calls, so a memory action inside it is held to the same scene. */
+  memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
+  /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
+  context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
+}
 
 /** A session names the role its rounds run as when it names one at all: that role must be the plugin's own. Where it works is each round's. */
 function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority): void {
@@ -162,14 +180,8 @@ export interface AgentStartAuthority {
   materialReaders?: AgentMaterialReaders;
   /** Current runtime grants, resolved by Host; selecting a tool grants nothing. */
   /** The trusted guard must run again at dispatch, including after the Host queue. */
-  /**
-   * The round's actions. `skillRound` is the round's frozen consumer and named list, written on the Host's own calls to `system.skills`
-   * for this round (`ActionCallContext.skill_round`, specs/capability-pack/contract-design.md §2.3) — `frozenActions`/`frozenGateway`
-   * hand it on, and the Host must not write it on any other action's call. `memory` is the round's memory recipe: its scene and class
-   * restrictions travel with the round's tool calls so a memory action inside the round is held to the same scene.
-   */
-  actions?(runtimeId: string, validate?: () => void | Promise<void>, session?: AgentSessionRef, skillRound?: ActionSkillRound,
-    memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null): Promise<AgentActionClient>;
+  /** The round's actions, as the Host grants them now. Without `round`, what the caller may do outside any round (a listing). */
+  actions?(runtimeId: string, round?: AgentRoundCalls): Promise<AgentActionClient>;
   /** Host-bound: the role a new choice gets now (Characters refuses one turned off); browser/plugin-supplied bodies are never authority. */
   resolveCharacter?(choice: PersonalCharacterRef | ProjectCharacterMemberRef, actorId: string): AgentFrozenCharacter;
   /** Host-bound: a fixed version as it was saved, or a throw when it can no longer be read (member removed, original deleted). */
@@ -397,7 +409,8 @@ export class AgentHost implements AgentHostApi {
     try {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // The person's picks are read now, under the caller's own authority, and join its materials where it put them.
-    request = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
+    const picked = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
+    request = picked.request;
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const callId = authority.call_id;
@@ -490,7 +503,8 @@ export class AgentHost implements AgentHostApi {
       ...(assembled.length ? { assembled } : {}),
       // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
-    const source = { adapter, runtimeId, authority, session: session.session, validateCharacter, execution, skillRound, memory };
+    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
+    const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     const gateway = request.action_gateway ? await frozenGateway(source) : undefined;
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
@@ -579,7 +593,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
@@ -596,7 +610,7 @@ export class AgentHost implements AgentHostApi {
 function goalCheckOf(authority: AgentStartAuthority, runtimeId: string, { plugin_id, session }: AgentStartRequest): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["checkGoal"] {
   const capability_id = authority.manifest.conversation_board?.goal_verifier_action, actions = authority.actions;
   if (!capability_id || !actions) return undefined;
-  return async (input, signal) => await (await actions(runtimeId, undefined, session)).invoke({ capability_id, provider_id: plugin_id }, input, signal) as import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentGoalCheckResult;
+  return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentGoalCheckResult;
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";

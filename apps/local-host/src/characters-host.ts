@@ -8,6 +8,7 @@ import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type Perso
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
 import { charactersManageLink } from "./agent-definitions/kit-report.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
@@ -18,10 +19,10 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { characterPluginTemplates } from "./plugin-local-tools-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ProjectRuntimeSettings } from "./project-database-schema.js";
 import { invokePersonPageAction } from "./side-files-http.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 // ---- Characters host provider & role resolution ----
 
@@ -157,7 +158,7 @@ function matchRoute(method: string | undefined, path: string): { route: Characte
 
 export type CharactersInvoke = (signal: AbortSignal, definition: ActionDefinition, input: unknown) => Promise<unknown>;
 
-export function hostCharactersInvoke(localHost: MolisWorkLocalHost, projectRef: LocalHostProjectReference): CharactersInvoke {
+export function hostCharactersInvoke(localHost: HostPersonEntry, projectRef: LocalHostProjectReference): CharactersInvoke {
   return (signal, definition, input) => invokePersonPageAction(localHost, projectRef, definition, input, signal);
 }
 

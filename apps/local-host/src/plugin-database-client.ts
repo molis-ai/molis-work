@@ -1,9 +1,9 @@
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginJournalReader, type PluginJournalWriter, type PluginSqlRow, type PluginSqlValue, type PluginStartContext, PROJECT_JOURNAL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { type AfterCommit, type JournalSqliteDatabase, type LibraryTransactionHooks, type LocalSqliteJournal, readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
-import { hostLog } from "./host-log.js";
 import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-commands.js";
 
 /**

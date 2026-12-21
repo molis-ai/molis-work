@@ -167,18 +167,17 @@ export async function invokeAction(
   }, given);
 }
 
-/** `entryCheck`: the caller's own synchronous checks, made inside the settled call so that what they refuse is settled too. */
+/** As `invoke`, without waiting: what `admitSync` refuses is settled like any other refusal. */
 export function invokeActionSync(
   state: ActionServiceState,
   context: ActionCallContext,
   reference: ActionReference,
   input: unknown,
-  entryCheck?: () => void,
 ): unknown {
   let resolved: HostCapabilityDescriptor | undefined;
   const given: CallInput = { value: input };
   return settleCallSync(state.effects, bindCall(context), call => describeCall(state.registry, call, reference, resolved), call => {
-    entryCheck?.();
+    state.effects.admitSync?.(call, reference);
     const definition = resolved = actionDefinition(state.registry, call, reference);
     const kept = declaredOnly(definition, given);
     const registration = state.registry.registrationToken(definition);

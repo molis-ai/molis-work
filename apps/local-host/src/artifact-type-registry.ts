@@ -8,7 +8,7 @@ import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { effectiveManifestText, effectivePluginManifests } from "./effective-plugin-manifests.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostHomeParts } from "./project-host-ports.js";
 import { runningPluginTextIn, type RunningPluginText } from "./running-plugin-text.js";
 import { directoryWordResolver, installedPluginWords, pluginDisplayName } from "./ui-text-provider.js";
 
@@ -238,7 +238,7 @@ function pluginWords(source: RunningPluginText | null, version: ArtifactDisplayI
 
 /** A request's type words are independent of the global type map used for actions. */
 export function readArtifactDisplayFor({ store, localHost, hostReference, homeDirectory = scopedMolisWorkHome() }: {
-  store: LocalProjectDatabase; localHost: MolisWorkLocalHost; hostReference: { project_id: string }; homeDirectory?: string;
+  store: LocalProjectDatabase; localHost: HostHomeParts; hostReference: { project_id: string }; homeDirectory?: string;
 }): ReadArtifactDisplay {
   const projectId = hostReference.project_id;
   return async versions => {

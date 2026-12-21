@@ -13,7 +13,7 @@ import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement
 import { withSlotCorrectionCatalog } from "./surface-home-directory.js";
 import { availableSurfaceReceivers, displayedFallback, displayedRoute, homeChanged, homeOwnsView, homeReference as reference, invokeObservedSurfaceAction, isPlacementReceiver, isSafeSurfaceReader, type HomeReadSample, type SurfaceReceiver } from "./surface-home-display.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 
 // --- Offer operations (subject offers) ---
 

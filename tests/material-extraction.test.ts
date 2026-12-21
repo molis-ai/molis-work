@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools-source.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
 import { extractUploadedMaterial } from "../apps/local-host/src/material-extraction.js";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
-import { resolveActionErrorText } from "../apps/local-host/src/ui-error-words.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pdf } from "./fixtures/material-pdf.js";
 import { wordDocument } from "./fixtures/office-files.js";
 

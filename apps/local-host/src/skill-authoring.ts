@@ -13,6 +13,7 @@ import {
   type SkillImportPreview, type SkillImportPreviewRequest, type SkillImportSource,
   type SkillInstallPreview, type SkillScope,
 } from "@molis-ai/molis-work-contracts/services/skills";
+import { activeLocale, hostLog, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { contentPackageDraft, mintAssetUuid, skillFromFolder, stripSkillFrontmatter, type FolderSkill } from "@molis-ai/molis-work-plugin-sdk";
 import { matchLocale, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -23,12 +24,13 @@ import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { CharacterScan, createCharacterDiscovery } from "./character-import-discovery.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { textModelRequired, type HostTextRequestOptions } from "./host-complete-text.js";
-import { hostLog } from "./host-log.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from "./plugin-scenes.js";
 import type { PluginInstallService } from "./plugin-install-service.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
-import { activeLocale } from "./web-locale.js";
+
+/** The package's own name; the settings page shows its own words for this plugin id. */
+const packageName = () => readWorkbenchText("workbench.skill-authoring.package-name");
+const SUMMARY_CHARS = 300;
 
 interface Who { project_id: string; actor_id: string }
 
@@ -203,8 +205,6 @@ export class SkillImportService {
 
 // ---- User-authored skills ----
 
-const packageName = () => readWorkbenchText("workbench.skill-authoring.package-name");
-const SUMMARY_CHARS = 300;
 type SkillSave = SkillAuthoredFields & { scope: SkillScope; skill_id?: string };
 
 export interface SkillAuthoringPorts extends Pick<SkillImportPorts, "installed" | "retainedOf" | "preview" | "install" | "activeScenes"> {

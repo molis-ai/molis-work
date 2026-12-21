@@ -26,6 +26,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { attachWebAssistant } from "../apps/local-host/dist/web-composition.js";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 async function scheduledAssistant(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "assistant-schedule-close-"));
@@ -57,7 +58,7 @@ test("assistant web shutdown while the schedule loads leaves no job or delegatio
     attached.resolve(pending);
     return pending;
   });
-  attachWebAssistant(server, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en");
+  attachWebAssistant(listenerAttachments(server).closed, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en");
   await f.entered;
   server.emit("close");
   f.release();

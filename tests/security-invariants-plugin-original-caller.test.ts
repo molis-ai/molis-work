@@ -9,7 +9,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { ArtifactsModule, ownerLineId, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createCharactersReplicationBinding, openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";

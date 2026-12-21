@@ -11,7 +11,7 @@ import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
 import { modelRoundLocale } from "../product-home.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 export interface AutomationCandidate {
   readonly category: AutomationCategory;

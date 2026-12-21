@@ -5,7 +5,8 @@ import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { declarationText, directoryWordResolver, hasHostUiText } from "./ui-text-provider.js";
-import { activeLocale, DEFAULT_WEB_LOCALE } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
+import { DEFAULT_WEB_LOCALE } from "./web-locale.js";
 
 /** One active plugin scene registered for Skill settings, authoring, import and replay in the current runtime scope. */
 export interface ActiveSkillScene {

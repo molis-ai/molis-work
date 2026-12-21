@@ -3,19 +3,18 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationRecommendationActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { captureWebSessionAuthority, repeatingFailure, webManagementAuthenticated, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation, type AutomationOfferHooks } from "./automation-recommendations.js";
-import { repeatingFailure } from "./host-log.js";
 import { matchingActions } from "./local-host-project-line.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import type { CheckSubjects, ShellEvents } from "./shell-events.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
-import { captureWebSessionAuthority, webManagementAuthenticated, webSurfaceSession } from "./web-sessions.js";
 
 const attentionPartFailures = repeatingFailure("attention", "part_failed");
 
@@ -72,7 +71,7 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
  * Resolve subjects once under the publishing Home’s local person and the installation’s own read action. The proof is the platform
  * checking who may hear a change, not the person’s work: its reads are recorded as a system check, apart from real work.
  */
-export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
+export function shellSubjectReader(host: HostActionClients & HostProjects): CheckSubjects {
   return (frame, signal) => withObservationSource("system_check", async () => {
     const partition = frame.partition_id;
     const project = partition === null ? undefined : host.projects().find(item => item.project_id === partition && item.state === "ready");

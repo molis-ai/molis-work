@@ -18,22 +18,20 @@ import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work
 import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { authorizationOwnerTitles, invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
-import { commandSandbox, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";
+import { commandSandbox, commandSandboxConsent, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";
 import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
 import { entryUserAction } from "./entry-user-action.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";
 import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
-import { runWithRegisteredText } from "./web-locale.js";
 import type { WebRequestContext } from "./web-routing.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
 
 /**
  * The Host's review queue over HTTP.
@@ -45,7 +43,7 @@ import { webManagementAuthenticated } from "./web-sessions.js";
 
 export interface AgentReviewHttpPorts {
   /** The Host whose action service carries the person's decision. */
-  host: MolisWorkLocalHost;
+  host: HostActionClients & HostAuthorizationAccess & HostHomeParts & HostProjects;
   projectId: string;
   agentHost: AgentHost;
   /** Who the decision is recorded against. */
@@ -482,9 +480,12 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       if (!projectId) throw new ActionError("actions.project_required", "Missing permission space", { text_key: "workbench.authorization.error.space-required" });
       const permissions = host.permissions?.service;
       if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
-      const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady) };
+      // A space that is gone reads as gone rather than failing the page; only a space the catalog has can be changed.
+      const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady),
+        consent: () => commandSandboxConsent(context.agentHost, permissions) };
       const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
-      const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, body && { tier: body.tier as CommandTier });
+      const change = body === undefined ? undefined : typeof body.unsandboxed === "boolean" ? { unsandboxed: body.unsandboxed } : { tier: body.tier as CommandTier };
+      const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, change);
       control.assertCurrent();
       sendLocalWebJson(response, 200, answer);
       return true;

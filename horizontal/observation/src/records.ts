@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { platformErrorKind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONTEXT_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   OBSERVATION_LINK_KEYS,
@@ -347,18 +348,22 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   if (observation.handler_started) detail.duration_ms = Math.max(0, Math.round(observation.ended_at - observation.started_at));
   if (context.audit_actor_id) detail.client = context.audit_actor_id;
   const pageRead = action.operation === "query" && context.audience === "user";
+  // What a plugin read of the person's work: that it read it is the record (which installation, when, which item). The words themselves are
+  // the conversation's and are kept there, not a second time here; `empty` says there was nothing to read. The provider is the Host's own, so no plugin can claim the rule.
+  const contextRead = action.provider_id === PLUGIN_CONTEXT_PROVIDER_ID, reader = contextRead && context.principal.kind === "plugin" ? context.principal.plugin_uuid : undefined;
+  if (contextRead && outcome === "succeeded" && (observation.result as { value?: unknown } | undefined)?.value === null) detail.empty = true;
   const unsentDraft = action.draft === true && context.audience === "user";
   const evidence: PendingEvidence[] = outcome === "succeeded" && unsentDraft
     ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }]
-    : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead)]
+    : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead || contextRead)]
     : outcome === "refused" ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }]
       : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
-  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }], detail, occurred_at: new Date(observation.started_at).toISOString(),
+  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }, ...(reader ? [{ kind: "plugin", id: reader }] : [])], detail, occurred_at: new Date(observation.started_at).toISOString(),
     ...(action.plugin ? { conditions: { plugin: { id: action.plugin.uuid } } } : {}) };
   const attempt = currentToolAttempt(observation.started_at);
   const coalesce = outcome === "succeeded" && action.operation === "query"
     ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference,
-      ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
+      ...(reader ? [reader] : []), ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
   return pendingRecord(env, { kind: "service", id: "gateway" }, context, fact, {
     invocation_id: observation.invocation_id,
     ...(observation.parent_invocation_id ? { parent_invocation_id: observation.parent_invocation_id } : {}),

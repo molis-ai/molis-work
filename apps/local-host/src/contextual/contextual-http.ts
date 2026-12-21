@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import path from "node:path";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
   ActionError, actionResultSubject, declaredUndo, FRAGMENT_OFFERS_INPUT_TYPE, isDeliveredIntake, takesSelectedText,
@@ -10,6 +9,7 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import type {
   ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
+import { activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates, judgmentFraming, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -21,13 +21,12 @@ import { resolveActionLibraryWords } from "../action-words.js";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { directEligible } from "../assistant/assistant-round-actions.js";
-import { draftIntake, draftPorts, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
-import { resolvePrologueInference } from "../prologue-inference-host.js";
-import { modelRoundLocale } from "../product-home.js";
 import { typeSafeSource } from "../configured-models.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { draftIntake, draftPorts, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
+import { homeSlot, homeTable } from "../home-tables.js";
+import { modelRoundLocale } from "../product-home.js";
+import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
-import { activeLocale } from "../web-locale.js";
 import {
   chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid,
   prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, sameReference, unavailableChoice,
@@ -250,7 +249,9 @@ interface Directory {
 type Caller = { readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
 
 const DIRECTORY_TTL_MS = 3_000;
-const services = new Map<string, ContextualJudgmentService<Caller>>();
+/** One service per Home: per-pane cancellation and the judgment cache outlive a single request, and go with the Home's Host. */
+const services = homeSlot("contextual-judgment", (home: string) => createJudgmentService(home));
+let homeless: ContextualJudgmentService<Caller> | undefined;
 const directories = new Map<string, { at: number; load: Promise<Directory> }>();
 const actionKey = (provider: string, capability: string) => JSON.stringify([provider, capability]);
 
@@ -391,12 +392,12 @@ function prepareQuestions(home: string, focus?: SurfaceFocus) {
 
 export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
 
-/** One service per Home: per-pane cancellation and the judgment cache outlive a single request. */
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {
-  const key = home ? path.resolve(home) : "";
-  let service = services.get(key);
-  if (service) return service;
-  service = createContextualJudgmentService<Caller>({
+  return home ? homeTable(home, services) : homeless ??= createJudgmentService(undefined);
+}
+
+function createJudgmentService(home: string | undefined): ContextualJudgmentService<Caller> {
+  return createContextualJudgmentService<Caller>({
     directory,
     ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
       wording: { revision: () => judgmentWordingRevision(home), text: focus => prepareQuestions(home, focus) },
@@ -404,8 +405,6 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
     recall: async (focus, caller, signal) => recallForJudgment(focus, await directory(caller), caller.actions.invoke, signal),
     screen: screenModelMaterial,
   });
-  services.set(key, service);
-  return service;
 }
 
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */

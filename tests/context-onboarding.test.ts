@@ -1,5 +1,5 @@
 import { readStagedNote, stagedFilePath } from "../apps/local-host/dist/context-onboarding-store.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { startService } from "./fixtures/integration-plugins.js";
 import { goalApplicationFor } from "./fixtures/goal-application.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";

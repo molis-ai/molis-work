@@ -61,23 +61,33 @@ interface Options {
 }
 
 function createNewLocalDraft(key: string, store: Store): Draft {
-  // Compare the version we actually read or wrote. Another window may have started a new draft with the same words.
-  let saved: string | null = null;
+  // Compare the version we actually read or wrote. Another window may
+  // have started a new draft with exactly the same words.
+  let saved: string | null = null, recovered = false;
+  const snapshot = (edit: string, text: string) => JSON.stringify({ edit, text });
   return {
     async read() {
-      saved = store.get(key);
+      // A refused send stays with this window's attachments across conversation switches.
+      if (!recovered) saved = store.get(key);
       const value = saved && JSON.parse(saved);
       this.savedEdit = value?.edit;
       return value?.text ?? "";
     },
     async write(text) {
+      // Restoring an edit must not overwrite a newer draft in another window.
+      // Fresh input clears savedEdit, even when the person retypes the same words.
+      recovered = !!this.savedEdit && saved === snapshot(this.savedEdit, text);
+      if (recovered) return;
       const edit = text ? crypto.randomUUID() : undefined;
-      saved = text ? JSON.stringify({ edit, text }) : null;
+      saved = edit ? snapshot(edit, text) : null;
       store.set(key, saved);
       if (store.get(key) !== saved) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
       this.savedEdit = edit;
     },
-    async sent() { if (saved && saved === store.get(key)) store.set(key, null); },
+    async sent() {
+      recovered = false;
+      if (saved && saved === store.get(key)) store.set(key, null);
+    },
   };
 }
 
@@ -212,6 +222,7 @@ export function createDrafts(options: Options) {
     if (!draftAdapters.has(key)) draftAdapters.set(key, makeDraft(id));
     return draftAdapters.get(key)!;
   };
+  // Capture the person's edit before the view can close. A programmatic fill alone carries no recovery evidence.
   let beforeEdit: { draft: Draft | null; value: string } | undefined;
   input.addEventListener("beforeinput", event => {
     beforeEdit = event.isTrusted && getDraft()?.capture ? { draft: getDraft(), value: input.value } : undefined;

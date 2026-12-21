@@ -31,7 +31,7 @@ import { ledgerDatabase } from "./context-onboarding-store.js";
 import { sameReference } from "./contextual/contextual-service.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-plugin-store.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { isPersonalSpace } from "./personal-space.js";
@@ -41,7 +41,6 @@ import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
 import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibrary } from "./publishing-record.js";
 import { homeChanged, homeReference as ref, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
 export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };

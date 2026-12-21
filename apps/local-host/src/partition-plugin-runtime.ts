@@ -10,7 +10,7 @@ import { onAttentionChangeOf } from "./attention-reader.js";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { sweepHomeExtensionHosts } from "./extension-host/extension-host.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
 import {
@@ -34,7 +34,6 @@ import {
   installationSwitchedOff, type PartitionPluginMembers, type ProjectPluginRefreshResult, partitionPluginMembers,
 } from "./project-plugin-state.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { resolveActionErrorText } from "./ui-error-words.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 
 /** A started instance: its own platform, which serves its actions, routes and pages; nothing else runs on it. */

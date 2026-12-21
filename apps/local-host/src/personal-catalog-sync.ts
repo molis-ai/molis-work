@@ -1,4 +1,5 @@
 import { ACTION_ERROR_CODE, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostLog, readSyncReason, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { parsePartitionEnablementKey, validatePortablePartitionEnablement, validatePortableProject, validateProjectSyncKey } from "@molis-ai/molis-work-module-projects";
 import { hasProtectedSyncPayloads, syncNamespace, type PersonalSync, type SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
@@ -10,14 +11,12 @@ import {
   partitionEnablementHasProtectedData, projectCatalogHasProtectedData,
   withPartitionEnablementReplica, withProjectCatalogReplica,
 } from "./catalog-schema.js";
-import { hostLog } from "./host-log.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { partitionEnablementSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectCatalogSyncSelection } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { assertProjectSyncChildren, type ProjectDeletionService } from "./project-deletion-service.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
-import { readSyncReason, readWorkbenchText } from "./ui-error-words.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export const projectCatalogTitle = () => readWorkbenchText("workbench.settings-sync.project-catalog");

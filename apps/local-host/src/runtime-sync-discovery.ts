@@ -4,18 +4,19 @@ import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/pla
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SyncMutation, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import { bindRuntimeSyncCollection, syncNamespace, type RuntimeSyncCollection, type SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { installIdentity, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
+import { cachedSyncCatalog } from "./catalog-lookup.js";
+import { needsOwnerProjection, passivePartitionSync, servesSyncCollection } from "./declared-plugin-sync.js";
 import { readHomePluginInstallations } from "./effective-plugin-manifests.js";
-import { hostLog, molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { partitionChanged } from "./partition-plugin-host.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import { passivePartitionSync } from "./declared-plugin-sync.js";
 import { serviceSwitchedOff } from "./permission-host.js";
 import { projectApprovalSyncSelection } from "./platform-sync-catalog.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -23,10 +24,9 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { fixedVersionsCollection, keepsFixedVersions, withPluginSyncAuthority, type PluginSyncCollectionIdentity } from "./plugin-sync-database.js";
-import { hasApprovalOutcomes } from "./project-replication-content.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
-import { cachedSyncCatalog } from "./catalog-lookup.js";
+import { hasApprovalOutcomes } from "./project-replication-content.js";
 import type { SpaceWebSurface } from "./space-web-server.js";
 import { pagedPartitionedReplica } from "./sync-owner-connections.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -260,7 +260,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
 
 // ── Runtime sync discovery & project copy directory ──────────────────────────────────────────────────────────────────
 
-export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, readCatalog?: import("./personal-sync.js").SyncCatalogReader): SpaceWebSurface {
+export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: HostAuthorizationAccess & HostHomeParts & HostPluginReach, withCatalog: LocalWebCatalogRunner, readCatalog?: import("./personal-sync.js").SyncCatalogReader): SpaceWebSurface {
   server.withSyncCatalog = withCatalog;
   server.readSyncCatalog = readCatalog;
   server.discoverSync = Object.assign((authorize: () => void) =>
@@ -272,7 +272,7 @@ export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: 
 const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitions().map(p => [p.project_id, p])));
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
-export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: MolisWorkLocalHost,
+export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: HostAuthorizationAccess & HostHomeParts & HostPluginReach,
   withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);

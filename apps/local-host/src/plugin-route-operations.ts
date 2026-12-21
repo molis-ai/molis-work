@@ -19,7 +19,7 @@ import type { PluginPageAuthority } from "./plugin-page-authority.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runRefreshAction } from "./shell-events.js";
 import { runningPluginText } from "./running-plugin-text.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { markMutationResponseFailed, readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 export function refreshCapability(manifest: PluginManifest, capability: string): boolean {

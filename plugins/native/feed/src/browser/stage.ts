@@ -9,11 +9,16 @@ import { renderFeedWorkbench, renderPersistedFeedItemDetail, renderSourceWorkben
 
 const uiText = globalThis.t;
 
-const CONTROL_KEYS = ["data-feed-view", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
+const CONTROL_KEYS = ["data-feed-view", "data-feed-filter-trigger", "data-feed-filter-reset", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
   "data-feed-action", "data-open-source-record", "data-retry-feed-detail"] as const;
 
 /** Find the same reading control after a refresh or a language change. */
 export function feedFocusReplacement(focused: Element, next: ParentNode): HTMLElement | null {
+  if (focused.hasAttribute("data-feed-filter-option")) {
+    const group = CSS.escape(focused.getAttribute("data-feed-filter-option")!);
+    const value = CSS.escape(focused.getAttribute("data-feed-filter-value")!);
+    return next.querySelector<HTMLElement>(`[data-feed-filter-option="${group}"][data-feed-filter-value="${value}"]`);
+  }
   const key = CONTROL_KEYS.find(name => focused.hasAttribute(name));
   if (key === "data-feed-page" || key === "data-feed-material-page") return next.querySelector<HTMLElement>(`[${key}]:not([hidden])`);
   if (key) return next.querySelector<HTMLElement>(`[${key}="${CSS.escape(focused.getAttribute(key)!)}"]`);
@@ -88,6 +93,22 @@ export function feedStage(page: FeedPage) {
   let readOwed = "";
   const preferenceKey = () => "feed:filters:" + (host.mount?.surface || "workbench") + ":" + host.placeKey;
   let preferences = preferenceKey();
+  const fitFilter = () => {
+    const panel = q("[data-feed-filter-panel]");
+    if (!panel || panel.hidden) return;
+    // A selected source adds a row above the filter. Measure where this pane actually put it.
+    panel.style.setProperty("--feed-filter-top", panel.getBoundingClientRect().top + "px");
+  };
+  const setFilterOpen = (open: boolean, scrollTop?: number) => {
+    const panel = q("[data-feed-filter-panel]");
+    if (!panel) return;
+    panel.hidden = !open;
+    q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      fitFilter();
+      if (scrollTop !== undefined) panel.scrollTop = scrollTop;
+    }
+  };
   const defaults = { search: "", "source-filter": "all", "type-filter": "all", "time-filter": "all", "status-filter": "active", sort: "newest" };
   const setFilters = (saved?: { quick?: string; fields?: Record<string, string> }) => {
     quick = saved?.quick === "unread" || saved?.quick === "saved" ? saved.quick : "all";
@@ -326,8 +347,14 @@ export function feedStage(page: FeedPage) {
     const quickButton = target.closest<HTMLElement>("[data-feed-quick]"); if (quickButton) { quick = quickButton.dataset.feedQuick || "all"; reload(); return; }
     const option = target.closest<HTMLElement>("[data-feed-filter-option]");
     if (option) { const control = q<HTMLSelectElement>("[data-feed-" + (option.dataset.feedFilterOption === "sort" ? "sort" : option.dataset.feedFilterOption + "-filter") + "]"); if (control) control.value = option.dataset.feedFilterValue || ""; reload(); return; }
-    if (target.closest("[data-feed-filter-trigger]")) { const panel = q("[data-feed-filter-panel]"); if (panel) { panel.hidden = !panel.hidden; target.closest("button")?.setAttribute("aria-expanded", String(!panel.hidden)); } return; }
-    if (target.closest("[data-feed-filter-reset],[data-feed-clear-filters]")) { setFilters(); reload(); return; }
+    if (target.closest("[data-feed-filter-trigger]")) { setFilterOpen(!!q("[data-feed-filter-panel]")?.hidden); return; }
+    if (target.closest("[data-feed-filter-reset],[data-feed-clear-filters]")) {
+      const inside = target.closest("[data-feed-filter-panel]");
+      setFilters(); reload();
+      // The reset button disables itself. Keep Escape and Tab inside the open panel.
+      if (inside) q('[data-feed-filter-option][aria-checked="true"]')?.focus();
+      return;
+    }
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");
     if (action) {
       event.preventDefault(); if (action.disabled) return;
@@ -344,7 +371,7 @@ export function feedStage(page: FeedPage) {
     const target = event.target instanceof Element ? event.target : null;
     if (event.key === "Escape" && !composing(event)) {
       const panel = q("[data-feed-filter-panel]");
-      if (panel && !panel.hidden) { panel.hidden = true; q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
+      if (panel && !panel.hidden) { setFilterOpen(false); q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
       const sourcesDialog = q("[data-feed-sources-dialog]");
       if (sourcesDialog && !sourcesDialog.hidden && !sourcesDialog.hasAttribute("aria-busy")) {
         q<HTMLButtonElement>("[data-feed-sources-close]")?.click();
@@ -381,7 +408,7 @@ export function feedStage(page: FeedPage) {
     const source = selected && q('[data-feed-entry-id="' + CSS.escape(selected) + '"]')?.dataset.feedEntrySourceId;
     return subjects.some(row => row.kind === "feed_item" && row.id === selected || row.kind === "source" && row.id === source || row.kind === "feed_rule");
   };
-  return { open, refreshSelectedDetail, detailAffected, syncPlace, clearFocus: () => { focusedItem = ""; }, queryInput,
+  return { open, fitFilter, setFilterOpen, refreshSelectedDetail, detailAffected, syncPlace, clearFocus: () => { focusedItem = ""; }, queryInput,
     hasPreferences: () => quick !== "all" || queryInput().filter !== JSON.stringify({ status: "active", sort: "newest" }),
     resetPage: () => { depth = FEED_PAGE_SIZE; }, keepDepth: () => { depth += FEED_PAGE_SIZE; },
     select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>, reread: boolean, signal: AbortSignal) => {

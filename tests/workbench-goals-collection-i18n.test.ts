@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { goalFixture, renderMolisWorkWeb, renderMolisWorkRefreshFragment, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 
 // RAC-773: use the real LocalHost + desktop Workbench assembly, including its Manifest word registration.

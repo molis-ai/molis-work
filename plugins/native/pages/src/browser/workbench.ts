@@ -17,42 +17,44 @@ const uiText = globalThis.t;
 
 export function renderPagesComments(): string {
   return `<section class="pages-comments" data-pages-comments aria-label="${uiText("pages.comments.label")}">
-    <header>
-      <div class="pages-comment-document">${icon("note")}<h2 data-comment-title>${uiText("pages.comments.pick-doc")}</h2></div>
-      <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("pages.directory.view-comments")}">
-        <button type="button" data-comment-mode="comments" aria-pressed="true" aria-controls="pages-discussion">${uiText("pages.comments.comments")}</button>
-        <button type="button" data-comment-mode="notes" aria-pressed="false" aria-controls="pages-notes">${uiText("pages.comments.notes")}</button>
-      </div>
-    </header>
-    <div id="pages-discussion" data-comment-discussion>
-      <div data-comment-start hidden>
-        <div class="pages-comment-empty">
-          ${icon(PAGES_COMMENT_ICON)}<strong>${uiText("pages.comments.empty")}</strong>
-          <p>${uiText("pages.comments.hint")}</p>
+    <div class="pages-comment-context">
+      <header>
+        <div class="pages-comment-document">${icon("note")}<h2 data-comment-title>${uiText("pages.comments.pick-doc")}</h2></div>
+        <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("pages.directory.view-comments")}">
+          <button type="button" data-comment-mode="comments" aria-pressed="true" aria-controls="pages-discussion">${uiText("pages.comments.comments")}</button>
+          <button type="button" data-comment-mode="notes" aria-pressed="false" aria-controls="pages-notes">${uiText("pages.comments.notes")}</button>
         </div>
-        <details data-comment-picker hidden>
-          <summary>${uiText("pages.comments.threads")} <span class="mw-num" data-comment-count></span>${icon("chevron-down")}</summary>
-          <nav data-comment-threads aria-label="${uiText("pages.comments.threads")}"></nav>
-        </details>
-        ${renderButton({ label: uiText.text("pages.comments.new-whole"), variant: "link", icon: "plus", attrs: { "data-comment-new": "" } })}
+      </header>
+      <div id="pages-discussion" data-comment-discussion>
+        <div data-comment-start hidden>
+          <div class="pages-comment-empty">
+            ${icon(PAGES_COMMENT_ICON)}<strong>${uiText("pages.comments.empty")}</strong>
+            <p>${uiText("pages.comments.hint")}</p>
+          </div>
+          <details data-comment-picker hidden>
+            <summary>${uiText("pages.comments.threads")} <span class="mw-num" data-comment-count></span>${icon("chevron-down")}</summary>
+            <nav data-comment-threads aria-label="${uiText("pages.comments.threads")}"></nav>
+          </details>
+          ${renderButton({ label: uiText.text("pages.comments.new-whole"), variant: "link", icon: "plus", attrs: { "data-comment-new": "" } })}
+        </div>
+        <figure data-comment-anchor hidden>
+          <blockquote data-comment-quote></blockquote>
+          <figcaption><span data-comment-detached hidden>${uiText("pages.comments.detached")}</span>
+            ${renderButton({ label: uiText.text("pages.comments.locate"), variant: "link", icon: "target", attrs: { "data-comment-locate": "", hidden: true } })}
+          </figcaption>
+        </figure>
+        <div class="pages-comment-messages" data-comment-messages aria-live="polite"></div>
+        <p data-comment-run role="status"></p>
       </div>
-      <figure data-comment-anchor hidden>
-        <blockquote data-comment-quote></blockquote>
-        <figcaption><span data-comment-detached hidden>${uiText("pages.comments.detached")}</span>
-          ${renderButton({ label: uiText.text("pages.comments.locate"), variant: "link", icon: "target", attrs: { "data-comment-locate": "", hidden: true } })}
-        </figcaption>
-      </figure>
-      <div class="pages-comment-messages" data-comment-messages aria-live="polite"></div>
-      <p data-comment-run role="status"></p>
+      <div id="pages-notes" data-comment-notes hidden></div>
+      <p data-comment-scope hidden>${uiText("pages.comments.scope-note")}</p>
+      <label data-comment-unsaved hidden><input type="checkbox" form="pages-reply" data-comment-include-draft>${uiText("pages.comments.include-draft")}</label>
     </div>
-    <div id="pages-notes" data-comment-notes hidden></div>
     <div class="pages-comment-failure" hidden data-comment-failure>
       <div data-comment-error role="alert"></div>
       <button type="button" class="mw-btn mw-btn--link" data-comment-reload hidden>${uiText("pages.comments.reload")}</button>
     </div>
-    <form data-comment-form hidden>
-      <p data-comment-scope hidden>${uiText("pages.comments.scope-note")}</p>
-      <label data-comment-unsaved hidden><input type="checkbox" data-comment-include-draft>${uiText("pages.comments.include-draft")}</label>
+    <form id="pages-reply" data-comment-form hidden>
       <div class="pages-comment-composer">
         <div data-comment-replying hidden><strong>${uiText("pages.comments.reply")}</strong><span data-comment-preview></span>
           ${renderButton({ label: uiText.text("pages.comments.reply-cancel"), icon: "x", iconOnly: true, variant: "ghost",

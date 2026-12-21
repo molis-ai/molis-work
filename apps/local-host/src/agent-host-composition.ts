@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-reader.js";
@@ -11,7 +12,7 @@ import { currentPluginInvocation, enclosingPluginsOf } from "@molis-ai/molis-wor
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readConversationAttachment } from "./material-attachments.js";
-import { hostErrors } from "./host-log.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExternalMcpDirectory } from "./connectors/outbound-mcp.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
@@ -33,12 +34,14 @@ import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { storedSandboxConsent } from "./board-permission.js";
 import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { draftText } from "./model-draft.js";
 import { answerAside } from "./configured-text-port.js";
@@ -182,6 +185,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // The runtime is the Host's, not the first caller's: it starts in the context the Host was composed in, so the timers and
   // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
   const inHostContext = AsyncLocalStorage.snapshot();
+  const consentToRunUnsandboxed = () => {
+    const service = options.localHost.permissions?.service;
+    return service ? storedSandboxConsent(service).allowed : false;
+  };
   const initialize = (): Promise<void> => {
     if (disposed) return Promise.reject(new ActionError("actions.host_closed", "Agent Host closed", { text_key: "common.error.unavailable" }));
     return ready ??= inHostContext(async () => {
@@ -192,6 +199,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       if (disposed) return;
       initialization = createPrologueNodeAdapter({
         ...options.prologue,
+        // D-28: the person's stored consent to run commands while this computer has no working system sandbox.
+        commandSandboxConsent: consentToRunUnsandboxed(),
         budgets: options.prologue.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
         permissions: options.prologue.permissions ?? permissions,
         // File, owner and background-job waits each recheck the authority of their own source.
@@ -206,7 +215,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       });
       const adapter = await initialization;
       if (disposed) return;
-      prologue = adapter; agentHost.register(adapter); agentContinuationStarts(agentHost); markStarted();
+      prologue = adapter; agentHost.register(adapter);
+      // A decision made while the Runtime was starting reaches it now: a withdrawal then had no Runtime to stop. From here on every
+      // hand-over reads the store, so the last one leaves the Runtime as the store says.
+      await adapter.setCommandSandboxConsent(consentToRunUnsandboxed()); agentContinuationStarts(agentHost); markStarted();
     })
       .catch(error => { ready = undefined; throw error; });
   };
@@ -226,6 +238,14 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // A block also withdraws any standing approval there; the driver refuses the site from now on.
     prologue?.surfaces?.decide(decision.decision === "block" ? { scope: decision.scope, decision: "forget" } : decision);
   };
+  // C-09 (D-28): withdrawing the consent to run commands without a sandbox, from 「命令执行」 or the permissions list, stops the commands
+  // still running without one before the withdrawal answers.
+  const offUnsandboxedRevoked = options.localHost.permissions?.service.onRevoked((event, waitUntil) => {
+    if (event.scopeKey !== "home" || event.subjectKey !== "human" || event.capability !== capability.commandsWithoutSandbox || !prologue) return;
+    // Told at once, whether or not this withdrawal waits for it.
+    const told = prologue.setCommandSandboxConsent(consentToRunUnsandboxed());
+    waitUntil?.(told);
+  });
   // C-09: revoking a browser site allow in Settings Authorizations withdraws Prologue's remembered surface rules immediately.
   const offSiteRevoked = options.localHost.permissions?.service.onRevoked(event => {
     if (event.scopeKey === "home" && event.subjectKey.startsWith("browser:") && event.capability === "operate:surface") {
@@ -241,6 +261,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
+    offUnsandboxedRevoked?.();
     unregister();
     externalMcp.close();
     return disposal = (async () => {
@@ -377,11 +398,11 @@ async function runPlaces(options: Pick<AgentHostCompositionOptions, "workspaceFo
  * The derived directories plugins allocated of the default directory (Git's writers among them), read from the directory tree that is
  * their only registry (git-plugin-contract-design §2(c)); an installation stopped or removed has none a round may run in.
  */
-function derivedWorktrees(host: Pick<MolisWorkLocalHost, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
+function derivedWorktrees(host: Pick<HostPluginReach, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
   return readDerivedDirectories(outputPath, host.projectPluginInstalls(projectId)).map(row => ({ worktree_id: row.worktree_id, canonical_path: row.canonical_path }));
 }
 
-type RoundHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<MolisWorkLocalHost, "permissions">>;
+type RoundHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<HostAuthorizationAccess, "permissions">>;
 
 /** Filter the live catalog at discovery, invocation and every authority recheck. */
 function scopedRoundHost(host: RoundHost, accepts: (view: ActionView) => boolean): RoundHost {
@@ -470,7 +491,7 @@ const hostRevocations = new WeakMap<AbortSignal, AbortSignal>();
  * (prologue-recovery); that stop is not a revocation and does not cancel the round. Dispatch stays refused either way (`assertBeforeDispatch`).
  * One derived signal per caller, so the rounds and reads of a long-lived installation add no listeners.
  */
-function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<MolisWorkLocalHost, "lifecycle">): AbortSignal {
+function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<HostProjects, "lifecycle">): AbortSignal {
   let revoked = hostRevocations.get(signal);
   if (!revoked) {
     const controller = new AbortController();
@@ -559,7 +580,7 @@ async function startAuthority(
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
     ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
-    actions: async (runtimeId, validate, session, skillRound, memory) => {
+    actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
       // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
@@ -578,6 +599,7 @@ async function startAuthority(
         ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
+        ...(context ? { context_reader: context } : {}),
       });
       const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
       const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {
@@ -606,7 +628,7 @@ async function startAuthority(
           }),
         invoke: async (action, input, signal, memorySelection, review, holdRead) => {
           memorySelection?.assert_current();
-          const authorized = await currentOne(action, signal, memorySelection);
+          const authorized = await current(signal, action, memorySelection);
           const { context } = authorized;
           return authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
             ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),
@@ -702,7 +724,7 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
  * Holds a command's folder for a lasting reuse: the read-write folder `id` of the project (or, with `worktree`, one of the Host's worktrees
  * of it). Bound to stable workspace identity and canonical realpath (`C-03`), never volatile inode/birthtime hashes (Decision 70).
  */
-async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, id: string, directory: string, worktree?: string) {
+async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginReach, project: string, id: string, directory: string, worktree?: string) {
   const original = host.readAuthorizationFolder(project, id);
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);

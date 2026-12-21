@@ -59,7 +59,7 @@ test("RAC-705 the tint rule names no plugin, and no row of a directory or a tab 
     assert.doesNotMatch(rule, new RegExp(`="${id}"`, "u"), `${id} has no selector of its own`);
     assert.doesNotMatch(sheet, new RegExp(`\\.mw-dir-row\\[data-settings-section="${id}"\\]`, "u"), `${id} has no settings row of its own`);
   }
-  assert.match(sheet, /\.mw-catalog \[data-plugin-id\] \{ --plugin-tint: var\(--ink-soft\); \}/);
+  assert.doesNotMatch(sheet, /\.mw-catalog/);
 });
 
 test("Decision 102 plugin tab groups use neutral gray while workbench surfaces keep their own tones", () => {
@@ -80,6 +80,7 @@ test("Decision 102 plugin tab groups use neutral gray while workbench surfaces k
 
 test("RAC-707 the icon inventory on the board keeps the platform surfaces and the Manifests' glyphs", () => {
   const board = renderMolisWorkPrimitiveCatalog(undefined, undefined, undefined, undefined, undefined, "all", undefined, pagePluginDirectory());
+  assert.match(board, /\.mw-catalog \[data-plugin-id\] \{ --plugin-tint: var\(--ink-soft\); \}/);
   const directory = [...pagePluginDirectory(), ...hostSurfaceDirectory()];
   const tabs = clientPluginDirectory(directory);
   assert.ok(board.includes("<strong>成果库</strong><code>package</code>"), "the board pairs the platform surface with its glyph");

@@ -11,7 +11,7 @@ import {
   removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type StoredProjectDeletion,
 } from "@molis-ai/molis-work-module-projects";
 import type { CatalogCommit } from "./catalog-lookup.js";
-import { hostErrors } from "./host-log.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { savedRefusal } from "./periodic-tasks.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { catalogErrors, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";

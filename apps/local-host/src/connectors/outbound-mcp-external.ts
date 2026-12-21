@@ -30,11 +30,11 @@ import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeSqlitePath, registerHomeTables, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { OUTBOUND_MCP_HOME_TABLES } from "../home-plugin-store.js";
-import { hostLog } from "../host-log.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "../project-host.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { hostLog, readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
+import type { MolisWorkProjectRuntime } from "../project-host-options.js";
+import type { HostActionDirectory, HostAuthorizationAccess } from "../project-host-ports.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
-import { activeLocale, currentLocale } from "../web-locale.js";
+import { currentLocale } from "../web-locale.js";
 import {
   EXTERNAL_MCP_CAPABILITY_PREFIX,
   EXTERNAL_MCP_PERMISSION,
@@ -159,7 +159,7 @@ const EXTERNAL_MCP_OUTPUT: ActionSchema = {
 
 /** One tool contract and one registration lifetime. Each transport keeps its own authorization and observation. */
 export function registerMcpTool(options: {
-  registry: ReturnType<MolisWorkLocalHost["actionRegistry"]>;
+  registry: ReturnType<(HostActionDirectory & HostAuthorizationAccess)["actionRegistry"]>;
   set: ReturnType<typeof createRegistrationSet>;
   provider: ActionProvider;
   capabilityId: string;
@@ -314,8 +314,8 @@ function writeExternalMcpSeen(homeDirectory: string | undefined, key: string, en
 
 function registerExternalServerTools(options: {
   homeDirectory?: string;
-  permissions: MolisWorkLocalHost["permissions"] extends infer P ? P extends { service: infer S } ? S | undefined : undefined : undefined;
-  registry: ReturnType<MolisWorkLocalHost["actionRegistry"]>;
+  permissions: (HostActionDirectory & HostAuthorizationAccess)["permissions"] extends infer P ? P extends { service: infer S } ? S | undefined : undefined : undefined;
+  registry: ReturnType<(HostActionDirectory & HostAuthorizationAccess)["actionRegistry"]>;
   set: ReturnType<typeof createRegistrationSet>;
   place: ExternalPlace;
   owner: AgentSkillOwner;
@@ -360,7 +360,7 @@ function registerExternalServerTools(options: {
 }
 
 /** Tools of connected external MCP servers enter the same project directory as every plugin action. */
-export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalHost; homeDirectory?: string }) {
+export function createExternalMcpDirectory(options: { localHost: HostActionDirectory & HostAuthorizationAccess; homeDirectory?: string }) {
   let closed = false;
   type Registration = { assertCurrent: () => void; refreshTrust?: (scope: string, subject: string) => void; set?: ReturnType<typeof createRegistrationSet>; restoring?: Promise<void> };
   const registered = new Map<string, Registration>();

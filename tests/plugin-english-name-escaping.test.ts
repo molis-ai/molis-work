@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTabTitles, renderPluginMarket, renderPluginTabTitlesData } from "@molis-ai/molis-work-app-workbench";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 installHostUiText();
 const primitives = { readText: t.text, escapeHtml, icon: (name: string) => `<svg data-icon="${name}"></svg>` };

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ActionError,
@@ -20,15 +21,13 @@ import { shippedOwnerManifest } from "./host-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { handlePersonActionRoutes, invokePersonPageAction } from "./side-files-http.js";
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-home-http.js";
 import { needsPositionWindow, positionCorrection, positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
 
 // ---- Display view projections ----
 
@@ -90,7 +89,7 @@ async function resolveSourceItem(client: BoundActionClient, projectId: string, i
   }
 }
 
-async function sourceDisplayLabels(host: MolisWorkLocalHost, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<MainlineSourceDisplay[]> {
+async function sourceDisplayLabels(host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<MainlineSourceDisplay[]> {
   if (!sources.length) return [];
   const [discovered, projectReaders] = await Promise.all([
     client.discover().catch(() => []),
@@ -133,7 +132,7 @@ async function describeEntry(client: BoundActionClient, projectId: string, subje
 type ItemForm = { markup: string; done: boolean };
 type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 
-async function handleItemsView(response: ServerResponse, host: MolisWorkLocalHost, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
+async function handleItemsView(response: ServerResponse, host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
   const result = await client.invoke(mainlineItemActions.read, { counts: true });
   const [resolved, sources] = await Promise.all([
     Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, project.project_id, item))),
@@ -209,7 +208,7 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
     ({ ...entry, presentation: rows.get(subjectKey(entry.subject)) })), issues: contents.issues });
 }
 
-export async function handleMainlineViewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+export async function handleMainlineViewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   const isItems = url.pathname === "/api/mainline/items/view";
   const isContents = url.pathname === "/api/mainline/items/contents/view";
   if (!isItems && !isContents) return false;
@@ -273,7 +272,7 @@ const workbenchLineWindow = (now = Date.now()) => ({
 
 export function mainlineAttention(
   request: IncomingMessage,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   presentReviews = false,
 ): {
@@ -302,7 +301,12 @@ export function mainlineAttention(
 
 const SUBJECT_PART = /^[A-Za-z0-9._:-]{1,200}$/u;
 
-async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+/**
+ * 「放到…」 on a card of something done (WLN-11, M4): where it can go (the platform's Shelf, then each receive station a plugin of the
+ * project declares, as the person's directory shows them) and putting it there as the person. A plugin's station receives through the
+ * placement service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
+ */
+async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
   const controller = new AbortController();
   const cancel = () => controller.abort(new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
@@ -352,7 +356,8 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
   }
 }
 
-export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+/** The workbench's own doors to the mainline service in one project (`person-action-http.ts`): a plugin reads its own tasks, and stops them, through its own actions. */
+export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
   return handlePersonActionRoutes(request, response, url, host, project, { prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person" });
@@ -364,7 +369,7 @@ const EVENT_SURFACES_PATH = "/api/mainline/event/surfaces";
 const eventSubjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const named = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 
-export function handleMainlineEventSurfacesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, reference: LocalHostProjectReference) {
+export function handleMainlineEventSurfacesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, reference: LocalHostProjectReference) {
   if (url.pathname !== EVENT_SURFACES_PATH) return false;
   return withSurfaceResponse(request, response, async signal => {
     const body = await readLocalWebBody(request, 16_000), wanted = body.subject as Partial<ActionSubject> | undefined;

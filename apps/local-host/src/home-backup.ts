@@ -15,16 +15,15 @@ import {
   snapshotFileDigest, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
-import { agentRuntimeDirectory } from "./host-log.js";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { HOME_RESTORE_ORIGINALS_PREFIX as ORIGINALS, HOME_RESTORE_STAGE_PREFIX as STAGE, homeRestoreLeftovers } from "./home-plugin-store.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { bytesIn } from "./directory-access.js";
 import { readHostEndpoint } from "./host-endpoint.js";
-import { hostLog } from "./host-log.js";
 import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-start.js";
 import { homeRestored } from "./partition-plugin-host.js";
-import { bytesIn } from "./directory-access.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { requestAbortSignal, sendLocalGatewayJson, sendLocalWebRefusal } from "./web-http.js";
 
@@ -510,7 +509,7 @@ export async function serveHomeSnapshot(
   response: ServerResponse,
   readBody: () => Promise<Record<string, unknown>>,
   home: string,
-  host: MolisWorkLocalHost | null,
+  host: object | null,
 ): Promise<void> {
   // S-07 defense-in-depth: maintenance gateway accepts only local CLI/Host control-token callers, never browser page sessions.
   if (

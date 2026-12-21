@@ -12,14 +12,15 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginIns
 import { pageByKey, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
-import { homeKey, openHomeSqliteDatabase, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { openHomeSqliteDatabase, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
+import { homeSlot, homeTable } from "./home-tables.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { type GrantChangedBy, recordGrantChanges } from "./observation-host.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 
 /**
  * Tells the person a plugin read a directory they granted (PG-049, user 2026-10-25): once for each call that read, whoever started it
@@ -162,7 +163,8 @@ export interface DirectoryGrantService {
   revoke(target: { grant_id: string } | { plugin_id: string }, by: ActionCallContext): number;
 }
 
-const byHome = new Map<string, DirectoryGrantService>();
+// It outlives a Host: a catalog opened without one (the CLI, an MCP call) grants and revokes through the same owner (user decision 2026-12-21).
+const byHome = homeSlot("directory-grants", openDirectoryGrants, { lifetime: "process" });
 /** A kept background job is one call for as long as it runs: its reads are told again in each such window, so the person sees it still reads. */
 const JOB_NOTICE_WINDOW_MS = 60 * 60_000;
 const denied = () => new ActionError("actions.forbidden", "Directory grant is no longer valid for this plugin call", { text_key: "workbench.plugin-directory.error.access-lost" });
@@ -378,10 +380,10 @@ async function selectPluginDirectoryGrant(
  * One grant owner per Home, backed solely by `UnifiedPermissionService` (`permission_grants` in `home.db`, keyed by
  * `plugin:<uuid>` + scope + canonical path — no separate store, no `install_id`, no `dev+ino`, never cleared on uninstall).
  */
-export function directoryForHome(homeDirectory: string): DirectoryGrantService {
-  const key = homeKey(homeDirectory), existing = byHome.get(key);
-  if (existing) return existing;
-  // What is asked of other owners names the Home by its own path; the key is this table's only.
+export const directoryForHome = (homeDirectory: string): DirectoryGrantService => homeTable(homeDirectory, byHome);
+
+function openDirectoryGrants(homeDirectory: string): DirectoryGrantService {
+  // What is asked of other owners names the Home by its own path; the table's key is the container's only.
   const home = resolveHomeDirectory(homeDirectory);
   const bindings = new Set<Binding>(), deleted = new Map<string, number>(), told = new WeakMap<object, Set<string>>();
   // Every way a grant goes away in this process (including direct UPS revocations) moves this on; a read under way rechecks immediately (C-09).
@@ -469,5 +471,5 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       return removed(revokeRows(rows, by), by);
     },
   };
-  byHome.set(key, service); return service;
+  return service;
 }

@@ -3,9 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { HostCapabilityDescriptor, HostCapabilityInvocation, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry, type ActionSelection, type CallContext, type CallDescription, type CallObservation, type CallOutcome, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostErrors } from "./host-log.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
-import { hostLog } from "./host-log.js";
+import { hostErrors, hostLog, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
 
 /** Host composition can project a subset of its directory without changing the caller's authority. */
 export interface HostActionClient extends ActionClient {

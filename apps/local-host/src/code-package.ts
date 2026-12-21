@@ -15,10 +15,11 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSkillDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginRetainedItem, PluginUninstallResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { activeLocale, pageLocale } from "@molis-ai/molis-work-host-base";
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageFiles, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, svgIconToDataUri, type PackagedSkillBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from "./web-locale.js";
+import { DEFAULT_WEB_LOCALE, WEB_LOCALES, webLanguage } from "./web-locale.js";
 
 /** Each declared method with the body its package ships, read and checked by `readPackagedSkills`: a code package's and a content package's alike. */
 export function packagedMethodBodies(methods: readonly AgentSkillDeclaration[], bodies: readonly PackagedSkillBody[]): PluginAgentBody[] {

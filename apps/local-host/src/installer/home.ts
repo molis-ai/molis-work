@@ -8,7 +8,7 @@ import { acquireStorageOwner, homeSqlitePath, type StorageOwner } from "@molis-a
 import { lstatOrNull } from "../directory-access.js";
 import { prepareMemoryForInstall } from "../memory/memory-plugin-scene.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
 import {
   ensureDirectory,

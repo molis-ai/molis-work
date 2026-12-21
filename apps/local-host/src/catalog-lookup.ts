@@ -1,13 +1,14 @@
-import fs, { existsSync, lstatSync, realpathSync, renameSync } from "node:fs";
-import path, { basename, join, resolve } from "node:path";
+import fs, { existsSync, lstatSync, renameSync } from "node:fs";
+import path, { basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { listCatalogWorkspaceRoots, listProjectRoots, projectDatabasePath, projectDirectoryPath, stagedProjectDirectoryPath } from "@molis-ai/molis-work-module-projects";
 import { openSqliteConnection, readSqliteStore, rollbackPreservingError, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostLog } from "./host-log.js";
+import { homeTablesKey } from "./home-tables.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -108,7 +109,9 @@ export function createCatalogCommit(db: SqliteDatabase, validate: () => void): C
  */
 export function catalogWorkspaceRoots(home: string): (partitionId?: string, workspaceId?: string) => readonly string[] {
   const catalogPath = join(home, "projects", "catalog.db");
-  const outputsDirectory = join(realHome(home), "outputs");
+  // The catalog names a project's own output folder under the Home in the disk's letter case (`project-catalog.ts`), and the permission
+  // service takes a root only as its own real path (`C-03`): another spelling of the Home must not turn that folder into a refused root.
+  const outputsDirectory = join(homeTablesKey(home), "outputs");
   return (partitionId, workspaceId) => {
     if (!existsSync(catalogPath)) return [];
     try {
@@ -118,12 +121,6 @@ export function catalogWorkspaceRoots(home: string): (partitionId?: string, work
       return [];
     }
   };
-}
-
-function realHome(home: string): string {
-  const resolved = resolve(home);
-  if (!existsSync(resolved)) return resolved;
-  try { return realpathSync(resolved); } catch { return resolved; }
 }
 
 export interface LocalProjectStoragePreparation {

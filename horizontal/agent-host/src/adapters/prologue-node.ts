@@ -21,8 +21,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
-import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
-import { commandCaches, createPrologueWriteCheckers } from "./prologue-write-checks.js";
+import { createNodeHost } from "@prologue/sdk/node";
+import { commandBoundary } from "./command-boundary.js";
+import { createPrologueWriteCheckers } from "./prologue-write-checks.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
@@ -45,7 +46,6 @@ import { createPrologueDelegations } from "./prologue-delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { createPrologueSurfaces, type PrologueSurfaces } from "./prologue-surfaces.js";
-import { resolveModelHostname } from "./node-model-dns.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { PrologueAgentAdapter } from "./prologue.js";
 
@@ -257,7 +257,8 @@ export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
-  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void> }> & { close(): Promise<void> } {
+  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
+  setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
   const cleanup = new Set<() => Promise<void>>();
@@ -317,15 +318,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
   const node = createNodeHost({
     storageRoot: options.storageRoot,
-    resolveHost: resolveModelHostname,
-    // Commands run in the system sandbox without network unless a command asks for it (`grants.network`, reviewed like any
-    // command); one that does reaches only these hosts, through the Host's CONNECT relay and the same address check (fake-IP
-    // proxy addresses resolved as above). The common development package sources, as decided for the swap (decision 98 ④);
-    // the person's switch and rules come with 115-2.
-    network: { env: process.env, commandHosts: DEVELOPMENT_PACKAGE_HOSTS },
-    // A command reads and runs the whole disk except protected files, and beyond its workspace and temporary directory writes
-    // only the package managers' caches (decision 99 ⑧).
-    ...commandCaches({ path: process.env.PATH, storageRoot: options.storageRoot }),
+    ...commandBoundary(options.storageRoot),
+    // Only on a computer without a working system sandbox, and only after the person's informed consent (D-28).
+    ...(options.commandSandboxConsent === true ? { sandboxUnavailable: "user-approved" as const } : {}),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
     beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
@@ -604,6 +599,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
+    setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */

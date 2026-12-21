@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { startFixture, startService } from "./fixtures/integration-plugins.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";

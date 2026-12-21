@@ -34,7 +34,7 @@ import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dis
 import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
 import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
-import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "@molis-ai/molis-work-host-base";
 import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";

@@ -5,7 +5,7 @@
  * The window is one white ground. The top strip says how pages are laid out; the bottom bar holds what is at hand. The work is a
  * sheet lifted off the ground by its shadow alone; the edge it shares with the bar has none — the sheet, its shadow and the words
  * on it fade in one narrow strip just above the bar, and nothing a plugin draws has to know. A split gives each pane a sheet of its
- * own; one that does not reach the bar keeps all its edges. The right column's blocks stand beside the sheet and the work gives way.
+ * own. The margin directory and the work share a surface. The right column's blocks stand beside the sheet and the work gives way.
  *
  * These rules come after every other sheet of the shell (page-assets.ts) and are the last word on where its parts stand.
  */
@@ -15,7 +15,7 @@ const TOP = /* @__PURE__ */ (() => `${PAGE} .workbench-header.immersive-titlebar
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = /* @__PURE__ */ (() => `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`)();
 const SETTINGS = /* @__PURE__ */ (() => `${STAGE} .settings-stage>.settings-content`)();
-const READING = /* @__PURE__ */ (() => `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`)();
+const READING = /* @__PURE__ */ (() => `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`)();
 const PANE = /* @__PURE__ */ (() => `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`)();
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
@@ -32,8 +32,8 @@ ${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
-${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px)}
-${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--page)}
+${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px);--frame-ground:var(--paper)}
+${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--frame-ground,var(--page))}
 ${TOP}{grid-column:1/-1;grid-row:1;position:relative;z-index:30;display:flex;align-items:center;gap:0;width:auto;height:auto;min-width:0;padding:0 14px 0 var(--strip-safe);border:0;background:none;box-shadow:none}
 ${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--stage-end) 0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
 
@@ -75,7 +75,7 @@ ${PAGE} .tab-strip{
   &>.tab-strip-spacer{flex:1 1 0;align-self:stretch;min-width:0}
 }
 
-/* Every sheet casts the same shadow. WebKit clips outer shadows on a masked box even with mask-clip:no-clip.
+/* WebKit clips outer shadows on a masked box even with mask-clip:no-clip.
    Fade the window colour in over the paper and its shadow, behind the page. The page keeps its own short fade. */
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
 ${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
@@ -89,7 +89,7 @@ ${STAGE}{--foot-left:max(-60px,0px - var(--phone-sheet-inset,var(--stage-start))
 ${STAGE} .tab-workspace-panes:not([data-focused-only])>.tab-pane:not([data-at-start]){--foot-left:calc(0px - var(--tab-sash-gutter))}
 ${STAGE} .tab-workspace-panes:not([data-focused-only])>.tab-pane:not([data-at-end]){--foot-right:calc(0px - var(--tab-sash-gutter))}
 ${STAGE} ${FOOT}{border-radius:18px 18px 0 0;clip-path:inset(-60px var(--foot-right) 0 var(--foot-left))}
-${STAGE} ${FOOT}::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto var(--foot-right) 0 var(--foot-left);height:calc(var(--foot) + var(--foot-fade));background:var(--page);mask-image:linear-gradient(transparent,#000 calc(var(--foot-fade) + 8px))}
+${STAGE} ${FOOT}::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto var(--foot-right) 0 var(--foot-left);height:calc(var(--foot) + var(--foot-fade));background:var(--frame-ground,var(--page));mask-image:linear-gradient(transparent,#000 calc(var(--foot-fade) + 8px))}
 ${STAGE} ${FOOT}>*{bottom:calc(var(--foot) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
@@ -119,6 +119,14 @@ ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-beha
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
 ${PAGE} [data-directory="open"]>.immersive-plugin-stage{margin-left:0}
+/* Stop the shadow at the directory. Upper panes have no foot clip. Interior panes keep the sash gutter. */
+${PAGE} .immersive-workspace[data-directory="open"]>.immersive-plugin-stage{
+  --foot-left:0px;
+  & :is(.tab-pane[data-at-start]>.tab-pane-body,${EXPANDED}>.tab-pane-body,.tab-workspace-exclusive){
+    &, &>*{border-top-left-radius:0;border-bottom-left-radius:0}
+  }
+  & .tab-pane[data-at-start]:not([data-at-foot])>.tab-pane-body{clip-path:inset(-60px -60px -60px 0)}
+}
 ${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px var(--foot) 0;z-index:6;background:none;cursor:col-resize}
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
@@ -153,19 +161,15 @@ ${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
 ${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected){font-weight:var(--weight-control,500)}
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
-/* Where it does not fit it floats over the page: the page blurs and fades under it and its lines come clear one after another
-   (docs/design/whole-product; DESIGN.md names this the one blur besides fresh text). Putting it away clears the page again.
-   The cover only takes the press that puts it away. */
-${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
-${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-line var(--dur-move) var(--ease-quint) backwards;animation-delay:calc(min(var(--n,0),16)*14ms)}
-@keyframes directory-line{from{opacity:0;filter:blur(6px);transform:translateY(5px)}}
-${PAGE} [data-directory="over"]>.workbench-directory [data-redrawn] :is(button,p,a){animation:none}
-${STAGE}{transition:filter var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
-${PAGE} .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:blur(14px);opacity:.22}
-${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
-${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
-${PAGE}.is-tab-dragging [data-directory="over"]>:is(.workbench-directory,.immersive-sidebar-scrim){opacity:0;pointer-events:none}
-${PAGE}.is-tab-dragging .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:none;opacity:1}
+/* Only the first draw of the project list cascades. Later arrivals keep their place. */
+${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
+@media (prefers-reduced-motion:no-preference){
+  ${PAGE} [data-directory="over"]>[data-directory-pane] [data-directory-list]:not([data-redrawn]) :is(button,p,a){
+    animation:directory-line var(--dur-move) var(--ease-quint) backwards;
+    animation-delay:calc(var(--dur-stagger) * (1 + min(var(--n,0),12) / 4))
+  }
+  @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
+}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
@@ -177,7 +181,7 @@ ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-mov
 @keyframes publish-circle{from{opacity:0;transform:scale(.6)}}
 @media (prefers-reduced-motion:reduce){${BAR} [data-bar-menu="publish"]{animation:none}}
 /* A newer version of something published here waits to be looked at, behind the closed directory. */
-${PAGE} .immersive-workspace:not([data-directory="open"]) [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
+${PAGE} .immersive-workspace[data-directory="closed"] [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
 ${PAGE} [data-directory-toggle]{position:relative}
 ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
@@ -256,9 +260,9 @@ ${BAR} .work-pop .work-stack[hidden]{display:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility ${HOVER}}
 /* Writing in a page, the frame recedes: the top strip, the directory, the blocks on the right, the circles and the tools, until
    the pointer or the focus comes to one (docs/design/whole-product, contextual/bus.ts). The input stays as it is. */
-:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:opacity var(--dur-move) var(--ease-quint)}
+:is(${TOP},${PAGE} [data-directory=open]>.workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:opacity var(--dur-move) var(--ease-quint)}
 `)();
-const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) :is(.workbench-header.immersive-titlebar,.workbench-directory,.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
+const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) [data-directory]:not([data-directory=over]) :is(.workbench-header.immersive-titlebar,.workbench-directory,.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
 .bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
@@ -340,6 +344,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
   ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
+  ${READING}.sessions-axis{padding-inline:16px}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{
     margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px);
     & ${FOOT}{border-radius:18px;clip-path:none}
@@ -351,26 +356,23 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} [data-bar-menu="publish"]{order:0}
   ${BAR} .mw-bar-tools{grid-column:2;padding:0 4px 8px}
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
-  ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
+  ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--bar-circle-shadow)}
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
 @media (pointer:coarse){
-  ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
+  ${TOP} .mw-btn,${PANE}>.tab-strip,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}
   ${TOP} :is(.titlebar-start,.titlebar-layout) .mw-btn{width:44px;height:44px}
   .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
-  /* A tab's close mark stays small; a finger reaches it through the ring around it. */
-  ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){position:relative;width:24px;height:24px}
-  ${PAGE} .tab-strip .tab-item .tab-item-close{margin-right:-8px}
-  ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close)::after{content:"";position:absolute;inset:-10px}
+  ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){width:44px;height:44px;flex:none;margin-right:0}
   ${PAGE}{--strip-keys:144px}
 }
 @media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
-  ${STAGE},:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}
+  :is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}
 }`)();
 const SHEET = /* @__PURE__ */ (() => SHEET_0 + SHEET_1 + SHEET_2 + "\n")();
 /** The sheet as the page gets it: comments and source indentation stay in source. */

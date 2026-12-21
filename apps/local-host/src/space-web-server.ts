@@ -1,6 +1,11 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import {
+  controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, renewOnWebSessionUse,
+  revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated,
+  WebSessions, webSurfaceSession, withWebSessionRequest,
+} from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
@@ -8,33 +13,27 @@ import { actionGatewayOperation, readActionGatewayBody } from "./action-gateway-
 import { serveHomeSnapshot } from "./home-backup.js";
 import { retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { attachHostPresence } from "./host-endpoint.js";
-import { trackHostListener } from "./host-endpoint.js";
-import { hostErrors } from "./host-log.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { serveAccountFrameFile } from "./project-plugin-http.js";
 import { serveSpaceSync } from "./space-sync-http.js";
 import {
-  closeSpaceSurface, createSpaceContext, dispatchNativeAccountCallback, dispatchPersonalSurface,
+  createSpaceContext, dispatchNativeAccountCallback, dispatchPersonalSurface,
   refuseTeamWrite, spaceChangedError, type SelectedSpace, type SpaceContext, type SpaceWebSurface,
 } from "./space-web-context.js";
 import { handleTeamAiHttp } from "./team-ai.js";
 import { handleTeamMemoryHttp } from "./team-memory-http.js";
 import { accountSpace } from "./team-spaces.js";
-import { localizeActionErrorResponse, readErrorWord } from "./ui-error-words.js";
 import { installHostUiText } from "./ui-text-provider.js";
+import { sendWebHealth } from "./web-control-token.js";
 import {
   authorizeLocalWebRequest, awaitWebServerShutdown, finalizeLocalMutation, parseLocalRequestUrl,
   refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal,
   shouldNotifySync, writeLocalJson,
 } from "./web-http.js";
-import { resolveWebLocale, runWithLocale } from "./web-locale.js";
+import { resolveWebLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { WebServerOptions } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import {
-  controlTokenMatches, renewOnWebSessionUse, revokeWebSession, sendWebHealth,
-  webPageToken, webRequestAuthenticated, WebSessions, webSurfaceSession, withWebSessionRequest,
-} from "./web-sessions.js";
 
 export type { SpaceWebSurface } from "./space-web-context.js";
 
@@ -53,12 +52,13 @@ function bindSpaceSockets(server: http.Server, sessions: WebSessions, { surface,
         if (!requestHost(request)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
         const entry = await surface(selection(request));
         sessions.bind(request, entry.token);
+        // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
         renewOnWebSessionUse(request, connection => account.renew(request, connection));
         const valid = attach(entry, request);
         if (!valid() || entry.readOnly()) throw spaceChangedError();
         entry.connections.set(socket, valid);
         socket.once("close", () => entry.connections.delete(socket));
-        entry.server.emit("upgrade", request, socket, head);
+        entry.server.handleUpgrade(request, socket, head);
       } catch { socket.destroy(); }
     })();
   });
@@ -123,7 +123,7 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method ?? "")) {
       response.once("finish", () => { if (shouldNotifySync(response) && active()) ctx.notifySyncChange(entry.space.spaceId); });
     }
-    entry.server.emit("request", request, response);
+    entry.server.handleRequest(request, response);
     return;
   }
   refuseLocalWebRequest(response);
@@ -321,7 +321,10 @@ export function createSpaceWebServer(
   } catch (error) {
     throw retainInitializationCleanup(error, async () => {
       clearInterval(timer); ctx.stop();
-      if (shutdown) await shutdown(); else if (server) await closeSpaceSurface(server);
+      if (shutdown) await shutdown();
+      else if (server) await new Promise<void>((resolve, reject) => server.close(err => {
+        if (err && (err as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
+      }));
     }, "web_initialization_cleanup_failed");
   }
 }

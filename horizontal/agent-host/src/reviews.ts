@@ -130,6 +130,11 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return matchDesktopAppGrant(this.#permissions, projectId, pluginId, bundleId);
   }
 
+  /**
+   * The one automatic answer a command, MCP tool or file write can have (105-1a): for a command, the person's lasting allow of exactly this plan,
+   * or the project's efficient workspace tier while the command stays inside a working system sandbox (`sandboxed`, the Host's own report);
+   * for a write into the round's own read-write folder, that folder while it stays read-write (spec §5.9 item 38). Anything else is asked.
+   */
   matchRule(permission: ReviewPermission, sandboxed: boolean): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
     return matchRuleGrant(this.#permissions, permission, sandboxed, this.#now);
   }

@@ -1,5 +1,5 @@
 import { serveShellEvents } from "./attention-http.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession, readWorkbenchText, UI_LANGUAGE_PREVIEW_HEADER } from "@molis-ai/molis-work-host-base";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { actionPermission } from "./permission-host.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
@@ -13,7 +13,7 @@ import { modelRoundLocale } from "./product-home.js";
 import { handleAgentDefinitionsHttp } from "./agent-definitions/skill-settings-http.js";
 import { HOSTED_PART_ROUTES, PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
-import { arriveAtProjectPage, UI_LANGUAGE_PREVIEW_HEADER } from "./web-appearance.js";
+import { arriveAtProjectPage } from "./web-appearance.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-type-registry.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -26,7 +26,6 @@ import { cachedMolisWorkWebView, dispatchWebRoutes, isCatalogIndexPath, resolveW
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebNotFound, sendLocalWebRefusal } from "./web-http.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { readCatalogAccess } from "./team-spaces.js";
@@ -44,7 +43,7 @@ import { projectOrNull } from "./catalog-lookup.js";
 import { effectivePageDirectory } from "./plugin-directory.js";
 import { defaultNavigationPinSeed, readNavigationPins } from "./navigation-pins-store.js";
 import { projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {

@@ -8,11 +8,11 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { homeKey } from "@molis-ai/molis-work-storage";
+import { hostLog, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
 import { homeExtensionHost } from "./extension-host/extension-host.js";
 import { pluginHomeFor } from "./home-side.js";
-import { hostLog } from "./host-log.js";
 import { installedDefinitions, installedLocalAccess } from "./installed-code-definition.js";
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext, type InstalledPluginPlatform } from "./installed-plugin-lifecycle.js";
 import { hasPackage, isPendingUninstall, isPersonalScopePackage, sameInstalledRelease, type InstalledPackageControl, type InstalledPackageRepair, type InstalledRelease } from "./installed-release.js";
@@ -27,7 +27,6 @@ import type { PartitionMembershipRead } from "./project-plugin-state.js";
 import { projectPlatformActions } from "./project-plugin-state.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 
 /** Why the supervisor holds the plugin back (its start failed, it was quarantined …) says more than "not restored": its words, else that. */
 const supervisorWords = (state: { readonly text_key?: string; readonly text_args?: TextArgs } | null | undefined) =>

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import path, { resolve } from "node:path";
+import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -12,11 +12,11 @@ import type { AsideMaterial, PrologueSavedHistoryPort } from "@molis-ai/molis-wo
 import { materialPrompt, preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { hostTextGeneration, textModelRequired, type HostTextCommitResult, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } from "./host-complete-text.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { homeBinding } from "./home-tables.js";
+import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextCommitResult, type HostTextObservationOrigin, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
 import { draftMaterials } from "./model-draft.js";
 import { CONVERSATION_ASIDE } from "./prologue-inference-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 
 // ---- Onboarding configured text model port ----
 
@@ -118,19 +118,18 @@ async function readPromptCommandFile(absolute: string, expected: string): Promis
 
 // ---- Saved history port registry ----
 
-const savedHistoryReaders = new Map<string, PrologueSavedHistoryPort>();
+const savedHistoryReaders = homeBinding<PrologueSavedHistoryPort>("saved-history");
 
 export function bindSavedHistory(home: string, port: PrologueSavedHistoryPort): () => void {
-  const key = resolve(home);
-  if (savedHistoryReaders.has(key) && savedHistoryReaders.get(key) !== port) {
+  const bound = savedHistoryReaders.get(home);
+  if (bound && bound !== port) {
     throw new ActionError("actions.home_mismatch", "Session history Home already bound", { text_key: "common.error.forbidden" });
   }
-  savedHistoryReaders.set(key, port);
-  return () => { if (savedHistoryReaders.get(key) === port) savedHistoryReaders.delete(key); };
+  return savedHistoryReaders.bind(home, port);
 }
 
 export function savedHistoryFor(home: string): PrologueSavedHistoryPort {
-  const value = savedHistoryReaders.get(resolve(home));
+  const value = savedHistoryReaders.get(home);
   if (!value) throw new ActionError("actions.plugin_unavailable", "Session history service not configured", { text_key: "common.error.unavailable" });
   return value;
 }

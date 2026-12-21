@@ -32,7 +32,7 @@ import {
 import { requestResidentHomeSnapshot } from "./home-backup.js";
 import { ensureHomeStorageOwner } from "./home-storage-lifetime.js";
 import { homeHostUrl } from "./host-endpoint.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { installMolisWorkHome } from "./installer/home.js";
 import type { MolisWorkHomeInstallResult } from "./installer/home-contract.js";
 import type { MolisWorkUninstallPlan } from "./installer/uninstall-files.js";
@@ -48,14 +48,14 @@ import {
 import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
 import { cliAccountUncertain, connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { DEFAULT_WEB_LOCALE, WEB_LOCALES, isWebLocale, type WebLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { createLocalUninstallService } from "./web-runtime-settings.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-sessions.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
 import type { WorkAssetRestoreWarning } from "./work-assets.js";
 
 // ── Home snapshot / restore / originals CLI ──────────────────────────────────────────────────────────────────────────

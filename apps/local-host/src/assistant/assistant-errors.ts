@@ -2,7 +2,7 @@ import type { DelegationRefusal } from "@molis-ai/molis-work-service-agent-host"
 import { ActionError, type ActionErrorText, defineErrorCodes, ACTION_ERROR_TEXT_KEYS, type ActionAvailability, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { copyPluginRefusalOrigin, isPluginRaised, refusingActivation, refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { localizeActionErrorResponse, readWorkbenchText } from "../ui-error-words.js";
+import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";

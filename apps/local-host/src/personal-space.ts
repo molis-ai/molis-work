@@ -4,11 +4,12 @@ import { ActionError, defineErrorCodes, type ActionCallContext } from "@molis-ai
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
 import { createAtomicFileDocument, ensureOwnerFilesBase, ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "./attention-reader.js";
+import { homeBinding } from "./home-tables.js";
 import { syncDocumentFiles } from "./sync-owner-connections.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 
 /**
  * The personal space (specs/archive/work-placement §3.1): where things go when they belong to no project. It is an ordinary
@@ -39,17 +40,15 @@ export function pluginReachesPersonalSpace(
 }
 
 /** A live Host surface owns this admission. It is not an identity stored in a plugin or a database. */
-const surfaces = new Map<string, { spaceId: string; assertCurrent(): void }>();
+const surfaces = homeBinding<{ spaceId: string; assertCurrent(): void }>("personal-space-authority");
 export function bindPersonalSpaceAuthority(home: string, spaceId: string, assertCurrent: () => void): () => void {
-  const key = realpathSync(home), authority = { spaceId, assertCurrent };
-  if (surfaces.has(key)) throw new ActionError("actions.forbidden", "Personal space authority already active", { text_key: "common.error.forbidden" });
-  surfaces.set(key, authority);
-  return () => { if (surfaces.get(key) === authority) surfaces.delete(key); };
+  if (surfaces.get(home)) throw new ActionError("actions.forbidden", "Personal space authority already active", { text_key: "common.error.forbidden" });
+  return surfaces.bind(home, { spaceId, assertCurrent });
 }
 
 /** Local retained snapshots are account content, even when cloud synchronization is not selected. */
 export function assertPersonalSpaceAuthority(home: string, spaceId: string): void {
-  const authority = surfaces.get(realpathSync(home));
+  const authority = surfaces.get(home);
   if (!authority || authority.spaceId !== spaceId) throw new ActionError("actions.forbidden", "No active account authority for personal space", { text_key: "common.error.forbidden" });
   authority.assertCurrent();
 }

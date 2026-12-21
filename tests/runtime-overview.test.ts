@@ -6,7 +6,7 @@ import test from "node:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLocalWebCoreFactory, decideRuntimeRun, expiredOwnerKey, expiredSeen, markExpiredSeen, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, scheduledRunsOf, type RuntimeOverviewPorts, type RunsClient } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebCoreFactory, decideRuntimeRun, singleHomeWebServer, expiredOwnerKey, expiredSeen, markExpiredSeen, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, scheduledRunsOf, type RuntimeOverviewPorts, type RunsClient } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionView, type RunsOverview,
   type RunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -187,7 +187,7 @@ test("User 12-06 §5.3 /api/runtime/expired/seen returns 409 on cache miss witho
     nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: () => "unused.js",
   });
-  const serverA = create({ homeDirectory: homeA, controlToken: token });
+  const serverA = singleHomeWebServer({ homeDirectory: homeA, controlToken: token }, create);
   t.after(async () => {
     serverA.closeAllConnections();
     await new Promise<void>(resolve => serverA.close(() => resolve()));

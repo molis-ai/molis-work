@@ -428,14 +428,13 @@ function guardPluginControl(
   };
   try {
     const {
-      signal, beforeEffect, page_context, locale, assert_authority_current,
+      signal, beforeEffect, locale, assert_authority_current,
       retainBackgroundAuthority, query_only, assert_memory_sources_current,
       project_id, project_title,
     } = control;
     const guardedSignal = signal !== undefined ? bridgeSignal(signal) : undefined;
     return {
       ...(guardedSignal !== undefined ? { signal: guardedSignal } : {}),
-      ...(page_context !== undefined ? { page_context } : {}),
       ...(locale !== undefined ? { locale } : {}),
       ...(query_only !== undefined ? { query_only } : {}),
       ...(project_id !== undefined ? { project_id } : {}),

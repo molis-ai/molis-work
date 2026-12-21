@@ -41,9 +41,9 @@ const SELF_WINDOWED = new Set<string>([goalEntryActions.fragmentSplit.capability
 
 /** What of the call's authority another plugin's action is run under (the directory runs it as this caller, never as Goals). */
 function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
-  const { signal, beforeEffect, assert_authority_current, retainBackgroundAuthority, locale, page_context, query_only } = caller;
+  const { signal, beforeEffect, assert_authority_current, retainBackgroundAuthority, locale, query_only } = caller;
   return { beforeEffect, ...(signal ? { signal } : {}), ...(assert_authority_current ? { assert_authority_current } : {}),
-    ...(retainBackgroundAuthority ? { retainBackgroundAuthority } : {}), ...(locale ? { locale } : {}), ...(page_context ? { page_context } : {}),
+    ...(retainBackgroundAuthority ? { retainBackgroundAuthority } : {}), ...(locale ? { locale } : {}),
     ...(query_only ? { query_only } : {}) };
 }
 

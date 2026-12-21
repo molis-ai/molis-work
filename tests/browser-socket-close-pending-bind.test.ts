@@ -6,9 +6,11 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { attachMolisWorkBrowserSocket, BrowserHost } from "@molis-ai/molis-work-app-local-host";
-import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { attachMolisWorkBrowserSocket } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
+import { readErrorWord } from "@molis-ai/molis-work-host-base";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 /*
  * BL-browser-socket-close-pending-bind: the side panel's browser socket binds its page (watch, attach) only after the
@@ -83,7 +85,7 @@ async function harness(
     return emit.call(this, event, ...rest);
   });
   const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
-  attachMolisWorkBrowserSocket(server, TOKEN, () => host, { projectExists, ...(extra.onTakeover ? { onTakeover: extra.onTakeover } : {}) });
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists, ...(extra.onTakeover ? { onTakeover: extra.onTakeover } : {}) });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   // Upgraded sockets are no longer the HTTP server's connections: end the clients first, or `close` waits on them.
   const clients = new Set<WebSocket>();

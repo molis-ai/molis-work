@@ -170,6 +170,12 @@ const DESCRIBE = `node => node ? node.tagName.toLowerCase() + (node.id ? '#' + n
  * it drops 65px: WLN-32 on a loaded runner). A press that reaches another element is held back whole, its pointer and mouse events
  * and its click alike, on the window's capture: the page's own listeners never see it (only one the page put there first would),
  * focus stays where it was, and the caller measures again.
+ *
+ * It can also move between the press and its release (the same reply ending while the button is held: WLN-32 again). The browser
+ * then sends the click to what the press and the release have in common, not to the target, so the press did nothing there. When the
+ * target is still in the page, has moved from where it was measured, and the release reached something outside it, the rest of the
+ * press is held back too and the caller measures again. A release elsewhere over a target that stayed put (a popover opened on the
+ * press, say) is left as it is: that target may have acted on the press.
  */
 export function armPress(selector: string, box: PressBox): string {
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -189,12 +195,20 @@ export function armPress(selector: string, box: PressBox): string {
     const record = event => { if (event.isTrusted && probe.landed === undefined) probe.landed = element.contains(event.target)
       // The target re-rendered between the check and the press: what replaced it counts, another element matching the selector does not.
       || (!element.isConnected && event.target.closest?.(${JSON.stringify(selector)})) ? null : describe(event.target); hold(event); };
+    const release = event => {
+      if (!event.isTrusted || probe.landed !== null || !element.isConnected || element.contains(event.target)) return;
+      const end = element.getBoundingClientRect();
+      if (Math.abs(end.x + end.width / 2 - ${x}) > 0.5 || Math.abs(end.y + end.height / 2 - ${y}) > 0.5)
+        probe.landed = describe(event.target) + ' (the release: the target had moved to ' + [end.x, end.y, end.width, end.height].map(Math.round).join(',') + ')';
+    };
     // Ahead of the page's capture listeners on the document (a menu that closes on a press outside it). A held pointerdown sends no
     // mousedown, so nothing takes focus; the rest of the press is held as it comes.
     const rest = ['mousedown', 'pointerup', 'mouseup', 'click'];
     window.addEventListener('pointerdown', record, true);
+    window.addEventListener('pointerup', release, true);
     for (const type of rest) window.addEventListener(type, hold, true);
-    globalThis.__testKitPress = { probe, stop: () => { window.removeEventListener('pointerdown', record, true); for (const type of rest) window.removeEventListener(type, hold, true); } };
+    globalThis.__testKitPress = { probe, stop: () => { window.removeEventListener('pointerdown', record, true); window.removeEventListener('pointerup', release, true);
+      for (const type of rest) window.removeEventListener(type, hold, true); } };
     return null;
   })()`;
 }

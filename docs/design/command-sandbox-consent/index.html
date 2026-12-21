@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>65-0 没有系统沙箱时的知情放行 · Molis Work 原型</title>
+  <!-- The product's own settings sheet, exported by ../kit/build.mjs into ../kit/dist/ (not committed; see ../kit/README.md).
+       kit.js carries the theme bootstrap and the real renderers (window.mwKit). -->
+  <link rel="stylesheet" href="../kit/dist/settings.css">
+  <link rel="stylesheet" href="../kit/prototype.css">
+  <link rel="stylesheet" href="proto.css?v=1">
+  <script src="../kit/kit.js"></script>
+</head>
+<body class="settings-page project-preferences-page proto-on cs-body">
+  <script src="../kit/dist/sprite.js"></script>
+  <div class="proto" role="region" id="proto" aria-label="原型控制（不是产品界面）">
+    <b id="p-title"></b>
+    <label class="proto-group"><span id="p-state"></span><select class="mw-select" data-slot="select" data-mw-select-skip="true" id="state"></select></label>
+    <span class="proto-group"><span id="p-width"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="width"></span></span>
+    <span class="proto-group"><span id="p-lang"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="lang"></span></span>
+    <span class="proto-group"><span id="p-theme"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="theme"></span></span>
+    <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-slot="button" id="reset"><span data-slot="button-label"></span></button>
+  </div>
+  <div id="app" class="cs-stage"></div>
+  <script src="../kit/dist/foundation.js"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>

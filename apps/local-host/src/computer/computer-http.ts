@@ -1,5 +1,4 @@
 import { accessSync, constants } from "node:fs";
-import type http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
@@ -10,14 +9,13 @@ import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { hostLog } from "../host-log.js";
+import { hostLog, bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { bindWebSocketAuthority } from "../pty-socket.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
 import { writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
+import type { WebCoreAttachments } from "../web-routing.js";
 import { createDesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { ComputerDesk } from "./computer-desk.js";
 import { computerErrors } from "./computer-policy.js";
@@ -197,9 +195,9 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
 
 const sendSocket = (ws: WebSocket, message: ComputerServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
 
-export function attachMolisWorkComputerSocket(server: http.Server, controlToken: string, desk: () => ComputerDesk | null): void {
+export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlToken: string, desk: () => ComputerDesk | null): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  core.onUpgrade((request: IncomingMessage, socket: Duplex, head: Buffer) => {
     let pathname = "";
     try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
     if (pathname !== COMPUTER_SOCKET_PATH) return;
@@ -323,9 +321,9 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
     desk,
     close: dispose,
     handleHttp: (request, response, url) => handleComputerHttp(request, response, url, { settings, helper, desk, records, shelf }),
-    attach: (server, controlToken) => {
-      attachMolisWorkComputerSocket(server, controlToken, () => desk);
-      server.once("close", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); });
+    attach: (core, controlToken) => {
+      attachMolisWorkComputerSocket(core, controlToken, () => desk);
+      core.closed.addEventListener("abort", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); }, { once: true });
     },
   };
 }
@@ -334,5 +332,5 @@ export interface InstalledComputerDesk {
   readonly desk: ComputerDesk;
   close(): Promise<void>;
   handleHttp(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean>;
-  attach(server: http.Server, controlToken: string): void;
+  attach(core: WebCoreAttachments, controlToken: string): void;
 }

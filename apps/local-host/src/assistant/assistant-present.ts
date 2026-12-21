@@ -3,8 +3,7 @@ import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-a
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { actionKey, actionReference } from "./assistant-round-actions.js";
-import { hostLog } from "../host-log.js";
-import { activeLocale } from "../web-locale.js";
+import { hostLog, activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { type ActionView, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -13,7 +12,6 @@ import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type Agen
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
-import { readWorkbenchText } from "../ui-error-words.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
 import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";

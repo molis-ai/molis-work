@@ -17,13 +17,14 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, readInstalledManifest, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { raisePluginWithdrawnNotices } from "./assistant/assistant-connection-notices.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginChanged } from "./partition-plugin-scope.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
 import { assertSurfacePresentation, type SurfaceInstallRegistry } from "./surface-installation.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 /** What reconciling one listed package (or one withdrawn row) does. */
 export type PreinstallStep =
@@ -74,8 +75,8 @@ const listedDefinition = (entry: PreinstalledDeclaration): PluginDefinition => (
 /** The release, as the list names its packages: a withdrawn plugin is told once for each release that leaves it out. */
 const RELEASE = createHash("sha256").update(PREINSTALLED_LIST.map(entry => `${entry.plugin_uuid}:${entry.package_digest}`).sort().join("\n")).digest("hex").slice(0, 16);
 
-const reconciled = new Set<string>(), reconciledStores = new WeakSet<object>();
-const done = (key: string | object) => typeof key === "string" ? reconciled.has(key) : reconciledStores.has(key);
+const reconciled = homeSlot("preinstall-reconciled", () => true), reconciledStores = new WeakSet<object>();
+const done = (key: string | object) => typeof key === "string" ? existingHomeTable(key, reconciled) !== undefined : reconciledStores.has(key);
 
 /**
  * Reconciles the release's preinstalled packages into an install table, once per process for each table (`PreinstallTarget.key`). A
@@ -85,7 +86,7 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
   if (done(target.key)) return;
   const records = pluginInstallRecords(target.db), { home } = target;
   const steps = preinstallPlan(PREINSTALLED_LIST, records.list());
-  if (typeof target.key === "string") reconciled.add(target.key); else reconciledStores.add(target.key);
+  if (typeof target.key === "string") homeTable(target.key, reconciled); else reconciledStores.add(target.key);
   // Nothing is admitted to the Host's process: a listed package runs in the extension process only.
   const runtime = new PluginRuntime(records, undefined, {
     owners: HOST_CODE_OWNERS, inProcess: { admit: new Set() }, ...(target.consents ? { consents: target.consents } : {}),
@@ -121,5 +122,5 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
 
 /** Forgets that a Home's table was reconciled once its Host closes: a Home opened again (a test's, a restore's) is reconciled afresh. */
 export function forgetPreinstalled(key: string): void {
-  reconciled.delete(key);
+  dropHomeTable(key, reconciled);
 }

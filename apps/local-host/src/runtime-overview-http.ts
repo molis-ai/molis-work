@@ -1,3 +1,5 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -7,17 +9,16 @@ import { hostHasTextModel } from "./host-complete-text.js";
 import { currentHostPresence } from "./host-endpoint.js";
 import { homeScheduledRuns, hostOverviewSource, overviewPerson } from "./home-overview.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { expiredSeen, markExpiredSeen } from "./navigation-pins-store.js";
 import { decideRuntimeRun, hasNetwork, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, type RunsClient, type RuntimeOverviewPorts } from "./runtime-overview.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /**
  * The person's own client in the Home or in one open project, one context per request (N42): its discovery and every answer it
  * invokes share it, and each call still re-checks the person's authority, so a grant taken back meanwhile refuses.
  */
-function personRuns(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, assertCurrent?: () => void): RunsClient {
+function personRuns(host: HostPersonEntry, reference: LocalHostProjectReference | undefined, assertCurrent?: () => void): RunsClient {
   const client = reference ? host.actionClient(reference) : host.homeActionClient();
   let pending: Promise<ActionCallContext> | undefined;
   const context = () => pending ??= localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, undefined, { assertCurrent });

@@ -38,6 +38,7 @@ import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { readGoalPage } from "./fixtures/goals-stage.js";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
 
@@ -168,7 +169,7 @@ async function openAuthedPty(port: number): Promise<WebSocket> {
 async function servePty() {
   const home = mkdtempSync(join(tmpdir(), "molis-work-desktop-pty-"));
   const server = createServer();
-  const pty = attachMolisWorkPtySocket(server, WEB_TEST_CONTROL_TOKEN, home);
+  const pty = attachMolisWorkPtySocket(listenerAttachments(server), WEB_TEST_CONTROL_TOKEN, home);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address === "object");

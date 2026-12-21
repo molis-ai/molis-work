@@ -46,6 +46,7 @@ import { installedPluginEntries } from "./installed-stage-identity.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { heldInstalls, type HeldInstall } from "./plugin-callers.js";
+import type { HostActionDirectory, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { declarationText, directoryWordResolver, installationText, manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
@@ -93,7 +94,7 @@ export async function readMcpAuthorization(service: UnifiedPermissionService, id
   return { ...current, status: "revoked", changes: [], availability: "unavailable" };
 }
 
-export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project?: LocalHostProjectReference,
+export async function authorizationOwnerTitles(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, project?: LocalHostProjectReference,
   otherScopes?: { home: string; projects: ReadonlySet<string> }): Promise<ReadonlyMap<string, string>> {
   const home = otherScopes?.home ?? host.shelf?.homeDirectory;
   const names = new Map<string, string>();
@@ -139,7 +140,7 @@ export function assistantPolicyEntry(key: string, policy: Pick<Policy, "enabled"
     ...(view ? { action: { capability_id: view.capability_id, provider_id: view.provider_id } } : {}) };
 }
 
-export async function readAssistantPolicy(host: MolisWorkLocalHost, owner: AssistantStore, reference: LocalHostProjectReference, id: string,
+export async function readAssistantPolicy(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, owner: AssistantStore, reference: LocalHostProjectReference, id: string,
   caller: ActionExecutionContext, change?: Extract<AuthorizationChange, { owner: "assistant-policy" }>): Promise<AuthorizationDetail> {
   const [capability_id, provider_id] = parsedArray(id);
   if (typeof capability_id !== "string" || typeof provider_id !== "string") throw missing();
@@ -201,7 +202,7 @@ export async function listedWorkAuthorizations(store: WorkDelegationStore, assis
   });
 }
 
-export async function readWorkAuthorization(store: WorkDelegationStore, host: MolisWorkLocalHost, assistant: AssistantStore, id: string, caller: ActionExecutionContext,
+export async function readWorkAuthorization(store: WorkDelegationStore, host: HostPersonEntry, assistant: AssistantStore, id: string, caller: ActionExecutionContext,
   visible: (projectId: string | null) => boolean, recent: (projectId: string | null) => Promise<ReadonlyMap<string, string>>,
   change?: Extract<AuthorizationChange, { owner: "work-delegation" }>,
   resolveNames?: (projectId: string | null) => Promise<{ owners: ReadonlyMap<string, string>; actions: ActionNames }>): Promise<AuthorizationDetail> {
@@ -357,7 +358,7 @@ const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations");
 const action = agentAuthorizationActions;
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
 /** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
-const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"]);
+const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands"]);
 
 const personSource = (grant: PermissionGrantRecord) => ({
   kind: "person" as const,
@@ -403,6 +404,19 @@ function commandAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<s
     status: "active", source: personSource(grant), recent_use_at: uses?.get(grant.grantId) ?? null, changes: ["revoke"],
   };
 }
+
+/**
+ * The person's consent to run commands while this computer has no working system sandbox (D-28): one allow for the whole computer.
+ * Each command is still asked, so it reads as confirming; the page names it in its own words. Revoking it stops what it allowed.
+ */
+function unsandboxedCommandsAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+  return {
+    owner: "unsandboxed-commands", id: grant.grantId, expected: grant.grantId, project_id: null, title: grant.capability, actor: grant.subjectKey,
+    scope: [], mode: "confirm", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+const unsandboxedQuery = { scopeKey: "home" as const, capabilityPrefix: capability.commandsWithoutSandbox, effect: "allow" as const };
 
 function clientNames(ports: AuthorizationManagementPorts, grants: readonly PermissionGrantRecord[]) {
   const clients = new Map(ports.clientNames.map(row => [row.id, row.title]));
@@ -496,6 +510,9 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       return [...new Set([...policies.disabled, ...policies.confirmation])].map(key => assistantPolicyEntry(key, policies.forAction(key), undefined, known.get(key)));
     },
     "uninstalled-plugin": () => uninstalledPluginAuthorizations(ports.home, caller),
+    "unsandboxed-commands": async () => service
+      ? (await service.listGrants(caller, unsandboxedQuery)).items.filter(row => row.capability === capability.commandsWithoutSandbox).map(unsandboxedCommandsAuthorization)
+      : [],
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   const results = await Promise.allSettled(owners.map(owner => reads[owner]()));
@@ -540,20 +557,24 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       return uninstalledPluginAuthorization(ports.home, key.id, caller, change?.owner === "uninstalled-plugin" ? change : undefined);
     case "desktop-app":
     case "browser":
-    case "command": {
+    case "command":
+    case "unsandboxed-commands": {
       const service = ports.host.permissions?.service;
       if (!service) throw missing();
-      const query = key.owner === "command"
-        ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
-        : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
+      const query = key.owner === "command" ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
+        : key.owner === "unsandboxed-commands" ? unsandboxedQuery
+          : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
       const grant = (await service.listGrants(caller, query)).items.find(row =>
         row.grantId === key.id
-        && (key.owner === "command" || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
+        && (key.owner === "command" || key.owner === "unsandboxed-commands" && row.capability === capability.commandsWithoutSandbox
+          || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
       if (!grant) throw missing();
-      const recent = key.owner === "browser" ? undefined : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
+      const recent = key.owner === "browser" || key.owner === "unsandboxed-commands" ? undefined
+        : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
       const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
         : key.owner === "browser" ? browserSiteAuthorization(grant)
-          : commandAuthorization(grant, recent);
+          : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant)
+            : commandAuthorization(grant, recent);
       if (!canManage(ports, current.project_id)) throw missing();
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor
         : (await resolveAuthorizationNames(ports, current.project_id)).owners.get(current.actor) ?? current.actor;

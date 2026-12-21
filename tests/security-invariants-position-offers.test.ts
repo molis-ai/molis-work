@@ -583,7 +583,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
 
 test("D8 position offers do not expire on a 5-minute wall clock, evict oldest idle offer FIFO, and still close on web session revoke", async t => {
   const { beginPositionOffer, takePositionOffer } = await import("../apps/local-host/dist/surface-position-offers.js");
-  const { WebSessions, WEB_PAGE_SESSION_HEADER, revokeWebSession, withWebSessionRequest } = await import("../apps/local-host/dist/web-sessions.js");
+  const { WebSessions, WEB_PAGE_SESSION_HEADER, revokeWebSession, withWebSessionRequest } = await import("@molis-ai/molis-work-host-base");
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const sessions = new WebSessions("d8-offer-home");
   const headers: Record<string, string | string[]> = {};

@@ -28,7 +28,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
-import { hostLog } from "../host-log.js";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import {
   type IntegrationRegistry,
@@ -38,7 +38,6 @@ import {
 } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { dateTimeLocale } from "../web-locale.js";
 import {
   type WebSearchDefault,

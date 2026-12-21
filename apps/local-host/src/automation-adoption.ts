@@ -37,7 +37,7 @@ import { onboardingTakers, type OnboardingTaker } from "./onboarding.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { observedScopeInstallations, type ScopeInstallation } from "./scope-installations.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { DEFAULT_WEB_LOCALE } from "./web-locale.js";
 
 // ---- Automation card decision authority ----

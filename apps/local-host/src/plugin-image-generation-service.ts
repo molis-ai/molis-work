@@ -12,7 +12,7 @@ import type { PluginPlatformHome } from "./home-side.js";
 import { imageModelTemplates } from "./model-provider-store.js";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 export const imagePortErrors = defineErrorCodes("host", {
   image_target_invalid: "invalid", image_connection_unavailable: "conflict", image_connection_changed: "conflict",

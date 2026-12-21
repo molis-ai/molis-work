@@ -1,3 +1,5 @@
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
+import type { HostHomeParts, HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -19,7 +21,7 @@ import { pluginControlActions } from "./plugin-install-actions.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import type { pluginRouteControl } from "./plugin-actions-client.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
   assertHomeDisplayReader, grantSurfaceHomeText, homeObjectClick, homeReference as reference,
@@ -34,7 +36,6 @@ import {
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
-import { webSurfaceSession } from "./web-sessions.js";
 
 // --- Recent events read ---
 
@@ -108,7 +109,7 @@ export function positionOfferScope(project: string, ...place: string[]) {
   return JSON.stringify([LOCAL_PERSON_ACTOR_ID, project, ...place]);
 }
 
-export function confirmPositionOffer(host: MolisWorkLocalHost, reference: LocalHostProjectReference, signal: AbortSignal,
+export function confirmPositionOffer(host: HostHomeParts, reference: LocalHostProjectReference, signal: AbortSignal,
   current: (() => void) | undefined, claimed: NonNullable<ReturnType<typeof takePositionOffer>>, response: ServerResponse) {
   const { window, confirm } = claimed;
   return host.surfaceOperation(reference, AbortSignal.any([signal, window.signal]), current, async context => {
@@ -320,7 +321,7 @@ const homeCardChanged = () => new ActionError("actions.provider_changed", "Home 
 const homeOutcomeUnknown = (cause: unknown) => new ActionError("actions.outcome_unknown", "Home or authority changed after dispatch", { cause, text_key: "workbench.surfaces.error.check-home" });
 
 interface HomeClick {
-  owner: MolisWorkLocalHost; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; homeDirectory: string; caller: ActionCallContext;
+  owner: HostPersonEntry; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; homeDirectory: string; caller: ActionCallContext;
   client: ActionClient; prefix: string; transport: ReturnType<typeof pluginRouteControl>; deliver(value: unknown): void;
 }
 
@@ -478,7 +479,7 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
 }
 
 /** Use the inner client only while the project is already open; even metadata must not prepare its plugins. */
-export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, owner: MolisWorkLocalHost, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
+export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, owner: HostPersonEntry, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
   const project = projectSurfaceContext(host, owner, homeDirectory, readCatalog);
   return (reference: LocalHostProjectReference, intent: HomeIntent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) =>
     project(reference, signal, undefined, async context => {

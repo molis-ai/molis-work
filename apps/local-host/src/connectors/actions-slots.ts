@@ -30,7 +30,7 @@ import {
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "../local-provider-permissions.js";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pluginSlotScope, targetScope } from "./access.js";
 import {
   type ConnectorConnectionStore,

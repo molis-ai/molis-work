@@ -1,4 +1,4 @@
-import { hostErrors } from "./host-log.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { withSceneConfigurationActions } from "./judgment-rules-actions.js";
 import { HomeLine } from "./home-storage-lifetime.js";
 import type {
@@ -15,7 +15,7 @@ import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
 import { dependencyCaller, verifiedCaller } from "./plugin-callers.js";
 import { HostAvailability } from "./local-host-availability.js";
 import { LocalHostRuntimeBase, normalizeReference, runsBesideLine, type HostActionClient, type HostCapabilityHandler, type HostSceneClient, type LocalHostOptions, type ProjectLine } from "./local-host-project-line.js";
-import { callSignal, createSceneClient, createSyncActionClient, hostAuthorityContext, snapshotCaller, type SceneHost, type SyncClientHost } from "./local-host-scenes.js";
+import { admitSyncCall, callSignal, createSceneClient, createSyncActionClient, hostAuthorityContext, snapshotCaller, type SceneHost, type SyncClientHost } from "./local-host-scenes.js";
 import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
@@ -63,6 +63,7 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
     },
     beforeEffect: (caller, reference) => this.availability.check(caller, reference),
     admit: (caller, reference) => this.availability.check(caller, reference),
+    admitSync: (caller, reference) => admitSyncCall(this.syncHost, caller, reference),
     inputAuthority: (caller, definition, provider, input) => this.options.inputAuthority?.(caller, definition, provider, input),
     pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true,
     ...this.reports,

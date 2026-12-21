@@ -15,7 +15,7 @@ import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plu
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-stage-data-http.js";
-import { clientPageContext, pluginRouteControl } from "./plugin-actions-client.js";
+import { pageContextReader, pluginRouteControl } from "./plugin-actions-client.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
@@ -24,7 +24,7 @@ import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } 
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
-import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
+import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
@@ -33,6 +33,8 @@ import { installedRepairStage, installedWithdrawnStage } from "./installed-relea
 import { installedPluginManifest } from "./installed-stage-identity.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchAppearancePorts } from "./web-appearance.js";
+import { appearanceForHome } from "./product-home.js";
 import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
@@ -107,12 +109,11 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     const current = () => { if (platform.supervisor.state(pluginId)?.status !== "running") throw new ActionError("actions.plugin_unavailable", "Plugin stopped", { text_key: "workbench.project-plugin-stages.plugin-not-running" }); };
-    const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, current, pageAuthority?.assertCurrent),
-      page_context: clientPageContext(request, url) };
+    const plain = pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, current, pageAuthority?.assertCurrent);
     abort.signal.throwIfAborted();
     const caller = await ports.routeCaller?.();
     abort.signal.throwIfAborted();
-    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, caller, webEntryMessage(request),
+    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, { ...caller, context_reader: pageContextReader(request, url) }, webEntryMessage(request),
       pageAuthority);
     return await dispatchRuntimePluginRoute(platform, pluginId, pluginRoute![2]!, request, response, url, ports.actorId, {
       async afterDispatch() { await platform.wiring.drain(); },
@@ -425,6 +426,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     const main = projectHomeStageLocation(owner.entry.manifest, owner.view);
     const mount = panel?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
     return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
+      appearance: createWorkbenchAppearancePorts(appearanceForHome(options.homeDirectory)).current(),
       title: releaseDirectoryWords(release).name, mount, query: !panel && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
       project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));

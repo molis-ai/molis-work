@@ -6,7 +6,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import type { ContextAccess, ContextEdge, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRelation } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hasExternalSessionContext, isExternalSessionMaterial } from "./assistant-external-sessions.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runningProjectPlatforms } from "../periodic-tasks.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";

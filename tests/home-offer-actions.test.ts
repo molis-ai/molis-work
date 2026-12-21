@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools-source.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";

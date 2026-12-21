@@ -1,7 +1,7 @@
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { assistantFailureWords, assistantErrors, originalDecisionRequired, whenThere } from "./assistant-errors.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";

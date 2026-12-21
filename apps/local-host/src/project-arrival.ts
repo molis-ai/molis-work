@@ -7,6 +7,7 @@ import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type Brief
 import { projectGuidanceActions as guidanceActions, type AddProjectGuidanceInput, type DecideProjectGuidanceProposalInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { ActionError, isResumeSummaryAction, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -14,15 +15,14 @@ import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis
 import { projectOrNull } from "./catalog-lookup.js";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { homeActions, homeEventWindow, type HomeEventView } from "./home-actions.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { readVersionedFileOr } from "./directory-access.js";
 import { requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
@@ -148,7 +148,7 @@ export function pruneProjectArrival(homeDirectory: string | undefined, liveProje
 interface ProjectBriefResponse { html: string; summary: ProjectBriefSummary }
 
 interface ProjectArrivalHttpPorts {
-  localHost: MolisWorkLocalHost;
+  localHost: HostPersonEntry;
   withCatalog: LocalWebCatalogRunner;
   renderBrief(model: ProjectBriefModel): string;
 }
@@ -341,7 +341,7 @@ async function afterGuidanceWrite(actions: BoundActionClient) {
  * person at this machine. The page request is the `user_action`; a plugin's page cannot write the person's guidance.
  */
 export async function handleProjectGuidanceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, reference: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, reference: LocalHostProjectReference): Promise<boolean> {
   return await dispatchNativePluginJsonHttp(request, response, url, {
     prefix: GUIDANCE_PREFIX,
     async handle({ method, pathname, body }) {

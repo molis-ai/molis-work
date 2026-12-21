@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {WebSocketServer} from 'ws';
 import {personalStorageSpace, readStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
-import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
+import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
 import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
 import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
@@ -20,7 +20,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
   const scopedLeases = new Map<string, PersonalAccountLease>();
   const f = await accountRefreshFixture(t, (home, options) => {
     if (options.cloudImLease) scopedLeases.set(home, options.cloudImLease);
-    return createSingleHomeTestWebServer(options);
+    return createSingleHomeTestCore(options);
   });
   const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
   const origin = 'https://sync.example.test', teamId = 'team-home-retirement';
@@ -206,7 +206,7 @@ test('ASR-01/02/03/08 account handoff keeps the public listener and waits for ev
  const opened:string[]=[];
  const f=await accountRefreshFixture(t,home=>{
   const name=basename(home);opened.push(name);const core=accountProbeCore(home);
-  if(opened.length===1){core.spaceDisposed=disposed;core.once('close',closed);}return core;
+  if(opened.length===1)core.close=async()=>{closed();await disposed;};return core;
  });
  try{
   assert.deepEqual(opened,[],'no anonymous business core opens');assert.match(await(await f.request('/')).text(),/data-account-entry/);
@@ -256,7 +256,7 @@ test('ASR-05/08 failed old-owner disposal keeps both old authorization and new b
  const opened:string[]=[];let closes=0;
  const f=await accountRefreshFixture(t,home=>{
   opened.push(basename(home));const core=accountProbeCore(home);
-  if(opened.length===1)Object.defineProperty(core,'spaceDisposed',{get(){closes++;return closes===1?Promise.reject(new Error('synthetic disposal failure')):Promise.resolve();}});
+  if(opened.length===1)core.close=async()=>{if(++closes===1)throw new Error('synthetic disposal failure');};
   return core;
  });
  try{
@@ -304,7 +304,7 @@ test('ASR-02 a new browser can prove current A, cannot replace A with B, and can
 
 test('ASR-06 active account dispatch retains the synchronous core request-guard fast path',async t=>{
  const order:string[]=[];
- const f=await accountRefreshFixture(t,home=>{const core=accountProbeCore(home);core.on('request',request=>{if(request.url==='/probe')order.push('core');});return core;});
+ const f=await accountRefreshFixture(t,home=>{const core=accountProbeCore(home),answer=core.handleRequest;core.handleRequest=(request,response)=>{if(request.url==='/probe')order.push('core');answer(request,response);};return core;});
  f.server.on('request',request=>{if(request.url==='/probe')order.push('outer-return');});
  try{
   await f.login('alice');await f.request('/probe');assert.deepEqual(order,['core','outer-return'],'no await precedes cached core body guards');

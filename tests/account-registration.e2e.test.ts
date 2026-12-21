@@ -6,7 +6,7 @@ import {pluginFrameBrowser} from './fixtures/plugin-frame-browser.js';
 import {addProjectPlugin} from '@molis-ai/molis-work-test-kit/local-host-http';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {accountRefreshFixture} from './fixtures/account-refresh.js';
-import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
+import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
 import {createLocalWebAssets,createLocalHostWorkbenchRenderer} from '@molis-ai/molis-work-app-local-host';
 import {desktopWorkbenchRendererPorts} from '@molis-ai/molis-work-app-desktop';
 
@@ -16,7 +16,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
   await browser.setViewport(1440, 900);
   // The existing installation fixture owns real Auth, cookie leases and page registration.
   // Its callback exposes only the selected Home, so supply the production presentation flag explicitly.
-  const f = await accountRefreshFixture(t,(home,options) => createSingleHomeTestWebServer({...options,homeDirectory:home,accountRegistration:true}));
+  const f = await accountRefreshFixture(t,(home,options) => createSingleHomeTestCore({...options,homeDirectory:home,accountRegistration:true}));
   // The HTTP-only fixture deliberately has no entry asset handler. Production serves these public bundles
   // before account selection: opaque srcdoc script requests cannot depend on the business Cookie.
   const assets=createLocalWebAssets({ptyClientFilePath:()=>'/unused',renderer:createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts)});

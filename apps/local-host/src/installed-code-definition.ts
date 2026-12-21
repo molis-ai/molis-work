@@ -14,10 +14,9 @@ import { type ExtensionHost, pluginStopped } from "./extension-host/extension-ho
 import type { LocalAccessPolicy } from "./extension-host/launch.js";
 import { forwarderProxyUrl } from "./extension-host/network-forwarder.js";
 import { nonBlockingStub, type NonBlockingStubOptions } from "./extension-host/peer.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import type { InstalledRelease } from "./installed-release.js";
 import { hasHomePermissionStore, homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
-import { runWithPluginText } from "./web-locale.js";
 
 /**
  * The methods and Agent prompts an installed package ships, with the bodies its kept files hold: what its definition offers before it

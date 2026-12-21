@@ -11,7 +11,7 @@ import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { resolveActionErrorText } from "./ui-error-words.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // What runs of a project's plugins now, its catalog membership, and action availability.

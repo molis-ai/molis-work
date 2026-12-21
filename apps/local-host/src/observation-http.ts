@@ -1,3 +1,4 @@
+import type { HostActionClients, HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,7 +8,6 @@ import { retentionActions } from "@molis-ai/molis-work-service-observation";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp, readNativePluginJsonBody } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEntryDoor } from "./web-entry-actions.js";
 import { sendLocalWebJson as json, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 
@@ -22,7 +22,7 @@ export const observationShellDoor = webEntryDoor<null>("observation:ui");
 const UI_REPORT_ROUTE = "/api/observation/ui";
 const MAX_UI_REPORT_BYTES = 1_200_000;
 
-export async function handleObservationShellHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, reference?: LocalHostProjectReference): Promise<boolean> {
+export async function handleObservationShellHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients, reference?: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== UI_REPORT_ROUTE) return false;
   if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   try {
@@ -69,7 +69,7 @@ export async function handleObservationHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/observation/") || url.pathname === UI_REPORT_ROUTE) return false;

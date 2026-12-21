@@ -2,9 +2,9 @@ import { type ActionAvailability, type ActionDefinition, ActionError, type Actio
 import { capability, mcpReadTrust, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type McpToolAnnotations, mcpToolEffect } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { CONNECTOR_MCP_PROVIDER_PREFIX, connectorMcpProviderId } from "../local-provider-permissions.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostActionDirectory, HostAuthorizationAccess } from "../project-host-ports.js";
 import { type StoredMcpConfiguration, callMcpConnectionTool, captureMcpOperationSource, closeRevokedMcpSessions, mcpConnectionIdentity, mcpSessionOwner, readMcpConnectionResource, withdrawMcpSessions } from "./mcp-transport.js";
 import { createRegistrationSet, mcpIdPart, mcpToolAnnotations, readOutboundJsonMap, readOutboundRow, readOutboundRows, registerMcpTool, writeOutboundRow } from "./outbound-mcp-external.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, connectionEffectGuard, isMcpToolCapability, mcpInputFingerprint, observeConnectorCall, rememberConnectorCheck, withConnectorConnections, withConnectorProtocols } from "./store.js";
@@ -104,7 +104,7 @@ interface ConnectorMcpRegistration {
 
 interface ConnectorMcpDirectoryEnv {
   readonly homeDirectory: string;
-  readonly localHost: MolisWorkLocalHost;
+  readonly localHost: HostActionDirectory & HostAuthorizationAccess;
   readonly call: typeof callMcpConnectionTool;
   readonly read: typeof readMcpConnectionResource;
   readonly permissions?: Pick<UnifiedPermissionService, "onRevoked" | "check">;
@@ -113,7 +113,7 @@ interface ConnectorMcpDirectoryEnv {
   remember(connectionId: string, tools: readonly ConnectorMcpTool[], resources?: readonly unknown[]): void;
 }
 
-function registerConnectorMcpResource(env: ConnectorMcpDirectoryEnv, set: ReturnType<typeof createRegistrationSet>, registry: ReturnType<MolisWorkLocalHost["actionRegistry"]>,
+function registerConnectorMcpResource(env: ConnectorMcpDirectoryEnv, set: ReturnType<typeof createRegistrationSet>, registry: ReturnType<(HostActionDirectory & HostAuthorizationAccess)["actionRegistry"]>,
   provider: ActionProvider, connectionId: string, label: string, availability: () => ActionAvailability): void {
   const definition: ActionDefinition<InferActionInput<typeof resourceInput>> = {
     capability_id: connectorMcpResourceCapabilityId(connectionId),
@@ -218,7 +218,7 @@ function rememberConnectorMcpListing(homeDirectory: string, connectionId: string
 
 /** Tools of connected Home MCP servers registered into the Home action directory (`mcp.connector.*`). */
 export function createConnectorMcpDirectory(options: {
-  localHost: MolisWorkLocalHost;
+  localHost: HostActionDirectory & HostAuthorizationAccess;
   homeDirectory: string;
   call?: typeof callMcpConnectionTool;
   read?: typeof readMcpConnectionResource;

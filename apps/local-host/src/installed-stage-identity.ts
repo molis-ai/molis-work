@@ -13,7 +13,7 @@ import { routedMaterialLinks } from "./material-origins.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-callers.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { isWithdrawnRecord, preinstalledEntryOf } from "./preinstalled-packages.js";
-import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 const UNREADABLE = "plugin.package_invalid";
 type RecoveryFailure = Pick<ActionError, "code" | "text_key" | "text_args">;

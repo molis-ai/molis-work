@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AccountCallControl } from "@molis-ai/molis-work-contracts/services/account";
+import { readErrorWord, WEB_PAGE_SESSION_HEADER, webPageToken, type CommonErrorKey, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
 import { accountErrors } from "@molis-ai/molis-work-service-account";
 import { AccountRefreshPages, handleAccountHttp, type AccountHostBinding } from "./account-host.js";
 import { describeAccountConfigState } from "./active-release-profile.js";
@@ -10,9 +11,7 @@ import {
   type AccountNavigation, type PersonalAccountLease, type WebAccountSession,
 } from "./personal-auth.js";
 import { TeamAccessRevoked } from "./team-spaces.js";
-import { readErrorWord, type CommonErrorKey } from "./ui-error-words.js";
 import { requestHost, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { WEB_PAGE_SESSION_HEADER, webPageToken, type WebSessionConnection } from "./web-sessions.js";
 
 /** The account protocol uses 401 to ask for sign-in. Other refusals use their ordinary status. */
 export function personalSignInRequired(response: ServerResponse, text_key: CommonErrorKey = "common.error.account-session-expired") {

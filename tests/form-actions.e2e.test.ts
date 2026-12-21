@@ -89,7 +89,8 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   }
 });
 
-for (const width of [1440,390]) test(`Form ${width}px: author, preview, historical answers, conflicts and retrying a fixed Artifact`, {timeout:100_000}, async t => {
+// A long journey in one test: on an overloaded runner the whole file ran 40–60% slower and both widths passed 100 seconds.
+for (const width of [1440,390]) test(`Form ${width}px: author, preview, historical answers, conflicts and retrying a fixed Artifact`, {timeout:200_000}, async t => {
   let modelCalls=0;
   // specs/ai-interaction-experience AC-26: 「AI 生成题目」 asks first in the shared question card, then drafts with the answer.
   const browser=await openGoalBrowser(t,true,undefined,async prompt=>{modelCalls++;assert.match(prompt,/常用工具/);return JSON.stringify(/内部同事/.test(prompt)

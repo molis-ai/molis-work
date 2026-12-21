@@ -5,6 +5,7 @@ import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugi
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { activeLocale, hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageFiles } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -14,7 +15,6 @@ import { type AgentPromptInstallPreview, agentPromptInstallPreviews } from "./ag
 import { readBundledPackages } from "./bundled-packages.js";
 import { installedAuthPins } from "./connectors/service-records.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import { hostLog } from "./host-log.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginRestoreInput } from "./installed-plugin-consent-actions.js";
 import { hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
@@ -27,10 +27,8 @@ import { PREINSTALLED_LIST, type PreinstalledDeclaration, preinstalledFile, prei
 import { pluginPermissionSettingsDoor } from "./board-permission.js";
 import { skillInstallPreviews } from "./skill-authoring.js";
 import { assertSurfacePresentation, type SurfaceInstallCatalog, withSurfacePresentationCheck } from "./surface-installation.js";
-import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 import { directoryWordResolver, manifestWordResolver } from "./ui-text-provider.js";
 import type { PackageControlOutcome } from "./code-package.js";
-import { activeLocale } from "./web-locale.js";
 
 function completed(record: PluginInstanceRecord | null): record is PluginInstanceRecord {
   return !!record && record.install_id === record.plugin_id && record.state === "uninstalled" && record.execution === "sandbox"

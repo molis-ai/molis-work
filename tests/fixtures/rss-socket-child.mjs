@@ -4,7 +4,7 @@ import tls from "node:tls";
 import { getEventListeners } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { createRssIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { readSource } from "../../apps/local-host/dist/configured-sources.js";
+import { readSource } from "@molis-ai/molis-work-host-base";
 
 const config = JSON.parse(process.argv[2]);
 const hostname = "rss-socket.example", controller = new AbortController(), sockets = new Set();

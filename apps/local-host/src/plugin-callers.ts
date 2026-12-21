@@ -5,18 +5,17 @@ import { capability, type EffectClass, type PermissionRevokedEvent, type Permiss
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { hostErrors, hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readInstalledManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionView, questionErrors } from "./agent-question-card.js";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hostErrors } from "./host-log.js";
-import { hostLog } from "./host-log.js";
-import { readText } from "./web-locale.js";
 
 /**
  * The plugin callers the Host has issued and not yet withdrawn (S-15): a started session's (project or Home), the copy a Home
@@ -473,6 +472,8 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   "artifact:read": "read", "artifacts:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
   "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
   "materials:read": "read", "materials:original": "read",
+  // What the person is working on (62-4B-2c): an ordinary read, so every enabled plugin has it until the person turns it off. No Manifest names it.
+  ...Object.fromEntries(PLUGIN_CONTEXT_ITEM_IDS.map(id => [pluginContextPermission(id), "read" as const])),
   "artifact:write": "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",
   "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
   "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",

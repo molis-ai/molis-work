@@ -1,4 +1,8 @@
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { attentionChanged, onAttentionChangeOf } from "../apps/local-host/dist/attention-reader.js";
+import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -43,6 +47,29 @@ const task = (over: Record<string, unknown> = {}) => ({ subject: { kind: "demo_t
   executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands: [], decisions: [], open: null, reports_to: "assistant", ...over });
 const row = (over: Record<string, unknown> = {}) => backgroundTaskRow(task(over), SOURCE, ORIGIN, ["demo_task"])!;
 const table = (...tasks: BackgroundTaskRow[]): BackgroundTasksReadResult => ({ tasks, issues: [] });
+
+test("PWA-155 a deferred plugin change does not take the publisher's expired language into the task table or report", async t => {
+  installHostUiText();
+  const seen: string[] = [];
+  const source = () => runBackgroundWork("en", () => uiText.text("workbench.assistant-line.assistant"));
+  const watcher = new AssistantTaskReports({
+    changes: onAttentionChangeOf,
+    table: async id => { seen.push(id, source()); return table(row()); },
+    report: async batch => { seen.push(batch.project_id, source()); return "reported"; },
+  });
+  watcher.start();
+  t.after(() => watcher.close());
+  const definition = defineBackgroundTasksAction("demo.tasks", ["demo_task"], "示例", []);
+  runInPluginAction({ install_id: "demo", installation_generation: "g1", definition,
+    caller: { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p",
+      permissions: [], signal: new AbortController().signal, beforeEffect: async () => {}, locale: "zh" } }, () => {
+    attentionChanged("p");
+    assert.ok(currentPluginTextCall()?.live);
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await watcher.idle();
+  assert.deepEqual(seen, ["p", "Assistant", "p", "Assistant"]);
+});
 
 test("PWA-155 a row may say it reports to the Assistant, and says nothing else there", () => {
   assert.equal(row().reports_to, "assistant");

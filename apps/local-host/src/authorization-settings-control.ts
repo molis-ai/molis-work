@@ -1,15 +1,15 @@
+import type { HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { requestAbortSignal } from "./web-http.js";
 
 /** Captures the local management request before its body or any owner is read. */
 export function webEffectControl(
   request: IncomingMessage,
   response: ServerResponse,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
   accountCurrent?: () => void,
 ) {
   const sessionCurrent = captureWebSessionAuthority();
@@ -34,7 +34,7 @@ export function webEffectControl(
 export function authorizationSettingsControl(
   request: IncomingMessage,
   response: ServerResponse,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
   accountCurrent?: () => void,
 ) {
   const requestControl = webEffectControl(request, response, host, accountCurrent);

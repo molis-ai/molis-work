@@ -1,7 +1,6 @@
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { hostLog } from "../host-log.js";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { type FailureClass, currentConnectorNoticeCallbacks, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations } from "./store-lifecycle.js";
 
 export { assertConnectorText, connectorLinks, connectorWords, literalConnectorWord, platformConnectorWords, type ConnectorTextSource, type ConnectorWordReader } from "../integration-declarations.js";

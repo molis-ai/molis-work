@@ -259,11 +259,14 @@ export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_p
 /** Where a call's progress goes. It carries no identity or authority, so it never changes whose call this is. */
 export interface ActionInvokeTransport { readonly on_progress?: (event: ActionProgressEvent) => void }
 
+/** What a caller may hand on from the call it is running in: cancellation, checks and language, never an identity or what the Host knows of it. */
+export type ActionClientControl = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">;
+
 /** An entrypoint binds its authenticated context once; callers supply only business input. */
 export interface BoundActionClient {
   discover(): Promise<readonly ActionView[]>;
   discoverOne(reference: ActionReference): Promise<ActionView | undefined>;
-  invoke<Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">, transport?: ActionInvokeTransport): Promise<Output>;
+  invoke<Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: ActionClientControl, transport?: ActionInvokeTransport): Promise<Output>;
 }
 
 /**
@@ -347,9 +350,9 @@ export function bindActionClient(client: ActionClient, context: () => ActionCall
   return {
     discover: async () => client.discover(context()),
     discoverOne: async reference => client.discoverOne(context(), reference),
-    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">, transport?: ActionInvokeTransport) => {
+    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: ActionClientControl, transport?: ActionInvokeTransport) => {
       const bound = context(), caller = transport?.on_progress ? { ...bound, on_progress: transport.on_progress } : bound;
-      return await client.invoke(control ? { ...caller, query_only: caller.query_only || control.query_only || undefined, signal: caller.signal && control.signal ? AbortSignal.any([caller.signal, control.signal]) : control.signal ?? caller.signal, page_context: control.page_context ?? caller.page_context, locale: control.locale ?? caller.locale,
+      return await client.invoke(control ? { ...caller, query_only: caller.query_only || control.query_only || undefined, signal: caller.signal && control.signal ? AbortSignal.any([caller.signal, control.signal]) : control.signal ?? caller.signal, locale: control.locale ?? caller.locale,
         retain_background_authority: control.retainBackgroundAuthority ? (references, additionalPermissions) => boundBackgroundAuthority(caller, definition, references, control.retainBackgroundAuthority!(), additionalPermissions) : undefined,
         assert_memory_sources_current: caller.assert_memory_sources_current || control.assert_memory_sources_current ? sources => {
           requireSynchronous(caller.assert_memory_sources_current?.(sources), "Source check must complete synchronously");

@@ -3,7 +3,7 @@ import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/ac
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readTextOrNull, statOrNull } from "../directory-access.js";
 import { changeMcpClientCredential, mcpClientCredentialStorePath } from "../mcp-client-credentials.js";
-import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, installerFailure, replaceTextFile, restoreTextSnapshot, textWriteMatches, type InstallerFailure } from "./errors.js";
 import {
   INTEGRATION_OWNER,

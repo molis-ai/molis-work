@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-authorizations.js";
@@ -93,6 +94,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     dir: () => Promise<unknown>;
     rules: () => Promise<unknown>;
     tier?: () => Promise<unknown>;
+    context?: () => Promise<unknown>;
   }) => {
     const parts: Record<string, StubNode> = {
       list: new StubNode("div"),
@@ -128,6 +130,21 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       "tier-preview": new StubNode("p"),
       "tier-sandbox-hint": new StubNode("span"),
       "tier-set": Object.assign(new StubNode("span"), { hidden: true }),
+      "tier-consent": Object.assign(new StubNode("div"), { hidden: true }),
+      "tier-consent-title": new StubNode("h3"),
+      "tier-consent-check": new StubNode("input"),
+      "tier-consent-status": Object.assign(new StubNode("p"), { hidden: true }),
+      "tier-consent-mark": new StubNode("span"),
+      "tier-consent-status-text": new StubNode("span"),
+      "tier-consent-undo": new StubNode("button"),
+      "tier-consent-set": Object.assign(new StubNode("p"), { hidden: true }),
+      context: Object.assign(new StubNode("div"), { hidden: true }),
+      "context-all": new StubNode("input"),
+      "context-hint": new StubNode("span"),
+      "context-plugins": new StubNode("details"),
+      "context-list": new StubNode("div"),
+      "context-records": Object.assign(new StubNode("p"), { hidden: true }),
+      "context-error": Object.assign(new StubNode("p"), { hidden: true }),
     };
     const root = {
       dataset: {} as Record<string, string>,
@@ -142,8 +159,9 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       if (url === "/api/host/directory-grants") return responses.dir();
       if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
       if (url.startsWith("/api/settings/authorizations/command-tier")) {
-        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true };
+        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null, offered: false } };
       }
+      if (url === "/api/settings/plugin-context") return responses.context ? responses.context() : { enabled: true, plugins: [] };
       return responses.auth();
     }, {
       show: (node: StubNode, err: unknown) => { node.textContent = err instanceof Error ? err.message : String(err); },
@@ -169,6 +187,14 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
     return parts;
   };
+
+  // 0. What plugins can see of the person's work: the switch as stored, and a failed read said in its own place, never as "on".
+  const calm = { auth: async () => ({ entries: [], owners: [], clients: [] }), dir: async () => ({ grants: [] }), rules: async () => ({ project_default_requires_person: false, rules: [] }) };
+  const contextOff = await runScenario({ ...calm, context: async () => ({ enabled: false, plugins: [] }) });
+  assert.deepEqual([contextOff.context!.hidden, contextOff["context-all"]!.checked, contextOff["context-error"]!.hidden], [false, false, true]);
+  const contextFail = await runScenario({ ...calm, context: async () => { throw new Error("context-load-failed"); } });
+  assert.deepEqual([contextFail.context!.hidden, contextFail["context-all"]!.checked, contextFail["context-error"]!.textContent], [false, false, "context-load-failed"]);
+  assert.equal(contextFail.error!.hidden, true, "the rest of the page stands");
 
   // 1. Authorizations failure hides empty box and shows error banner.
   const authFail = await runScenario({

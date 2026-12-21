@@ -12,7 +12,8 @@ import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModu
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalSqliteStorage, assertStorageOwner, bindDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, retainStorageOwner, type SqliteDatabase, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";
-import { agentRuntimeDirectory } from "./host-log.js";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { homeSlot, homeTable } from "./home-tables.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { catalogErrors, createCatalogCommit, type CatalogCommit, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightProjectCatalog, projectCatalogJournal, projectPluginRequirements } from "./catalog-schema.js";
@@ -499,14 +500,11 @@ function terminalContextBinder(runtimeContexts: ReturnType<typeof createRuntimeC
 let nextCatalogInstance = 0;
 
 /** Display membership version per Home for the N44 short cache; a successful membership write bumps it for every catalog of that Home. */
-const membershipEpochs = new Map<string, number>();
-const membershipEpochKey = (catalog: MolisWorkProjectCatalog) => path.resolve(catalog.homeDirectory);
-export function projectPluginEpoch(catalog: MolisWorkProjectCatalog): number {
-  return membershipEpochs.get(membershipEpochKey(catalog)) ?? 0;
-}
+// It never goes back while a cache stamped with an earlier one may still be read, so it outlives a Host (user decision 2026-12-21).
+const membershipEpochs = homeSlot("membership-epoch", () => ({ value: 0 }), { lifetime: "process" });
+export const projectPluginEpoch = (catalog: MolisWorkProjectCatalog): number => homeTable(catalog.homeDirectory, membershipEpochs).value;
 function bumpProjectPluginEpoch(catalog: MolisWorkProjectCatalog): void {
-  const key = membershipEpochKey(catalog);
-  membershipEpochs.set(key, (membershipEpochs.get(key) ?? 0) + 1);
+  homeTable(catalog.homeDirectory, membershipEpochs).value += 1;
 }
 function bumpAnd<T>(catalog: MolisWorkProjectCatalog, run: () => T): T {
   const result = run();

@@ -9,12 +9,12 @@ import { assistantErrors, assistantFailureWords, unavailableWords } from "./assi
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
 import type { AssistantCard, AssistantWorkConnection, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { RUNTIME, workReference } from "./assistant-service-shared.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -124,7 +124,7 @@ export type AssistantConnectionCardView = { state: "link" }
  * prepared it through: another session's request id draws no card (the page keeps the 「继续接入」 link) and cannot be cancelled. The
  * id comes from the card the Host kept, never from the request. Expired or failed, the card gives way to the link too.
  */
-export async function assistantConnectionCard(host: MolisWorkLocalHost, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
+export async function assistantConnectionCard(host: HostPersonEntry, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
   const id = card.status === "done" ? card.presentation?.pending_connection?.authorization_id : undefined;
   if (!id) throw assistantErrors.not_found("Card has no pending connection", { key: "workbench.assistant.error.no-connection" });
   const reference = workReference(work);

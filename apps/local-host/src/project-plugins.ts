@@ -1,5 +1,5 @@
 import path from "node:path";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable, hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,8 +14,6 @@ import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./entry-user-action.js";
 import { bindDeclaredDefaults } from "./plugin-platform.js";
 import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
-import { hostLog } from "./host-log.js";
-import { resolveActionErrorText } from "./ui-error-words.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { type ProjectPluginState, projectPluginPlatforms, type StartedProject, started, platformRuns, platformStopped, installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-state.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./periodic-tasks.js";

@@ -7,7 +7,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { releaseApplication } from "../release-profile.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 // ── Computer errors & refusals (repository-anti-corruption W3-02) ────────────
 

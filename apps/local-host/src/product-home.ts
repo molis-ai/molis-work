@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { activeLocale, hostLog, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { createAppearanceOwner, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { resolveHomeDirectory, resolveMolisWorkHome, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { packagedDesktopHome } from "./active-release-profile.js";
-import { hostLog, repeatingFailure } from "./host-log.js";
-import { activeLocale, DEFAULT_WEB_LOCALE, isWebLocale, runBackgroundWork, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
+import { dropHomeTable, homeSlot, homeTable } from "./home-tables.js";
+import { DEFAULT_WEB_LOCALE, isWebLocale, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
 
 export { UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 
@@ -34,34 +35,26 @@ export function installationDataRoot(homeDirectory: string): string {
   return basename(spaces) === ACCOUNT_SPACES_DIRECTORY ? dirname(spaces) : home;
 }
 
-const owners = new Map<string, AppearanceOwner<WebLocale>>();
 const readFailures = repeatingFailure("ui_locale", "read_failed");
 const writeFailures = repeatingFailure("ui_locale", "write_failed");
+const owners = homeSlot("appearance", (home: string) => createAppearanceOwner<WebLocale>(home, {
+  locale: {
+    defaultLocale: DEFAULT_WEB_LOCALE,
+    isSupported: isWebLocale,
+    readFailed: readFailures.failed,
+    writeFailed: writeFailures.failed,
+    writeSucceeded: writeFailures.worked,
+  },
+  listenerFailed: error => hostLog.warn("appearance", "listener_failed", error),
+}), { release: owner => owner.close() });
 
 /** The composition root and its transports share one owner for the canonical Home. */
-export function appearanceForHome(homeDirectory: string): AppearanceOwner<WebLocale> {
-  const home = resolveConfiguredHome(homeDirectory);
-  const existing = owners.get(home);
-  if (existing) return existing;
-  const appearance = createAppearanceOwner(home, {
-    locale: {
-      defaultLocale: DEFAULT_WEB_LOCALE,
-      isSupported: isWebLocale,
-      readFailed: readFailures.failed,
-      writeFailed: writeFailures.failed,
-      writeSucceeded: writeFailures.worked,
-    },
-    listenerFailed: error => hostLog.warn("appearance", "listener_failed", error),
-  });
-  owners.set(home, appearance);
-  return appearance;
-}
+export const appearanceForHome = (homeDirectory: string): AppearanceOwner<WebLocale> => homeTable(resolveConfiguredHome(homeDirectory), owners);
 
 /** The caller supplies the canonical Home bound at startup, even if it has since moved. */
 export function closeHomeAppearance(home: string | undefined): void {
   if (!home) return;
-  owners.get(home)?.close();
-  owners.delete(home);
+  dropHomeTable(home, owners);
 }
 
 /** The narrow Home-language entry also used by golden replay and Host diagnostics. */

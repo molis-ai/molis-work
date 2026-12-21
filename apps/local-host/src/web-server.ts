@@ -1,10 +1,11 @@
 import fs from "node:fs";
-import http from "node:http";
+import type http from "node:http";
 import path from "node:path";
 import { renderAccountSameOriginEntry, renderPersonalAccountEntry } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
+import { hostErrors, runWithLocale, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -17,40 +18,37 @@ import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { assertCurrentHomeStorageOwner, closeHostResourceSteps, retainHomeStorageResources, retainInitializationCleanup } from "./home-storage-lifetime.js";
-import { trackHostListener } from "./host-endpoint.js";
-import { hostErrors } from "./host-log.js";
 import { onHostWake } from "./host-endpoint.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import { platformPartUrl } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
 import { bindPluginTerminalHost } from "./plugin-terminal-service.js";
-import { resolveConfiguredHome } from "./product-home.js";
-import { projectActionAvailability } from "./project-plugin-state.js";
+import { appearanceForHome, resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletionService, webProjectDeletionPorts } from "./project-deletion-service.js";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
+import { projectActionAvailability } from "./project-plugin-state.js";
 import { activePtyCount, attachMolisWorkPtySocket } from "./pty-socket.js";
 import { runtimeSyncSurface } from "./runtime-sync-discovery.js";
 import { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 import { ensureSystemAgentService } from "./system-agent-service.js";
-import { appearanceForHome } from "./product-home.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { createAppearanceHttp, createWorkbenchAppearancePorts, handleLanguagePreference, languagePreview, requestLanguage } from "./web-appearance.js";
 import { createLocalWebAssets } from "./web-assets.js";
 import { attachWebAssistant, createLocalWebComposition, createWebStorageResources, finishLeftOverDeletions, type LocalWebComposition, type LocalWebPlatform } from "./web-composition.js";
-import { authorizeLocalWebRequest, awaitWebServerShutdown, finalizeLocalMutation, isTopLevelNavigation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHeader, sendLocalWebRefusal, sendUnhandledWebError, type LocalMutationState } from "./web-http.js";
-import { htmlLang, isWebLocale, localeSetCookie, resolveWebLocale, runWithLocale, safeNextPath } from "./web-locale.js";
+import { resolveWebControlToken, sendWebHealth } from "./web-control-token.js";
+import { authorizeLocalWebRequest, finalizeLocalMutation, isTopLevelNavigation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHeader, sendLocalWebRefusal, sendUnhandledWebError, type LocalMutationState } from "./web-http.js";
+import { htmlLang, isWebLocale, localeSetCookie, resolveWebLocale, safeNextPath } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { handleMolisWorkWebRequest } from "./web-request.js";
-import { fixtureWebBoardOptions, installationDiagnostics, type createWebCatalogAccess, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebServerOptions } from "./web-routing.js";
+import { fixtureWebBoardOptions, installationDiagnostics, type createWebCatalogAccess, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebCoreAttachments, type WebServerOptions } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import { resolveWebControlToken, sendWebHealth, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest } from "./web-sessions.js";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
-function loopbackWebOrigin(server: http.Server): string {
-  const address = server.address();
+/** The origin the installation's listener answers on; an embedding that does not say where it listens is taken at the default port. */
+function listeningOrigin(address: ReturnType<http.Server["address"]>): string {
   return loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
 }
 
@@ -148,14 +146,15 @@ interface CoreRequestEnv {
   readonly pty: ReturnType<typeof nativeTerminal>;
   readonly storageResources: ReturnType<typeof createWebStorageResources>;
   readonly activeWorkCount: () => number;
-  readonly server: () => http.Server;
+  readonly listening: () => ReturnType<http.Server["address"]>;
+  readonly origin: () => string;
 }
 
-function createCoreRequestListener(env: CoreRequestEnv): http.RequestListener {
+function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingMessage, response: http.ServerResponse) => Promise<void> {
   const {
     storageHome, serverOptions, fixture, localHost, withCatalog, catalogAccess, appearance, appearanceHttp, account,
     runtimeIntegrations, webService, agents, composition, controlToken, sessions, mutationKeys, webViewCache, pty,
-    storageResources: { im, browserHost, sites, computer, projectExists }, activeWorkCount,
+    storageResources: { im, browserHost, sites, computer, projectExists }, activeWorkCount, listening, origin,
   } = env;
   return (request, response) => withWebSessionRequest(request, () => runWithMolisWorkHome(storageHome, () => withCallId(newCallId(), async () => {
     const requested = parseLocalRequestUrl(request.url);
@@ -187,9 +186,8 @@ function createCoreRequestListener(env: CoreRequestEnv): http.RequestListener {
         if (await handleLanguagePreference(request, response, url, controlToken, appearance.locale.remember, serverOptions.assertAccountCurrent)) return;
         if (await appearanceHttp.handle(request, response, url)) return;
         if (await handleAccountHttp(request, response, url, account, serverOptions.isNativeAccountRequest)) return;
-        const server = env.server();
         if (request.method === "GET" && url.pathname === "/health" && catalogAccess) {
-          const ready = server.address() !== null && Boolean(pty.host) && (Boolean(fixture) || catalogAccess.ready);
+          const ready = listening() !== null && Boolean(pty.host) && (Boolean(fixture) || catalogAccess.ready);
           sendWebHealth(response, ready ? 200 : 503, {
             status: ready ? "ok" : "starting", process_id: process.pid, service_process_id: serviceProcessId(),
             desktop_tui: Boolean(pty.host), active_work: activeWorkCount(),
@@ -198,9 +196,9 @@ function createCoreRequestListener(env: CoreRequestEnv): http.RequestListener {
           return;
         }
         if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision) })) return;
-        if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, loopbackWebOrigin(server), webPageToken(request))) return;
+        if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, origin(), webPageToken(request))) return;
         if (await computer.handleHttp(request, response, url)) return;
-        if (await im.handle(request, response, url, loopbackWebOrigin(server), () => webRequestAuthenticated(request, controlToken))) return;
+        if (await im.handle(request, response, url, origin(), () => webRequestAuthenticated(request, controlToken))) return;
         if (await handleActionGatewayHttp(request, response, url, {
           home: storageHome, host: localHost, withCatalog, credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome,
           accountCurrent: serverOptions.assertAccountCurrent,
@@ -210,7 +208,7 @@ function createCoreRequestListener(env: CoreRequestEnv): http.RequestListener {
         if (!pty.host) throw new Error("Terminal host not ready");
         await handleMolisWorkWebRequest(
           request, response, url, serverOptions, runtimeIntegrations, webService, webPageToken(request),
-          webViewCache, pty.host, loopbackWebOrigin(server), localHost, composition, agents.agentHost, () => agents.ready,
+          webViewCache, pty.host, origin(), localHost, composition, agents.agentHost, () => agents.ready,
         );
       }, locale.source, preview !== null);
     } catch (error) {
@@ -233,6 +231,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
   let boundCatalog: LocalWebCatalogRunner | undefined;
   const withCatalog: LocalWebCatalogRunner = (settings, operation) => (boundCatalog ?? baseCatalog)(settings, operation);
   const serverOptions: WebServerOptions = { ...options, homeDirectory: storageHome };
+  const listening = () => serverOptions.listener?.address() ?? null, origin = () => listeningOrigin(listening());
   const fixture = fixtureWebBoardOptions(serverOptions);
   const actionAvailability = buildWebActionAvailability(withCatalog, storageHome, serverOptions, fixture);
   const pty = nativeTerminal();
@@ -269,39 +268,56 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const webViewCache: MolisWorkWebViewCache = new Map();
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
-    let server!: http.Server;
     const storageResources = createWebStorageResources({
       home: storageHome, cloudImLease: serverOptions.cloudImLease, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
-      localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
+      localHost, withCatalog, fixture, periodic, webViewCache, resources, listening,
     });
     const activeWorkCount = (): number => {
       let inFlight = 0;
       for (const state of mutationKeys.values()) if (state === "in_flight") inFlight += 1;
       return activePtyCount(pty.host) + inFlight + agents.activeRunCount() + storageResources.activeScheduleCount() + localHost.activeWorkCount();
     };
-    server = trackHostListener(http.createServer(createCoreRequestListener({
+    const closed = new AbortController(), upgrades: Array<Parameters<WebCoreAttachments["onUpgrade"]>[0]> = [];
+    const attachments: WebCoreAttachments = { onUpgrade: handler => { upgrades.push(handler); }, closed: closed.signal };
+    const handleRequest = createCoreRequestHandler({
       storageHome, serverOptions, fixture, localHost, withCatalog, catalogAccess, appearance, appearanceHttp, account,
       runtimeIntegrations, webService, agents, composition, controlToken, sessions, mutationKeys, webViewCache, pty,
-      storageResources, activeWorkCount, server: () => server,
-    })));
-    shutdown = awaitWebServerShutdown(server, () => { storageResources.im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
-      releaseTransport?.();
-      if (ownsLocalHost) await localHost.close();
+      storageResources, activeWorkCount, listening, origin,
     });
-    server.prependListener("upgrade", request => sessions.bind(request, controlToken));
-    attachMolisWorkBrowserSocket(server, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists });
-    storageResources.computer.attach(server, controlToken);
-    pty.host = attachMolisWorkPtySocket(server, controlToken, storageHome);
-    server.once("close", bindPluginTerminalHost(storageHome, pty.host, { webUrl: () => loopbackWebOrigin(server) }));
+    // SSE is an active HTTP response, so its streams stop before a listener's connections are waited for. The side panel's browser is
+    // asked to quit at once, not when the last connection ends: a shutdown that is cut short still leaves its sign-ins written.
+    let disposal: Promise<void> | undefined;
+    shutdown = () => disposal ??= (async () => {
+      storageResources.im.stop(); sessions.revokeScope(controlToken);
+      await serverOptions.listener?.close?.();
+      closed.abort();
+      await cleanup();
+    })().catch(error => { disposal = undefined; throw error; });
+    attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists });
+    storageResources.computer.attach(attachments, controlToken);
+    pty.host = attachMolisWorkPtySocket(attachments, controlToken, storageHome);
+    closed.signal.addEventListener("abort", bindPluginTerminalHost(storageHome, pty.host, { webUrl: origin }), { once: true });
     const assistant = () => assistantServiceFor({
       localHost, homeDirectory: storageHome, agentHost: agents.agentHost, agentReady: () => agents.ready,
       projectReference: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => { const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
       pages: installedPagesPort(withCatalog, storageHome),
     }).service;
-    attachWebAssistant(server, storageHome, assistant, agents, appearance.locale.lastUsed);
-    if (!fixture && catalogAccess) finishLeftOverDeletions(server, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
-    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation => {
+    attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed);
+    if (!fixture && catalogAccess) finishLeftOverDeletions(closed.signal, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
+    const core: SpaceWebSurface = {
+      handleRequest,
+      handleUpgrade(request, socket, head) {
+        sessions.bind(request, controlToken);
+        for (const handler of upgrades) handler(request, socket, head);
+      },
+      async close() {
+        await shutdown!();
+        releaseTransport?.();
+        if (ownsLocalHost) await localHost.close();
+      },
+    };
+    return Object.assign(runtimeSyncSurface(core, storageHome, localHost, withCatalog, operation => {
       if (!catalogAccess) throw new Error("Sync project catalog not ready");
       return catalogAccess.read(operation);
     }), {

@@ -9,7 +9,8 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { homeKey, isPathWithin, readVersionedFile, sqliteStoreLabel, withHomeDatabase, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeBinding } from "./home-tables.js";
 
 /**
  * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
@@ -40,14 +41,10 @@ export function canonicalizePathWithExistingAncestor(target: string): string {
  * on a Home whose Host has not bound one yet reads and writes the same rows through a service opened for that one call, so a stored switch
  * is always what a folder's access is read from, bound or not.
  */
-const services = new Map<string, UnifiedPermissionService>();
+const services = homeBinding<UnifiedPermissionService>("directory-access");
 
 /** Binds the Home's permission service for its catalogs; the returned function unbinds it (only if it is still the one bound). */
-export function bindHomeDirectoryAccess(home: string, service: UnifiedPermissionService): () => void {
-  const key = homeKey(home);
-  services.set(key, service);
-  return () => { if (services.get(key) === service) services.delete(key); };
-}
+export const bindHomeDirectoryAccess = (home: string, service: UnifiedPermissionService): (() => void) => services.bind(home, service);
 
 /**
  * The Home's bound service, or one opened on its permission rows for this call alone: it answers only stored switches (no subject is enabled
@@ -55,7 +52,7 @@ export function bindHomeDirectoryAccess(home: string, service: UnifiedPermission
  */
 function serviceOf(home: string): UnifiedPermissionService {
   const key = homeKey(home);
-  return services.get(key) ?? createPermissionService({
+  return services.get(home) ?? createPermissionService({
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: { enabled: () => false, pathFloor: () => undefined, holdsPermission: () => false },
   });

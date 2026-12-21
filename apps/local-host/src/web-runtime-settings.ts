@@ -5,11 +5,13 @@ import path, { dirname, join } from "node:path";
 import type { WebPartitionStorageUse, WebPluginStorageUse, WebStorageUse } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { listCatalogProjectsForUninstall, partitionRoot, projectOutputDirectoryPath } from "@molis-ai/molis-work-module-projects";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSET_BLOBS_DIRECTORY, ASSET_STAGING_DIRECTORY, LocalCatalogMetadata, LocalSqliteStorage, openAssetBlobStore, OWNER_FILES_DIRECTORY, ownerFilesBase, readProductEnv } from "@molis-ai/molis-work-storage";
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
-import { hostLog } from "./host-log.js";
+import { isOwnedCatalogOwner, projectSyncCatalog } from "./catalog-lookup.js";
+import { bytesIn } from "./directory-access.js";
 import { isSupportedRuntimeId, type SupportedRuntimeId } from "./installer/runtime-integration-contract.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkUninstallServiceOptions, UninstallProjectAccess } from "./installer/uninstall-files.js";
@@ -17,14 +19,10 @@ import { MolisWorkUninstallService } from "./installer/uninstall.js";
 import type { MolisWorkWebServiceAction } from "./installer/web-service-platform.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import { attachmentFilesByOwner } from "./material-attachments.js";
-import { bytesIn } from "./directory-access.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { keptPluginDeclarations } from "./plugin-directory.js";
 import { ACCOUNT_SPACES_DIRECTORY, resolveConfiguredHome, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import { isOwnedCatalogOwner } from "./catalog-lookup.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { projectSyncCatalog } from "./catalog-lookup.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import type { HostProjects } from "./project-host-ports.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -43,7 +41,7 @@ type RuntimeEffectControl = ReturnType<typeof webEffectControl>;
 async function withRuntimeEffect(
   request: IncomingMessage,
   response: ServerResponse,
-  host: Pick<MolisWorkLocalHost, "lifecycle"> | undefined,
+  host: Pick<HostProjects, "lifecycle"> | undefined,
   assertAccountCurrent: (() => void) | undefined,
   run: (control: RuntimeEffectControl) => Promise<void>,
 ): Promise<true> {
@@ -72,7 +70,7 @@ export async function handleLocalRuntimeSettingsHttp(
   runtimeIntegrations: RuntimeIntegrationService,
   webService: MolisWorkWebServiceManager,
   assertAccountCurrent?: () => void,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
 ): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/api/settings/runtimes") {
     sendJson(response, 200, { runtimes: await runtimeIntegrations.detectAll() });
@@ -247,7 +245,7 @@ export async function measureStorageUse(home: string, partitions: ReturnType<typ
 
 /** `GET /api/settings/storage`: 设置 › 存储占用, measured when the person asks and dropped when they leave. */
 export async function handleStorageUseHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
-  withCatalog: LocalWebCatalogRunner, host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
+  withCatalog: LocalWebCatalogRunner, host: HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== "/api/settings/storage") return false;
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Storage use request closed", { text_key: "common.error.cancelled" }));
   try {

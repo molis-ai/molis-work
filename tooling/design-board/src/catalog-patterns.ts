@@ -326,6 +326,8 @@ export function categoryBarSection(say: CatalogSay): string {
 // in `home-page-adoption.ts`, shared with the workbench's First Page. Sample copy is fictional; nothing is read from a Home.
 
 export const HOME_PAGE_ADOPTION_BOARD_STYLES = HOME_PAGE_ADOPTION_STYLES + `
+  .mw-catalog .mw-check-summary { display: grid; justify-items: start; gap: 6px; width: 100%; }
+  .mw-catalog .mw-check-summary__popover { width: min(360px, 100%); }
   .mw-catalog :is([data-primitive="compare-adopt-bar"], [data-primitive="check-summary"], [data-primitive="edit-conflict"]) .mw-catalog__specimens {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
     align-items: start;

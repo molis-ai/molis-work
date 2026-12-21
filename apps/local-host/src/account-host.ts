@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
@@ -11,11 +12,10 @@ import {
   type AccountSessionManager, type AccountSessionStorage,
 } from "@molis-ai/molis-work-service-account";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { retainHomeStorageResources } from "./home-storage-lifetime.js";
 import { configuredAccountEnvironment, localAccountGeneration } from "./active-release-profile.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveWebLocale } from "./web-locale.js";
 import { readLocalWebBody, requestHost, sendLocalWebJson } from "./web-http.js";
 
@@ -71,9 +71,7 @@ export interface AccountHostBinding {
   read(origin: string, signal: AbortSignal): Promise<AccountView>;
   run<T>(origin: string, signal: AbortSignal, operation: (manager: AccountSessionManager, control: AccountCallControl) => Promise<T>): Promise<T>;
 }
-
-const accounts = new WeakMap<MolisWorkLocalHost, AccountHostBinding>();
-
+const accounts = new WeakMap<object, AccountHostBinding>();
 function encodeConfiguration(input: unknown): string | undefined {
   if (input === undefined || typeof input === "string") return input;
   try { return JSON.stringify(input) ?? ""; }
@@ -92,14 +90,14 @@ async function withResponseAbort<T>(response: ServerResponse, run: (signal: Abor
 }
 
 /** The trusted authentication service uses this port; HTTP never installs browser-supplied Tokens. */
-export function accountSessionForHost(host: MolisWorkLocalHost): AccountSessionManager {
+export function accountSessionForHost(host: HostPersonEntry): AccountSessionManager {
   const binding = accounts.get(host);
   if (!binding) throw accountErrors.invalid_configuration("Account Host is not configured", { key: "common.error.account-config-incomplete" });
   return binding.session();
 }
 
 /** One session authority per owning Host, shared by borrowed Web and desktop transports. */
-export function bindAccountHost(host: MolisWorkLocalHost, home: string, options?: AccountHostOptions, assertAccountCurrent?: () => void): AccountHostBinding {
+export function bindAccountHost(host: HostPersonEntry, home: string, options?: AccountHostOptions, assertAccountCurrent?: () => void): AccountHostBinding {
   const configuration = encodeConfiguration(options ? options.environment : configuredAccountEnvironment());
   const storage = options?.storage, fetcher = options?.fetch, existing = accounts.get(host);
   if (existing) {

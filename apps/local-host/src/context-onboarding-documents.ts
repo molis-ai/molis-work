@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { selectedMailbox } from "./connectors/oauth.js";
 import { readsWholeByKind, readWholeMaterial } from "./material-extraction.js";
 import { includedContextFiles, sessionKeyOf } from "./context-onboarding-sources.js";
@@ -473,7 +473,8 @@ export function deduplicateSelectedReferences(selectedSources: readonly ContextS
   const unique: ContextReference[] = [];
   for (const source of selectedSources) {
     for (const ref of source.references ?? []) {
-      const contentDigest = `${ref.text.sha256}:${ref.secret_mode ?? ""}`;
+      // Identical transcripts from distinct selected sessions still have different owners and message positions.
+      const contentDigest = `${ref.text.sha256}:${ref.secret_mode ?? ""}:${ref.session_positions ? ref.session_key : ""}`;
       const first = seenContent.get(contentDigest);
       if (first) {
         ref.duplicate_of = first.path;

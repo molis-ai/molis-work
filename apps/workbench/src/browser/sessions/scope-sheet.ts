@@ -3,6 +3,7 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { currentProjectId, nextRovingTab, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./detail-view.js";
+import { sessionMark } from "./list-view.js";
 
 const uiText = globalThis.t;
 
@@ -10,10 +11,11 @@ export type ScopeTabId = "tools" | "project_ai_read";
 
 export interface ScopeSheetController {
   open(tab?: ScopeTabId, options?: { overlay?: boolean }): Promise<void>;
-  onSaved(listener: (scope: SessionScopeWithMeta) => void): void;
+  onSaved(listener: (scope: SessionScopeWithMeta) => void, signal?: AbortSignal, permitChanged?: () => void): void;
+  notify(scope: SessionScopeWithMeta): void;
 }
 
-function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSource | undefined): string {
+function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSource | undefined, first = false): string {
   const id = escapeHtml(meta.id);
   const isCloud = meta.surface === "cloud";
   const conns = src?.connections ?? [];
@@ -25,9 +27,11 @@ function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSour
       ? src?.connect_service_id
         ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="/settings/connectors?connector=${encodeURIComponent(src.connect_service_id)}" data-scope-go-connect>${uiText("workbench.sessions.go-connect-settings")}</a>`
         : `<span class="mw-badge">${uiText("workbench.sessions.no-connection")}</span>`
-      : `<select class="mw-select" data-scope-conn="${id}" aria-label="${escapeHtml(meta.display_name)}">${conns.map((c) =>
+      : `<select class="mw-select" data-${first ? "first" : "scope"}-conn="${id}" aria-label="${escapeHtml(meta.display_name)}">${conns.map((c) =>
         `<option value="${escapeHtml(c.connection_id)}"${c.connection_id === chosenConn ? " selected" : ""}>${escapeHtml(c.account_label ? `${c.display_name} (${c.account_label})` : c.display_name)}</option>`).join("")}</select>`
     : "";
+  if (first) return `<div class="sessions-first-tool"><label>${sessionMark(meta)}<strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)}</small>
+    <input type="checkbox" class="mw-check" data-first-allow="${id}"${noConn ? " disabled" : ""}></label>${side}</div>`;
   return `<div class="sessions-tool-row" data-scope-tool="${id}"><label class="sessions-tool-main"><input class="mw-check" type="checkbox" data-scope-allow="${id}"${checked ? " checked" : ""}${noConn ? " disabled" : ""}><span class="sessions-tool-copy"><strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)} · ${uiText(isCloud ? "workbench.sessions.surface-cloud" : "workbench.sessions.surface-local")}</small></span></label><div class="sessions-tool-side">${side}</div></div>`;
 }
 
@@ -38,6 +42,15 @@ function selectedToolSources(scope: SessionScopeWithMeta): Map<string, ExternalS
     if (!previous?.allowed || source.allowed) selected.set(source.entry_id, source);
   }
   return selected;
+}
+
+export function firstTools(scope: SessionScopeWithMeta): string {
+  const byId = selectedToolSources(scope);
+  const connected = scope.tool_meta.filter(m => m.group === "connected");
+  const primary = connected.filter(tool => tool.session_feature).sort((a, b) => a.session_feature!.rank - b.session_feature!.rank);
+  const more = connected.filter(tool => !tool.session_feature);
+  const rows = (tools: SessionToolMeta[]) => tools.map(meta => renderConnectedRow(meta, byId.get(meta.id), true)).join("");
+  return rows(primary) + (more.length ? `<details class="sessions-more-tools"><summary>${uiText("workbench.sessions.more-tools", { count: more.length })}</summary>${rows(more)}</details>` : "");
 }
 
 function renderToolsPanel(scope: SessionScopeWithMeta, dirMode: "linked_projects" | "all"): string {
@@ -98,7 +111,7 @@ interface ScopeInternalState {
   openSeq: number;
   readonly notes: Map<string, MwPermitNote>;
   readonly pendingPermits: Set<string>;
-  readonly listeners: Array<(next: SessionScopeWithMeta) => void>;
+  readonly listeners: Map<(next: SessionScopeWithMeta) => void, (() => void) | undefined>;
 }
 
 function showScopeAlert(target: HTMLElement, error: unknown, fallback: string, retry: () => void, steps?: { retry_save?: () => void }): void {
@@ -146,6 +159,9 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
       const idx = scope.project_ai_reads.findIndex((r) => r.project.project_id === pid);
       if (idx >= 0) (scope.project_ai_reads as ExternalSessionProjectAiRead[])[idx] = { ...row, ...updated, counts: row.counts };
     }
+    if (pid === currentProjectId()) {
+      for (const permitChanged of st.listeners.values()) permitChanged?.();
+    }
     const currentSw = switchEl();
     if (currentSw) currentSw.checked = updated.allowed;
     setNote(updated.allowed
@@ -182,16 +198,20 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
   }
 }
 
+export function toolChoices(container: HTMLElement, scope: SessionScopeWithMeta, mode: ExternalSessionDirectoryScope["mode"] | null, group: "scope" | "first") {
+  return [...selectedToolSources(scope).values()].filter(s => s.adapter === "available").map(src => {
+    const id = CSS.escape(src.entry_id);
+    const check = container.querySelector<HTMLInputElement>(`[data-${group}-allow="${id}"]`);
+    const rawConn = container.querySelector<HTMLSelectElement>(`[data-${group}-conn="${id}"]`)?.value || src.connection_id;
+    const conn = src.connections.some(c => c.connection_id === rawConn) ? rawConn : undefined;
+    return { entry_id: src.entry_id, ...(conn ? { connection_id: conn } : {}), allowed: Boolean(check?.checked), directories: mode ? { mode } : src.directories };
+  });
+}
+
 async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState, repaint: () => void): Promise<void> {
   if (!st.scope || st.loading || st.loadFailed) return;
   const notice = dlg.querySelector<HTMLElement>("[data-sessions-scope-notice]");
-  const payload = [...selectedToolSources(st.scope).values()].filter((s) => s.adapter === "available").map((src) => {
-    const check = dlg.querySelector<HTMLInputElement>(`[data-scope-allow="${CSS.escape(src.entry_id)}"]`);
-    const rawConn = dlg.querySelector<HTMLSelectElement>(`[data-scope-conn="${CSS.escape(src.entry_id)}"]`)?.value || src.connection_id || "";
-    const conn = src.connections.some((c) => c.connection_id === rawConn) ? rawConn : undefined;
-    const directories: ExternalSessionDirectoryScope = st.dirDirty ? { mode: st.dirMode } : src.directories;
-    return { entry_id: src.entry_id, ...(conn ? { connection_id: conn } : {}), allowed: Boolean(check?.checked), directories };
-  });
+  const payload = toolChoices(dlg, st.scope, st.dirDirty ? st.dirMode : null, "scope");
   try {
     const saved = await sessionsApi.scopeSet({ sources: payload });
     st.scope = saved;
@@ -199,7 +219,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
       notice.setAttribute?.("role", "status");
       notice.textContent = uiText.text("workbench.sessions.scope-saved");
     }
-    for (const fn of st.listeners) fn(saved);
+    for (const fn of st.listeners.keys()) fn(saved);
     dlg.close();
   } catch (err) {
     if ((err as { code?: string })?.code === "sessions.scope_conflict") {
@@ -263,7 +283,7 @@ function bindScopeDialogEvents(dlg: HTMLDialogElement, st: ScopeInternalState, s
 }
 
 export function createSessionsScopeSheet(): ScopeSheetController {
-  const st: ScopeInternalState = { scope: null, activeTab: "tools", dirMode: "linked_projects", dirDirty: false, permitFilter: "", overlayMode: false, loading: false, loadFailed: false, openSeq: 0, notes: new Map(), pendingPermits: new Set(), listeners: [] };
+  const st: ScopeInternalState = { scope: null, activeTab: "tools", dirMode: "linked_projects", dirDirty: false, permitFilter: "", overlayMode: false, loading: false, loadFailed: false, openSeq: 0, notes: new Map(), pendingPermits: new Set(), listeners: new Map() };
   let wired = false;
   const dialog = () => document.querySelector<HTMLDialogElement>("[data-sessions-scope-sheet]");
 
@@ -363,6 +383,10 @@ export function createSessionsScopeSheet(): ScopeSheetController {
 
   return {
     open,
-    onSaved(listener) { st.listeners.push(listener); },
+    notify(scope) { for (const listener of st.listeners.keys()) listener(scope); },
+    onSaved(listener, signal, permitChanged) {
+      st.listeners.set(listener, permitChanged);
+      signal?.addEventListener("abort", () => st.listeners.delete(listener), { once: true });
+    },
   };
 }

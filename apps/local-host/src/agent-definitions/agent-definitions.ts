@@ -6,15 +6,14 @@ import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-pr
 import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostLog } from "../host-log.js";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { activeLocale } from "../web-locale.js";
+import { hostLog, readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
 import { cloneAgentRegistration, promptWords, agentDisplayModel } from "./display-words.js";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import type {
   AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleRegistration, AgentRoleView, AgentDefinitionsDiagnostics,
   AgentSkillRegistration, AgentSkillView,
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
@@ -276,23 +275,18 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
 
 export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource; manifest: AgentManifest; prompts: readonly PromptDefinition[]; skills?: readonly AgentSkillDefinition[] }
 
-const registries = new Map<string, AgentDefinitions>(), declarations = new Map<string, AgentDeclarations>();
+const closeQuietly = (opened: { close(): void } | undefined) => { try { opened?.close(); } catch { /* already closed */ } };
+// Both hold the Home's stores open: they go when the Home's held stores are released (a restore, its Host closing).
+const registries = homeSlot("agent-definitions", () => ({ registry: undefined as AgentDefinitions | undefined }), { release: held => closeQuietly(held.registry) });
+const declarations = homeSlot("agent-declarations", home => AgentDeclarations.open(resolveHomeDirectory(home)), { release: closeQuietly });
 
 onHeldHomeSqliteReleased(covers => {
-  for (const [home, registry] of [...registries]) {
-    if (!covers(home)) continue;
-    registries.delete(home);
-    try { registry.close(); } catch { /* already closed */ }
-  }
-  for (const [home, entry] of [...declarations]) {
-    if (!covers(home)) continue;
-    declarations.delete(home);
-    try { entry.close(); } catch { /* already closed */ }
-  }
+  dropHomeTablesWhere(registries, covers);
+  dropHomeTablesWhere(declarations, covers);
 });
 
 /** A language preview may inspect an already opened register; it must never create its stores. */
-export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(resolveHomeDirectory(homeDirectory));
+export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => existingHomeTable(homeDirectory, registries)?.registry;
 
 /** Whether an owner's methods are offered: not while its plugin does not run (a remembered declaration, PG-051 RAC-196). */
 const offering = (owner: AgentDefinitionRegistration) => owner.source.kind !== "plugin" || owner.source.state !== "disabled";
@@ -301,12 +295,7 @@ const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, Agen
   [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
 
 /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
-export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
-  const home = resolveHomeDirectory(homeDirectory);
-  let opened = declarations.get(home);
-  if (!opened) { opened = AgentDeclarations.open(home); declarations.set(home, opened); }
-  return opened;
-}
+export const agentDeclarationsFor = (homeDirectory: string): AgentDeclarations => homeTable(homeDirectory, declarations);
 
 /**
  * One register per Home, opened once, with the system's and built-in Plugins' definitions registered, and each installation's
@@ -315,15 +304,13 @@ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
 export function agentDefinitionsFor(homeDirectory: string, registrations: () => readonly AgentDefinitionRegistration[]): AgentDefinitions {
   // An empty path resolves to the working directory, and a Home would be made there.
   if (!homeDirectory) throw promptErrors.not_found("Missing Home for prompt registration", { key: "common.error.not-found" });
-  const home = resolveHomeDirectory(homeDirectory);
-  let registry = registries.get(home);
-  if (!registry) {
-    registry = new AgentDefinitions(openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES));
-    registries.set(home, registry);
+  const home = resolveHomeDirectory(homeDirectory), held = homeTable(home, registries);
+  if (!held.registry) {
+    const registry = held.registry = new AgentDefinitions(openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES));
     for (const registration of registrations()) registry.register(registration);
     for (const kept of agentDeclarationsFor(home).all()) registry.register(notRunning(kept.registration), kept.install_id);
   }
-  return registry;
+  return held.registry;
 }
 
 /**

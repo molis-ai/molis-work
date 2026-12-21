@@ -10,7 +10,7 @@ import { bindAgentDisplayWords, promptWords } from "./agent-definitions/display-
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { pluginPrompts } from "./plugin-instructions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 
 // ── Question types & reference-kind discovery (S-32) ─────────────────────────────────────────────────────────────────
 
@@ -49,7 +49,7 @@ export function projectReferenceKinds(views: readonly ActionView[], shown: Reado
  * question is searched and read back for (S-26). Another owner, or a project that is not open, lists none, so the round
  * keeps the Runtime's built-in list.
  */
-export function referenceKindsPort(localHost: MolisWorkLocalHost, homeDirectory: string): ReferenceKindsFor {
+export function referenceKindsPort(localHost: HostPersonEntry, homeDirectory: string): ReferenceKindsFor {
   return async owner => {
     if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID) return [];
     const reference = localHost.projects().find(row => row.project_id === owner.project_id && row.state !== "closing");

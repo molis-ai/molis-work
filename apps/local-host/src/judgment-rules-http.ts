@@ -1,4 +1,4 @@
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import type { IncomingMessage, ServerResponse } from "node:http";

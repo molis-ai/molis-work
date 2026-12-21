@@ -849,6 +849,7 @@ const PAGES_BASE_STYLES = `
     cursor: pointer;
     transition: background-color 130ms var(--ease-quint);
   }
+  :is(.pages-card, .pages-mention):focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-card:hover { background: var(--content-hover, color-mix(in srgb, var(--ink) 6%, var(--paper))); }
   .pages-card-mark {
     display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px; color: var(--muted);
@@ -901,7 +902,8 @@ const PAGES_COMMENT_STYLES = `
     color: var(--ink); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
     [hidden] { display: none !important; }
     :is(p, h2, figure, blockquote) { margin: 0; }
-    > header { flex: none; display: grid; gap: 12px; padding: 4px 18px 10px; }
+    .pages-comment-context { display: contents; }
+    .pages-comment-context > header { flex: none; display: grid; gap: 12px; padding: 4px 18px 10px; }
     .pages-comment-document {
       display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-soft);
       svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
@@ -969,6 +971,8 @@ const PAGES_COMMENT_STYLES = `
     }
     [data-comment-failure] { margin: 0 18px; color: var(--red); }
     [data-comment-form] { flex: none; padding: 6px 16px 16px; }
+    :is([data-comment-scope], [data-comment-unsaved]) { flex: none; margin-inline: 16px; }
+    [data-comment-discussion][hidden] ~ :is([data-comment-scope], [data-comment-unsaved]) { display: none; }
     [data-comment-unsaved] { display: flex; align-items: center; gap: 6px; }
     .pages-comment-composer {
       background: var(--paper); border-radius: var(--r-composer); box-shadow: var(--lift-2);
@@ -1007,27 +1011,37 @@ const PAGES_COMMENT_STYLES = `
     }
   }
   @container page-comments (width < 300px) {
-    .pages-comments > :is(header, [data-comment-discussion], [data-comment-notes], [data-comment-form]) { padding-inline: 12px; }
+    .pages-comments :is(.pages-comment-context > header, [data-comment-discussion], [data-comment-notes], [data-comment-form]) { padding-inline: 12px; }
     .pages-comments [data-comment-shortcut]:not([data-waiting=true]) { display: none; }
   }
   @container page-comments (height < 360px) {
     .pages-comments {
-      > header { gap: 6px; padding-block: 0 5px; }
+      .pages-comment-context > header { gap: 6px; padding-block: 0 5px; }
       .pages-comment-empty > svg { display: none; }
       [data-comment-discussion], [data-comment-notes] { min-height: 44px; padding-bottom: 4px; }
       [data-comment-form] { padding-block: 4px 10px; }
       .pages-comment-composer [data-comment-draft] { min-height: 1.6em; }
     }
   }
+  /* On failure keep the draft and recovery visible together. Let the heading scroll
+     with the thread instead of pushing the editor below a short stacked panel. */
+  @container page-comments (height < 360px) {
+    .pages-comments:has(:is([data-comment-failure], [data-comment-scope]):not([hidden])):has([data-comment-form]:not([hidden])) {
+      .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
+      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: max(44px, 28cqh); overflow: auto; }
+      [data-comment-error] { display: flex; align-items: center; gap: 6px; }
+      .mw-failure-actions { flex: none; max-width: 50%; margin-top: 0; }
+    }
+  }
   /* A stacked panel can leave only 184px below the workbench title. Keep sending within reach. */
   @container page-comments (height < 300px) {
     .pages-comments {
-      > header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+      .pages-comment-context > header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
       .pages-comment-document svg, .pages-comment-empty p { display: none; }
       .mw-toggle-group > button { padding-inline: 7px; flex: auto; }
       [data-comment-anchor] { display: flex; align-items: start; gap: 6px; margin-block: 5px; }
       [data-comment-anchor] figcaption { flex: none; max-width: 40%; }
-      [data-comment-scope] { max-height: 2lh; overflow: auto; padding: 0; }
+      [data-comment-scope] { padding-bottom: 4px; }
       .pages-comment-composer {
         display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 4px 5px 4px 8px;
         [data-comment-replying] { grid-column: 1 / -1; }
@@ -1040,14 +1054,25 @@ const PAGES_COMMENT_STYLES = `
   @media (pointer: coarse) {
     .pages-comments[data-pages-comments] :is(button, summary, [data-comment-unsaved], [data-comment-replying] button) { min-height: 44px; min-width: 44px; }
     .pages-comments .pages-comment-composer [data-comment-send] { min-height: 44px; height: 44px; width: 44px; }
-    .pages-comments[data-pages-comments] textarea[data-fit] { font-size: 16px; }
+    .pages-comments[data-pages-comments] textarea[data-fit] { font-size: 16px; min-height: 44px; }
+    /* Four touch rows fit in the shortest stack: mode, recovery, reply and send.
+       Spend the remaining height on the thread, keeping each target at 44px. */
+    @container page-comments (height < 230px) {
+      .pages-comments:has([data-comment-replying]:not([hidden])) {
+        .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
+        .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
+        [data-comment-form] { padding-block: 2px 4px; }
+        [data-comment-replying] { margin-bottom: 0; }
+        [data-comment-draft] { max-height: 44px; line-height: 1.35; }
+      }
+    }
   }
 `;
 
 /** The import dialog's styles; composed into the Pages stylesheet by the package entry. */
 const PAGES_IMPORT_STYLES = `
   .pages-import-trigger { margin-left: auto; flex-shrink: 0; }
-  .mw-dialog.pages-import-dialog { width: min(660px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); }
+  .mw-dialog.pages-import-dialog { container: pages-import / inline-size; width: min(660px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); }
   .mw-dialog.pages-import-dialog > .mw-form { max-height: inherit; }
   .pages-import-fields { gap: 16px; }
   .pages-import-content h2 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
@@ -1077,7 +1102,7 @@ const PAGES_IMPORT_STYLES = `
   .pages-import-warnings { margin: 8px 0; padding-left: 24px; color: var(--muted); font-size: 12px; line-height: 1.6; }
   .pages-import-content footer { flex-wrap: wrap; }
   .pages-import-content [hidden] { display: none !important; }
-  @media (max-width: 520px) {
+  @container pages-import (max-width: 488px) {
     .pages-import-content > :is(header, .mw-form__body, footer) { padding: 16px; }
     .pages-import-options { align-items: stretch; flex-direction: column; }
     .pages-import-options .pages-import-field { max-width: none; }

@@ -119,6 +119,9 @@ export const GOALS_BASE_STYLES = `
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose-example[hidden] { display: block; opacity: 0; height: 0; margin: 0; overflow: hidden; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more { margin-top: 12px; padding: 0; border-top: 1px solid var(--line); }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more > summary { min-height: 34px; padding: 0 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
+  @media (pointer: coarse) {
+    body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more > summary { min-height: 44px; }
+  }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more > summary:hover,
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more[open] > summary { color: var(--ink); }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more > .mw-collapsible__body { gap: 0; padding: 0; }

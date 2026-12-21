@@ -595,7 +595,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     authority: async () => ({
       manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],
-      actions: async (_runtime, _validate, session) => ({
+      actions: async (_runtime, { session } = {}) => ({
         discover: async () => offered,
         invoke: async (_ref, input) => { invokedInputs.push({ session: session?.session_id ?? "none", input }); return { results: [] }; },
       }),
@@ -612,8 +612,8 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     const sent = await service.send({ text: "测试子会话句柄隔离", request_id: "child-isolation-1" }, {});
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "isolation round");
     assert.ok(capturedAuthority?.actions && capturedSessionId, "dispatch passed wrapped actions authority to host.start");
-    const parentClient = await capturedAuthority.actions("prologue", undefined, { session_id: capturedSessionId, runtime_id: "prologue" });
-    const childClient = await capturedAuthority.actions("prologue", undefined, { session_id: `${capturedSessionId}-child`, runtime_id: "prologue" });
+    const parentClient = await capturedAuthority.actions("prologue", { session: { session_id: capturedSessionId, runtime_id: "prologue" } });
+    const childClient = await capturedAuthority.actions("prologue", { session: { session_id: `${capturedSessionId}-child`, runtime_id: "prologue" } });
     const unscopedClient = await capturedAuthority.actions("prologue");
     await parentClient.invoke(readBodiesRef, { refs: ["s1"] });
     await childClient.invoke(readBodiesRef, { refs: ["s1"] });

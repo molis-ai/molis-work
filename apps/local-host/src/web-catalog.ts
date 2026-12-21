@@ -4,10 +4,11 @@ import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/m
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { UI_LANGUAGE_PREVIEW_HEADER } from "@molis-ai/molis-work-host-base";
 import { handleBlueprintHttp } from "./blueprint-http.js";
 import { handleComposerDraftsHttp, handleComposerSourcesHttp } from "./side-files-http.js";
 import { handleEvaluationHttp } from "./evaluation/host.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
@@ -25,10 +26,11 @@ import { pruneProjectArrival } from "./project-arrival.js";
 import { createProjectArrivalHttp } from "./project-arrival.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { runningHomePluginText } from "./running-plugin-text.js";
 import { handleRuntimeOverviewHttp } from "./runtime-overview-http.js";
 import { handleSearchHttp } from "./search-actions.js";
-import { redirectSettingsAddress, UI_LANGUAGE_PREVIEW_HEADER } from "./web-appearance.js";
+import { redirectSettingsAddress } from "./web-appearance.js";
 import { handleComponentBoardHttp } from "./web-catalog-board.js";
 import { handlePluginSettingsPage, handleSettingsPage, handleWebSearchSettingsHttp } from "./web-catalog-settings.js";
 import type { LocalWebComposition } from "./web-composition.js";
@@ -58,7 +60,7 @@ export interface CatalogRequestContext {
   readonly agentRuntimes: () => Promise<readonly AgentRuntimeDescriptor[]>;
 }
 
-const projectArrivalHttps = new WeakMap<MolisWorkLocalHost, ReturnType<typeof createProjectArrivalHttp>>();
+const projectArrivalHttps = new WeakMap<object, ReturnType<typeof createProjectArrivalHttp>>();
 
 const settingsProjectReference = (projectSettings: { settingsProjects(home: string | undefined): Promise<ReadonlyArray<{ project_id: string; database_path: string }>> }, home: string | undefined) =>
   async (projectId: string) => {
@@ -66,7 +68,7 @@ const settingsProjectReference = (projectSettings: { settingsProjects(home: stri
     return project ? molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }) : null;
   };
 
-const homeActions = (localHost: MolisWorkLocalHost) => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
+const homeActions = (localHost: HostPersonEntry) => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
 const noStore = { "cache-control": "no-store" };
 
 function projectPluginSetter({ localHost, composition, serverOptions }: CatalogRequestContext): SetProjectPluginFromWeb {

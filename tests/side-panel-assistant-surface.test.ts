@@ -17,8 +17,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
-import type { BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
+import { createBrowserSurfaceDriver, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.

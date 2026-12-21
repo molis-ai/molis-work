@@ -263,7 +263,10 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   for (const tab of side.blocks) {
     if (tab.kind === "pane" && host.showObject) {
       const body = views.block(tab.itemId!)?.querySelector<HTMLElement>("[data-side-pane-tab]");
-      if (body) host.showObject(body, tab, c.seen.has(tab.itemId!));
+      if (body) {
+        if (tab.item && body.dataset.sideItem !== tab.item) body.dataset.sideItem = tab.item;
+        host.showObject(body, tab, c.seen.has(tab.itemId!));
+      }
     }
   }
   for (const tool of views.all()) {

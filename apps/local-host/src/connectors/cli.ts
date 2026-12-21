@@ -25,11 +25,10 @@ import {
   loadNodePty,
   resolveLocalExecutable,
 } from "@molis-ai/molis-work-service-runtime-host";
-import { hostLog } from "../host-log.js";
+import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { RegisteredConnectionService } from "../integration-declarations.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-transport.js";
 import {
   type ConnectorActivation,

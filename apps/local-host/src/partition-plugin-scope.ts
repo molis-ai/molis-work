@@ -6,15 +6,19 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeKey, LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { homeListeners } from "./home-tables.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
 
-/**
- * Reads `partitionId`'s enabled plugin keys read-only without creating `catalog.db` or waking any plugin: `undefined` when no catalog
- * exists, `null` when the catalog says the partition is not there. A catalog that cannot be read throws: that tells nothing of the partition.
- */
-export function readPartitionReachSync(home: string, partitionId: string): { readonly reachable: ReadonlySet<string>; readonly disabled: ReadonlySet<string>; readonly recycled: boolean } | null | undefined {
+export interface PartitionReach {
+  readonly reachable: ReadonlySet<string>;
+  readonly disabled: ReadonlySet<string>;
+  readonly recycled: boolean;
+}
+
+/** One read-only look at the catalog, without creating `catalog.db` or waking any plugin: `undefined` when there is none. One that cannot be read throws. */
+function withCatalogReach<T>(home: string, read: (projects: ProjectsModule, reachOf: (partitionId: string) => PartitionReach) => T): T | undefined {
   const catalogPath = path.join(home, "projects", "catalog.db");
   if (!existsSync(catalogPath)) return undefined;
   const storage = new LocalSqliteStorage(catalogPath, { readonly: true });
@@ -25,14 +29,30 @@ export function readPartitionReachSync(home: string, partitionId: string): { rea
       outputs_directory: path.join(home, "outputs"),
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
-    const membership = projects.query.projectPluginMembership(partitionId);
-    return { reachable: new Set(membership.plugins), disabled: new Set(projects.query.disabledPartitionPlugins(partitionId)), recycled: projects.recycle.isRecycled(partitionId) };
-  } catch (error) {
-    if ((error as { code?: string }).code === "catalog.project_not_found") return null;
-    throw error;
+    return read(projects, partitionId => ({
+      reachable: new Set(projects.query.projectPluginMembership(partitionId).plugins),
+      disabled: new Set(projects.query.disabledPartitionPlugins(partitionId)),
+      recycled: projects.recycle.isRecycled(partitionId),
+    }));
   } finally {
     storage.close();
   }
+}
+
+/** `partitionId`'s enabled plugin keys: `undefined` when no catalog exists, `null` when the catalog says the partition is not there. */
+export function readPartitionReachSync(home: string, partitionId: string): PartitionReach | null | undefined {
+  return withCatalogReach(home, (_projects, reachOf) => {
+    try { return reachOf(partitionId); }
+    catch (error) {
+      if ((error as { code?: string }).code === "catalog.project_not_found") return null;
+      throw error;
+    }
+  });
+}
+
+/** The same of every live partition, the personal space among them; none when no catalog exists. */
+export function readPartitionReachesSync(home: string): PartitionReach[] {
+  return withCatalogReach(home, (projects, reachOf) => projects.query.listPartitions().map(({ project_id }) => reachOf(project_id))) ?? [];
 }
 
 // Where one partition's files are, and the check that a path stays there (S-partition-isolation). A leaf: the assembly, the platform's
@@ -136,26 +156,18 @@ export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"
 export const REMINDER_LATE_MS = 10 * 60 * 1000;
 
 type Listener = (reminder: PartitionReminder) => void | Promise<void>;
-const listeners = new Map<string, Set<Listener>>();
+const listeners = homeListeners<Listener>("partition-reminders");
 
 /** The Assistant of this Home takes the reminders from now on; answers how to stop. */
-export function onPartitionReminder(home: string, listener: Listener): () => void {
-  const key = homeKey(home), set = listeners.get(key) ?? new Set<Listener>();
-  set.add(listener);
-  listeners.set(key, set);
-  return () => {
-    set.delete(listener);
-    if (set.size === 0 && listeners.get(key) === set) listeners.delete(key);
-  };
-}
+export const onPartitionReminder = (home: string, listener: Listener): (() => void) => listeners.add(home, listener);
 
 /**
  * Hands a reminder to whoever takes them here. Refused while nobody does (the Assistant is not attached yet): the due entry stays and is
  * tried again, so a reminder that fell due while the Host was starting is not lost.
  */
 export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {
-  const set = listeners.get(homeKey(home));
-  if (!set?.size) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
+  const set = listeners.of(home);
+  if (!set.length) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
   await Promise.all(Array.from(set, listener => listener(reminder)));
 }
 

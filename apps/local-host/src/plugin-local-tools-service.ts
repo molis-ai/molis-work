@@ -18,7 +18,7 @@ import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { createPluginConnectionsPort } from "./connectors/access.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { pluginCatalogFor, type PluginPlatformHome } from "./home-side.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { attachConversationFile, readConversationAttachment } from "./material-attachments.js";
 import { readMaterialUploads } from "./material-extraction.js";
@@ -29,7 +29,6 @@ import { readOriginalFile, readOriginalRange, registerOriginalFile, releaseOrigi
 import { isRoutedMaterialLink } from "./material-origins.js";
 import { readMaterialSource } from "./material-source-providers.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
-import { readText } from "./web-locale.js";
 
 /** A trusted picker or bind action resolves a catalog slot in its own Home, including packages installed since activation. */
 export async function homeConnectionSlot(home: string | undefined, declaration: PluginConnectionsDeclaration | undefined, slotId: string) {

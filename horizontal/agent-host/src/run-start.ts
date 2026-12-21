@@ -3,15 +3,16 @@ import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent, agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentManifest, type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionRef, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
-import type { AgentStartAuthority } from "./index.js";
+import type { AgentRoundCalls, AgentStartAuthority } from "./index.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -307,16 +308,13 @@ export function startGuards(authority: AgentStartAuthority, character: AgentFroz
 }
 
 /** Where the round's actions come from: the runtime must take action tools, and the Host must grant this plugin some. */
-interface ActionSource {
+export interface ActionSource {
   adapter: AgentRuntimeAdapter;
   runtimeId: string;
   authority: AgentStartAuthority;
-  session: AgentSessionRef;
-  validateCharacter: (() => void) | undefined;
   execution: AgentRoleExecution;
-  memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
-  /** The round's frozen consumer and named list, for the Host's own `system.skills` calls the round's tools make (§2.3). */
-  skillRound: ActionSkillRound;
+  validateCharacter: (() => void) | undefined;
+  round: Omit<AgentRoundCalls, "validate">;
 }
 
 type SupportedActionSource = ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> };
@@ -327,7 +325,7 @@ function assertActionsSupported(source: ActionSource): asserts source is Support
 
 /** The Host's grant for a source its caller has already checked with `assertActionsSupported`. */
 async function grantedActions(source: SupportedActionSource): Promise<AgentActionClient> {
-  return source.authority.actions(source.runtimeId, source.validateCharacter, source.session, source.skillRound, source.memory);
+  return source.authority.actions(source.runtimeId, { ...source.round, validate: source.validateCharacter });
 }
 
 /**
@@ -552,9 +550,10 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || JSON.stringify(handle.frozen.skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named])) !== JSON.stringify(skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named]));
 }
 
-/** Current Host authority, never the parent's Work-specific tool closures. */
+/** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(authority: AgentStartAuthority, runtimeId: string,
-  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string }): AgentStartExecution {
+  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string },
+  context?: PluginContextReader): AgentStartExecution {
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     if (!role || (role.execution ?? "read-only") !== parent.execution || parent.host_tools.some(tool => !role.host_tools?.includes(tool))) {
@@ -592,7 +591,7 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       if (!["read-only", "operate"].includes(role.execution) || !authority.actions) {
         throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
       }
-      const granted = await authority.actions(runtimeId, undefined, session, { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() });
+      const granted = await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context });
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.

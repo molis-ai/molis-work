@@ -407,7 +407,7 @@ test("62-4B-1a only a live pick of a plugin's round pins it: a quote leaves its 
     async materials(input) { return { ref: input.ref, title: "plan.md · 第 2 行", read_revision: "digest-of-the-quote", comparable: true, state: "ok", text: "要引用的那一段", selection: { start: 4, end: 11 } }; },
     async knowledge(input) { return piece(input.subject as { kind: string; id: string }, "正文"); },
   };
-  const request = await withPickedMaterials({ session, ...owner, task: "读这些资料", role_id: "reader", materials: [quote, page("p1"), report], materials_changed: "refuse" } as AgentStartRequest, readers);
+  const { request } = await withPickedMaterials({ session, ...owner, task: "读这些资料", role_id: "reader", materials: [quote, page("p1"), report], materials_changed: "refuse" } as AgentStartRequest, readers);
   const pins = pinnedMaterialRevisions(request.text_materials);
   const files = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id };
   const knowledge = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };

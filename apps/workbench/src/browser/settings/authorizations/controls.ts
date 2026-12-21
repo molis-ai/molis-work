@@ -34,7 +34,7 @@ export const isUninstalled = (entry: Pick<Grant, "owner" | "status">) =>
 export const scopeKindOf = (entry: Grant) => {
   if (entry.kind === "directory-grant") return entry.project_id ? "space" : entry.every_space ? "home" : "device";
   if (entry.project_id) return "space";
-  if (["desktop-app", "computer", "browser", "local-directory"].includes(entry.owner)) return "device";
+  if (["desktop-app", "computer", "browser", "local-directory", "unsandboxed-commands"].includes(entry.owner)) return "device";
   return "home";
 };
 
@@ -59,7 +59,7 @@ export const groupKindOf = (entry: Grant) => {
   if (isBlockedEntry(entry)) return "deny";
   if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
   if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
-  if (["work-delegation", "assistant-policy", "command", "assistant", "agent"].includes(entry.owner)) return "ai";
+  if (["work-delegation", "assistant-policy", "command", "unsandboxed-commands", "assistant", "agent"].includes(entry.owner)) return "ai";
   if (["cross-space", "reference", "automation"].includes(entry.owner)) return "time";
   return "ext";
 };
@@ -73,16 +73,92 @@ export interface CommandTierState {
   readonly tier: "cautious" | "workspace-auto";
   readonly sandbox: boolean;
   readonly set_at: string | null;
+  /** The person's consent to run commands on this computer while it has no working sandbox (D-28); shown only where it is offered. */
+  readonly unsandboxed: { readonly allowed: boolean; readonly set_at: string | null; readonly offered: boolean };
 }
 type Tier = CommandTierState["tier"];
+export type CommandTierChange = { readonly tier: Tier } | { readonly unsandboxed: boolean };
 const TIER_HINT = {
   cautious: "workbench.authorization.command-tier-hint-cautious",
   "workspace-auto": "workbench.authorization.command-tier-hint-workspace",
 };
 
+function unsandboxedConsentView(
+  part: (name: string) => HTMLElement,
+  section: HTMLElement,
+  error: HTMLElement,
+  request: (project: string, change?: CommandTierChange) => Promise<CommandTierState>,
+  ctx: {
+    getProject(): string | null;
+    getState(): CommandTierState | null;
+    setState(next: CommandTierState): void;
+    paint(): void;
+  },
+) {
+  const ui = globalThis.t.text;
+  const consent = part("tier-consent"), consentTitle = part("tier-consent-title"), consentCheck = part("tier-consent-check") as HTMLInputElement;
+  const consentStatus = part("tier-consent-status"), consentMark = part("tier-consent-mark"), consentText = part("tier-consent-status-text");
+  const consentUndo = part("tier-consent-undo"), consentSet = part("tier-consent-set");
+  // The consent's own outcome line: what was just done, and whether 「撤销」 can put it back.
+  let consentSaving = false, consentUndoTo: boolean | null = null;
+
+  /** Only while there is no working sandbox: the three facts, the person's tick, and what the last change did. */
+  function paint(allowed: boolean) {
+    const state = ctx.getState();
+    consent.hidden = !state?.unsandboxed.offered;
+    if (consent.hidden) return;
+    consentTitle.textContent = ui(allowed ? "workbench.authorization.command-tier-consent-title-on" : "workbench.authorization.command-tier-consent-title");
+    // Kept enabled while saving so the keyboard stays on it; a press meanwhile is undone in the change handler.
+    consentCheck.checked = consentSaving ? consentCheck.checked : allowed;
+    consentCheck.setAttribute("aria-busy", String(consentSaving));
+    consentCheck.setAttribute("aria-disabled", String(consentSaving));
+    const outcome = consentSaving || consentUndoTo !== null;
+    consentStatus.hidden = !outcome;
+    consentMark.hidden = consentSaving;
+    consentUndo.hidden = consentSaving;
+    consentText.textContent = consentSaving ? ui("workbench.authorization.command-tier-consent-saving")
+      : consentUndoTo === null ? "" : ui(allowed ? "workbench.authorization.command-tier-consent-on" : "workbench.authorization.command-tier-consent-off");
+    const setAt = state?.unsandboxed.set_at;
+    consentSet.hidden = outcome || !allowed || !setAt;
+    consentSet.textContent = !consentSet.hidden && setAt ? ui("workbench.authorization.command-tier-consent-set", { time: { kind: "date", at: setAt, style: "datetime" } }) : "";
+  }
+
+  async function saveConsent(allowed: boolean, undoing: boolean) {
+    const state = ctx.getState();
+    if (!state || consentSaving) return;
+    const { partition_id: pid } = state, before = state.unsandboxed.allowed;
+    consentSaving = true;
+    error.hidden = true;
+    ctx.paint();
+    try {
+      const next = await request(pid, { unsandboxed: allowed });
+      if (ctx.getProject() !== pid || !section.isConnected) return;
+      ctx.setState(next);
+      consentUndoTo = undoing ? null : before;
+    } catch (failure) {
+      if (ctx.getProject() === pid && section.isConnected) problem(error, failure);
+    } finally {
+      consentSaving = false;
+      ctx.paint();
+      if (undoing && ctx.getProject() === pid) consentCheck.focus({ preventScroll: true });
+    }
+  }
+
+  consentCheck.addEventListener("change", () => {
+    if (consentSaving) { consentCheck.checked = !consentCheck.checked; return; }
+    if (!ctx.getState()) return;
+    void saveConsent(consentCheck.checked, false);
+  });
+  consentUndo.addEventListener("click", () => {
+    if (consentUndoTo !== null) void saveConsent(consentUndoTo, true);
+  });
+
+  return { paint, reset: () => { consentUndoTo = null; } };
+}
+
 export function commandTierView(
   part: (name: string) => HTMLElement,
-  request: (project: string, tier?: Tier) => Promise<CommandTierState>,
+  request: (project: string, change?: CommandTierChange) => Promise<CommandTierState>,
 ) {
   const ui = globalThis.t.text;
   const section = part("tier"),
@@ -101,6 +177,13 @@ export function commandTierView(
   let state: CommandTierState | null = null;
   let undoTo: Tier | null = null;
   let saving = false;
+
+  const consent = unsandboxedConsentView(part, section, error, request, {
+    getProject: () => project,
+    getState: () => state,
+    setState: (next) => { state = next; },
+    paint: () => paint(),
+  });
 
   function paint() {
     section.hidden = !project || (!state && error.hidden);
@@ -122,11 +205,15 @@ export function commandTierView(
     }
     if (paused) row.setAttribute("data-paused", "");
     else row.removeAttribute("data-paused");
-    hint.textContent = state ? ui(paused ? "workbench.authorization.command-tier-hint-paused" : TIER_HINT[state.tier]) : "";
+    hint.textContent = !state ? "" : ui(paused ? "workbench.authorization.command-tier-hint-paused"
+      : state.tier === "cautious" && !sandbox ? "workbench.authorization.command-tier-hint-cautious-nosb" : TIER_HINT[state.tier]);
     preview.hidden = on;
+    const allowed = state?.unsandboxed.allowed === true;
     sandboxHint.textContent = state
-      ? ui(sandbox ? "workbench.authorization.command-tier-sandbox-present-hint" : "workbench.authorization.command-tier-sandbox-missing-hint")
+      ? ui(sandbox ? "workbench.authorization.command-tier-sandbox-present-hint"
+        : allowed ? "workbench.authorization.command-tier-sandbox-missing-hint-on" : "workbench.authorization.command-tier-sandbox-missing-hint")
       : "";
+    consent.paint(allowed);
     set.hidden = !on || !state?.set_at;
     set.textContent =
       on && state?.set_at
@@ -141,7 +228,7 @@ export function commandTierView(
     error.hidden = true;
     paint();
     try {
-      const next = await request(pid, tier);
+      const next = await request(pid, { tier });
       if (project !== pid || !section.isConnected) return;
       state = next;
       undoTo = undoing ? null : before;
@@ -174,6 +261,7 @@ export function commandTierView(
         project = pid;
         state = null;
         undoTo = null;
+        consent.reset();
         status.hidden = error.hidden = section.hidden = true;
       }
       return pid ? request(pid) : Promise.resolve(null);

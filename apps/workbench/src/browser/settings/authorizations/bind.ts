@@ -23,6 +23,7 @@ import {
   scopeKindOf,
   type CommandTierState,
 } from "./controls.js";
+import { pluginContextView } from "./plugin-context.js";
 
 interface DirectoryGrant {
   grant_id: string;
@@ -62,6 +63,7 @@ const OWNER_WORD = {
   "mcp-client": "workbench.authorization.mcp-client",
   "assistant-policy": "workbench.authorization.assistant-policy",
   "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
 };
 const ORIGIN_WORD = {
   hand: "workbench.authorization.origin-hand",
@@ -110,6 +112,7 @@ interface AuthCtx {
   reviewsDisclosure: HTMLDetailsElement;
   reviewsBody: HTMLElement;
   commandTier: ReturnType<typeof commandTierView>;
+  pluginContext: ReturnType<typeof pluginContextView>;
   narrow: ReturnType<typeof narrowView>;
   grants: readonly AuthorizationEntry[];
   dirGrants: DirectoryGrant[];
@@ -148,12 +151,14 @@ function buildUnifiedRows(ctx: AuthCtx) {
     changes: ["revoke"],
     raw: g,
   }));
+  // D-28: the consent to run commands without a sandbox is the platform's own record; it reads in the page's words.
+  const unsandboxed = (g: { owner: string }) => g.owner === "unsandboxed-commands";
   const authRows = ctx.grants.map((g) => ({
     kind: "grant" as const,
     owner: g.owner,
     id: g.id,
-    title: g.title,
-    hint: [g.project_id ? ctx.projectLabelOf(g.project_id) : "", g.reason || (g.scope && g.scope[0]) || "", g.recent_use_at ? authDate(g.recent_use_at) : ""].filter(Boolean).join(" · "),
+    title: unsandboxed(g) ? ui("workbench.authorization.unsandboxed-commands-title") : g.title,
+    hint: unsandboxed(g) ? ui("workbench.authorization.unsandboxed-commands-hint") : [g.project_id ? ctx.projectLabelOf(g.project_id) : "", g.reason || (g.scope && g.scope[0]) || "", g.recent_use_at ? authDate(g.recent_use_at) : ""].filter(Boolean).join(" · "),
     status: g.status,
     project_id: g.project_id || null,
     actor: g.actor,
@@ -435,11 +440,12 @@ async function loadAuthData(ctx: AuthCtx) {
     if (ctx.owner.value) params.set("owner", ctx.owner.value);
     if (ctx.owner.value === "mcp-client" && ctx.client.value) params.set("client", ctx.client.value);
     const pid = ctx.activeProjectId();
-    const [authRes, dirRes, rulesRes, tierRes] = await Promise.allSettled([
+    const [authRes, dirRes, rulesRes, tierRes, contextRes] = await Promise.allSettled([
       authRequest<AuthorizationList>(params),
       molisWorkRequest<{ grants: DirectoryGrant[] }>("/api/host/directory-grants"),
       pid ? authRequest<Policy>(new URLSearchParams({ project: pid }), "/project-rules") : Promise.resolve(null),
       ctx.commandTier.read(pid),
+      ctx.pluginContext.read(),
     ]);
     if (next !== ctx.generation || !ctx.root.isConnected) return;
     ctx.authFailed = ctx.dirFailed = ctx.ownersFailed = ctx.allOwnersFailed = false;
@@ -462,7 +468,7 @@ async function loadAuthData(ctx: AuthCtx) {
     else { ctx.dirGrants = []; ctx.dirFailed = true; if (ctx.banner.hidden) problem(ctx.banner, dirRes.reason); }
     if (rulesRes.status === "fulfilled") ctx.policy = rulesRes.value;
     else { ctx.policy = null; ctx.rulesErrorReason = rulesRes.reason; }
-    syncScopeUi(ctx); paintAuthList(ctx); paintProjectRules(ctx); ctx.commandTier.show(tierRes);
+    syncScopeUi(ctx); paintAuthList(ctx); paintProjectRules(ctx); ctx.commandTier.show(tierRes); ctx.pluginContext.show(contextRes);
   } finally { if (next === ctx.generation) authBusy(ctx.list, false); }
 }
 
@@ -478,7 +484,8 @@ function mount(root: HTMLElement) {
     rulesSection: part("rules-section"), ruleForm: part("rule-form"), ruleList: part("rule-list"),
     ruleSwitch: part<HTMLInputElement>("default-switch"), ruleError: part("rule-error"), ruleStatus: part("rule-status"),
     reviewsDisclosure: part<HTMLDetailsElement>("reviews-disclosure"), reviewsBody: part("reviews-body"),
-    commandTier: commandTierView(part, (p, tier) => authRequest<CommandTierState>(new URLSearchParams({ project: p }), "/command-tier", tier ? { method: "POST", body: { tier } } : undefined)),
+    commandTier: commandTierView(part, (p, change) => authRequest<CommandTierState>(new URLSearchParams({ project: p }), "/command-tier", change ? { method: "POST", body: change } : undefined)),
+    pluginContext: pluginContextView(part),
     narrow: undefined as unknown as ReturnType<typeof narrowView>,
     grants: [], dirGrants: [], policy: null, authFailed: false, dirFailed: false, ownersFailed: false, allOwnersFailed: false,
     rulesErrorReason: null, generation: 0, detailGeneration: 0, reviewsGeneration: 0, saving: false, reviewsLoaded: false,

@@ -1,5 +1,6 @@
 import { assertAttentionTransition } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { ActionError, type ActionExecutionContext, type ActionSceneView, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION, PLUGIN_SCENES_PERMISSION, type PluginAttentionClient, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, pluginErrors, type PluginInstanceRecord, type PluginJudgmentInput, type PluginJudgmentsClient, type PluginManifest, type PluginSceneClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -369,13 +370,9 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the scene is waiting on.
     // The plugins the action's call came through (the one that handed it on, the ones it runs inside) stay with it, so what the scene reaches
     // is asked of them too (C-11; 统筹 12-05 security review, fifth round).
-    const nested: ActionExecutionContext = { ...original, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
+    const nested: ActionExecutionContext = { ...callFieldsFor(original, "scene"), ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
       delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
       ...enclosingPluginsOf(original, manifest.plugin_uuid) };
-    // Where the action that runs the scene was handed in from is that action's own fact, one hop; the scene's targets are not told it (BL-803).
-    Reflect.deleteProperty(nested, "delegated_action"); Reflect.deleteProperty(nested, "direct_person_entry");
-    // Nor whose object a Host grant was for (S-acceptance-subject-owner).
-    Reflect.deleteProperty(nested, "acting_for");
     const result = await run(nested, scope);
     check();
     return result;

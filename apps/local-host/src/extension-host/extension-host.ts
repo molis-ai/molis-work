@@ -10,9 +10,11 @@ import { resolve } from "node:path";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-lookup.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
 import {
   EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, restoredPlatformRefusal,
   type ExtensionHostPlugin,
@@ -340,7 +342,10 @@ interface HomeHosts {
   closing?: Promise<void>;
 }
 
-const hosts = new Map<string, HomeHosts>();
+// Its Host ends them first (`closeHomeExtensionHost`); a pool still there when the Home is let go is ended here, never left running.
+const hosts = homeSlot<HomeHosts>("extension-hosts", () => ({ tiers: new Map() }), {
+  release: pool => { void stopPool(pool).catch(error => hostLog.warn("extension_host", "close_failed", error)); },
+});
 const standaloneHosts = new Map<string, { started: Promise<ExtensionHost>; closing?: Promise<void> }>();
 const networkTiers = ["network", "files+network"];
 const poolStopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { text_key: "common.error.unavailable", kind: "unavailable" });
@@ -368,7 +373,7 @@ async function retireNetwork(home: string, pool: HomeHosts): Promise<void> {
   try { await retiring; }
   finally {
     if (pool.retiring === retiring) pool.retiring = undefined;
-    if (!pool.closing && !pool.retiring && !pool.tiers.size) hosts.delete(home);
+    if (!pool.closing && !pool.retiring && !pool.tiers.size) dropHomeTable(home, hosts, pool);
   }
 }
 
@@ -376,9 +381,8 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
   // One Home, one pool, however its path is spelled: a link to it (macOS `/var` → `/private/var`) must not start a second set of processes.
   const home = resolveHomeDirectory(homeDirectory);
   const tier = accessTierKey(localAccess);
-  const pool: HomeHosts = hosts.get(home) ?? { tiers: new Map() };
+  const pool = homeTable(home, hosts);
   if (pool.closing) return Promise.reject(poolStopped());
-  hosts.set(home, pool);
   const { tiers } = pool;
   const existing = tiers.get(tier);
   if (existing) return existing;
@@ -409,7 +413,7 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
       tiers.delete(tier);
       if (!pool.closing && effective?.network && pool.forwarder && !networkTiers.some(key => tiers.has(key))) {
         await retireNetwork(home, pool);
-      } else if (!pool.closing && !pool.retiring && !tiers.size) hosts.delete(home);
+      } else if (!pool.closing && !pool.retiring && !tiers.size) dropHomeTable(home, hosts, pool);
     }
     throw error;
   });
@@ -437,21 +441,25 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
 
 /** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. */
 export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<void> {
-  const pool = hosts.get(resolveHomeDirectory(homeDirectory));
+  const pool = existingHomeTable(homeDirectory, hosts);
   if (pool && !pool.closing) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
 }
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
-  const home = resolveHomeDirectory(homeDirectory), pool = hosts.get(home);
+  const pool = existingHomeTable(homeDirectory, hosts);
   if (!pool) return;
+  return stopPool(pool).finally(() => { dropHomeTable(homeDirectory, hosts, pool); });
+}
+
+function stopPool(pool: HomeHosts): Promise<void> {
   return pool.closing ??= (async () => {
     // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
     const forwarder = await pool.forwarder?.catch(() => undefined);
     forwarder?.stopIssuing();
     await Promise.allSettled([pool.retiring, ...Array.from(pool.tiers.values(), started => started.then(host => host.stop()))]);
     await forwarder?.close();
-  })().finally(() => { hosts.delete(home); });
+  })();
 }
 
 /** End a standalone Home-free project's ExtensionHost, when one was started. */

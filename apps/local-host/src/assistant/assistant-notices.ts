@@ -1,4 +1,4 @@
-import { readWorkbenchRef } from "../ui-error-words.js";
+import { readWorkbenchRef, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -7,7 +7,6 @@ import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type As
 import type { AssistantStore, StoredNotice, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure, type SavedFailure } from "./assistant-errors.js";
-import { repeatingFailure } from "../host-log.js";
 import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import { RUNTIME, type AssistantServicePorts } from "./assistant-service-shared.js";

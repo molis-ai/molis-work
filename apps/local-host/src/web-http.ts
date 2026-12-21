@@ -1,14 +1,14 @@
+import {
+  activeLocale, boundWebRequestAuthenticated, handleWebSessionHttp, hostErrors, hostLog,
+  localizeActionErrorResponse, localizeWebErrorBody, renewWebSession, webBrowserReadAuthenticated, webRequestAuthenticated,
+} from "@molis-ai/molis-work-host-base";
 import { LOCAL_JSON_CONTROL_BYTES, readRequestJson, withRecordedCallId } from "./native-plugin-http.js";
-import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { hostLog } from "./host-log.js";
-import { hostErrors } from "./host-log.js";
-import { localizeActionErrorResponse, localizeWebErrorBody } from "./ui-error-words.js";
-import { activeLocale, resolveWebLocale } from "./web-locale.js";
+import { resolveWebLocale } from "./web-locale.js";
 
 /**
  * A person's own navigation to a top-level page (address bar, link, refresh, history), as the browser reports it. A page's

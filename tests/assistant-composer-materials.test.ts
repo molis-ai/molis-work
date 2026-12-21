@@ -11,13 +11,13 @@ import type { PermissionCheckRequest } from "@molis-ai/molis-work-contracts/plat
 import { type MaterialRef, type MaterialsCaptureResult, type MaterialsOpenResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, workspaceFileSubjectId, workspaceFolderRevision } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 
 installHostUiText();

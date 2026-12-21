@@ -7,9 +7,8 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { SHELF_PLUGIN_ID, shelfManifest, shelfMethods } from "@molis-ai/molis-work-module-shelf/surface";
 import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
-import { hostLog } from "../host-log.js";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readKeptPackage, type KeptPackage } from "../plugin-package.js";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
 import { skillDisplayWords, type SkillDisplayWords } from "./display-words.js";
 

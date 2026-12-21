@@ -7,14 +7,13 @@ import {
   isMaterialProxyConfigurationError, isMaterialSourceFailure, materialSourceErrors,
   type MaterialExtraction, type MaterialUpload,
 } from "@molis-ai/molis-work-contracts/services/materials";
+import { activeLocale, isHostEndpointPort, pageLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { isHostEndpointPort } from "./host-endpoint.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { extractHomeMaterial, extractMaterial, extractUploadedMaterial, materialErrors, type MaterialUploadOptions, type UploadedMaterial } from "./material-extraction.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 import { onHomePermissionRevoked } from "./permission-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
+import { DEFAULT_WEB_LOCALE, webLanguage } from "./web-locale.js";
 
 const MAX_PAGE_BYTES = 4 * 1024 * 1024, MAX_PAGE_REDIRECTS = 5;
 

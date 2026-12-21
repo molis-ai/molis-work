@@ -9,7 +9,8 @@ import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
-import { molisWorkHostProjectReference } from "./host-log.js";
+import { activeLocale, readText, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { hasPackage } from "./installed-release.js";
@@ -22,15 +23,14 @@ import type { PluginPlatform } from "./plugin-platform.js";
 import { pluginSettingsContext } from "./plugin-local-tools-service.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 import { declarationText, installationText, manifestWordResolver, projectTextPacks } from "./ui-text-provider.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
-import { activeLocale, currentLocale, readText } from "./web-locale.js";
+import { currentLocale } from "./web-locale.js";
 
 export interface DiscoveredDynamicSettingsEntries extends DynamicPluginSettingsNavItem {
   readonly kind: "entries";
@@ -86,7 +86,7 @@ async function projectPlatforms(store: LocalProjectDatabase, projectId: string) 
 }
 
 /** The plugins the context project runs, when it is open here; a settings page starts none to list them. */
-export async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null, home?: string) {
+export async function projectDirectory(host: HostProjects, project: WebSettingsProject | null, home?: string) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
     const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
@@ -133,7 +133,7 @@ function hasInstalledHomeSettingsPlugin(homeDirectory: string | undefined): bool
 }
 
 export async function discoverHomeSettingsPlugins(
-  localHost: MolisWorkLocalHost,
+  localHost: HostPersonEntry,
   composition: LocalWebComposition,
   homeDirectory: string | undefined,
   projects: readonly WebSettingsProject[],
@@ -147,7 +147,7 @@ export async function discoverHomeSettingsPlugins(
 
 /** Discover running plugins' settings pages from their runtime Manifests — both custom settings views and `settings_entries`. */
 export async function discoverDynamicSettingsPlugins(
-  localHost: MolisWorkLocalHost,
+  localHost: HostPersonEntry,
   contextProject: WebSettingsProject | null,
   shownInProject: (pluginId: string, scope: "home" | "project") => boolean,
   homeDirectory: string | undefined,
@@ -270,7 +270,7 @@ export function settingsEditor(plugin: DiscoveredDynamicSettingsEntries, values:
 
 export async function findInactiveSettingsPlugin(
   homeDirectory: string,
-  localHost: MolisWorkLocalHost,
+  localHost: HostProjects,
   composition: CatalogRequestContext["composition"],
   contextProject: WebSettingsProject | null,
   slug: string,

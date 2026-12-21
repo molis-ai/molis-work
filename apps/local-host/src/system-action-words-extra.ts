@@ -404,6 +404,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.characters/characters.source.file": { title: { key: "workbench.capability-library.system-characters--characters-source-file.title" } },
   "system.command-tier/settings.command_tier.read": { title: { key: "workbench.capability-library.system-command-tier--settings-command_tier-read.title" } },
   "system.command-tier/settings.command_tier.set": { title: { key: "workbench.capability-library.system-command-tier--settings-command_tier-set.title" } },
+  "system.command-tier/settings.command_tier.unsandboxed": { title: { key: "workbench.capability-library.system-command-tier--settings-command_tier-unsandboxed.title" } },
   "system.connectors/connectors.connection.availability": { title: { key: "workbench.capability-library.system-connectors--connectors-connection-availability.title" } },
   "system.connectors/connectors.plugin_slot.bind": { title: { key: "workbench.capability-library.system-connectors--connectors-plugin_slot-bind.title" } },
   "system.connectors/connectors.plugin_slot.read": { title: { key: "workbench.capability-library.system-connectors--connectors-plugin_slot-read.title" } },

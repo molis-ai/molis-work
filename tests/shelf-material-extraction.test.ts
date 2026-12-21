@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, readdir, writeFile } from "node:fs/promises";

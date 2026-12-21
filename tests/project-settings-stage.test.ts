@@ -176,8 +176,13 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
   const workbench = renderMolisWorkWorkbenchStylesheet();
   // POLISH-29: the settings title is the 24px step, the same on every page; the text column is 760px with its left edge fixed.
   assert.match(settings, /h1 \{ margin: 0; font-size: 24px;/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{[^}]*background: var\(--page\)/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{ background: var\(--paper\); box-shadow: none; \}/);
+  // One surface in both themes. The frame test also samples pixels across the join.
+  for (const css of [settings, workbench]) {
+    assert.match(css, /\.settings-navigation\s*\{[^{}]*background:\s*var\(--paper\)/);
+    assert.match(css, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content\s*\{[^{}]*background:\s*var\(--paper\)/);
+    assert.doesNotMatch(css, /html\[data-resolved-theme="dark"\][^{}]*\.settings-(?:navigation|content)\s*\{[^{}]*background:\s*var\(--(?:page|nav-bg)\)/);
+  }
+  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /\.settings-content\s*\{[^{}]*box-shadow:\s*none/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content > :is\(\.settings-document, \.appearance-document\) \{ background: transparent; \}/);
   assert.match(settings, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
   assert.match(workbench, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);

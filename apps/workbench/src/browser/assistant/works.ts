@@ -1,6 +1,7 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { historyShortcut } from "../browser-utils.js";
+import { paintDirectorySwitch } from "../shell/bar-menus.js";
 import type { SideShown } from "../side-tools/reviews.js";
 import type { FilesTarget } from "../side-tools/files/sources.js";
 import type { createChoosers } from "./choosers.js";
@@ -414,9 +415,12 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const small = matchMedia("(max-width: 719px)"), side = panel.querySelector<HTMLElement>("[data-assistant-side]")!;
   let on = false, docked = true, drawer = false;
   const place = () => {
-    if (!on) delete workspace.dataset.assistantDirectory;
-    else workspace.dataset.assistantDirectory = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
-    workspace.dispatchEvent(new Event("molis:assistant-directory", { bubbles: true })); fallback.setAttribute("aria-expanded", String(workspace.dataset.assistantDirectory !== "closed")); shade.hidden = !drawer;
+    const position = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
+    if (on) workspace.dataset.assistantDirectory = position;
+    else delete workspace.dataset.assistantDirectory;
+    workspace.dispatchEvent(new Event("molis:assistant-directory", { bubbles: true }));
+    if (left === fallback) paintDirectorySwitch(workspace, left, position,
+      drawer ? say("workbench.shell-page-renderer.collapse-directory") : say("workbench.assistant-workspace.sidebar"));
   };
   const toggle = (open: boolean) => { reading.reopen(); if (small.matches) { drawer = open; if (open && layout.sideOpen()) layout.setSide(false); } else docked = open; place(); reading.show(); };
   const closeDrawer = () => { if (drawer) toggle(false); }, front = () => drawer ? directory.nav : !layout.spacious() && layout.sideOpen() ? side : undefined;
@@ -431,7 +435,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const maximize = () => { set(true); retract.focus({ preventScroll: true }); };
   expand.addEventListener("click", maximize, { signal }); island.querySelector("[data-assistant-expand-menu]")?.addEventListener("click", maximize, { signal }); retract.addEventListener("click", restore, { signal }); tab.onclick = restore;
   left.addEventListener("click", () => { if (!on) return; toggle(workspace.dataset.assistantDirectory === "closed"); if (drawer) directory.focus(); }, { signal });
-  dismiss.addEventListener("click", closeDrawer, { signal }); small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
+  dismiss.addEventListener("click", () => { if (!drawer) return; closeDrawer(); left.focus({ preventScroll: true }); }, { signal }); small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
   right.onclick = () => { closeDrawer(); const back = workspace.querySelector<HTMLButtonElement>("[data-side-files-preview][data-returnable] [data-side-files-action=back]"); if (back) { back.click(); return; } reading.reopen(); layout.setSide(!layout.sideOpen()); reading.show(); if (front() === side) focusStops(side)[0]?.focus(); };
   document.addEventListener("molis:side-shown", event => { if (!on) return; const { tab: sideTab, open, target } = (event as SideShown<FilesTarget>).detail; if (!open || sideTab === "files" && (target?.preview?.origin || target?.origin)) return; if (target || !document.body.hasAttribute("data-side-reading")) set(false); }, { signal });
   bindPresentationKeys({ signal, island, directoryNav: directory.nav, header, side, left, right, layout, directory, isOn: () => on, isDrawer: () => drawer, closeDrawer, restore, front });

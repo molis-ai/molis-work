@@ -5,6 +5,7 @@ export { boardFocus, boardFocusText } from "./adapters/prologue-plan-progress.js
 export { executionReminders, projectReminder, withoutQueuedReminders } from "./adapters/prologue-execution-reminders.js";
 export { supplementIdentity } from "./material-instructions.js";
 export { createRoundState, type NodeHost } from "./adapters/prologue-node-kit.js";
+export { createPendingPort } from "./adapters/prologue-review-documents.js";
 export { createSessionMessages, sessionsReach } from "./adapters/prologue-messages.js";
 export { attachStartedRound, roundHandle, watchRoundLifecycle } from "./adapters/prologue-round-lifecycle.js";
 export { watchReplyIds } from "./adapters/prologue-reply-ids.js";
@@ -12,6 +13,7 @@ export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { createWorkWaits } from "./adapters/prologue-work-graphs.js";
 export { commandCaches } from "./adapters/prologue-write-checks.js";
+export { openCommandBoundary } from "./adapters/command-boundary-probe.js";
 export { waitForRunChange, runViewVersion } from "./run-wait.js";
 export { prologueEffects } from "./adapters/prologue-effects.js";
 export { createRoundResourceExpiry, ROUND_RESOURCE_WINDOW_MS } from "./adapters/prologue-round-setup.js";

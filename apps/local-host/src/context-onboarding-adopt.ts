@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
-import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ONBOARDING_DRAFT_PART_CHARS, type OnboardingDocumentsInput, type OnboardingDraftBatch, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import { readWorkbenchText } from "./ui-error-words.js";
 import {
-  contextFailure, contextOnboardingErrors, diskFull, hasStagedText, partTitle, readStagedText, stageContextUpload, stagedFilePath, stagedFileSize, textParts, timedCall, withContextJourneys,
+  contextFailure, contextOnboardingErrors, diskFull, hasStagedText, partTitle, readStagedText, stageContextText, stageContextUpload, stagedFilePath, stagedFileSize, textParts, timedCall, withContextJourneys,
   type ContextJourney, type ContextReference, type ContextSource, type ImportFile,
 } from "./context-onboarding-store.js";
 import { prepareContextDocument } from "./context-onboarding-documents.js";
@@ -21,42 +21,83 @@ import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding.js";
 
 export type SessionReadGuard = { revision: string; check: () => Promise<void> };
 
-async function authorizeSessionReadGuard(
-  sessionSource: ContextSource,
-  sessionClient: () => Promise<BoundActionClient>,
-  initialScope: string | undefined,
+function sessionClient(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">, signal: AbortSignal) {
+  if (!ports.sessions) throw new ActionError("actions.service_unavailable", "External session reader unavailable", { text_key: "workbench.context-onboarding.error.session-access" });
+  return ports.sessions(home, journey.project_id, signal);
+}
+
+/** Each authorization covers one page of keys. Bind the grant, scope and filing decisions from before the first read through adoption. */
+async function authorizeSessions(client: BoundActionClient, keys: string[], current: () => void,
+  { scope, expected, selected }: { scope?: string; expected?: string; selected?: ExternalSessionHistoryAuthorizeInput["expected"] } = {}): Promise<SessionReadGuard> {
+  const changed = () => sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.sessions.organize-changed" });
+  const authorize = async () => {
+    const revisions: string[] = [];
+    for (let start = 0; start < keys.length; start += EXTERNAL_SESSION_LIST_MAX) {
+      current();
+      const end = start + EXTERNAL_SESSION_LIST_MAX;
+      const result = await client.invoke(sessionsActions.historyAuthorize, { session_keys: keys.slice(start, end),
+        ...(selected && { expected: { ...selected, attribution_revisions: selected.attribution_revisions.slice(start, end) } }) });
+      current();
+      scope ??= result.scope_revision;
+      if (result.scope_revision !== scope) throw changed();
+      revisions.push(result.revision);
+    }
+    return JSON.stringify([scope, ...revisions]);
+  };
+  const revision = await authorize();
+  if (expected !== undefined && revision !== expected) throw changed();
+  return { revision, check: async () => { if (await authorize() !== revision) throw changed(); } };
+}
+
+/** Bind the version shown in the picker before accepting the selection. No session history is read at this step. */
+export async function bindSessionSelection(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">,
+  selected: NonNullable<ExternalSessionHistoryAuthorizeInput["expected"]>, signal: AbortSignal, current: () => void): Promise<string> {
+  const client = await sessionClient(home, journey, ports, signal);
+  return (await authorizeSessions(client, journey.session_keys!, current, { selected })).revision;
+}
+
+/** Reopen the original permit with a fresh project AI client. A new grant never makes an old review current. */
+export async function verifySessionReview(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">,
+  signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void): Promise<SessionReadGuard> {
+  if (!journey.session_keys?.length || !journey.session_revision) throw sessionsErrors.scope_changed("No authorized review", { key: "workbench.sessions.organize-changed" });
+  return authorizeSessions(await sessionClient(home, journey, ports, signal), journey.session_keys, () => {
+    signal.throwIfAborted();
+    assertCurrent?.();
+  }, { expected: journey.session_revision });
+}
+
+async function finalizeSessionGuard(
+  journey: ContextJourney,
+  sessionSource: ContextSource | undefined,
+  selectionGuard: SessionReadGuard | undefined,
+  clientForRead: () => Promise<BoundActionClient>,
+  readScope: string | undefined,
   signal: AbortSignal,
   assertCurrent: () => void,
+  beforePublish: () => void,
 ): Promise<SessionReadGuard | undefined> {
-  if (!sessionSource.references?.length || sessionSource.sessions_interrupted || (initialScope && sessionSource.failure)) return undefined;
-  let readScope = initialScope;
+  if (selectionGuard && sessionSource && journey.session_keys) {
+    if (sessionSource.held_secrets?.length) sessionSource.failure = { code: "onboarding.context.invalid", text_key: "workbench.sessions.organize-secret" };
+    sessionSource.failure ??= sessionSource.issues?.[0]?.failure;
+    if (sessionSource.references?.length !== journey.session_keys.length || sessionSource.references.some((ref, i) => !ref.session_positions || ref.session_key !== journey.session_keys![i])) {
+      sessionSource.failure ??= { code: "actions.source_unavailable", text_key: "workbench.sessions.organize-partial" };
+    }
+    if (sessionSource.failure) {
+      sessionSource.sessions_interrupted = true;
+      return undefined;
+    }
+    return selectionGuard;
+  }
+  if (!sessionSource?.references?.length || sessionSource.sessions_interrupted || (readScope && sessionSource.failure)) return undefined;
   try {
-    const client = await sessionClient();
+    const client = await clientForRead();
     const keys = [...new Set(sessionSource.references.map(ref => {
       if (!ref.session_key) throw sessionsErrors.scope_changed("Missing session origin for material", { key: "common.error.forbidden" });
       return ref.session_key;
     }))];
-    // Each authorization covers at most one list page. Check every batch against the same scope, including on resume.
-    const authorize = async () => {
-      const revisions: string[] = [];
-      for (let start = 0; start < keys.length; start += EXTERNAL_SESSION_LIST_MAX) {
-        signal.throwIfAborted();
-        assertCurrent();
-        const input = { session_keys: keys.slice(start, start + EXTERNAL_SESSION_LIST_MAX) };
-        const current = await client.invoke(sessionsActions.historyAuthorize, input);
-        signal.throwIfAborted();
-        assertCurrent();
-        readScope ??= current.scope_revision;
-        if (current.scope_revision !== readScope) throw sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.context-onboarding.error.session-changed" });
-        revisions.push(current.revision);
-      }
-      return JSON.stringify(revisions);
-    };
-    const revision = await authorize();
+    const guard = await authorizeSessions(client, keys, beforePublish, { scope: readScope });
     sessionSource.failure = undefined;
-    return { revision, check: async () => {
-      if (await authorize() !== revision) throw sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.context-onboarding.error.session-changed" });
-    } };
+    return guard;
   } catch (error) {
     signal.throwIfAborted();
     assertCurrent();
@@ -69,16 +110,20 @@ async function authorizeSessionReadGuard(
 export async function readContextMaterials(home: string, journey: ContextJourney, sessionSource: ContextSource | undefined, signal: AbortSignal,
   ports: Pick<ContextOnboardingPorts, "sessions" | "readSource">, save: () => void, assertCurrent: () => void): Promise<SessionReadGuard | undefined> {
   let boundSessions: Promise<BoundActionClient> | undefined;
-  const sessionClient = async () => {
-    if (!ports.sessions) throw new ActionError("actions.service_unavailable", "External session reader unavailable", { text_key: "workbench.context-onboarding.error.session-access" });
-    return boundSessions ??= ports.sessions(home, journey.project_id, signal);
-  };
+  const clientForRead = () => boundSessions ??= sessionClient(home, journey, ports, signal);
   let readScope: string | undefined;
   const beforePublish = () => { signal.throwIfAborted(); assertCurrent(); };
+  let selectionGuard: SessionReadGuard | undefined;
+  if (journey.session_keys) {
+    if (!journey.session_revision) throw sessionsErrors.scope_changed("Session selection was not authorized", { key: "workbench.sessions.organize-changed" });
+    selectionGuard = await authorizeSessions(await clientForRead(), journey.session_keys, beforePublish, { expected: journey.session_revision });
+  }
   const readSessionsSource = async () => {
-    const client = await sessionClient();
-    readScope = (await client.invoke(sessionsActions.historyAuthorize, { session_keys: [] })).scope_revision;
-    const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes, beforePublish)).sha256);
+    const client = await clientForRead();
+    if (!selectionGuard) readScope = (await client.invoke(sessionsActions.historyAuthorize, { session_keys: [] })).scope_revision;
+    const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes, beforePublish)).sha256,
+      journey.session_keys && selectionGuard ? { keys: journey.session_keys, project_id: journey.project_id, beforeNextPage: selectionGuard.check,
+        stagePositions: positions => stageContextText(home, journey.id, JSON.stringify(positions), beforePublish) } : undefined);
     if ("refused" in read) throw new ActionError(read.refused.code, "Session read refused", read.refused);
     return read;
   };
@@ -133,12 +178,14 @@ export async function readContextMaterials(home: string, journey: ContextJourney
           && (!file.staged || prevRef.original.sha256 === file.staged)
           && await hasStagedText(home, journey.id, prevRef.text);
         if (canReuse && prevRef) {
+          if (file.session_positions) prevRef.session_positions = file.session_positions;
           reading.references.push(prevRef);
         } else {
           current?.();
           const read = await prepareContextDocument(home, journey.id, source.kind, file, signal, journey.secret_decisions, beforePublish);
           if ("reference" in read) {
             if (sessions) read.reference.title = titles[file.path] ?? read.reference.title;
+            if (file.session_positions) read.reference.session_positions = file.session_positions;
             reading.references.push(read.reference);
           } else if ("secret_hold" in read) (reading.held_secrets ??= []).push(read.secret_hold);
           else if ("issue" in read) reading.issues.push(read.issue);
@@ -162,12 +209,12 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       // The disk is full: the whole round stops at this file, and 继续整理 goes on from it.
       if (diskFull(error)) throw contextOnboardingErrors.disk_full("Disk full while staging materials", { key: "workbench.context-onboarding.error.disk-full" });
       if (source.kind === "mail") source.reading = undefined;
-      source.failure = sessionReadRefusal(error) ?? contextFailure(error);
+      source.failure = sessionReadRefusal(error, !!journey.session_keys) ?? contextFailure(error);
     }
     save();
   }
   bytes.done = bytes.total;
-  return sessionSource ? authorizeSessionReadGuard(sessionSource, sessionClient, readScope, signal, assertCurrent) : undefined;
+  return finalizeSessionGuard(journey, sessionSource, selectionGuard, clientForRead, readScope, signal, assertCurrent, beforePublish);
 }
 
 /**
@@ -264,11 +311,14 @@ export async function importAdoptedMaterialsAndSummary(options: {
   readonly id: string;
   readonly journey: ContextJourney;
   readonly actions: BoundActionClient & { forOriginal(path: string): Promise<BoundActionClient> };
+  /** Recheck the selected sessions at the actual write, including on a retry of an interrupted adoption. */
+  readonly beforeEffect?: () => Promise<void>;
   /** The `documents` taker's action, and the person's client bound to it alone. */
   readonly documents: { readonly client: BoundActionClient; readonly action: OnboardingTaker<"documents">["take"] };
 }): Promise<{ version: ArtifactReference; title: string }[]> {
   const { home, id, journey, actions } = options;
-  const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input);
+  const control = options.beforeEffect ? { beforeEffect: options.beforeEffect } : undefined;
+  const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input, control);
   const handed: { version: ArtifactReference; title: string }[] = [];
   const refs = journey.adoption!.blank
     ? []
@@ -289,7 +339,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
             title: ref.title,
             source_id: sourceId,
             content: body,
-          })
+          }, control)
         : await (await actions.forOriginal(await stagedFilePath(home, id, ref.original.sha256))).invoke(artifactsActions.importFile, {
             source: "file",
             filename: "material.md",
@@ -298,7 +348,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
             // Keep long headings in the material's text as well when the original stores them outside its body.
             content: ref.title.length > 200 && !body.includes(ref.title) ? `${ref.title}\n\n${body}` : body,
             original_file: { filename: ref.original.filename, mime: ref.original.mime },
-          });
+          }, control);
       ref.artifact = { version_uuid: registered.version_uuid };
       journey.artifact_references.push(ref.artifact);
       withContextJourneys(home, store => store.save(journey));
@@ -352,7 +402,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
       title: summaryTitle,
       source_id: "onboarding:" + summaryRequest,
       content: text,
-    });
+    }, control);
     journey.artifact_references.push({ version_uuid: artifact.version_uuid });
     handed.push({ version: { version_uuid: artifact.version_uuid }, title: summaryTitle });
   }

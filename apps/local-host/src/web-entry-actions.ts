@@ -1,3 +1,4 @@
+import type { HostActionClients } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -6,10 +7,8 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallCo
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
-import { pageLocale } from "./web-locale.js";
+import { captureWebSessionAuthority, pageLocale } from "@molis-ai/molis-work-host-base";
 import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./installed-stage-identity.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**
  * A page's own door into its actions (B9, `specs/visual-ui-experience/work-items/batch27-http-write-actions`). The writes behind it were
@@ -55,7 +54,7 @@ export interface WebEntryActionSpec<S extends ActionSchema> {
 }
 
 export interface WebEntryCall<Entry> {
-  readonly host: Pick<MolisWorkLocalHost, "actionClient" | "homeActionClient">;
+  readonly host: Pick<HostActionClients, "actionClient" | "homeActionClient">;
   /** Only its headers are read: the one-time key names the act in the audit locator. */
   readonly request: Pick<IncomingMessage, "headers">;
   readonly reference?: LocalHostProjectReference;

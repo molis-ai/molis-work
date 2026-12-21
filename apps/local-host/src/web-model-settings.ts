@@ -1,15 +1,16 @@
+import type { HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "./connectors/store.js";
-import { modelPriceChoices } from "./model-provider-setup.js";
-import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-setup.js";
-import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-setup.js";
-import { captureModelProviderRevisions, commitModelProvider, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
+import {
+  captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings, modelCheckReason, modelCheckTarget,
+  modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck, readModelListBody, rememberModelCheck,
+  removeModelProvider, verifyModelConnection, withModelChecks, type ModelProviderSave,
+} from "./model-provider-setup.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -185,7 +186,7 @@ async function handleModelProviderDelete(
 export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,
-  options?: { assertAccountCurrent?: () => void; host?: Pick<MolisWorkLocalHost, "lifecycle"> },
+  options?: { assertAccountCurrent?: () => void; host?: Pick<HostProjects, "lifecycle"> },
 ): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models|\/price)?)?$/);
   if (!match) return false;

@@ -14,11 +14,11 @@ import {
   AttentionDispositions, effectiveAttention, ownedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
 } from "./attention-dispositions.js";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { checkAttentionEntry, pageCursor, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { onEventAppended, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { assertPortableConfig, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
-import { hostLog } from "./host-log.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { pluginInstallRecords, withInstallArchive } from "./plugin-install-records.js";
 

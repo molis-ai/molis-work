@@ -11,7 +11,7 @@ import {
   type CloudThread,
 } from "./cloud-im-client.js";
 import { readLocalWebBody, sendLocalWebJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 function message(c: CloudImCache, m: CloudMessage) {

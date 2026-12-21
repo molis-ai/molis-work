@@ -31,7 +31,7 @@
 
 ### 4. Web sessions, the internal gateway and MCP (`C-01` / `C-02` / `C-11`)
 
-- **An 8-hour sliding page session**: [src/web-sessions.ts](src/web-sessions.ts) issues an HttpOnly transport session bound to the exact Origin and the space revision. After a legal request passes, the expiry moves to `now + 8h` (a refused request does not extend it), with no hard cap on total length. An active SSE stream, terminal or AI task counts as in use. Signing out, switching accounts or revoking permission invalidates it at once and aborts the calls in flight. Each session, and the scope of the local control credential, holds at most 256 plugin page and text grants. When the account token expires naturally, the local space stays usable (only cloud sync, team online and account management pause). Only an active withdrawal leaves the space, and the local data is kept in full.
+- **An 8-hour sliding page session**: [`packages/host-base/src/web-sessions.ts`](../../packages/host-base/src/web-sessions.ts) issues an HttpOnly transport session bound to the exact Origin and the space revision. After a legal request passes, the expiry moves to `now + 8h` (a refused request does not extend it), with no hard cap on total length. An active SSE stream, terminal or AI task counts as in use. Signing out, switching accounts or revoking permission invalidates it at once and aborts the calls in flight. Each session, and the scope of the local control credential, holds at most 256 plugin page and text grants. When the account token expires naturally, the local space stays usable (only cloud sync, team online and account management pause). Only an active withdrawal leaves the space, and the local data is kept in full.
 - **One internal gateway**: [src/action-gateway.ts](src/action-gateway.ts), [src/action-gateway-http.ts](src/action-gateway-http.ts) and [src/resident-host-request.ts](src/resident-host-request.ts) carry `/api/internal/action-service`. It accepts only numeric loopback HTTP (`127.0.0.1`), refuses redirects, enforces the control token, Origin/CSRF and the consistency of `x-molis-work-operation`, and binds `4173` through `selectAvailableHostPort` (on a conflict it moves on to `4174–4199` and writes `run/endpoint.json`).
 - **The Molis Work MCP server and `workspace_default`**: [src/mcp-server.ts](src/mcp-server.ts) composes the platform connection/management entry and the authorized action catalog, and supports `binding_scope: "workspace_default"` (default binding of the catalog and automatic resolution). Production stdio MCP forwards through the internal gateway to the resident Host, and tool parameters must not override the trusted identity.
 - **The MCP outbound connection pool and process-group cleanup**: `src/connectors/mcp-transport.ts` isolates its connection pool by `(Home, connection, project, principal, delegated plugin, fingerprint)` (`C-02`/`C-11`). On POSIX it starts stdio child processes in their own process group and ends the whole group on close or revoke (`C-09`). `src/connectors/mcp-process-groups.ts` keeps the ledger of running groups and ends those a crashed Host left behind. One HTTP MCP message is hard-limited to 16 MiB (`L5`, against OOM).
@@ -56,7 +56,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 
 | File | Purpose |
 | --- | --- |
-| [src/project-host.ts](src/project-host.ts) | Project runtime instance assembly |
+| [src/project-host.ts](src/project-host.ts) | Project runtime instance assembly: the `MolisWorkLocalHost` facade; its parts are the `project-host-*.ts` files beside it, and callers take its narrow faces from [src/project-host-ports.ts](src/project-host-ports.ts) |
 | [src/shelf-part.ts](src/shelf-part.ts) | Mounting and closing, with a fixed identity, of the platform part Shelf (`ShelfPart`) |
 | [src/host-surfaces.ts](src/host-surfaces.ts) | Assembly of the platform frame surfaces (Plugin Studio) |
 | [src/system-agent-service.ts](src/system-agent-service.ts) | The Agent/Git assembly that the Host owns |
@@ -71,7 +71,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/partition-plugin-host.ts](src/partition-plugin-host.ts) | The plugin host that runs per partition, and opening the standalone WAL partition databases |
 | [src/extension-host/launch.ts](src/extension-host/launch.ts) | Starting and isolating each tiered extension process (macOS + Linux, up to 4 per `local_access` tier, A9) |
 | [src/action-gateway.ts](src/action-gateway.ts), [src/action-gateway-http.ts](src/action-gateway-http.ts) | The one internal gateway `/api/internal/action-service` |
-| [src/web-sessions.ts](src/web-sessions.ts) | The 8-hour sliding page session and the CSRF / page quota guard |
+| [`packages/host-base/src/web-sessions.ts`](../../packages/host-base/src/web-sessions.ts) | The 8-hour sliding page session and the CSRF / page quota guard |
 | [src/home-backup.ts](src/home-backup.ts) | Home online snapshot and offline restore |
 | [src/project-deletion-service.ts](src/project-deletion-service.ts) | Project deletion receipts and the coordination of cleanup by each data owner |
 | [src/model-provider-setup.ts](src/model-provider-setup.ts) | Saving a model provider, the connectivity probe and the same-origin rule for exclusive secrets |

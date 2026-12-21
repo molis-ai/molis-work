@@ -45,8 +45,9 @@ export interface DeletionOwner {
 }
 
 export type ActionServiceEffects = CallReports & ActionExecutionEffects & {
-  /** Host policy, before anything is resolved or dispatched. Asynchronous, so a synchronous call is never offered to it. */
+  /** Host policy, before anything is resolved or dispatched: for an ordinary call, and for a synchronous one, which cannot wait for the first. */
   admit?(context: CallContext, reference: ActionReference): void | Promise<void>;
+  admitSync?(context: CallContext, reference: ActionReference): void;
   /**
    * Whether the plugin calling as itself (`pluginPrincipalCall`), the plugin whose action directory handed this call on (`delegated_by`),
    * and the plugins whose calls this one is made inside (`enclosing_plugins`) may call this action now: the Host's one permission service, asked

@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `531ca84b7f`（2026-12-20，结构化接缝、原生空闲超时与 `repeatNotice`）
+## 当前包 · 官方 main `f6428c388a`（2026-12-20，缺失隔离的知情同意可在运行中改）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,995,924 字节**，SHA-256 为 `e9545a5d5097a96f92d57368952687729302fa34188193448930d1b70690a6e9`。官方提交为 `f6428c388a75fd18b8fc7e24b1537bf79bacf850`，树为 `a042c790f328e0e268c489f7d3d19d8d26aa2896`。用户于 2026-12-20 弹窗定由上游补运行中开关后换包（[65-0](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-0)，D-28 知情放行）。相对 `531ca84b7f` 多一个首父提交 [#263](https://github.com/molis-ai/molis-prologue/pull/263)：
+
+- `NodeHost.setSandboxUnavailableConsent(approved)`：缺失 OS 隔离时本人的知情同意可在 Host 运行中改，与原生 `set_sandbox_unavailable_consent` 对等。改动管之后派出的命令；撤回时没有隔离的 Host 上还在跑的命令一并停下（原生 Host 同）。隔离可用时不改任何事，不改能力表，也不满足 `require: ["sandbox"]`。
+
+从两份独立的官方 `git archive` 使用 Node 24.15.0 与 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 195 个 Prologue 提交。上一份 `531ca84b7f` 包（1,995,028 字节）可按 Git blob `237d00f5493072d87696c3e2dd51c7f15f0228d9` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `531ca84b7f`（2026-12-20，结构化接缝、原生空闲超时与 `repeatNotice`）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,995,028 字节**，SHA-256 为 `ba02d8045e731f46cbc877b59b6653fd8de8b7ca089173c04b259883d6dfc0dd`。官方提交为 `531ca84b7f181a6f12edd0eb692d845e1dfa92dd`，树为 `3d69c9ffb2095921dcfa7f373e753705261c3acd`。相对 `5e258a0b0d` 多一个首父提交 [#262](https://github.com/molis-ai/molis-prologue/pull/262)：
 

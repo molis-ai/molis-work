@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "531ca84b7f181a6f12edd0eb692d845e1dfa92dd",
+    "commit": "f6428c388a75fd18b8fc7e24b1537bf79bacf850",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 531ca84b7f (Prologue PR #262, tree 3d69c9ffb2095921dcfa7f373e753705261c3acd), directly after #260. Exposes structured seam fields (budgetKind, deniedBy, uiProposal, ModelEvent.meta, probeModel code/httpStatus, ModelDispatchAttempt route/fallbackIndex, onDispatched), native idleTimeoutMs / idle-timeout reason, per-run AgentStartInput.repeatNotice, .git hard-deny, and SurfaceRefusalReason capture-password."
+    "note": "Official main f6428c388a (Prologue PR #263, tree a042c790f328e0e268c489f7d3d19d8d26aa2896), directly after #262. Adds NodeHost.setSandboxUnavailableConsent(approved), the Node form of the native set_sandbox_unavailable_consent: the person's informed consent to run commands without OS isolation changes while the Host runs, and withdrawing it on a Host without isolation stops the commands still running there (the native Host too)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1995028,
-    "sha256": "ba02d8045e731f46cbc877b59b6653fd8de8b7ca089173c04b259883d6dfc0dd",
-    "integrity": "sha512-8rj5KhzAdVkKH37NMaB29/iRLYEjjGYUicvMGN/X7FzDeqzOPbe9IQ84Q+Cx8jERREt0ed7rkfXz6sMmYzo8fw=="
+    "bytes": 1995924,
+    "sha256": "e9545a5d5097a96f92d57368952687729302fa34188193448930d1b70690a6e9",
+    "integrity": "sha512-ZvOF2e6fDXymvsGC6igE+uGCUDvfd4Vp+O/JhtZAZVRcIhmCaXVS3b43UE+4sB7zScUsC7gqKHkuhrW3BEp4EQ=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 531ca84b7f181a6f12edd0eb692d845e1dfa92dd into two clean source directories (/tmp/prologue-pack-a and /tmp/prologue-pack-b).",
+      "Extract git archive f6428c388a75fd18b8fc7e24b1537bf79bacf850 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
     "packedOn": "2026-12-20",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (1995028 bytes)."
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (1995924 bytes)."
   }
 }

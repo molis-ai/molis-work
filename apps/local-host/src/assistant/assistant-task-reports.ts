@@ -1,4 +1,6 @@
 import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsideWebSessionRequest } from "../web-sessions.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -88,7 +90,9 @@ export class AssistantTaskReports {
         this.#failures.delete(projectId);
         this.#queue.add(projectId);
       }
-      if (this.#queue.size) this.#look();
+      // The notification inherits the writer's async context, even after its plugin call has ended.
+      // The Host reads the table and reports in its own language and session, including retries.
+      if (this.#queue.size) outsidePluginAction(() => outsideWebSessionRequest(() => this.#look()));
     });
   }
   close(): void {

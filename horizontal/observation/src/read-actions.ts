@@ -28,12 +28,22 @@ import {
   isPersonCaller,
   recordsProjectFilter,
 } from "./access.js";
-import { classifyCoverageKind, classifyRecordKind, classifyScopeGroup } from "./classification.js";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-plan.js";
-import { observationErrors } from "./errors.js";
-import { snapshotText } from "./evidence.js";
+import { snapshotText } from "./lifecycle.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
-import { parseQueryTimestamp, recordOf, rowsAs, type CoverageGapRow, type CoverageRow, type RecordRowRead } from "./queries.js";
+import {
+  classifyCoverageKind,
+  classifyRecordKind,
+  classifyScopeGroup,
+  observationErrors,
+  parseTimeBounds,
+  recordOf,
+  resolveOption,
+  rowsAs,
+  type CoverageGapRow,
+  type CoverageRow,
+  type RecordRowRead,
+} from "./queries.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
 
@@ -46,12 +56,6 @@ export interface ReadActionDeps {
   readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
-
-const resolveExtraCoverage = (value: ReadActionDeps["extraCoverage"]): readonly CoveragePlanEntry[] =>
-  typeof value === "function" ? value() : (value ?? []);
-
-const resolveFlowOwners = (value: ReadActionDeps["flowOwners"]): ReadonlySet<string> | undefined =>
-  typeof value === "function" ? value() : value;
 
 /**
  * Resolve subjects once per call: a page of records often carries the same object more than once,
@@ -72,7 +76,7 @@ function subjectResolver(deps: ReadActionDeps, caller: ActionCallContext) {
 }
 
 /** A `WHERE` of the records one read may see: the caller's authorized projects first, then every filter the input gives. */
-export interface RecordFilters { readonly where: string[]; readonly params: (string | number)[]; readonly since?: string; readonly until?: string }
+interface RecordFilters { readonly where: string[]; readonly params: (string | number)[]; readonly since?: string; readonly until?: string }
 
 /**
  * The filters `records.query` and `records.summarize` share, so a count and the rows behind it are the same records. `simulated`: whether
@@ -80,11 +84,7 @@ export interface RecordFilters { readonly where: string[]; readonly params: (str
  */
 export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects">,
   projFilter: ReturnType<typeof recordsProjectFilter>, simulated: boolean): RecordFilters {
-  const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
-  const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
-  if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-    throw observationErrors.invalid_query("Observation query starts after its end", { key: "workbench.observation.error.time-order" });
-  }
+  const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
   const baseWhere: string[] = [];
   const baseParams: (string | number)[] = [];
@@ -158,7 +158,7 @@ export async function handleRecordsQuery(
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 
-  const flowOwners = resolveFlowOwners(deps.flowOwners);
+  const flowOwners = resolveOption(deps.flowOwners);
   const { collected, recording } = deps.writer.withDatabaseForAction(db => {
     const stored = readStoredSettings(db);
     authorizeObservationUse(caller, effectiveUse, stored);
@@ -183,16 +183,7 @@ export async function handleRecordsQuery(
           cursor = row.seq;
           const base = recordOf(row);
           const operation = typeof base.detail.operation === "string" ? base.detail.operation : undefined;
-          const kind = classifyRecordKind({
-            owner_kind: row.owner_kind,
-            owner_id: row.owner_id,
-            fact: row.fact,
-            entry: row.entry,
-            audience: row.audience,
-            source_class: row.source_class,
-            provider_id: row.provider_id,
-            ...(operation ? { operation } : {}),
-          }, flowOwners);
+          const kind = classifyRecordKind({ ...row, operation }, flowOwners);
           const lagLate = Date.parse(row.received_at) - Date.parse(row.occurred_at) > LATE_ARRIVAL_LAG_MS;
           const outOfOrderLate = maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
           if (maxSeenOccurredAt === null || row.occurred_at > maxSeenOccurredAt) maxSeenOccurredAt = row.occurred_at;
@@ -343,48 +334,37 @@ function mergeCoverageEntries(
 ): ObservationCoverageEntryView[] {
   const seenKeys = new Set<string>();
   const entries: ObservationCoverageEntryView[] = [];
+  const toEntry = (
+    owner: string,
+    fact: string,
+    entry: string,
+    project_id: string,
+    rest: Omit<ObservationCoverageEntryView, "owner" | "fact" | "entry" | "project_id" | "kind" | "scope_group">,
+  ): ObservationCoverageEntryView => ({
+    owner,
+    fact,
+    entry,
+    project_id,
+    kind: classifyCoverageKind(owner, fact, entry, flowOwners),
+    scope_group: classifyScopeGroup(owner, entry, flowOwners),
+    ...rest,
+  });
   for (const row of measuredRows) {
-    const key = `${row.owner}\u0000${row.fact}\u0000${row.entry}`;
-    seenKeys.add(key);
-    entries.push({
-      owner: row.owner,
-      fact: row.fact,
-      entry: row.entry,
-      project_id: row.project_id,
-      kind: classifyCoverageKind(row.owner, row.fact, row.entry, flowOwners),
-      scope_group: classifyScopeGroup(row.owner, row.entry, flowOwners),
-      state: row.state,
-      since: row.since,
-      since_version: row.since_version,
-      reason: row.reason,
-      truncated: row.truncated,
-      redacted: row.redacted,
-      by_rule: row.by_rule,
-      updated_at: row.updated_at,
-    });
+    seenKeys.add(`${row.owner}\u0000${row.fact}\u0000${row.entry}`);
+    entries.push(toEntry(row.owner, row.fact, row.entry, row.project_id, {
+      state: row.state, since: row.since, since_version: row.since_version, reason: row.reason,
+      truncated: row.truncated, redacted: row.redacted, by_rule: row.by_rule, updated_at: row.updated_at,
+    }));
   }
 
   if (platformVersionFilter === undefined || platformVersionFilter === currentPlatformVersion) {
     for (const plan of [...OBSERVATION_COVERAGE_PLAN, ...extraCoverage]) {
       for (const entry of plan.entries) {
-        const key = `${plan.owner}\u0000${plan.fact}\u0000${entry}`;
-        if (seenKeys.has(key)) continue;
-        entries.push({
-          owner: plan.owner,
-          fact: plan.fact,
-          entry,
-          project_id: defaultProjectId,
-          kind: classifyCoverageKind(plan.owner, plan.fact, entry, flowOwners),
-          scope_group: classifyScopeGroup(plan.owner, entry, flowOwners),
-          state: plan.state,
-          since: baselineSince,
-          since_version: currentPlatformVersion,
-          reason: plan.reason ?? null,
-          truncated: 0,
-          redacted: 0,
-          by_rule: 0,
-          updated_at: baselineSince,
-        });
+        if (seenKeys.has(`${plan.owner}\u0000${plan.fact}\u0000${entry}`)) continue;
+        entries.push(toEntry(plan.owner, plan.fact, entry, defaultProjectId, {
+          state: plan.state, since: baselineSince, since_version: currentPlatformVersion, reason: plan.reason ?? null,
+          truncated: 0, redacted: 0, by_rule: 0, updated_at: baselineSince,
+        }));
       }
     }
   }
@@ -398,19 +378,14 @@ export async function handleCoverageGet(
 ): Promise<ObservationCoverageGetOutput> {
   deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
   const scope = await authorizeObservationScope(deps.env, caller, input);
-  const extraCoverage = resolveExtraCoverage(deps.extraCoverage);
-  const flowOwners = resolveFlowOwners(deps.flowOwners);
+  const extraCoverage = resolveOption(deps.extraCoverage) ?? [];
+  const flowOwners = resolveOption(deps.flowOwners);
   return deps.writer.withDatabaseForAction(db => {
     const stored = readStoredSettings(db);
     authorizeObservationUse(caller, input.use, stored);
     const covFilter = coverageProjectFilter(scope);
     const recFilter = recordsProjectFilter(scope);
-
-    const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
-    const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
-    if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-      throw observationErrors.invalid_query("Observation query starts after its end", { key: "workbench.observation.error.time-order" });
-    }
+    const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
     const covWhere: string[] = [];
     const covParams: (string | number)[] = [];

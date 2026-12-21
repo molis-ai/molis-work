@@ -3,12 +3,11 @@ export type { ServerDatabase } from "./database.js";
 export { Identity, memberClientId } from "./identity.js";
 export type { Session, Member, Role } from "./identity.js";
 export { ServerEvents } from "./events.js";
-export { ContinuityService, progressInput } from "./continuity/service.js";
-export { CONTINUITY_BASE_ACTIONS } from "./continuity/actions.js";
-export type { ActionFactory, ProjectScope, ProgressCommand } from "./continuity/types.js";
+export { ContinuityService, progressInput, CONTINUITY_BASE_ACTIONS } from "./continuity/service.js";
+export type { ActionFactory, ProjectScope, ProgressCommand } from "./continuity/service.js";
 export { ImError } from "./errors.js";
 export type { ServerOptions } from "./http.js";
 export { startServer, createServerRequestHandler } from "./http.js";
 
 export { createImDomain } from "./im/index.js";
-export type { ImDomainOptions, ImIdentity, ImEvents, ImRequest, ImSession } from "./im/types.js";
+export type { ImDomainOptions, ImIdentity, ImEvents, ImRequest, ImSession } from "./im/index.js";

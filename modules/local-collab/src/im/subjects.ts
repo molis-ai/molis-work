@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { ImError, textInput } from "./errors.js";
+import { ImError, textInput } from "../errors.js";
 
 function invalidSubjects() { return new ImError("im.invalid_subjects", "Invalid message subject references", 400, { text_key: "common.error.invalid" }); }
 

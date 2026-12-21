@@ -14,8 +14,17 @@ Public entry: [src/index.ts](src/index.ts). Never deep-import into `src/`.
 
 | Path | Responsibility |
 | --- | --- |
-| [src/index.ts](src/index.ts) | Public module exports and service factories |
-| [src/project-guidance.ts](src/project-guidance.ts) | Reading, drafting, and confirming project guidance |
+| [src/index.ts](src/index.ts) | Public module exports and `ProjectsModule` composition root |
+| [src/project-service.ts](src/project-service.ts) | Project catalog records, plugin membership/versioning, removal history, and default plugin IDs |
+| [src/workspace.ts](src/workspace.ts) | Project directory records, memberships, access checks, repair, and source links |
+| [src/project-guidance.ts](src/project-guidance.ts) | Project guidance entries, revisions, proposals, and device-to-device replica sync |
+| [src/replication.ts](src/replication.ts) | Portable project and partition enablement sync owners and journal triggers |
+| [src/recycle.ts](src/recycle.ts) | Project recycle bin state machine and idempotency receipts |
+| [src/deletions.ts](src/deletions.ts) | Project deletion receipts and per-owner clean-up steps |
+| [src/repository.ts](src/repository.ts) | Catalog schema DDL, repository port interfaces, and team project title drafts |
+| [src/project-paths.ts](src/project-paths.ts) | Partition/project path derivation, reserved `personal` guard, and `project_root` helpers |
+| [src/project-output.ts](src/project-output.ts) | Default output directory helpers and read-only catalog inspection queries |
+| [src/sqlite.ts](src/sqlite.ts) | SQLite database interface, row decoders, transaction wrappers, and shared validation/event helpers |
 
 ## Integration and boundaries
 

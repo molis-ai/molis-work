@@ -1,7 +1,7 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
-import { observationErrors } from "./errors.js";
+import { observationErrors } from "./queries.js";
 import { usesViewOf, type StoredObservationSettings } from "./management-state.js";
 import type { ObservationEnvironment } from "./records.js";
 
@@ -44,11 +44,21 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
   return effective;
 }
 
-export type AuthorizedProjectScope =
+type AuthorizedProjectScope =
   | { readonly kind: "home_only" }
   | { readonly kind: "single"; readonly project_id: string }
   | { readonly kind: "projects_and_home"; readonly project_ids: readonly string[] }
   | { readonly kind: "unrestricted_all" };
+
+export function assertProjectReadable(
+  readable: ReadonlySet<string> | undefined,
+  projectId: string,
+  message = "Selected project missing or closing",
+): void {
+  if (readable && !readable.has(projectId)) {
+    throw observationErrors.forbidden(message, { key: "workbench.observation.error.project-unavailable" });
+  }
+}
 
 export async function resolveLiveReadableProjects(env: ObservationEnvironment, use?: ObservationUse): Promise<ReadonlySet<string> | undefined> {
   const ids = await env.readableProjects?.();
@@ -80,9 +90,7 @@ export async function authorizeObservationScope(
     if (input.project_id !== undefined && input.project_id !== caller.project_id) {
       throw observationErrors.forbidden("Observation read outside caller project", { key: "workbench.observation.error.outside-project" });
     }
-    if (readable && !readable.has(caller.project_id)) {
-      throw observationErrors.forbidden("Current project closing or unreadable", { key: "workbench.observation.error.project-unavailable" });
-    }
+    assertProjectReadable(readable, caller.project_id, "Current project closing or unreadable");
     return { kind: "single", project_id: caller.project_id };
   }
 
@@ -91,17 +99,13 @@ export async function authorizeObservationScope(
     return { kind: "home_only" };
   }
   if (typeof input.project_id === "string") {
-    if (readable && !readable.has(input.project_id)) {
-      throw observationErrors.forbidden("Selected project missing or closing", { key: "workbench.observation.error.project-unavailable" });
-    }
+    assertProjectReadable(readable, input.project_id);
     return { kind: "single", project_id: input.project_id };
   }
   if (input.all_projects === true || caller.project_id === null) {
     return readable ? { kind: "projects_and_home", project_ids: [...readable] } : { kind: "unrestricted_all" };
   }
-  if (readable && !readable.has(caller.project_id)) {
-    throw observationErrors.forbidden("Current project closing or unreadable", { key: "workbench.observation.error.project-unavailable" });
-  }
+  assertProjectReadable(readable, caller.project_id, "Current project closing or unreadable");
   return { kind: "single", project_id: caller.project_id };
 }
 
@@ -120,48 +124,28 @@ export async function authorizeRecordProject(
     if (caller.project_id === null || recordProjectId === null || recordProjectId !== caller.project_id) {
       throw observationErrors.forbidden("Evidence requested outside caller project", { key: "workbench.observation.error.outside-project" });
     }
-    if (readable && !readable.has(caller.project_id)) {
-      throw observationErrors.forbidden("Current project closing or unreadable", { key: "workbench.observation.error.project-unavailable" });
-    }
+    assertProjectReadable(readable, caller.project_id, "Current project closing or unreadable");
     return;
   }
-  if (recordProjectId !== null && readable && !readable.has(recordProjectId)) {
-    throw observationErrors.forbidden("Record project deleted or closing", { key: "workbench.observation.error.project-unavailable" });
+  if (recordProjectId !== null) assertProjectReadable(readable, recordProjectId, "Record project deleted or closing");
+}
+
+function projectScopeSql(scope: AuthorizedProjectScope, homeSql: string, includeHomeInSingle: boolean): { readonly sql: string; readonly params: readonly (string | number)[] } {
+  switch (scope.kind) {
+    case "home_only":
+      return { sql: homeSql, params: [] };
+    case "single":
+      return { sql: includeHomeInSingle ? `(project_id = ? OR ${homeSql})` : "project_id = ?", params: [scope.project_id] };
+    case "unrestricted_all":
+      return { sql: "", params: [] };
+    case "projects_and_home":
+      if (scope.project_ids.length === 0) return { sql: homeSql, params: [] };
+      return { sql: `(${homeSql} OR project_id IN (${scope.project_ids.map(() => "?").join(", ")}))`, params: scope.project_ids };
   }
 }
 
 /** Build SQL predicate over `records.project_id` (nullable) for an authorized scope. */
-export function recordsProjectFilter(scope: AuthorizedProjectScope): { readonly sql: string; readonly params: readonly (string | number)[] } {
-  switch (scope.kind) {
-    case "home_only":
-      return { sql: "project_id IS NULL", params: [] };
-    case "single":
-      return { sql: "project_id = ?", params: [scope.project_id] };
-    case "unrestricted_all":
-      return { sql: "", params: [] };
-    case "projects_and_home":
-      if (scope.project_ids.length === 0) return { sql: "project_id IS NULL", params: [] };
-      return {
-        sql: `(project_id IS NULL OR project_id IN (${scope.project_ids.map(() => "?").join(", ")}))`,
-        params: scope.project_ids,
-      };
-  }
-}
+export const recordsProjectFilter = (scope: AuthorizedProjectScope) => projectScopeSql(scope, "project_id IS NULL", false);
 
 /** Build SQL predicate over `coverage.project_id` / `coverage_gaps.project_id` (where Home-level is stored as `""`). */
-export function coverageProjectFilter(scope: AuthorizedProjectScope): { readonly sql: string; readonly params: readonly (string | number)[] } {
-  switch (scope.kind) {
-    case "home_only":
-      return { sql: "project_id = ''", params: [] };
-    case "single":
-      return { sql: "(project_id = ? OR project_id = '')", params: [scope.project_id] };
-    case "unrestricted_all":
-      return { sql: "", params: [] };
-    case "projects_and_home":
-      if (scope.project_ids.length === 0) return { sql: "project_id = ''", params: [] };
-      return {
-        sql: `(project_id = '' OR project_id IN (${scope.project_ids.map(() => "?").join(", ")}))`,
-        params: scope.project_ids,
-      };
-  }
-}
+export const coverageProjectFilter = (scope: AuthorizedProjectScope) => projectScopeSql(scope, "project_id = ''", true);

@@ -38,6 +38,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { createWebCatalogAccess } from "./web-catalog-access.js";
 import { HostHomeCatalog } from "./project-host-catalog.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { registerHostPlatformProviders } from "./project-host-platform.js";
 import { homePlacementHost, homeSearchHost, startPartitionServices } from "./project-host-home.js";
 import { projectRuntimeFactory } from "./project-host-runtimes.js";
@@ -120,7 +121,7 @@ import { closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwn
 /**
  * The project composition owner: one database and application per Host runtime.
  */
-export class MolisWorkLocalHost {
+export class MolisWorkLocalHost implements HostActionClients, HostActionDirectory, HostProjects, HostAuthorizationAccess, HostPluginReach, HostHomeParts {
   readonly assistantStore?: SharedAssistantStore;
   private readonly host: LocalHost<MolisWorkProjectRuntime>;
   private readonly draftReferences = new DraftReferences();

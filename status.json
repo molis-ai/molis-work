@@ -1,6 +1,6 @@
 {
   "revision": "bbea389aa5f4e24d2dc79cc781d8df54e5197229",
-  "generatedAt": "2026-12-21T05:07:07Z",
+  "generatedAt": "2026-12-21T05:14:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -4098,8 +4098,8 @@
       "batch": "65",
       "title": "Prologue 窗口 C 接线和双平台运行隔离",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

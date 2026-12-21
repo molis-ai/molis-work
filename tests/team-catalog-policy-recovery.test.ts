@@ -131,8 +131,10 @@ test('C-09 C-11 a revoked team lease cannot apply a late current-head response o
   release.resolve();
   await running;
   assert.equal(f.read('a'),null);
-  assert.deepEqual(f.replica.counts(),{pending:1,conflicts:1});
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM (SELECT key FROM replica_changes UNION SELECT key FROM replica_outbox)').get()?.n,1);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM replica_conflicts').get()?.n,1);
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM replica_resolutions').get()?.n,0);
+  assert.throws(()=>f.replica.counts(),{name:'AbortError'});
   assert.throws(()=>f.replica.recoveries!(),{name:'AbortError'});
 });
 

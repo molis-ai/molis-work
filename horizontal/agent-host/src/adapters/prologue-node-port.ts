@@ -293,22 +293,6 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     }
     return chain;
   };
-  /** Every indexed session owned by this conversation (`S1..Sk` plus any indexed child sessions they opened). */
-  const conversationTree = async (head: SessionIndex): Promise<SessionIndex[]> => {
-    const queue = await conversationChain(head), found: SessionIndex[] = [], seen = new Set<string>();
-    while (queue.length) {
-      const entry = queue.shift()!;
-      if (seen.has(entry.ref.id)) continue;
-      seen.add(entry.ref.id);
-      found.push(entry);
-      for (const opening of entry.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
-        if (seen.has(opening.session.id)) continue;
-        const child = await deps.index.read(opening.session.id);
-        if (child && sameSessionOwner(child.owner, head.owner)) queue.push(child);
-      }
-    }
-    return parentsFirst(found);
-  };
   const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
     "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
   ]);
@@ -400,17 +384,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       end,
       async remove(ref) {
         const { index } = await open(ref), ended = await end(ref);
-        if (index.continued_by) return ended;
-        const owned = await conversationTree(index);
-        for (const entry of owned) {
-          if (entry.ref.id === ref.session_id || entry.continued_by) continue;
-          const childSession = await deps.runtime.sessions.open(entry.ref);
-          if (!childSession || childSession.state === "purged") continue;
-          await end({ runtime_id: PROLOGUE_RUNTIME_ID, session_id: entry.ref.id });
-          await deps.conversationBoards.remove(entry.ref.id);
-        }
-        await deps.conversationBoards.remove(ref.session_id);
-        for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
+        if (!index.continued_by) await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },
       async removeProject(projectId) {

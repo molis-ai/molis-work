@@ -6,9 +6,11 @@ import { type AttrValue, cx, escapeHtml, icon, renderAttrs, type PluginIconName 
 
 type Attrs = Record<string, AttrValue>;
 
-export type TextDirectoryRow = { label: string; /** Something is going on in it: the words are darker. */ live?: boolean; current?: boolean; mark?: string; attrs?: Attrs;
+export type TextDirectoryRow = { label: string; /** The glyph of a place at the top of the list; an item under a group has none. */ icon?: PluginIconName; /** Something is going on in it: the words are darker. */ live?: boolean; current?: boolean; mark?: string; attrs?: Attrs;
   /** Not a place to go: the name of the rows under it (a folder, a source), or a line that says there are none. */
   as?: "heading" | "note";
+  /** Speaks for the whole group ("12 more"), so it stands under the group's name and not under its last heading. */
+  whole?: boolean;
   /** A word or two after the name, quieter than it; `news` is something the person has not looked at. */
   note?: string; news?: boolean;
   /** One thing to do with the row without opening it, at its end: there when the row is pointed at, has the focus, is current or has it done (`pressed`). */
@@ -17,12 +19,12 @@ export type TextDirectoryGroup = { label: string; icon: PluginIconName; hue?: st
 
 const directoryRow = (row: TextDirectoryRow): string => {
   if (row.as) return `<p class="mw-text-dir__${row.as}">${escapeHtml(row.label)}</p>`;
-  const place = `<button type="button" class="mw-text-dir__row"${row.live ? " data-live" : ""}${row.current ? ' aria-current="page"' : ""}${renderAttrs({ title: row.label, ...row.attrs })}><span>${escapeHtml(row.label)}</span>${
+  const place = `<button type="button" class="mw-text-dir__row"${row.live ? " data-live" : ""}${row.whole ? " data-whole" : ""}${row.current ? ' aria-current="page"' : ""}${renderAttrs({ title: row.label, ...row.attrs })}>${row.icon ? icon(row.icon) : ""}<span>${escapeHtml(row.label)}</span>${
     row.note ? `<small${row.news ? " data-news" : ""}>${escapeHtml(row.note)}</small>` : ""}${row.mark ?? ""}</button>`;
   return row.key ? `<div class="mw-text-dir__line">${place}<button type="button" class="mw-text-dir__key" aria-pressed="${row.key.pressed}" aria-label="${escapeHtml(row.key.label)}" title="${escapeHtml(row.key.label)}"${renderAttrs(row.key.attrs)}>${icon(row.key.icon)}</button></div>` : place;
 };
 
-/** One list of words: no frame, no ground, no bar under the current row. A group is its plugin's small coloured glyph and name; opening the name lays that plugin's whole list on the sheet. */
+/** One list of words: no frame, no ground, no bar under the current row. A place at the top and a group each have a small glyph and a name; opening a group's name lays that plugin's whole list on the sheet. What is in a group stands in under its name, and what is under a heading one step further. */
 export function renderTextDirectory(options: { label: string; top: readonly TextDirectoryRow[]; groups: readonly TextDirectoryGroup[]; className?: string; attrs?: Attrs }): string {
   const groups = options.groups.map(group => `<section><button type="button" class="mw-text-dir__group" style="--group:var(--hue-${escapeHtml(group.hue ?? "gray")})"${renderAttrs(group.attrs)}>${icon(group.icon)}<span>${escapeHtml(group.label)}</span></button>${group.rows.map(directoryRow).join("")}</section>`).join("");
   return `<nav class="${cx("mw-text-dir", options.className)}" data-slot="text-directory" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs)}><section>${options.top.map(directoryRow).join("")}</section>${groups}</nav>`;

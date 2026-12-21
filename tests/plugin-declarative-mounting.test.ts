@@ -404,7 +404,7 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   assert.deepEqual(objectTabs([entry("notes", [{}, { accepts_objects: true }]), entry("plain", [{}]), entry("bare", [])]), ["artifacts", "sessions", "notes"]);
   // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts and Sessions are the platform's own).
   // Git and Diff take no object by id (no `molis-work:select-item`, no row to click), so they declare none.
-  assert.deepEqual(new Set(objectTabs(pagePluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo", "issues", "form", "dataset", "ppt", "images", "jelly"].map(builtinPluginUuid)]));
+  assert.deepEqual(new Set(objectTabs(pagePluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo", "issues", "form", "dataset", "ppt", "images", "jelly", "cognia"].map(builtinPluginUuid)]));
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
   const zh = runWithLocale("zh", () => pluginTabTitles(pagePluginDirectory())), en = runWithLocale("en", () => pluginTabTitles(pagePluginDirectory()));
   assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流程"]);

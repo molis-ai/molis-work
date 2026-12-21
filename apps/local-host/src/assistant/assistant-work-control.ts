@@ -226,7 +226,16 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     };
     if (running) {
       if (control.kind === "stop" && ending) await stopForControl(latest.ref, effect);
-      else { await effect.beforeEffect(); effect.assertCurrent(); await host.adapter(RUNTIME).control(latest.ref, { kind: control.kind }); }
+      else {
+        await effect.beforeEffect(); effect.assertCurrent();
+        const adapter = host.adapter(RUNTIME);
+        try { await adapter.control(latest.ref, { kind: control.kind }); }
+        catch (error) {
+          // Pause can arrive after the final answer. Only this same run's completion resolves that race.
+          if (control.kind !== "pause" || !(error instanceof ActionError) || error.code !== "agent.control_failed") throw error;
+          if ((await adapter.read(latest.ref)).phase !== "completed") throw error;
+        }
+      }
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
     }
     for (const { child, plugin, run, wait: childWait } of activeChildren) {

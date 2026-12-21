@@ -158,6 +158,27 @@ test("WORK-01/UAS-26: transport tolerates ordinary unknown response fields while
     json({ ...expected, privateKey: secret }),
     json({ ...expected, user: { ...expected.user, future_api_key: secret } }),
     json({ ...expected, debug: { nested: { access_token: secret } } }),
+    // P1-5: plural & additional credential keys must never ride in unknown fields.
+    json({ ...expected, secrets: [secret] }),
+    json({ ...expected, tokens: [secret] }),
+    json({ ...expected, cookies: [secret] }),
+    json({ ...expected, authTokens: [secret] }),
+    json({ ...expected, userSecrets: [secret] }),
+    json({ ...expected, passcodes: [secret] }),
+    json({ ...expected, bearers: [secret] }),
+    json({ ...expected, proofs: [secret] }),
+    json({ ...expected, userProofs: [secret] }),
+    json({ ...expected, jwt: secret }),
+    json({ ...expected, jwts: [secret] }),
+    json({ ...expected, sshKey: secret }),
+    json({ ...expected, signingKey: secret }),
+    json({ ...expected, sessionId: secret }),
+    json({ ...expected, csrfToken: secret }),
+    // P1-5 DoS: 12,000-level nested JSON (~72 KB) fails closed as account.upstream_invalid instead of RangeError.
+    new Response(
+      `{"requestId":"request-aaaaaaaa","data":${JSON.stringify(expected).slice(0, -1)},"deepUnknown":${'{"a":'.repeat(12_000)}1${"}".repeat(12_000)}}}`,
+      { status: 200, headers: { "content-type": "application/json" } },
+    ),
     Response.json({ requestId: "request-aaaaaaaa", error: { code: "INVALID_CREDENTIALS", password: secret } }, { status: 401 }),
     new Response(" ".repeat(4 * 1024 * 1024 + 1), { headers: { "content-type": "application/json" } }),
   ];

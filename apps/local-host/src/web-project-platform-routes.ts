@@ -17,7 +17,7 @@ import { handleMainlineEventSurfacesHttp } from "./mainline-event-surfaces-http.
 import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { projectReachState } from "./project-action-availability.js";
-import { projectPluginPlatform } from "./project-plugins.js";
+import { projectPluginPlatform } from "./project-plugin-state.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -47,7 +47,7 @@ import { handleWorkbenchDirectoryHttp } from "./workbench-directory-http.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
 import { handleKnowledgeHttp } from "./knowledge-http.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { handleMaterialsHttp } from "./materials-http.js";
 import { handlePluginTrustHttp } from "./plugin-trust-http.js";
 import { handlePlacementHttp } from "./placement-http.js";

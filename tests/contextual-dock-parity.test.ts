@@ -106,7 +106,7 @@ test("the Dock and the contextual service see one set: same offers and keys, the
     const done = offers.find(offer => offer.offer_id === "inbox.done")!;
     const { availability: _availability, ...offer } = done;
     const ran = await actions.invoke(homeActions.execute, { subject: { kind: "inbox_entry", id: attentionEntryKey(target) }, request_id, offer });
-    assert.equal(ran.title, "标记已处理");
+    assert.equal(ran.title, "Mark as handled");
     // The person's handling is the platform's record; the owner's rows are not written (S-attention-handling).
     const dispositions = new AttentionDispositions(runtime.store.db);
     assert.equal(feed.getInboxEntry(reference.project_id, target.entry_id).status, target.status, "the owner's row is as it was");

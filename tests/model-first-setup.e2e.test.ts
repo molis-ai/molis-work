@@ -126,13 +126,18 @@ test("no model → settings → template → a failing check saves nothing → a
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  // The page that asks is Cognia: with no text model it offers the link to the settings and keeps its model actions off.
+  // The page that asks is Cognia: with no text model, words in its search box offer the link to the settings in place of an answer.
+  await browser.web.post(`/projects/${projectId}/api/plugins/${builtinPluginUuid("cognia")}/library/materials`, { title: "Note", body: "Text" });
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("cognia")}'`);
-  await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
-  const cogniaState = () => child.evaluate<{ link: boolean; ai: boolean[] }>(`({ link: !document.querySelector('[data-cognia-action=model-settings]').hidden,
-    ai: ['synthesize', 'query'].map(action => document.querySelector('[data-cognia-action="' + action + '"]').disabled) })`);
-  assert.deepEqual(await cogniaState(), { link: true, ai: [true, true] }, "with no model, Cognia offers the link and keeps its model actions off");
+  await child.waitFor("document.querySelector('[data-cognia-search]')?.checkVisibility()");
+  assert.equal(await child.evaluate("document.querySelector('[data-cognia-action=model-settings]')"), null, "nothing is said about a model nobody has asked for");
+  await child.click("[data-cognia-search]");
+  await child.frameCommand("Input.insertText", { text: "Where is it?" });
+  await child.waitFor("document.querySelector('[data-cognia-action=model-settings]')?.checkVisibility()");
+  const cogniaState = () => child.evaluate<{ link: boolean; ask: boolean; words: string }>(`({ link: Boolean(document.querySelector('[data-cognia-action=model-settings]')),
+    ask: Boolean(document.querySelector('[data-cognia-action=query]')), words: document.querySelector('[data-cognia-search]').value })`);
+  assert.deepEqual(await cogniaState(), { link: true, ask: false, words: "Where is it?" }, "with no model, Cognia offers the link and asks nothing");
   const providers = async () => (await (await fetch(origin + "/api/settings/models")).json()) as { providers: unknown[]; health: { status: string }[] };
   const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
     field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -209,8 +214,8 @@ test("no model → settings → template → a failing check saves nothing → a
   assert.match(back.toast, /模型已连接/);
   // The page the person returns to agrees with the toast: the failed card is gone and Cognia offers its model actions.
   assert.equal(await evaluate("document.querySelector('[data-assistant-thread] .assistant-problem')"), null, "the card that pointed at the settings is gone");
-  await child.waitFor("document.querySelector('[data-cognia-action=model-settings]').hidden", 10_000);
-  assert.deepEqual(await cogniaState(), { link: false, ai: [false, false] }, "Cognia read the model again");
+  await child.waitFor("document.querySelector('[data-cognia-action=query]')?.checkVisibility()", 10_000);
+  assert.deepEqual(await cogniaState(), { link: false, ask: true, words: "Where is it?" }, "Cognia read the model again, and the words are still there to ask");
   assert.equal(back.leaked, false, "the key is nowhere in the page");
   const saved = await providers();
   assert.equal(saved.providers.length, 1);
@@ -415,12 +420,18 @@ test("Cognia in a pane beside the page: its settings link opens the settings ove
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"), undefined, `[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]`);
   const paneView = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"), undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]`);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
+  const { material } = await browser.web.post<{ material: { id: string } }>(`/projects/${projectId}/api/plugins/${builtinPluginUuid("cognia")}/library/materials`, { title: "Note", body: "Text" });
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
-  await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
+  await child.waitFor("document.querySelector('[data-cognia-search]')?.checkVisibility()");
   await copyTabBeside(browser);
-  await paneView.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden",20_000);
-  const hidden = async () => ({page:await child.evaluate<boolean>("document.querySelector('[data-cognia-action=model-settings]').hidden"),pane:await paneView.evaluate<boolean>("document.querySelector('[data-cognia-action=model-settings]').hidden")});
-  assert.deepEqual(await hidden(), {page:false,pane:false});
+  const offered = "document.querySelector('[data-cognia-ask-slot] [data-cognia-action]')?.dataset.cogniaAction ?? null";
+  for (const view of [child, paneView]) {
+    await view.waitFor("document.querySelector('[data-cognia-search]')?.checkVisibility()", 20_000);
+    if (await view.evaluate("!document.querySelector('[data-cognia-search]').value")) { await view.click("[data-cognia-search]"); await view.frameCommand("Input.insertText", { text: "Where?" }); }
+    await view.waitFor(`(${offered}) === 'model-settings'`, 20_000);
+  }
+  const both = async () => ({ page: await child.evaluate<string | null>(offered), pane: await paneView.evaluate<string | null>(offered) });
+  assert.deepEqual(await both(), { page: "model-settings", pane: "model-settings" });
 
   // The pane's own link is relayed to the page, which opens the settings over the panes.
   await paneView.click("[data-cognia-action=model-settings]");
@@ -428,9 +439,13 @@ test("Cognia in a pane beside the page: its settings link opens the settings ove
   await saveFirstModel(browser, standIn.baseUrl);
   await waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
   assert.match(await evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /模型已连接/, "the pane's link was a page's way of sending the person: the settings give way to the panes");
-  await paneView.waitFor("document.querySelector('[data-cognia-action=model-settings]').hidden",10_000);
-  await child.waitFor("document.querySelector('[data-cognia-action=model-settings]').hidden",10_000);
-  assert.deepEqual(await hidden(), { page: true, pane: true }, "the pane in its own frame and the page both read the model again");
+  await paneView.waitFor(`(${offered}) === 'query'`, 10_000);
+  await child.waitFor(`(${offered}) === 'query'`, 10_000);
+  assert.deepEqual(await both(), { page: "query", pane: "query" }, "the pane in its own frame and the page both read the model again");
+  await paneView.evaluate("document.querySelector('[data-cognia-search]').select()");
+  await paneView.frameCommand("Input.insertText", { text: "Text" });
+  await paneView.waitFor(`document.querySelector('[data-cognia-select="${material.id}"]')?.checkVisibility()`);
+  await paneView.click(`[data-cognia-select="${material.id}"]`);
   assert.equal(await paneView.evaluate("document.querySelector('[data-cognia-action=synthesize]').disabled"), false);
 });
 

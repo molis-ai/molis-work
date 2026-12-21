@@ -12,6 +12,7 @@ export interface DialogsHost {
   readonly clearCollectionUiState: () => void;
   readonly clearCurrentGoalUiState: () => void;
   readonly navigate: (url: string) => void;
+  readonly selectGoal: (goalId: string) => Promise<unknown> | unknown;
   readonly showToast: (message: string, options?: boolean | UiShowToastOptions) => void;
   readonly showError: (fallback: string, error: unknown) => void;
   /** A Goal left the trash: the page goes back to the list it was opened from. */
@@ -348,7 +349,7 @@ export function dialogsClient(host: DialogsHost) {
       try {
         const key = form.dataset.idempotencyKey || (globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random()));
         form.dataset.idempotencyKey = key;
-        await molisWorkRequest<{ goal_path: string }>(route(GOALS_PLUGIN_API + "/goals"), {
+        const result = await molisWorkRequest<{ goal_path?: string; goal?: { goal_id?: string } }>(route(GOALS_PLUGIN_API + "/goals"), {
           method: "POST",
           body: { ...payload, idempotency_key: key },
           fallback: globalThis.t.text("goals.dialogs-client.create-failed"),
@@ -358,7 +359,11 @@ export function dialogsClient(host: DialogsHost) {
         form.reset();
         syncExample();
         dialog?.close();
-        void refreshBoard(true);
+        const createdId = result?.goal?.goal_id
+          || (typeof result?.goal_path === "string" ? decodeURIComponent(result.goal_path.replace(/^\/goals\//, "")) : "");
+        // Refresh and select in place so side-panel / [data-surface-host] views never lock on dropped navigate-own messages (129-2).
+        await refreshBoard(true);
+        if (createdId) await host.selectGoal(createdId);
       } catch (error) {
         if (formError) {
           molisWorkRequest.show(formError, error, globalThis.t.text("goals.dialogs-client.create-failed-retry"));

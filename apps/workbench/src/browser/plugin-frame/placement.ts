@@ -153,7 +153,8 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
   scope.listen(document, "click", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || event.defaultPrevented) return;
-    const slotEl = target.closest("[data-placement-slot]");
+    // The error beside the location can have its own diagnostic-copy button. Only forward placement controls.
+    const slotEl = target.closest(".placement-bar, [data-placement-part]")?.closest("[data-placement-slot]");
     const entry = slotEl ? [...slots].find(([, slot]) => slot === slotEl) : undefined;
     if (entry) {
       event.preventDefault();

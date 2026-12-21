@@ -142,8 +142,8 @@ export const gitManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["command-and-review", "companion-panels"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-git-path]", id_dataset: "gitPath" },
     views: [
       {
         view_id: "changes",

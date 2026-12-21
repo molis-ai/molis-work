@@ -20,11 +20,12 @@ export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspa
     route: page.route,
     open: () => page.workspace.dataset.directory !== "closed" && page.treePane.dataset.desktopDirectory === "root",
     places: () => ({
-      home: { surface: "home", name: page.tabWorkspace?.homeName() ?? "" },
+      home: { surface: "home", name: page.tabWorkspace?.homeName() ?? "", icon: "home" },
       personal: personal(),
       groups: (page.tabWorkspace?.shownPlugins() ?? []).filter((surface) => surface !== "home").map(place),
     }),
     front: () => page.tabWorkspace?.front() ?? { plugin: null, item: null },
+    drag: (event, node, entry) => page.tabWorkspace?.dragFromDirectory?.(event, node, entry),
     openPlace: (surface, beside) => (beside ? page.tabWorkspace?.openBeside(surface) : page.navigation.openSurfaceEntry(surface)),
     openRow(plugin, row, how) {
       const workspace = page.tabWorkspace;

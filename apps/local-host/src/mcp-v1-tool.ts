@@ -1,7 +1,8 @@
 import type { MolisWorkRuntimeConnection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { dispatchMcpProjectTool, type McpPresentationErrorFactory } from "@molis-ai/molis-work-app-mcp";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./project-storage.js";
 import { ActionError, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpErrorKind, mcpErrors } from "./mcp-errors.js";

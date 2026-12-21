@@ -40,6 +40,8 @@ export interface WorkspaceGitSummary {
   unstaged: number;
   conflicted: readonly string[];
   merging: boolean;
+  /** What a merge under way brings in, as Git names it. */
+  merging_from?: string;
   /** HEAD, branch, upstream and staged content: an operation prepared against it is refused once it moves. */
   revision: string;
 }
@@ -59,6 +61,10 @@ export interface GitOperationRecord {
   requested_at: string;
   decided_by: string | null;
   decided_at: string | null;
+  /** Staging and unstaging: the files it was asked for. */
+  paths?: readonly string[];
+  /** Staging and unstaging: the fixed version its result was kept as (`git.save-result`). */
+  saved_version?: number;
 }
 
 export type GitResultOutcome =

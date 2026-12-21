@@ -392,7 +392,7 @@ test("成果库里的一版可以作为一次运行的起点，带着 owner 预�
         ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
     } finally { releasePages(); }
     const stations = (await call("GET", "/workflows")).body.stations as Array<{ plugin: string; supported: boolean; receives?: boolean }>;
-    assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true,
+    assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "Artifacts", icon: "package", supported: true,
       provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "common.provider.artifacts" } },
       can_start_blank: false, receives: false });
     assert.equal(stations.find(station => station.plugin === "pages")?.receives, true);

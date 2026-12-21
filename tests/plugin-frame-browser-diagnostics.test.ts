@@ -218,7 +218,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
       body: { hasAttribute: () => false },
       querySelectorAll: () => [],
       querySelector: (sel: string) => {
-        if (sel === "dialog[open],:popover-open") return openOverlay ? {} : null;
+        if (sel.startsWith("dialog[open],:popover-open")) return openOverlay ? {} : null;
         if (sel.includes("[data-tab-workspace]")) return {};
         return null;
       },

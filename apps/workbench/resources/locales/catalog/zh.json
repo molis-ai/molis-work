@@ -2402,6 +2402,7 @@
     "workbench.catalog-board.ch.sum-label": "本月用量",
     "workbench.catalog-board.ch.sum-spec": "只有一个总数时：不画线，只摆数字和可比的预算",
     "workbench.catalog-board.ch.sum-unit": "万字",
+    "workbench.catalog-board.ch.sum-value": "2,480",
     "workbench.catalog-board.ch.title": "数据图",
     "workbench.catalog-board.ch.two-caption": "这周完成 128 件，比上周多 14 件",
     "workbench.catalog-board.ch.two-end": "周日",

@@ -169,11 +169,12 @@ function same(a: Assignee, b: Assignee): boolean {
   return a === undefined || b === undefined ? a === b : a.kind === b.kind && a.id === b.id;
 }
 
-const userLabel = () => tryUiText("workbench.agent-host.plan.owner-user") ?? "User";
-const sessionLabel = () => tryUiText("workbench.agent-host.plan.owner-session") ?? "This session";
+// Fixed English labels keep `AgentStepBoard` (and immutable saved reports that freeze it) locale-independent; UI reads `kind`.
+const userLabel = () => "User";
+const sessionLabel = () => "This session";
 
 function ownerOf(runtime: Runtime, assignee: Assignee, session: string): AgentStepOwner {
-  if (!assignee) return { kind: "none", label: tryUiText("workbench.agent-host.plan.owner-none") ?? "Unclaimed" };
+  if (!assignee) return { kind: "none", label: "Unclaimed" };
   if (assignee.kind === "human") return { kind: "person", label: userLabel(), actor_id: assignee.id };
   if (assignee.kind === "session") {
     if (assignee.id === session) return { kind: "session", label: sessionLabel() };
@@ -182,14 +183,14 @@ function ownerOf(runtime: Runtime, assignee: Assignee, session: string): AgentSt
       const childTitle = subtaskTitle(child);
       return {
         kind: "subtask",
-        label: tryUiText("workbench.agent-host.plan.owner-subtask", { title: childTitle }) ?? `Task "${childTitle}"`,
+        label: `Task "${childTitle}"`,
         title: childTitle,
         subagent_id: child.ref.id,
       };
     }
-    return { kind: "other", label: tryUiText("workbench.agent-host.plan.owner-other-session") ?? "Another session" };
+    return { kind: "other", label: "Another session" };
   }
-  return { kind: "other", label: tryUiText("workbench.agent-host.plan.owner-other-role") ?? "Another role" };
+  return { kind: "other", label: "Another role" };
 }
 
 function modelOwnerLabel(owner: AgentStepOwner): string {
@@ -211,13 +212,13 @@ function claimOf(runtime: Runtime, node: TaskNode, session: string, alive?: (ses
   const hours = Math.floor((nowMs - last) / 3_600_000);
   return {
     ...owner,
-    label: tryUiText("workbench.agent-host.plan.owner-expired", { owner: owner.label, hours }) ?? `${owner.label} (claim expired, no activity for ${hours} hours)`,
+    label: `${owner.label} (claim expired, no activity for ${hours} hours)`,
     expired: true,
   };
 }
 
 function reportBy(runtime: Runtime, report: Report, session: string): ReportAuthor | undefined {
-  if (report.handover) return { kind: "handover", label: tryUiText("workbench.agent-host.plan.by-handover") ?? "Reassigned" };
+  if (report.handover) return { kind: "handover", label: "Reassigned" };
   if (report.human) return { kind: "person", label: userLabel() };
   if (!report.session) return undefined;
   const { kind, label, title: authorTitle } = ownerOf(runtime, report.session, session);
@@ -342,8 +343,8 @@ function parseNodeMetrics(
 
 /** The reconcile words a person's decision shows as in the step's reports (for reading only; `decision` carries the meaning). */
 const decisionNote = (decision: Decision) => decision.kind === "confirm-done"
-  ? tryUiText("workbench.agent-host.plan.user-confirmed", { note: decision.note }) ?? `User confirmed complete: ${decision.note}`
-  : tryUiText("workbench.agent-host.plan.user-rerun", { note: decision.note }) ?? `User chose to rerun: ${decision.note}`;
+  ? `User confirmed complete: ${decision.note}`
+  : `User chose to rerun: ${decision.note}`;
 
 /** Projects a confirmed plan on the conversation board to the caller-facing `AgentStepBoard`. */
 export function shape(

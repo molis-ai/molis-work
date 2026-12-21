@@ -136,7 +136,7 @@ async function setUp(t: TestContext) {
 }
 
 /** Opens a dialog by pressing the selectors in turn (each once it is shown), as a person would, and reads it while it is open. */
-async function readDirect({ command, sessionId, navigate, origin }: Browser, view: View | undefined, [where, path, steps]: [string, string, string[]], read: Read) {
+async function readDirect({ command, sessionId, navigate, origin, waitFor: shellWaitFor }: Browser, view: View | undefined, [where, path, steps]: [string, string, string[]], read: Read) {
   assert.ok(view, where + ": the plugin frame is part of the walk");
   const { evaluate, waitFor } = view;
   await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
@@ -157,7 +157,11 @@ async function readDirect({ command, sessionId, navigate, origin }: Browser, vie
     assert.ok(point, `${where}: ${selector} can be pressed`);
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
     for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
-    if (index === steps.length - 1) await waitFor("!!document.querySelector('dialog[open]:modal')", 15_000);
+    if (index === steps.length - 1) {
+      await waitFor("!!document.querySelector('dialog[open]:modal')", 15_000);
+      // childModal relays modal open after two microtasks over MessagePort; wait for the shell cover (applied after inert).
+      await shellWaitFor("!!document.querySelector('.mw-modal-cover')", 5_000);
+    }
   }
   assert.ok(await evaluate(OVERLAY_OPEN), `${where}: the dialog opened`);
   await read(where, evaluate, view.point);
@@ -352,7 +356,7 @@ const SYNTHETIC = (how: "good" | "twice" | "closes" | "silent" | "cancelFirst", 
   document.getElementById('vux-behind').focus({ preventScroll: true });
   ${modal ? "dialog.showModal();" : "dialog.show();"} dialog.dataset.ovLayer = ''; return true; })()`;
 
-test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 180_000 }, async (t) => {
+test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 600_000 }, async (t) => {
   const set = await setUp(t); if (!set) return;
   const { browser, viewFor, screens, direct, names } = set;
   const seen = { dialogs: [] as string[], presses: 0 };

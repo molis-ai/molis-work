@@ -17,10 +17,9 @@ export const TAB_GROUP_STYLES = `
   ${GROUP}[data-collapsed="true"] .tab-item[data-tab-kind="plugin"] { display: inline-flex; }
 
   /* Where a dragged tab or group will land: inside a group the slot is a tab of that group; a whole group's slot is the group. */
-  ${GROUP} [data-tab-reorder-slot] { height: 24px; border-radius: 8px; background: color-mix(in srgb, var(--group-color) 22%, transparent); box-shadow: none; }
+  ${GROUP} [data-tab-reorder-slot] { height: 24px; border-radius: 8px; }
   ${WORKBENCH} .tab-strip [data-tab-reorder-slot].is-group {
     height: 28px; max-width: none; border-radius: 10px;
-    background: color-mix(in srgb, var(--plugin-color) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plugin-color) 34%, transparent);
   }
 
   /* A person's group is named by a small solid label in its colour; unnamed, it is a dot. */

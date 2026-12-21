@@ -15,7 +15,7 @@
 | 页面组件、设计资源和现成界面 | 通过公开 SDK 使用按钮、表单、弹层、设置行、状态和交互组件；从组件板查看用法。其他插件若提供可以嵌入的界面或对象卡片，就通过宿主挂载位使用。插件需要独特表达时仍可自绘。 | 组件解决「怎样画和交互」，业务接口解决「谁来读写」。复用一个创建按钮的样式，并不会取得创建对象的能力。普通插件网页上的内部控件也不会自动成为公共组件。[SDK 的 UI 导出](../../../packages/plugin-sdk/src/ui.ts) · [可嵌入表面和对象挂载位](../../../packages/contracts/src/platform/ui-slots.ts) · [114 自绘约定](batches/114.md#batch-114-decisions) |
 | 已有角色、技能、工作流、场景包和对象 | 能组合的角色、方法、资料、步骤和界面走现有公开协议。只有现有供给确实缺一块业务能力时，再设计新插件，并明确新业务记录由谁拥有。 | 选中的材料、能调用的动作、是否实际执行分开处理。草稿写明哪些用现成能力、哪些要新做。[组合路径与公开合同](../../plugin-builder-upgrade/spec.md#32-组合已有能力的创作路径) · [应用贡献合同](../../../packages/contracts/src/platform/plugin.ts) |
 
-仓库当前登记的 20 个内置插件也是候选提供方。工作内容类有 Pages、PPT、Dataset、Form、Images、灵光、Jelly、Cognia；工作推进类有 Goals、Todo、Schedule、Risk、Issues、Work Brief、Workflows；采集与流转有 Feed、Inbox；开发工具有 Coding、Git、Diff。个人、第三方及以后生成的插件只要公开相应能力，也应按同一路径出现。这个列表只说明本次核对的代码范围；创作台按现场目录取数。Shelf、项目服务等平台能力也可通过公开接口成为来源。[内置插件实际登记](../../../apps/local-host/src/plugin-registry.generated.ts) · [平台和插件的归属](../../../docs/SSOT-MATRIX.md)
+仓库当前登记的 20 个内置插件也是候选提供方。工作内容类有 Pages、PPT、Dataset、Form、Images、灵光、Jelly、Cognia；工作推进类有 Goals、Todo、Schedule、Risk、Issues、Work Brief、Workflows；采集与流转有 Feed、Inbox；开发工具有 Coding、Git、Diff。个人、第三方及以后生成的插件只要公开相应能力，也应按同一路径出现。这个列表只说明本次核对的代码范围；创作台按现场目录取数。Shelf、项目服务等平台能力也可通过公开接口成为来源。[内置插件打包与预装清单（`apps/local-host/dist/preinstalled-plugins/` / `preinstalled.json`）](../../../scripts/build-builtin-plugins.mjs) · [宿主预装包读取](../../../apps/local-host/src/preinstalled-packages.ts) · [平台和插件的归属](../../../docs/SSOT-MATRIX.md)
 
 **已定：新安装的插件也能给后续插件提供能力。** 例如先安装签到插件，再做周报插件。创作台按当时的目录发现签到插件公开的「读取缺席名单」，周报直接向签到插件读取。周报自己公开的「读取本周汇总」同样可以供下一款插件调用。提供方可来自第三方或创作台；可用范围随所在分区的启用状态和调用权限确定。
 

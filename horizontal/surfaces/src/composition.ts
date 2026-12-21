@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -29,14 +29,7 @@ export interface ComposeRead {
 function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
   if (request.slot.kind !== "home") return undefined;
   const { caller } = ports;
-  if (
-    caller.audience !== "user"
-    || !caller.principal
-    || !isDirectHuman({ ...caller, principal: caller.principal })
-    || caller.host_plugin
-    || caller.calling_plugin_uuid
-    || caller.plugin_install_id
-  ) {
+  if (!caller.principal || !isDirectPerson({ ...caller, principal: caller.principal })) {
     throw new ActionError("actions.forbidden", "Home requires the direct user", { text_key: "workbench.surfaces.error.home-person-only" });
   }
   if (!caller.project_id) throw new ActionError("actions.scope_mismatch", "Home requires a project", { text_key: "common.error.forbidden" });

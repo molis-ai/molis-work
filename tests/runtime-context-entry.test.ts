@@ -138,7 +138,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     assert.equal(Object.hasOwn(presented.connection, "goal_url_template"), false);
     // Sessions are retired (BL-177): the connection summary no longer reads or reports one.
     assert.equal(Object.hasOwn(presented, "session_registry"), false);
-    assert.deepEqual(presented.resume, { sections: [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, title: "目标", focus: null, next: [] }] });
+    assert.deepEqual(presented.resume, { sections: [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, title: "Goals", focus: null, next: [] }] });
     assert.equal(presented.runtime_prompt_prefix, projectGuidancePrompt(presented.project_guidance.entries), "the Runtime is told the text every round's project layer carries");
     assert.deepEqual(fixture.listRuntimeContextBindings(), before);
   } finally {

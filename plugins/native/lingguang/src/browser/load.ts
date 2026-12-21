@@ -53,14 +53,7 @@ export function installLoad(page: LingguangPage): void {
         if (!listed()) return missing();
       }
       if (s.selected?.id === id) { page.resumeEditor(id); return true; }
-      if (s.selected) {
-        try { await page.save(); }
-        catch (error) {
-          // A failed draft save says nothing about access to the requested spark.
-          if (current()) page.showFailure(error);
-          return false;
-        }
-      }
+      if (s.selected && !await page.leaveEditing()) return false;
       if (!current()) return false;
       // Check the place and the selection again before filling the editor, even for a late reply.
       const { spark } = await request<{ spark: Spark }>("GET", api + "/" + encodeURIComponent(id), undefined, signal || undefined);

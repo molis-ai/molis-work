@@ -465,6 +465,10 @@
     "./platform/local-date": {
       "types": "./dist/platform/local-date.d.ts",
       "import": "./dist/platform/local-date.js"
+    },
+    "./platform/sensitive-keys": {
+      "types": "./dist/platform/sensitive-keys.d.ts",
+      "import": "./dist/platform/sensitive-keys.js"
     }
   },
   "files": [

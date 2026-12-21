@@ -291,13 +291,18 @@ export function createSessionsScopeSheet(): ScopeSheetController {
   const syncTabs = () => {
     const dlg = dialog();
     if (!dlg) return;
+    if (st.loading) dlg.setAttribute?.("aria-busy", "true");
+    else dlg.removeAttribute?.("aria-busy");
     dlg.querySelectorAll<HTMLButtonElement>("[data-sessions-scope-tab]").forEach((btn) => {
       const on = btn.dataset.sessionsScopeTab === st.activeTab;
       btn.classList.toggle("is-current", on);
       btn.setAttribute("aria-selected", String(on));
       btn.tabIndex = on ? 0 : -1;
     });
-    dlg.querySelectorAll<HTMLElement>("[data-sessions-scope-panel]").forEach((p) => { p.hidden = p.dataset.sessionsScopePanel !== st.activeTab; });
+    dlg.querySelectorAll<HTMLElement>("[data-sessions-scope-panel]").forEach((p) => {
+      p.hidden = p.dataset.sessionsScopePanel !== st.activeTab;
+      p.inert = st.loading;
+    });
     const saveBtn = dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-save]");
     if (saveBtn) {
       saveBtn.hidden = st.activeTab !== "tools";
@@ -321,7 +326,14 @@ export function createSessionsScopeSheet(): ScopeSheetController {
     if (!wired) {
       wired = true;
       bindScopeDialogEvents(dlg, st, syncTabs, paint);
-      dlg.addEventListener("close", () => { if (!dlg.open) st.openSeq++; });
+      dlg.addEventListener("close", () => {
+        if (!dlg.open) {
+          st.openSeq++;
+          st.loading = false;
+          dlg.removeAttribute?.("aria-busy");
+          dlg.querySelectorAll<HTMLElement>("[data-sessions-scope-panel]").forEach((p) => { p.inert = false; });
+        }
+      });
     }
     const seq = ++st.openSeq;
     st.activeTab = tab;

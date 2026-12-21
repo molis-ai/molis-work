@@ -11,7 +11,6 @@ import { folderPicker } from "./folders.js";
 import { createAttachments } from "./attachments.js";
 import type { createCatalog } from "./catalog.js";
 import type { createChoosers } from "./choosers.js";
-import type { createConversation } from "./conversation.js";
 import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
@@ -19,7 +18,6 @@ import type { createLayout } from "./layout.js";
 import type { createMaterials } from "./materials.js";
 import type { createNotices } from "./notices.js";
 import type { createPermissions } from "./permissions.js";
-import type { createReceipts } from "./receipts.js";
 import type { createSend, Extra, ProjectOnce, SendError } from "./send.js";
 import { attr } from "./shared.js";
 import type { createStarters } from "./starters.js";
@@ -44,8 +42,6 @@ interface Options {
   closeSendTo: (back: boolean) => void;
   isLive: (state: string) => boolean;
   paintItemPill: () => void;
-  receipts: ReturnType<typeof createReceipts>;
-  conversation: ReturnType<typeof createConversation>;
   sender: ReturnType<typeof createSend>;
   starters: ReturnType<typeof createStarters>;
   showError: (error: unknown) => void;
@@ -73,7 +69,7 @@ interface Options {
 
 export function createComposer({
   api, permissions, refreshDiscussion, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
-  paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, receipts, conversation, sender,
+  paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, sender,
   starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks,
   worksToggle, materials, notifications, layout, sideToggle, panel, display, island, setPanel, input,
 }: Options) {
@@ -161,8 +157,7 @@ export function createComposer({
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   /* The choices that are the next Send's, in the bar only once they differ from the default and while the side pane, where they
-     are chosen, is not shown: who carries a new work, the plugin session's mode, the Character. What the next Send does while the
-     turn waits on its question is the receipt chip above the input (ai-input-receipts §4.1), not a control here. */
+     are chosen, is not shown: who carries a new work, the plugin session's mode, the Character. */
   const controlsNow = () => {
     if (display.discussionMode) return [];
     const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
@@ -189,16 +184,13 @@ export function createComposer({
   };
   const deliveryNow = (): ComposerDelivery => {
     const work = getWork();
-    // An answer goes to the question, and words for the questionnaire into its draft: neither reaches the turn as a supplement.
-    const answering = receipts.target() === "answer" || receipts.into();
-    const why = { available: false, reason: readText("workbench.assistant-composer.this-send-answers-the-question-above-switch-to") };
     // 2026-11-09 audit fix (user decision): without a running turn, 下一轮再做 is a queue the next turn the person begins carries
     // (K0b's receipt says queued). A work that never ran has no round to wait behind; a new work is no work at all: say why.
     const sessionId = work ? (work.executor.kind === "plugin" ? work.executor.session_id : work.session_id) : null;
     const queue: ComposerDelivery["after-run"] = sessionId ? { available: true } : { available: false, reason: work ? readText("workbench.assistant-composer.this-work-has-not-run-a-turn-yet") : readText("workbench.assistant-composer.there-is-no-work-to-queue-for-yet") };
     return { "next-boundary": { available: true },
-      interrupt: answering ? why : { available: true },
-      "after-run": answering ? why : queue };
+      interrupt: { available: true },
+      "after-run": queue };
   };
   let composer: ComposerHandle | null = null, mountedFor: string | null = null, draftHere: Draft | null = null;
   let painted = "";
@@ -240,13 +232,9 @@ export function createComposer({
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor };
     const before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
-    const owner = draftHere!;
     editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
-      // submit captures the visible destination before the composer starts the next edit.
-      const pending = submit(sent, before, projectOnce);
-      receipts.submitted(owner);
-      const outcome = await pending;
+      const outcome = await submit(sent, before, projectOnce);
       const settleProjectSend = async () => {
         if (!projectOnce) return;
         if (session.currentWorkItem?.id === projectOnce.id) {
@@ -319,7 +307,6 @@ export function createComposer({
     let upload = attachments.get(draftHere);
     if (!upload) attachments.set(draftHere, upload = createAttachments({ readText, api }));
     materials.bindDraft(draftHere);
-    receipts.bind(display.discussionMode ? null : draftHere);
     painted = shown();
     // The SDK keys retained attachments and unconfirmed sends by adapter identity.
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
@@ -331,7 +318,6 @@ export function createComposer({
         void draftHere.sent?.();
         void switchTo(id);
       }),
-      captureTarget: receipts.captureTarget,
       sendContext: display.discussionMode ? undefined : () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       mentionChoices: folders.choices, chip: folders.chip,
@@ -340,7 +326,6 @@ export function createComposer({
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
       required: () => {
         if (!display.discussionMode) {
-          if (receipts.expired()) return readText("workbench.assistant-send.review-target");
           if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue");
           if (permissions.needsPermission()) return permissions.requirement();
         }
@@ -387,17 +372,7 @@ export function createComposer({
   }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.elsewhere ? { elsewhere: true } : {}),...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
   async function submit(sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> {
-    const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fillFor(into);
-    if (into && !fill) return { state: "failed", feedback: "page", message: readText("workbench.assistant-send.review-target") };
-    if (fill && sent.materials.length) return { state: "failed", message: readText("workbench.assistant-composer.this-questionnaire-field-accepts-text-only-remove-the") };
-    if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(saved => {
-      if (saved) host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press"));
-      return { state: "sent" };
-    }, error => ({
-      state: "failed", message: error.message,
-      // A closed question cannot be retried. The target chip offers an explicit change of recipient.
-      ...(error.code === "assistant.stale" ? { feedback: "page" as const } : {}),
-    }));
+    const text = sent.text.trim();
     const { materials, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     const folder = folders.current();
@@ -485,11 +460,6 @@ export function createComposer({
     if (display.presentation?.on) display.presentation.restore();
     else { setPanel(false); input.focus(); }
   }, { signal: session.signal });
-  const rememberChoice = (event: Event) => {
-    if (!editorState.boundPage && !display.discussionMode) receipts.edit(Boolean(input.value), event.type === "molis-work:composer-draft-restored");
-  };
-  input.addEventListener("input", rememberChoice, { signal: session.signal });
-  input.addEventListener("molis-work:composer-draft-restored", rememberChoice, { signal: session.signal });
   const destroyComposer = () => composer?.destroy();
   const getDraft = () => draftHere;
 

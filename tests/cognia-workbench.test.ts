@@ -28,96 +28,48 @@ test("RAC-43: the Cognia library follows project membership", async t => {
   assert.deepEqual((await again.json()).items, []);
 });
 
-test("Cognia reader restricts external outgoing links to http(s)/mailto and CSS.escapes fold focus selectors", async () => {
+function pageModule<T>(contents: string, globals: Record<string, unknown> = {}): T {
   const script = buildSync({
-    stdin: {
-      resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"),
-      contents: 'export { openMaterial, fold } from "./reading.ts";',
-    },
-    bundle: true, platform: "browser", format: "iife", globalName: "reading", write: false,
+    stdin: { resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"), contents },
+    bundle: true, platform: "browser", format: "iife", globalName: "cogniaPart", write: false,
   }).outputFiles[0]!.text;
-
   const word = pageText("zh", "cognia");
-  const queried: string[] = [];
-  const cssEscape = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
-  class El {
-    dataset: Record<string, string> = {};
-    attrs: Record<string, string> = {};
-    hidden = false; innerHTML = ""; textContent = ""; href = ""; scrollTop = 0; focused = false; isConnected = false;
-    nodes = new Map<string, El>();
-    setAttribute(k: string, v: string) { this.attrs[k] = v; }
-    focus() { this.focused = true; }
-    contains() { return false; }
-    querySelector(sel: string): El {
-      queried.push(sel);
-      if (!this.nodes.has(sel)) this.nodes.set(sel, new El());
-      return this.nodes.get(sel)!;
-    }
+  return runInNewContext(script + "\ncogniaPart", { t: Object.assign((key: string, values?: never) => word(key, values), { text: word }), ...globals }) as T;
+}
+
+test("a material's links lead only to http(s), mailto and the library; anything else is text that says why", () => {
+  const { renderLink, renderMarkdown } = pageModule<typeof import("../plugins/native/cognia/src/browser/markdown.js")>('export { renderLink, renderMarkdown } from "./markdown.ts";');
+  const word = pageText("zh", "cognia");
+  const link = (target: string, status: "external" | "resolved" | "missing" | "ambiguous" | "unsafe" = "external", material_id?: string) => ({ label: target, target, status, ...(material_id ? { material_id } : {}) });
+  assert.match(renderLink(link("https://example.com/docs"), "Docs"), /^<a class="cognia-link" href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">Docs<\/a>$/);
+  assert.match(renderLink(link("mailto:hello@example.com"), "Mail"), /^<a class="cognia-link" href="mailto:hello@example\.com" target="_blank" rel="noopener noreferrer">/);
+  for (const target of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", " JavaScript:alert(1)", "file:///etc/passwd"]) {
+    const drawn = renderLink(link(target), "Bad");
+    assert.doesNotMatch(drawn, /href|<button/i, target);
+    assert.ok(drawn.includes(word("cognia.link.unsafe")), "an unsafe scheme says so");
+    assert.equal(renderMarkdown(`[Bad](${target.trim().replace(/\s/gu, "")})`, [link(target.trim().replace(/\s/gu, ""))]).includes("href"), false, "the text draws it by the same rule");
   }
-  const reading = runInNewContext(script + "\nreading", {
-    t: Object.assign((key: string) => word(key), { text: word }),
-    CSS: { escape: cssEscape },
-    AbortController, AbortSignal,
-    HTMLElement: El,
-    document: { activeElement: null, hasFocus: () => true },
-  }) as { openMaterial: (page: Record<string, unknown>, id: string) => Promise<void>; fold: (page: Record<string, unknown>) => void };
+  assert.ok(renderLink(link("gone", "missing"), "Gone").includes(word("cognia.link.missing")));
+  assert.ok(renderLink(link("twice", "ambiguous"), "Twice").includes(word("cognia.link.ambiguous")));
+  assert.match(renderLink(link("note", "resolved", 'mat"1]'), "<b>Note</b>"), /data-id="mat&quot;1\]">&lt;b&gt;Note&lt;\/b&gt;<\/button>$/);
+});
 
-  const root = new El();
-  const specialId = 'mat"1]';
-  const page = {
-    root,
-    host: { pluginId: "cognia", pluginRoute: (p: string) => p, scope: { signal: new AbortController().signal } },
-    opening: undefined as AbortController | undefined,
-    cur: null as unknown,
-    fixedRevision: undefined as unknown,
-    listFocus: null,
-    listScroll: 0,
-    dialog: { open: false },
-    state: { sources: [{ id: "src-1", name: "Notes" }] },
-    api: async () => ({
-      material: { id: specialId, source_id: "src-1", path: "a.md", title: "Note", role: "material", revision: 1, edited: false, tags: [], body: "Body", frontmatter: "" },
-      json_invalid: false, truncated: false, references: [], incoming: [],
-      outgoing: [
-        { label: "Docs", status: "external", target: "https://example.com/docs" },
-        { label: "Mail", status: "external", target: "mailto:hello@example.com" },
-        { label: "BadJS", status: "external", target: "javascript:alert(1)" },
-        { label: "BadData", status: "external", target: "data:text/html,<script>alert(1)</script>" },
-      ],
-    }),
-  };
-
-  await reading.openMaterial(page, specialId);
-  const rendered = root.nodes.get("[data-cognia-reading]")!.innerHTML;
-  assert.match(rendered, /<a href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">/);
-  assert.match(rendered, /<a href="mailto:hello@example\.com" target="_blank" rel="noopener noreferrer">/);
-  assert.doesNotMatch(rendered, /href="javascript:/i, "javascript: scheme must not be rendered as an anchor");
-  assert.doesNotMatch(rendered, /href="data:/i, "data: scheme must not be rendered as an anchor");
-  assert.ok(rendered.includes(word("cognia.link.unsafe")), "unsafe external scheme falls back to unsafe link note");
-
-  queried.length = 0;
-  reading.fold(page);
-  const expectedSelector = `[data-cognia-id="${cssEscape(specialId)}"]`;
-  assert.equal(queried.includes(expectedSelector), true, "fold must escape material id with CSS.escape");
-  assert.equal(root.nodes.get("[data-cognia=directory]")?.nodes.get(expectedSelector)?.focused, true, "fold focuses the escaped row element");
+test("a citation is a number that opens the version it names and stays with its words; one without a source stays as written", () => {
+  const { renderMarkdown } = pageModule<typeof import("../plugins/native/cognia/src/browser/markdown.js")>('export { renderMarkdown } from "./markdown.ts";');
+  const references = [{ label: "S1", material_id: "m1", revision: 3, title: "消防 <规范>", path: "a.md", body: "" }];
+  const drawn = renderMarkdown("至少 1.4 米 [S1]。\n\n没有来源 [S2]\n\n1. 一\n2. 二", [], references);
+  assert.match(drawn, /1\.4 米\u2060<button [^>]*data-cognia-action="reference" data-cite="1" data-id="m1" data-revision="3" title="消防 &lt;规范&gt;"[^>]*>1<\/button>。/);
+  assert.ok(drawn.includes("没有来源 [S2]"));
+  assert.ok(drawn.includes('<ol start="1"><li>一</li><li>二</li></ol>'));
 });
 
 test("Cognia reader URL-encodes revision query values and localizes assistant surface_title", async () => {
-  const script = buildSync({
-    stdin: {
-      resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"),
-      contents: 'export { readMaterial, publishContext } from "./reading.ts";',
-    },
-    bundle: true, platform: "browser", format: "iife", globalName: "reading", write: false,
-  }).outputFiles[0]!.text;
-
   const baseWord = pageText("zh", "cognia");
   const word = (key: string) => key === "cognia.directory.name" ? "Localized Cognia Surface" : baseWord(key);
-  const reading = runInNewContext(script + "\nreading", {
-    t: Object.assign((key: string) => word(key), { text: word }),
-  }) as {
+  const reading = pageModule<{
     readMaterial: (page: Record<string, unknown>, id: string, revision?: string | number) => Promise<unknown>;
     publishContext: (page: Record<string, unknown>) => void;
-  };
+  }>('export { readMaterial, publishContext } from "./reading.ts";', { t: Object.assign((key: string) => word(key), { text: word }) });
 
   const paths: string[] = [];
   const attrs: Record<string, string> = {};

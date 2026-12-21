@@ -14,10 +14,9 @@ import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
 import { recordedPublishing } from "./publishing-record.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
-import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
@@ -362,16 +361,18 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     if (event.capability.startsWith("delegation:")) return;
     const localAccess = event.capability === capability.localFiles || event.capability === capability.localNetwork;
     if (key && localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
-    if (event.subjectKey.startsWith("plugin:")) {
-      const plugin = event.subjectKey.slice("plugin:".length);
-      // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
-      if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
-      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
-      // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
-      if (event.capability.startsWith("service:")) storedAllows.end(event);
+    try {
+      if (event.subjectKey.startsWith("plugin:")) {
+        const plugin = event.subjectKey.slice("plugin:".length);
+        // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1).
+        abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
+        // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
+        if (event.capability.startsWith("service:")) storedAllows.end(event);
+      }
+    } finally {
+      // Broadcast ALL revocations (desktop/browser/MCP/space/plugin) to Home-level live subscribers (`C-09`), also when ending one thing failed.
+      if (key && !localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
     }
-    // Broadcast ALL revocations (desktop/browser/MCP/space/plugin) to Home-level live subscribers (`C-09`).
-    if (key && !localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
@@ -706,7 +707,8 @@ export function recordBuildMemberPermissions(service: LocalPermissionService, pr
   const ops = pluginIds.flatMap(pluginId => {
     const member = directory.get(pluginId);
     if (!member?.record || !isPreinstalledRecord(member.record) || !member.confirmedGrants) return [];
-    return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, scope, scope, () => reachable(pluginId));
+    const memberScope: PermissionScope = member.manifest?.runtime?.scope === "home" ? { kind: "home" } : scope;
+    return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, memberScope, memberScope, () => reachable(pluginId));
   });
   service.applySync({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, ops);
 }

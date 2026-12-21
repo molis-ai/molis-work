@@ -195,23 +195,23 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   };
 
   const digest = codingHistoryDigest([fakeRun], "继续做完剩余步骤");
-  assert.match(digest, /含待核对结果/);
-  assert.match(digest, /失败命令：pnpm lint/);
-  assert.match(digest, /结果未知（待核对，不视作已完成）：pnpm dev/);
-  assert.match(digest, /最后一次通过的检查之后又改过文件/);
-  assert.match(digest, /未完成计划步骤：「补齐回归用例」（running）/);
+  assert.match(digest, /round ended, results pending verification/);
+  assert.match(digest, /Failed commands: pnpm lint/);
+  assert.match(digest, /Unknown command outcomes \(needs verification, not completed\): pnpm dev/);
+  assert.match(digest, /files were edited after the last passing check/);
+  assert.match(digest, /Unfinished plan steps: "补齐回归用例" \(running\)/);
   const material = historySummaryMaterial([fakeRun]);
-  assert.match(material, /失败命令：pnpm lint/);
+  assert.match(material, /Failed commands: pnpm lint/);
   const crowded: AgentRunView = { ...fakeRun, activity: Array.from({ length: 19 }, (_, i) => ({
     call_id: "command-" + i, name: "run-command", activity_kind: "command" as const, target: "check-" + i, state: "completed", summary: "", at: null,
     ...(i < 10 ? { command_end: 1 } : {}),
   })) };
   for (const text of [codingHistoryDigest([crowded], "继续"), historySummaryMaterial([crowded])]) {
-    assert.match(text, /失败命令：check-0 .*check-7（另有 2 条未列出）/);
-    assert.match(text, /结果未知.*check-10 .*check-17（另有 1 条未列出）/);
+    assert.match(text, /Failed commands: check-0 .*check-7 \(\+2 more\)/);
+    assert.match(text, /Unknown command outcomes.*check-10 .*check-17 \(\+1 more\)/);
     assert.doesNotMatch(text, /check-(8|9|18)\b/);
   }
-  assert.match(material, /未完成计划步骤：「补齐回归用例」/);
+  assert.match(material, /Unfinished plan steps: "补齐回归用例"/);
 });
 
 test("Coding explains a runtime failure from structured error_code and stop_category across languages", () => {
@@ -453,10 +453,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   };
   const digest = codingHistoryDigest([sampleRun], "下一步");
   assert.doesNotMatch(digest, /pnpm build/, "start-command with exit 0 is ok and never misclassified as failed or unknown");
-  assert.match(digest, /验证提醒：最后一次通过的检查之后又改过文件/, "start-command exit 0 sets lastPassIndex so subsequent edit triggers staleAfterEdit");
-  assert.match(digest, /失败命令：pnpm typecheck/);
-  assert.match(digest, /结果未知（待核对，不视作已完成）：pnpm preview/);
-  assert.match(digest, /未完成计划步骤：「未知结果叶步」（needs-reconciliation）/);
+  assert.match(digest, /Verification note: files were edited after the last passing check/, "start-command exit 0 sets lastPassIndex so subsequent edit triggers staleAfterEdit");
+  assert.match(digest, /Failed commands: pnpm typecheck/);
+  assert.match(digest, /Unknown command outcomes \(needs verification, not completed\): pnpm preview/);
+  assert.match(digest, /Unfinished plan steps: "未知结果叶步" \(needs-reconciliation\)/);
   assert.doesNotMatch(digest, /父分组/, "digest excludes parent container steps");
 
   // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.

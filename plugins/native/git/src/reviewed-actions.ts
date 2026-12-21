@@ -106,8 +106,8 @@ export async function prepareIndexReview(platform: GitPlatform, input: GitIndexI
   const { row, client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitIndex(platform.readContext(client), input);
   await beforeWrite();
-  const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared.files);
-  return platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+  const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared);
+  const ticket = await platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]) }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
@@ -119,6 +119,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: GitIndexI
       await prepared.execute(vcs);
     },
   });
+  return { ...ticket, paths: prepared.paths };
 }
 
 /**
@@ -157,16 +158,21 @@ const isResolve = (record: PluginReviewRecord) => record.document.action_text &&
 
 const reviewKey = (record: PluginReviewRecord) => record.requested_at + "/" + record.review_id;
 
-/** What became of each Git operation in a folder, from the platform's review queue and Git's own words for each. */
+const indexAction = (record: PluginReviewRecord): "stage" | "unstage" =>
+  "key" in record.document.action_text && record.document.action_text.key === "git.review.unstage.action" ? "unstage" : "stage";
+
+/** What became of each Git operation in a folder, staging included, from the platform's review queue and Git's own words for each. */
 export async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput): Promise<Page<GitOperationRecord>> {
   const reviews = platform.reviews(), meta = platform.readJson<OperationMeta>(META), details = platform.readJson<OwnedTextRef>(DETAILS);
   const records = await reviews.list({ workspace_id: workspaceId });
-  const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index" && isResolve(record))
+  const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index")
     && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
   return { ...page, items: page.items.map(record => {
     const key = operationMetaKey(record.kind, record.operation_id);
-    const own = meta[key], detail = details[key];
-    return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"),
+    const own = meta[key], detail = details[key], staging = record.kind === "git-index" && !isResolve(record);
+    return { operation_id: record.operation_id, review_id: record.review_id,
+      tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : "git-operation"),
+      ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
       summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
       ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
       requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at };
@@ -181,8 +187,7 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
     && (request.review_id === undefined || request.review_id === record.review_id));
   const page = pageByKey(settled, request, record => reviewKey(record), "descending");
   return { ...page, items: page.items.map(record => {
-    const key = "key" in record.document.action_text ? record.document.action_text.key : "";
-    const action = key === "git.review.unstage.action" ? "unstage" : "stage";
+    const action = indexAction(record);
     const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : "failed";
     // The key of Git's sentence for how it ended, which the page draws in the viewer's language (`indexResultKey`), never the sentence.
     const summary = indexResultKey(outcome, action, Boolean(record.reconciliation));

@@ -112,10 +112,14 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
     const name = change.path.join("/");
     return [name, await conflictFingerprint(context, workspaceId, name)];
   }));
+  const from = mergeHead === null ? null : await mergeName(vcs, workspaceId, mergeHead);
   const revision = createHash("sha256").update(JSON.stringify([head, branch, status.upstream ?? null, index, merging, remotes, conflicts])).digest("hex");
   return { outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
-    branches, remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, revision };
+    branches, remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision };
 }
+/** The commit a merge brings in, by the branch it is on when Git can name one. */
+const mergeName = async (vcs: PluginVcsClient, workspaceId: string, commit: string) =>
+  (await optional(vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", commit])) ?? commit.slice(0, 8);
 
 /** Whether a PR can be opened from here: GitHub CLI installed and signed in for the remote's host. Reads only. */
 type PullRequestSupport = Extract<WorkspaceGitResult, { outcome: "pr-support" }>;
@@ -170,9 +174,8 @@ export async function readConflictFile(context: GitReadContext, workspaceId: str
   if (!summary.conflicted.includes(file)) throw gitRefusal("File has no unresolved conflict", { key: "git.error.no-conflict" });
   const read = await readConflictSnapshot(context, workspaceId, file);
   if ((await readGitSummary(context, workspaceId)).revision !== summary.revision) throw gitChanged("Conflict changed during read", { key: "git.error.conflict-changed-reading" });
-  const merging = await optional(context.vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]);
   // A side Git cannot name is ":ours" or ":theirs", which the page says in the viewer's language.
-  const theirs = merging ? (await optional(context.vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", merging])) ?? merging.slice(0, 8) : ":theirs";
+  const theirs = summary.merging_from ?? ":theirs";
   return { outcome: "conflict-file", path: file, text: read.text, conflicts: conflictBlocks(read.text).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
 }
 

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import { excerptOf } from "../plugins/native/cognia/dist/content.js";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
@@ -306,4 +307,31 @@ test("D6 P1-06 updateMaterial saves over a change made meanwhile (a deleted doma
   assert.equal(updated.body, "v3");
   assert.equal(store.read(created.id, 1).body, "v1", "prior revision stays readable for undo");
   assert.equal(store.read(created.id, 2).domain_id, null, "intermediate revision stays readable for undo");
+}));
+
+test("a search shows the sentence that has the word, without Markdown marks, front matter or the title said twice", () => {
+  const found = (body: string, query: string, title = "笔记") => excerptOf({ title, body, frontmatter: /^---\n[\s\S]*?\n---\n/u.exec(body)?.[0] ?? "" }, query);
+  assert.equal(found("---\ntags: [外带]\n---\n# 消防\n\n- 通道不小于 1.4 米。**外带**窗口见 [[动线|外带动线]]。\n- 灯箱用 B1。", "外带"), "外带窗口见 外带动线。 灯箱用 B1。");
+  assert.equal(found("# 外带动线\n\n取餐口要分开。", "外带", "外带动线"), "", "a heading that repeats the title is not a find");
+  assert.equal(found("# 外带动线\n\n取餐口要分开。", "外带"), "外带动线 取餐口要分开。", "another heading is, when no text has the word");
+  assert.equal(found("No such word.", "外带"), "");
+  assert.equal(found("Any text", "  "), "");
+  const far = found("很长的一句".repeat(40) + "外带窗口", "外带");
+  assert.ok(far.startsWith("…") && far.includes("外带窗口") && far.length < 80, far);
+});
+
+test("a draft in the list says how many materials it cites, and a citation says when its material has a later version or is gone", fixture(store => {
+  const source = store.createMaterial({ title: "来源", body: "原文" });
+  const references = [{ label: "S1", material_id: source.id, revision: 1, title: "来源", path: source.path, body: "原文" }];
+  const draft = store.addDraft({ id: "draft-cites", title: "回答", body: "结论 [S1]", domain_id: null, references, mode: "query", saved_id: null, created_at: new Date().toISOString() });
+  assert.deepEqual(store.workspacePage({}, {}).drafts.map(item => [item.id, item.cited]), [[draft.id, 1]]);
+  const saved = store.saveDraft(draft.id);
+  assert.deepEqual(store.detail(saved.id).references, references);
+  assert.deepEqual([store.detail(source.id).current_revision, store.detail(source.id, 1).current_revision], [1, 1]);
+  store.updateMaterial(source.id, { title: "来源", body: "改过" });
+  assert.deepEqual(store.detail(saved.id).references, [{ ...references[0], changed: true }]);
+  assert.deepEqual([store.detail(source.id).current_revision, store.detail(source.id, 1).current_revision], [2, 2]);
+  store.deleteMaterial(source.id);
+  assert.deepEqual(store.detail(saved.id).references, references, "a version that is the last one there was has not been changed since");
+  assert.equal(store.detail(source.id, 1).current_revision, null);
 }));

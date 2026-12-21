@@ -73,7 +73,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     const selected = await actions.invoke(gitActions.selectDiff, { workspace_id, path: ["note"], side: "worktree" });
     assert.equal(selected.result.outcome, "diff");
     if (selected.result.outcome !== "diff") throw new Error("Expected real Git diff");
-    return actions.invoke(gitActions.prepareIndex, { workspace_id, path: ["note"], action: "stage", revision: selected.result.revision, operation_id: randomUUID() });
+    return actions.invoke(gitActions.prepareIndex, { workspace_id, files: [{ path: ["note"], revision: selected.result.revision }], action: "stage", operation_id: randomUUID() });
   };
   try {
     assert.equal(ensureSystemAgentService(host, home, withCatalog), service);

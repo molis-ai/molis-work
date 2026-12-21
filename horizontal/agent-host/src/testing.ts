@@ -32,7 +32,7 @@ export { emptyCapabilityMatrix } from "./capabilities.js";
 export { agentToolActivityKind, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard } from "./tool-catalog.js";
 export { PrologueCredentialBridge, prologueAcceptsProtocol, prologueProtocolFacts, type PrologueCredentialHost } from "./adapters/prologue-node.js";
 export { createModelConfigurationPort } from "./model-configuration.js";
-export { fetchModelList, modelListRequest, readModelListPage } from "./model-list.js";
+export { fetchModelList, modelListRequest, readModelListPage, type ModelListTransport } from "./model-list.js";
 export { waitForSubagentChange } from "./subagent-wait.js";
 export { actionDigest } from "./action-digest.js";
 export { ReviewDecisionStore, reviewDecisionKey, type ReviewDecisionControl, type ReviewDecisionStorage } from "./review-decisions.js";

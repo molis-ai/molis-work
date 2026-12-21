@@ -82,7 +82,8 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   assert.deepEqual(store.requests.read("web-user", pendingId), { state: "sent", result: started });
 
   await asked.promise;
-  await assert.rejects(service.send({ work_id: workId, text: "回答", request_id: id("answer"), target: "answer", delivery: "next-boundary" }, {}), code("assistant.invalid"), "UIC-12 an answer takes no delivery");
+  const invalid = { work_id: workId, text: "回答", request_id: id("answer"), target: "answer", delivery: "next-boundary" as const };
+  await assert.rejects(service.send(invalid, {}), code("assistant.invalid"), "UIC-12 an answer takes no delivery");
   // An HTTP body is not typed: a value outside the three is refused, not taken as the default.
   const unknownValue = JSON.parse('{"delivery":"now"}') as { delivery: "interrupt" };
   await assert.rejects(service.send({ work_id: workId, text: "现在", request_id: id("unknown"), ...unknownValue }, {}), code("assistant.invalid"), "UIC-12 an unknown value is refused");
@@ -113,7 +114,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const key = id("fixed"), inputs = new AssistantInputs();
   const replay = (text: string) => inputs.deliver(run, "use this reference", [
     { material_id: "page", kind: "object", title: "Original source", explicit: true, object: { kind: "note", id: "n1" }, text },
-  ], null, { answer: async () => assert.fail("no question"), send: input => send(run.ref, input) }, { id: key, delivery: "after-run" });
+  ], null, { send: input => send(run.ref, input) }, { id: key, delivery: "after-run" });
   const original = "evidence 🟢 END_MATERIALS_" + key;
   assert.equal(await replay(original), "queued");
   assert.equal(await replay(original), "queued");

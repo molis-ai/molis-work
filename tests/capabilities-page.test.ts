@@ -83,7 +83,10 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.match(await read(`/settings/library?q=no-matches&project=${project.project_id}`), /没有符合条件的能力/);
     assert.equal((await fetch(`${base}/settings/library?project=missing`)).status, 404, "unknown scope must not silently show Home");
     enabled = false;
-    assert.match(await read(selected), /测试服务已断开/);
+    const unavailableWords = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.error.unavailable"]!;
+    const disconnected = await read(selected);
+    assert.ok(disconnected.includes(unavailableWords));
+    assert.doesNotMatch(disconnected, /测试服务已断开/, "Decision 97: an unkeyed developer reason is never rendered");
     // A call turned away because the service is disconnected is in the call history, marked as not run (not as failed), with its error code and not the reason.
     await assert.rejects(host.actionClient(reference).invoke(caller, definition, {}), { code: "test.disconnected" });
     const turnedAway = await read(`/settings/history?project=${project.project_id}`);
@@ -92,7 +95,9 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.doesNotMatch(turnedAway, /测试服务已断开|未执行的原因/, "the reason the provider gave is not stored, so it is not shown");
     assert.doesNotMatch(turnedAway, /<span class="is-unavailable">失败<\/span>/);
     enabled = true;
-    assert.doesNotMatch(await read(selected), /测试服务已断开/);
+    const reconnected = await read(selected);
+    assert.ok(!reconnected.includes(unavailableWords));
+    assert.doesNotMatch(reconnected, /capability-unavailable/);
     stop();
     assert.match(await read(selected), /能力已不可访问/);
     // The same judgment back with subject kinds the scene does not cover: the saved use and the scene say why in the shared words, never the internal code.

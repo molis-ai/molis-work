@@ -3,8 +3,9 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { realPathThroughExisting, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 import { closePluginLibraries } from "./plugin-home-database-client.js";
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
@@ -22,19 +23,6 @@ import { closePluginLibraries } from "./plugin-home-database-client.js";
 
 /** A membership refresh can start a plugin only in an already open partition (S-partition-wake-scope). */
 export type PartitionWakeReason = "open" | "refresh" | "due" | "push" | "sync";
-
-/** What a per-partition instance may reach: its own partition's root and the paths under it, nothing above or beside it. */
-export interface PartitionPluginScope {
-  readonly partition_id: string;
-  readonly plugin_id: string;
-  readonly install_id: string;
-  /** The partition's root, resolved (`partitionRoot`). */
-  readonly root: string;
-  /** `<partition root>/libraries/<plugin_uuid>.db` (U2): named by the plugin's UUID alone, so no two plugins share one. */
-  libraryPath(): string;
-  /** Refuses a path that is not under this partition's root once links are resolved: another partition's library or files among them. */
-  assertOwnPath(candidate: string): string;
-}
 
 /** A started instance: the assembly stops it when idle, when the plugin is disabled or uninstalled there, or when the partition goes. */
 export interface PartitionPluginHandle {
@@ -393,34 +381,6 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         duration_ms: Math.max(0, this.now() - began), ...(code ? { code } : {}) });
     } catch { /* A record that could not be made does not change the instance. */ }
   }
-}
-
-const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-
-/** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot` and the plugin's UUID, never named by the plugin. */
-export function partitionPluginScope(home: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  return scopedPartitionRoot(partitionRoot(realpathSync(home), partitionId), partitionId, pluginId, installId);
-}
-
-/** The scope of one (plugin, partition) instance in a Home-free standalone project directory (PG094-CLI-02/03). */
-export function standalonePartitionPluginScope(rootDirectory: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  return scopedPartitionRoot(realpathSync(rootDirectory), partitionId, pluginId, installId);
-}
-
-function scopedPartitionRoot(root: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "Invalid installation directory name", { text_key: "common.error.unavailable" });
-  const inside = (candidate: string): string => {
-    const resolved = realPathThroughExisting(candidate);
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-      throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
-    }
-    return resolved;
-  };
-  return Object.freeze({
-    partition_id: partitionId, plugin_id: pluginId, install_id: installId, root,
-    libraryPath: () => pluginLibraryFile(root, pluginId),
-    assertOwnPath: inside,
-  });
 }
 
 /** A library's files: its SQLite sidecars first, the database last, so a partial removal never leaves a journal or WAL beside a fresh database. */

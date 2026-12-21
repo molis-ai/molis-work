@@ -13,7 +13,7 @@ import { draftPartition } from "./context-onboarding-adopt.js";
 import { contextReferenceText, readContextJourney, type ContextOnboardingPorts } from "./context-onboarding-service.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import type { OnboardingMaterialKind } from "./onboarding-takers.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextJourney } from "./context-onboarding-store.js";

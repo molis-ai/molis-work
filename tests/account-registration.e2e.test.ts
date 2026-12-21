@@ -38,6 +38,8 @@ test('ASR-04 first installation page stays inert until registration, while its r
     // Cognia is a partition plugin (batch 108): the page opens it in the personal space it is added to.
     const web={get:async<T,>(path:string)=>await (await f.request(path)).json() as T,post:async<T,>(path:string,body:unknown)=>{const response=await f.request(path,'POST',{},body);assert.equal(response.status,200,path);return await response.json() as T;}};
     await addProjectPlugin(web as never,PERSONAL_SPACE_PROJECT_ID,builtinPluginUuid('cognia'));
+    // The search box shows once there is something to search.
+    await web.post(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/${builtinPluginUuid('cognia')}/library/materials`,{title:'Note',body:'Text'});
     const cogniaPage=`/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${builtinPluginUuid("cognia")}`;
     const html = await (await f.request(cogniaPage)).text();
     assert.match(html, /<body[^>]*\binert\b[^>]*data-account-registering/u, 'the interaction gate is present in SSR, before browser scripts run');
@@ -58,7 +60,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
     const child = await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
     await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+cogniaPage},browser.sessionId));
     await browser.waitFor('window.registrationProbe?.held && document.body.inert');
-    await child.waitFor("document.querySelector('[data-cognia-search]')");
+    await child.waitFor("document.querySelector('[data-cognia-search]')?.checkVisibility()");
     const sheet = await child.evaluate<string>(`document.querySelector('link[href*="/client.css?"]')?.href ?? ""`);
     assert.ok(sheet.startsWith(f.origin + "/projects/" + PERSONAL_SPACE_PROJECT_ID + "/plugins/" + builtinPluginUuid("cognia") + "/client.css?"));
     const loadSheet = (url: string, dest = "style") => fetch(url, { headers: { origin: "null", "sec-fetch-dest": dest } });

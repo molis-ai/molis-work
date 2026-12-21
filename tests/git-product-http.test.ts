@@ -90,7 +90,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const prepare = async (action: "stage" | "unstage") => {
       const selected = await request(api("git", "/diff"), "POST", { ...input, side: action === "stage" ? "worktree" : "index" });
       assert.equal(selected.body.result.outcome, "diff", JSON.stringify(selected));
-      const prepared = await request(api("git", "/prepare-index"), "POST", { workspace_id: input.workspace_id, path: input.path, action, revision: selected.body.result.revision, operation_id: randomUUID() });
+      const prepared = await request(api("git", "/prepare-index"), "POST", { workspace_id: input.workspace_id, files: [{ path: input.path, revision: selected.body.result.revision }], action, operation_id: randomUUID() });
       assert.equal(prepared.status, 200, JSON.stringify(prepared));
       const listed = await request(reviews("?status=pending"));
       const presented = (listed.body.reviews as { request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest }[]).find(row => row.request.review_id === prepared.body.review_id)!.request;
@@ -119,7 +119,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const context = workspaceContext({ workspace_id: ws, canonical_path: directory });
     t.after(() => context.vcs.close());
     const { revision } = (await request(api("git", "/state"))).body.selected;
-    const review = await prepareGitIndex(context, { workspace_id: ws, path: input.path, action: "stage", revision });
+    const review = await prepareGitIndex(context, { workspace_id: ws, files: [{ path: input.path, revision }], action: "stage" });
     await writeFile(path.join(directory, "note"), "changed after review\n");
     const staleResult = await decide(staleReview); assert.equal(staleResult.status, 200); assert.equal(staleResult.body.receipt.effect_settled, false);
     const zh = pageText("zh");

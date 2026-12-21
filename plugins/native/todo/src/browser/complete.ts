@@ -1,11 +1,10 @@
-import { isAbort, motionDuration, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { iconSvg } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { ItemPayload, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
-const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 /**
@@ -29,8 +28,8 @@ export function installComplete(page: TodoPage): void {
   /** The row goes; its neighbours close up; the keyboard stays in the list. */
   const stepOut = async (id: string, row: HTMLElement) => {
     // The tick is seen before the row moves.
-    if (!still()) await pause(motionDuration("--dur-arrive", 320));
-    if (!row.isConnected) return;
+    if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
+    if (!page.host.scope.alive || !row.isConnected) return;
     // Read after the pause: another row may have left meanwhile.
     const all = [...el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]")];
     const at = all.indexOf(row);
@@ -53,7 +52,7 @@ export function installComplete(page: TodoPage): void {
         : el.bench.querySelector<HTMLElement>('[data-todo-view][aria-pressed="true"]');
       next?.focus({ preventScroll: true });
     };
-    if (window.molisReflow && !still()) window.molisReflow(box, change); else change();
+    reflow(box, change);
     // The counts say what the list now shows, before the list is read again.
     state.items = state.items.filter(item => item.id !== id);
     if (state.counts[state.view]) state.counts[state.view] = state.counts[state.view]! - 1;
@@ -61,13 +60,14 @@ export function installComplete(page: TodoPage): void {
     page.paintListChrome();
     if (state.picked.has(id)) page.paintPicks();
     await waitForMotion(box);
+    if (!page.host.scope.alive) return;
   };
 
   page.completeRow = async (id) => {
     const item = state.items.find(entry => entry.id === id);
     const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(id)}"]`);
     const done = row?.querySelector<HTMLButtonElement>("[data-todo-done]");
-    if (!item || !row || !done || inFlight.has(id)) return;
+    if (!page.host.scope.alive || !item || !row || !done || inFlight.has(id)) return;
     inFlight.add(id);
     const finishing = item.status !== "done";
     const closedBefore = item.status === "cancelled" || item.archived_at !== null;
@@ -81,18 +81,22 @@ export function installComplete(page: TodoPage): void {
         payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });
       } catch (error) {
         // Put back as it was: still a todo, and the same mark ticks it again.
-        paintMark(row, done, item.title, !finishing, closedBefore);
-        if (!isAbort(error)) {
+        if (page.host.scope.alive) paintMark(row, done, item.title, !finishing, closedBefore);
+        if (page.host.scope.alive && !isAbort(error)) {
           page.showFailure(error, uiText.text(finishing ? "todo.error.complete" : "todo.error.reopen", { title: item.title }));
         }
         return;
       }
-      if (finishing && !still()) window.molisCraft?.celebrate(done);
+      if (!page.host.scope.alive) return;
+      if (finishing && !isCraftStill()) window.molisCraft?.celebrate(done);
       // A done todo leaves every view but 已完成 and a search; one opened again leaves 已完成.
       const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed");
       if (leaves) await stepOut(id, row);
+      if (!page.host.scope.alive) return;
       await page.load();
+      if (!page.host.scope.alive) return;
       if (state.selected?.id === id) await page.openDetail(id, true);
+      if (!page.host.scope.alive) return;
       const title = payload.item.title;
       page.showNote(uiText.text(finishing ? "todo.note.completed" : "todo.note.reopened", { title }), { undo: undoOf(payload) });
     } finally {

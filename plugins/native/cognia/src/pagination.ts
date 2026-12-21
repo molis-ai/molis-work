@@ -1,7 +1,7 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { Filters } from "./action-schema.js";
 import type { CogniaSql, CogniaSqlValue } from "./store.js";
-import { cogniaErrors, requireCognia, type Domain, type Draft, type Material, type Source } from "./types.js";
+import { cogniaErrors, requireCognia, type Domain, type DraftSummary, type Material, type Source } from "./types.js";
 
 const sizeOf = (request: PageRequest) => Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
 
@@ -48,7 +48,6 @@ export function materialPage(db: CogniaSql, filters: Filters, page: PageRequest)
   }
 }
 
-type DraftSummary = Omit<Draft, "body" | "references">;
 type Row = Readonly<Record<string, unknown>>;
 function sidePage<T>(db: CogniaSql, sql: string, cursor: string | null | undefined, size: number, map: (row: Row) => T): Page<T> {
   if (cursor === null) return { items: [], next_cursor: null };
@@ -66,10 +65,10 @@ export function workspacePage(db: CogniaSql, filters: Filters, request: PageRequ
   const sources = sidePage<Source>(db, `SELECT body, rowid AS position FROM cognia_sources
     WHERE (? IS NULL OR rowid < CAST(? AS INTEGER)) ORDER BY rowid DESC LIMIT ?`, cursors[2], size, row => JSON.parse(String(row.body)) as Source);
   const drafts = sidePage<DraftSummary>(db, `SELECT d.rowid AS position,
-    json_remove(d.body, '$.body', '$.references', '$.earlier_ids') AS summary, m.id AS saved_id
+    json_remove(d.body, '$.body', '$.references', '$.earlier_ids') AS summary, json_array_length(d.body, '$.references') AS cited, m.id AS saved_id
     FROM cognia_drafts d LEFT JOIN cognia_materials m ON m.id = json_extract(d.body, '$.saved_id')
     WHERE archived = 0 AND (? IS NULL OR d.rowid < CAST(? AS INTEGER)) ORDER BY d.rowid DESC LIMIT ?`, cursors[3], size,
-    row => ({ ...JSON.parse(String(row.summary)) as DraftSummary, saved_id: row.saved_id == null ? null : String(row.saved_id) }));
+    row => ({ ...JSON.parse(String(row.summary)) as DraftSummary, saved_id: row.saved_id == null ? null : String(row.saved_id), cited: Number(row.cited) }));
   const next = [materials.next_cursor, domains.next_cursor, sources.next_cursor, drafts.next_cursor];
   return { items: materials.items, context_complete: next.slice(1).every(value => value === null), domains: domains.items, sources: sources.items, drafts: drafts.items, next_cursor: next.some(value => value !== null) ? JSON.stringify(next) : null };
 }

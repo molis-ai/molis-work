@@ -15,7 +15,7 @@ export function mountGit(host: GitFactoryHost): void | null {
   const page: GitPage = createPage({
     ...host,
     ...gitRequests(host),
-    showReviews: (element, workspaceId, signal) => host.reviews.show(element, { runIds: [], workspaceId },
+    showReviews: (element, workspaceId, signal) => host.reviews.show(element, { runIds: [], workspaceId, limit: 1 },
       { signal, onDecision: () => afterDecision(page, workspaceId) }),
   }, scope);
   gitClient(page);

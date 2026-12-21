@@ -12,7 +12,8 @@ export function withdrawnCard(say: ReadText, summary: string) {
 }
 
 export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
-  switchTo: (id: string | null) => Promise<void>, reload: () => Promise<void>, error: (cause: unknown) => void, signal?: AbortSignal) {
+  switchTo: (id: string | null) => Promise<void>, reload: () => Promise<void>, error: (cause: unknown) => void, signal?: AbortSignal,
+  flight?: { begin(source: string): void; end(source: string, succeeded: boolean): boolean }) {
   const names = {
     request: say("workbench.handoff.request"), later: say("workbench.handoff.later"), history: say("workbench.handoff.history"), decision: say("workbench.handoff.decision"),
     file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
@@ -66,11 +67,14 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       stay.onclick = close; start.disabled = preview.busy;
       start.onclick = async () => {
         stay.disabled = start.disabled = true;
+        flight?.begin(source);
         try {
           const next = await api<{ work_id: string }>("", "POST", { revision: preview.revision, omit: [...omit].sort((a,b) => a-b) }, route);
-          if (source === id) { active = false; place(); await switchTo(next.work_id); }
+          const shouldSwitch = source === id;
+          flight?.end(source, true);
+          if (shouldSwitch) { active = false; place(); await switchTo(next.work_id); }
         } catch (cause) {
-          if (source !== id) return;
+          if (flight?.end(source, false) || source !== id) return;
           close();
           const { code } = cause as Problem;
           if (code && ["assistant.stale", "assistant.busy", "assistant.conflict", "assistant.state", "actions.conflict"].includes(code)) await previewHandoff(true);

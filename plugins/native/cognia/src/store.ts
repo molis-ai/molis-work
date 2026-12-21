@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { adopted, adoptedFrom, adoptedMaterial, KNOWLEDGE_SOURCE, viewDrafts, type StoredDraft } from "./drafts.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
-import { COGNIA_LIMITS, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Source } from "./types.js";
+import { COGNIA_LIMITS, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Reference, type Source } from "./types.js";
 import { SKIP_REASON } from "./import-reasons.js";
 import { COGNIA_DATABASE } from "./database.js";
 export { COGNIA_DATABASE };
@@ -114,11 +114,20 @@ export class CogniaStore {
       { key: revision === undefined ? "cognia.error.material-not-found" : "cognia.error.revision-not-found" }, cogniaErrors.not_found);
     return value;
   }
-  detail(id: string, revision?: number): AnswerFlags & { material: Material; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
+  /** Citations as they stand now: each says whether its material has a later version than the one cited. */
+  citedNow(references: readonly Reference[]): Reference[] {
+    return references.map(reference => { const now = this.revisionOf(reference.material_id); return now !== null && now > reference.revision ? { ...reference, changed: true as const } : reference; });
+  }
+  private revisionOf(id: string): number | null {
+    const row = this.db.get("SELECT json_extract(body, '$.revision') AS revision FROM cognia_materials WHERE id=?", [id]);
+    return row ? Number(row.revision) : null;
+  }
+  /** `current_revision`: the version the library holds now, `null` once the material is out of it; a fixed version stays readable. */
+  detail(id: string, revision?: number): AnswerFlags & { material: Material; current_revision: number | null; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
     const material = this.read(id, revision), all = this.materials(); const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
     // A later edit may have finished or replaced the answer. Only mark the original text.
     const flags = draft?.body === material.body ? answerFlags(draft) : {};
-    return { material, outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [], ...flags };
+    return { material, current_revision: revision === undefined ? material.revision : this.revisionOf(id), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: this.citedNow(draft?.references ?? []), ...flags };
   }
   private versionData(material: Material): string {
     const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision]);

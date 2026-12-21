@@ -7,6 +7,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { constants, gunzipSync, gzipSync } from "node:zlib";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { compactPluginModule } from "../scripts/compact-plugin-module.mjs";
 import { renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "../apps/local-host/dist/web-assets.js";
 import { currentLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -171,10 +172,11 @@ test("W2-18-ASSET-JS-01 / RAC-19: served JavaScript compacts trivia while preser
   });
 });
 
-test("pre-minified client modules are packed verbatim and never served from a public shell asset", async t => {
+test("pre-minified client modules are compacted per bundle and never served from a public shell asset", async t => {
   const urlPack = PAGE_REGISTRATIONS.find(pack => pack.workbench.clientFactory instanceof URL);
   assert.ok(urlPack && urlPack.workbench.clientFactory instanceof URL, "at least one builtin plugin declares clientFactory as a pre-minified URL");
-  const expected = readFileSync(urlPack.workbench.clientFactory, "utf8");
+  const source = readFileSync(urlPack.workbench.clientFactory, "utf8");
+  const expected = compactPluginModule(source);
   const unused = () => assert.fail("unexpected renderer call");
   const assets = createLocalWebAssets({ ptyClientFilePath: unused, renderer: {
     renderMolisWorkWorkbenchStylesheet: unused, renderMolisWorkWorkbenchClientScript: unused,
@@ -190,5 +192,7 @@ test("pre-minified client modules are packed verbatim and never served from a pu
   const port = (server.address() as { port: number }).port;
   const reply = await fetch(`http://127.0.0.1:${port}${pathname}`);
   assert.equal(reply.status, 404);
-  assert.equal(releasePage(urlPack.manifest.plugin_uuid).client, expected);
+  const packed = releasePage(urlPack.manifest.plugin_uuid).client!;
+  assert.equal(packed, expected);
+  assert.ok(Buffer.byteLength(packed, "utf8") <= Buffer.byteLength(source, "utf8"));
 });

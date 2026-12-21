@@ -36,7 +36,6 @@ export {
   gitUiDescriptor,
 } from "./ui.js";
 export { createGitPlugin, type GitPluginPorts } from "./plugin.js";
-export { sayUpstream } from "./say.js";
 export { GIT_STYLES } from "./styles.js";
 
 export { gitActions, GIT_ACTIONS, type GitIndexObservation } from "./action-definitions.js";

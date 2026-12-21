@@ -1,135 +1,198 @@
-import { clearResultSelection, currentResult, selectResult, type DiffResult, type ResultSelection } from "./result-selection.js";
-import { drawComparison } from "./comparison.js";
-import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { diffState, request, sayRefusal, showReviews } from "./page.js";
+import { clearResultSelection, currentResult, openKey, placeOf, selectResult, stillOpen, type DiffResult, type ShowOptions } from "./result-selection.js";
+import { drawComparison, patchOf } from "./comparison.js";
+import { bindDiffFolds, codeOf, isAbort, revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { changeId } from "../changes.js";
+import { begin, diffState, note, noteFailure, request, reviewAsked, sayRefusal, wasRefused } from "./page.js";
 import type { GitPage } from "./page.js";
-import { loadResults } from "./results.js";
+import { followingOf, home, openNext, openPlace, rowElement } from "./list.js";
+import { indexTitle } from "./history.js";
+import { clearOutcome, openReview, paintSource, refusedElsewhere, remember, settleFocus, tell } from "./source.js";
 import type { DiffAnswer, Selected } from "./types.js";
+import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 
 const uiText = globalThis.t;
 
-/** The heading of an open diff: which file, and whether it is the staged or the unstaged side. */
-function title(page: GitPage, item: Selected): void {
-  const { q } = page, scope = q("[data-git-scope]");
-  scope.dataset.mwState = item.side === "index" ? "staged" : "unstaged";
-  q("[data-git-kind]").textContent = uiText.text("git.diff.kind");
-  q("[data-git-title]").textContent = item.path.join("/");
-  scope.textContent = (item.side === "index" ? uiText.text("git.diff.staged-scope") : uiText.text("git.diff.unstaged-scope"))
-    + (item.previous_path ? ` · ${uiText.text("git.diff.renamed-from", { path: item.previous_path.join("/") })}` : "");
+const LAYOUT_KEY = "molis-git-diff-layout";
+/** Side by side needs two readable columns of code. */
+const SPLIT_FROM = 680;
+const opened = new WeakMap<GitPage, Set<string>>();
+
+/** The path of what is open: the folder quietly, the file's own name in full. */
+export function drawPath(page: GitPage, path: string): void {
+  const title = page.q("[data-git-title]"), at = path.lastIndexOf("/") + 1, folder = document.createElement("span");
+  folder.textContent = path.slice(0, at);
+  title.replaceChildren(folder, path.slice(at));
+  title.title = path;
 }
 
-/** Shows the diff that was read and kept, with the action that stages or unstages it. */
-export async function fixed(page: GitPage, item: Selected, selection: ResultSelection & DiffResult): Promise<void> {
-  const { q, action, diffNotice } = page;
-  const value = await diffState<{ view: DiffView }>(page, item.reference);
-  if (!currentResult(page, selection)) return;
-  title(page, item);
-  setContentHtml(q("[data-git-diff]"), drawComparison(value.view, item));
-  diffNotice.textContent = uiText.text("git.diff.as-read", { version: item.version });
-  await showReviews(page);
-  if (!currentResult(page, selection)) return;
-  selection.item = item;
-  action.hidden = false;
-  action.textContent = item.side === "index" ? uiText.text("git.diff.unstage") : uiText.text("git.diff.stage");
+/** Draws the comparison that was read, in the layout that fits. */
+function draw(page: GitPage): void {
+  const view = page.comparison, selection = page.resultSelection;
+  if (!view || selection.kind !== "diff" || !selection.item) return;
+  const room = page.body.clientWidth >= SPLIT_FROM, box = page.q("[data-git-diff]");
+  setContentHtml(box, drawComparison(view, selection.item, room ? page.layout : "unified"));
+  opened.get(page)?.forEach(fold => revealDiffFold(box.querySelector(".mw-diff-rows"), fold));
+  page.q("[data-git-layouts]").hidden = !room || !view.rows.length;
+  page.q("[data-git-layouts]").querySelectorAll<HTMLElement>("[data-git-layout]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.gitLayout === page.layout)));
+  page.q("[data-git-copy]").hidden = !patchOf(view);
 }
 
-/** Opens one changed file's diff in the result panel. */
-export async function open(page: GitPage, path: string[], side: Selected["side"], button: HTMLElement): Promise<void> {
-  const { q, result, diffNotice } = page;
-  page.list.querySelectorAll<HTMLElement>("[data-git-path]").forEach(row => row.classList.toggle("is-selected", row === button));
-  const id = page.workspace;
-  const selection = selectResult<DiffResult>(page, { kind: "diff", item: null, preparation: { phase: "ready" } }, button);
-  page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git",
-    object: { kind: "git", id: button.dataset.gitPath, title: path.join("/") } }));
-  result.setAttribute("aria-busy", "true");
-  q("[data-git-title]").textContent = path.join("/");
-  q("[data-git-scope]").textContent = "";
-  diffNotice.textContent = uiText.text("git.diff.reading");
+function drawCounts(page: GitPage, view: DiffView): void {
+  const sides = (["insert", "delete"] as const).map(kind => ({ kind, count: view.rows.filter(row => row.kind === kind).length })).filter(side => side.count);
+  page.q("[data-git-counts]").replaceChildren(...sides.map(({ kind, count }) => {
+    const mark = document.createElement("span");
+    mark.dataset.sign = kind;
+    mark.textContent = (kind === "insert" ? "+" : "−") + count;
+    return mark;
+  }));
+}
+
+/** The open file's own action. What a merge settled stays staged until the merge is committed or given up. */
+export function paintIndexAction(page: GitPage): void {
+  const selection = page.resultSelection;
+  if (selection.kind !== "diff" || !selection.item) { page.action.hidden = true; return; }
+  const staged = selection.side === "index", held = Boolean(page.waiting);
+  page.action.hidden = staged && Boolean(page.summary?.merging);
+  page.action.disabled = page.busy || held;
+  page.action.title = held ? uiText.text("git.review.first") : "";
+  page.action.querySelector("span")!.textContent = staged ? uiText.text("git.action.unstage") : uiText.text("git.action.stage");
+}
+
+/** Opens one changed file's comparison: a fixed copy, so what is staged is what was read. */
+export async function open(page: GitPage, path: readonly string[], side: Selected["side"], options: ShowOptions = {}): Promise<void> {
+  const name = path.join("/"), key = changeId(path, side), end = begin(page);
+  const selection = selectResult<DiffResult>(page, { kind: "diff", path, side, item: null }, options);
+  page.detail.setAttribute("aria-busy", "true");
+  opened.set(page, new Set());
+  drawPath(page, name);
+  // Said only when it takes long enough to wonder.
+  const said = page.q("[data-git-reading]"), slow = setTimeout(() => { if (currentResult(page, selection)) said.textContent = uiText.text("git.diff.reading"); }, 400);
   try {
-    const value = await request<DiffAnswer>(page, "/diff", "POST", { workspace_id: id, path, side });
+    const value = await request<DiffAnswer>(page, "/diff", "POST", { workspace_id: page.workspace, path, side });
     if (!currentResult(page, selection)) return;
-    if (value.result.outcome !== "diff") { molisWorkRequest.show(diffNotice, value.result, uiText.text("git.error.diff.read-failed")); return; }
-    page.selected = value.selected;
-    page.reopen.hidden = false;
-    await fixed(page, value.selected, selection);
+    if (value.result.outcome !== "diff") { cannotShow(page, key, value.result, options); return; }
+    page.unshown.delete(key);
+    const comparison = await diffState<{ view: DiffView }>(page, value.selected.reference);
+    if (!currentResult(page, selection)) return;
+    selection.item = value.selected;
+    page.comparison = comparison.view;
+    drawCounts(page, comparison.view);
+    draw(page);
+    paintIndexAction(page);
   } catch (error) {
-    if (currentResult(page, selection)) molisWorkRequest.show(diffNotice, error, uiText.text("git.error.diff.read-failed"));
+    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.diff.read-failed"), { retry: () => void open(page, path, side, options) }));
   } finally {
-    if (currentResult(page, selection)) result.setAttribute("aria-busy", "false");
+    clearTimeout(slow);
+    if (currentResult(page, selection)) said.textContent = "";
+    if (currentResult(page, selection)) page.detail.setAttribute("aria-busy", "false");
+    end();
   }
 }
 
-/** Asks the Host to review staging or unstaging the open file. */
-async function prepareIndex(page: GitPage): Promise<void> {
-  const { action, diffNotice } = page, selection = page.resultSelection;
-  if (selection?.kind !== "diff" || !selection.item || selection.preparation.phase === "waiting") return;
-  if (selection.preparation.phase === "review") { await displayIndexReview(page, selection); return; }
-  const item = selection.item;
-  const operationId = selection.preparation.operationId ?? crypto.randomUUID();
-  selection.preparation = { phase: "waiting", operationId };
-  action.disabled = true;
-  diffNotice.textContent = uiText.text("git.index.preparing");
-  try {
-    const answer = await request<{ review_id: string }>(page, "/prepare-index", "POST", { workspace_id: item.workspace_id, path: item.path, revision: item.revision, action: item.side === "index" ? "unstage" : "stage", operation_id: operationId });
-    if (!currentResult(page, selection)) return;
-    selection.preparation = { phase: "review", operationId, reviewId: answer.review_id };
-    action.hidden = true;
-    diffNotice.textContent = uiText.text("git.index.review");
-  } catch (error) {
-    selection.preparation = { phase: "ready", operationId };
-    if (currentResult(page, selection)) sayRefusal(page, diffNotice, error, item.workspace_id, () => { if (currentResult(page, selection)) { diffNotice.textContent = ""; void prepareIndex(page); } });
-  } finally {
-    if (currentResult(page, selection)) action.disabled = false;
-  }
-  if (currentResult(page, selection) && selection.preparation.phase === "review") await displayIndexReview(page, selection);
+/** A file with nothing to compare line by line: why, and where it can still be handled. One nobody chose gives way to the next, or to the list. */
+function cannotShow(page: GitPage, key: string, result: DiffAnswer["result"], options: ShowOptions): void {
+  const terminal = ["binary", "too-large", "unsupported"].includes(result.outcome);
+  if (terminal) page.unshown.add(key);
+  if (terminal && options.following) { if (!openNext(page, options.following)) { home(page); settleFocus(page); } return; }
+  const box = document.createElement("div"), why = document.createElement("strong"), help = document.createElement("p");
+  box.className = "mw-empty git-blank";
+  if (terminal) why.textContent = result.message ?? uiText.text("git.error.diff.read-failed");
+  else molisWorkRequest.show(why, result, uiText.text("git.error.diff.read-failed"));
+  help.textContent = terminal ? uiText.text("git.diff.in-terminal") : "";
+  box.append(why, help);
+  page.q("[data-git-diff]").replaceChildren(box);
 }
 
-/** A known review only needs its presentation reread; a failed read never creates another operation. */
-async function displayIndexReview(page: GitPage, selection: ResultSelection & DiffResult): Promise<void> {
-  page.action.disabled = true;
+/**
+ * Asks the Host to review staging or unstaging these files, or every change on that side when `paths` is null. Asking the same again
+ * after an answer was lost is the same operation, so it never makes a second one.
+ */
+export async function stageFiles(page: GitPage, action: "stage" | "unstage", paths: readonly (readonly string[])[] | null, item?: Selected): Promise<void> {
+  if (page.busy || page.waiting || !page.lifetime.visible) return;
+  const side = action === "stage" ? "worktree" : "index", selection = page.resultSelection, workspace = page.workspace;
+  const files = paths?.map(path => ({ path, ...(item ? { revision: item.revision } : {}) }));
+  const asked = JSON.stringify([workspace, action, files ?? null]);
+  const operationId = page.indexAttempt?.asked === asked ? page.indexAttempt.operationId : crypto.randomUUID();
+  page.indexAttempt = { asked, operationId };
+  // Who has gone on to another file is not called back: what waits stays at the foot of the list.
+  const here = () => page.workspace === workspace && page.lifetime.alive && page.lifetime.visible && stillOpen(page, selection);
+  const end = begin(page), back = placeOf(page);
+  page.busy = true;
+  clearOutcome(page);
+  paintSource(page);
+  let shown = false;
+  let first = "";
+  // The card covers the files that can be reviewed, which may be fewer than were asked for.
+  const asks = (reviewId: string, covered: readonly string[]) => {
+    const rows = covered.map(name => changeId(name.split("/"), side));
+    first = rows[0] ?? "";
+    page.indexAttempt = null;
+    shown = remember(page, { operationId, action, reviewId, title: indexTitle(action, covered), back, rows, ...(item ? { following: followingOf(page, first) } : {}) }, workspace) && here();
+  };
   try {
-    await showReviews(page);
-    if (currentResult(page, selection)) { page.action.hidden = true; page.diffNotice.textContent = uiText.text("git.index.review"); }
+    const answer = await request<{ review_id: string; paths: string[] }>(page, "/prepare-index", "POST", { workspace_id: workspace, action, operation_id: operationId, ...(files ? { files } : {}) });
+    asks(answer.review_id, answer.paths);
   } catch (error) {
-    if (currentResult(page, selection)) {
-      molisWorkRequest.show(page.diffNotice, error, uiText.text("git.error.diff.read-failed"));
-      page.action.hidden = false; page.action.textContent = uiText.text("common.control.retry");
+    const made = wasRefused(error) ? null : await reviewAsked(page, operationId);
+    if (made) asks(made.review_id, made.paths ?? []);
+    else {
+    // The platform holds another proposal under this name: what was asked has changed since, so the next try is a new operation.
+    if (codeOf(error) === "reviews.conflict") page.indexAttempt = null;
+    if (!here()) {
+      // Whoever has moved on still hears that it did not happen.
+      if (page.workspace === workspace && page.lifetime.alive && !isAbort(error)) refusedElsewhere(page, indexTitle(action, paths?.map(path => path.join("/")) ?? page.changeRows.filter(row => row.kind === (action === "stage" ? "changes" : "staged")).map(row => row.path.join("/"))), error);
+    } else {
+      if (item) {
+        // The file moved since it was opened: nothing was staged, and the way on is to look at it as it is now.
+        if (codeOf(error) === "git.changed") note(page, uiText.text("git.diff.moved"), true);
+        else noteFailure(page, target => sayRefusal(page, target, error, workspace, () => { if (here()) { note(page, ""); void stageFiles(page, action, paths, item); } }));
+      } else sayRefusal(page, page.scStatus, error, workspace, () => { if (here()) { tell(page, ""); void stageFiles(page, action, paths); } });
     }
-  } finally { if (currentResult(page, selection)) page.action.disabled = false; }
-}
-
-/** The history panel: the results of the reviews decided here, and keeping them. */
-async function openHistory(page: GitPage): Promise<void> {
-  const { q, history } = page;
-  if (!page.workspace || history.disabled) return;
-  const selection = selectResult(page, { kind: "history" }, history);
-  q("[data-git-title]").textContent = uiText.text("git.history.title");
-  q("[data-git-scope]").textContent = uiText.text("git.history.scope");
-  await showReviews(page);
-  if (currentResult(page, selection)) await loadResults(page);
-}
-
-/** Shows the diff the Host last kept, again. */
-async function reopenSelected(page: GitPage): Promise<void> {
-  const { reopen } = page, item = page.selected;
-  if (!item) return;
-  const selection = selectResult<DiffResult>(page, { kind: "diff", item: null, preparation: { phase: "ready" } }, reopen);
-  try { await fixed(page, item, selection); }
-  catch (error) { if (currentResult(page, selection)) molisWorkRequest.show(page.diffNotice, error, uiText.text("git.error.diff.read-failed")); }
-}
-
-function closeResult(page: GitPage): void {
-  const { list, refreshButton } = page;
-  clearResultSelection(page);
-  if (page.opener?.isConnected) page.opener.focus({ preventScroll: true });
-  else (list.querySelector<HTMLElement>(".is-selected") || refreshButton).focus({ preventScroll: true });
+    }
+  } finally {
+    page.busy = false;
+    paintSource(page);
+    end();
+  }
+  if (shown) await openReview(page, rowElement(page, first), back);
 }
 
 export function installDiff(page: GitPage): void {
   const { lifetime } = page;
-  lifetime.listen(page.action, "click", () => void prepareIndex(page));
-  lifetime.listen(page.history, "click", () => void openHistory(page));
-  lifetime.listen(page.reopen, "click", () => void reopenSelected(page));
+  try { if (localStorage.getItem(LAYOUT_KEY) === "split") page.layout = "split"; } catch { /* storage refused: start unified */ }
+  bindDiffFolds(page.q("[data-git-diff]"), { signal: lifetime.signal, onReveal: fold => opened.get(page)?.add(fold) });
+  lifetime.listen(page.q("[data-git-layouts]"), "click", event => {
+    const mode = (event.target as Element).closest<HTMLElement>("[data-git-layout]")?.dataset.gitLayout;
+    if (mode !== "unified" && mode !== "split") return;
+    page.layout = mode;
+    try { localStorage.setItem(LAYOUT_KEY, mode); } catch { /* storage refused: the choice lasts for this page */ }
+    draw(page);
+  });
+  lifetime.listen(window, "resize", () => draw(page));
+  lifetime.listen(page.q("[data-git-copy]"), "click", event => {
+    const view = page.comparison;
+    if (view) void window.molisCopy?.(event.currentTarget as HTMLElement, patchOf(view), { done: uiText.text("git.diff.copied"), failed: uiText.text("git.diff.copy-failed") });
+  });
+  lifetime.listen(page.action, "click", () => {
+    const selection = page.resultSelection;
+    if (selection.kind === "diff" && selection.item) void stageFiles(page, selection.side === "index" ? "unstage" : "stage", [selection.path], selection.item);
+  });
+  lifetime.listen(page.q("[data-git-latest]"), "click", () => {
+    const selection = page.resultSelection;
+    if (selection.kind === "diff") void open(page, selection.path, selection.side);
+  });
   lifetime.listen(page.q("[data-git-close]"), "click", () => closeResult(page));
+  lifetime.listen(page.detail, "keydown", event => {
+    const key = event as KeyboardEvent;
+    if (key.key === "Escape" && !key.isComposing && !key.defaultPrevented && !(key.target as Element).matches("textarea, input, select")) closeResult(page);
+  });
+}
+
+/** The way back: from a review to the file it was asked from, otherwise to the list, with the keyboard on the row that was open. */
+export function closeResult(page: GitPage): void {
+  const selection = page.resultSelection, key = openKey(page);
+  if (selection.kind === "review" && selection.back.kind !== "list") { void openPlace(page, selection.back); return; }
+  clearResultSelection(page);
+  const back = key ? rowElement(page, key) : page.opener?.isConnected && page.opener.checkVisibility() ? page.opener : null;
+  (back ?? page.q("[data-git-branch-toggle]")).focus({ preventScroll: true });
 }

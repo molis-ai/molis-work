@@ -18,7 +18,7 @@ const SETTINGS = `${STAGE} .settings-stage>.settings-content`;
 const READING = `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
 const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
-const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';
+const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
 const FOOT = ":is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)";
@@ -146,6 +146,7 @@ ${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6p
 ${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
 ${PAGE} .settings-directory .settings-directory-group{margin:0;padding:14px 0 0;color:var(--ink);font-size:13px;font-weight:var(--weight-title,600);line-height:28px;letter-spacing:0;text-transform:none}
 ${PAGE} .settings-directory .mw-dir-row{position:relative;overflow:visible;display:inline-flex;align-items:center;width:auto;max-width:100%;height:auto;min-height:26px;margin:0;padding:0;border:0;border-radius:5px;background:none;box-shadow:none;color:var(--muted);transition:color ${HOVER}}
+${PAGE} .settings-directory .settings-directory-group~.mw-dir-row{margin-inline-start:12px;max-width:calc(100% - 12px)}
 ${PAGE} .settings-directory .mw-dir-row[hidden]{display:none}
 ${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
 ${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
@@ -162,6 +163,8 @@ ${STAGE}{transition:filter var(--dur-move) var(--ease-quint),opacity var(--dur-m
 ${PAGE} .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:blur(14px);opacity:.22}
 ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
+${PAGE}.is-tab-dragging [data-directory="over"]>:is(.workbench-directory,.immersive-sidebar-scrim){opacity:0;pointer-events:none}
+${PAGE}.is-tab-dragging .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:none;opacity:1}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
@@ -329,7 +332,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 @media ${PHONE}{
   ${TOP}{padding:0 8px 0 var(--desktop-window-safe-inline-start,8px)}
   ${TOP} :is(.workspace-history,.titlebar-layout){display:none}
-  ${NATIVE_PAGE} .tab-workspace[data-split]{--stage-start:8px;--strip-keys:31px;--strip-layout:0px}
+  ${PAGE} .tab-workspace[data-split]{--stage-start:8px;--strip-safe:var(--desktop-window-safe-inline-start,8px);--strip-keys:31px;--strip-layout:0px}
   ${TOP}>.tab-strip{flex:1 1 0}
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
@@ -363,7 +366,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close)::after{content:"";position:absolute;inset:-10px}
   ${PAGE}{--strip-keys:144px}
 }
-@media ${PHONE} and (pointer:coarse){${NATIVE_PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
+@media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   ${STAGE},:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}

@@ -4,6 +4,7 @@ import {
   actionErrorFromAvailability,
   actionReachesAudience,
   bindActionClient,
+  isReadOnlyEffects,
   LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext,
   type ActionClient,
@@ -19,6 +20,8 @@ export interface IsolatedPluginDefinition {
   readonly id: string;
   /** Host-trusted owner actor for actions declaring `owner_only: true`. */
   readonly ownerActorId?: string;
+  /** Permissions explicitly granted to this plugin when invoking other actions through `runtime.actions` (defaults to none). */
+  readonly permissions?: readonly string[];
   /** Actions declared by this plugin (provider_id defaults to `id` when omitted). */
   readonly actions: readonly ActionView[];
   /** Action handler invoked when one of this plugin's actions is called. */
@@ -296,16 +299,36 @@ function assertMatchesSchema(schema: unknown, value: unknown, side: "input" | "o
   });
 }
 
+function isQueryOnlyAllowed(view: ActionView): boolean {
+  return view.operation === "query" && view.action.effect === "read" && view.action.execution?.cost !== "metered";
+}
+
+function matchesAllowedAction(list: readonly ActionReference[], view: ActionView): boolean {
+  const providerId = viewProviderId(view);
+  const system = view.provider?.kind === "system";
+  return list.some(ref => ref.capability_id === view.capability_id && (ref.provider_id ? ref.provider_id === providerId : system));
+}
+
+function assertAllowedEffects(caller: ActionCallContext, view: ActionView): void {
+  const allowed = caller.allowed_effects;
+  if (!allowed) return;
+  const effect = view.action.effect;
+  if (!effect || !allowed.includes(effect) || (isReadOnlyEffects(allowed) && view.action.execution?.cost === "metered")) {
+    throw new ActionError("actions.forbidden", "Read-only callback attempted a write or a metered action", { text_key: "common.error.forbidden" });
+  }
+}
+
 function isVisibleToCaller(view: ActionView, caller: ActionCallContext): boolean {
   if (!caller.actor_id) return false;
   if (view.provider?.project_id && view.provider.project_id !== caller.project_id) return false;
   if (!actionReachesAudience(view.action, caller.audience)) return false;
   if ((view.action.permissions ?? []).some(permission => !caller.permissions.includes(permission))) return false;
-  if (caller.query_only && (view.operation !== "query" || view.action.effect !== "read" || view.action.execution?.cost === "metered")) return false;
+  if (caller.query_only && !isQueryOnlyAllowed(view)) return false;
+  if (caller.allowed_actions && !matchesAllowedAction(caller.allowed_actions, view)) return false;
   return true;
 }
 
-function derivePluginCaller(pluginId: string, caller: ActionCallContext): ActionCallContext {
+function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCallContext): ActionCallContext {
   const {
     user_action: _userAction,
     stage_scene_metadata: _stageSceneMetadata,
@@ -318,8 +341,9 @@ function derivePluginCaller(pluginId: string, caller: ActionCallContext): Action
   return {
     ...safeCaller,
     audience: "plugin",
-    principal: { kind: "plugin", plugin_uuid: pluginId },
-    delegated_by: pluginId,
+    principal: { kind: "plugin", plugin_uuid: plugin.id },
+    delegated_by: plugin.id,
+    permissions: plugin.permissions ? [...plugin.permissions] : [],
   };
 }
 
@@ -377,6 +401,7 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
   const actions: ActionClient = fakeActionClient({
     discover: async caller => views.filter(view => isVisibleToCaller(view, caller)).map(view => ({ ...view })),
     invoke: async (caller, reference, input) => {
+      caller.signal?.throwIfAborted();
       const selected = actionViewFor(views, reference);
       const kExact = selected ? exactKeyForView(selected) : exactKey(reference);
       const mounted = selected && pluginHandlers.get(kExact);
@@ -403,6 +428,13 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
       if ((selected.action.permissions ?? []).some(permission => !caller.permissions.includes(permission))) {
         throw new ActionError("actions.forbidden", "Caller lacks required permissions", { text_key: "common.error.forbidden" });
       }
+      if (caller.query_only && !isQueryOnlyAllowed(selected)) {
+        throw new ActionError("actions.forbidden", "Action not visible to caller", { text_key: "common.error.forbidden" });
+      }
+      if (caller.allowed_actions && !matchesAllowedAction(caller.allowed_actions, selected)) {
+        throw new ActionError("actions.forbidden", "Action not visible to caller", { text_key: "common.error.forbidden" });
+      }
+      assertAllowedEffects(caller, selected);
       if (selected.action.scope === "project" && !caller.project_id) {
         throw new ActionError("actions.project_required", "Project scope required", {
           text_key: "workbench.project-navigation.choose-molis-work-project-first",
@@ -418,9 +450,10 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
       }
 
       assertMatchesSchema(selected.action.input_schema, input, "input");
+      caller.signal?.throwIfAborted();
 
       const output = mounted
-        ? await mounted.plugin.invoke(reference, input, caller, runtimeFor(mounted.plugin.id, caller))
+        ? await mounted.plugin.invoke(reference, input, caller, runtimeFor(mounted.plugin, caller))
         : await stub!.invoke(input, caller);
 
       assertMatchesSchema(selected.action.output_schema, output, "output");
@@ -428,13 +461,13 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
     },
   });
 
-  const runtimeFor = (pluginId: string, caller: ActionCallContext): IsolatedPluginRuntime => {
-    const pluginCaller = derivePluginCaller(pluginId, caller);
+  const runtimeFor = (plugin: IsolatedPluginDefinition, caller: ActionCallContext): IsolatedPluginRuntime => {
+    const pluginCaller = derivePluginCaller(plugin, caller);
     return {
-      pluginId,
-      storage: stores.get(pluginId)!,
+      pluginId: plugin.id,
+      storage: stores.get(plugin.id)!,
       emit: (event, payload) => {
-        emitted.push({ pluginId, event, payload });
+        emitted.push({ pluginId: plugin.id, event, payload });
       },
       actions: bindActionClient(actions, () => pluginCaller),
     };

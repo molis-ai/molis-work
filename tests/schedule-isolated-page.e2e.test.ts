@@ -578,6 +578,8 @@ test("129-2 Schedule follows the list cursor and refreshes the expanded list wit
   await failNextPage();
   await browser.click(row);
   await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-more-52'");
+  // Hold the diagnostic toast open via focus (its own pause contract in request-client.ts) while the two updates and Fetch hold run.
+  await child.evaluate("document.querySelector('[data-failure-toast] [data-molis-failure-step=retry]')?.focus()");
   // An edit moves the last row of the first page to the front, replacing both the button and its cursor.
   const cursor = () => child.evaluate<string>("document.querySelector('[data-schedule-more]').dataset.scheduleMore");
   const failedCursor = await cursor();

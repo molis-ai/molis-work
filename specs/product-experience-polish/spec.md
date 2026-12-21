@@ -177,6 +177,19 @@
 
 ### 3.3 `91B-3`：创作数据 5 + 收集知识 3 + 研发工具（Git / Diff）
 
+<a id="pages-comments"></a>
+#### Pages 遗漏项 · 评论与备注（2026-12-20，负责人 Codex）
+
+一骏反馈 [#3514](https://github.com/molis-ai/molis-work/pull/3514) 后，文档评论与项目讨论共用气泡，窄栏里文档名、操作和输入区贴边，空白时缺少清楚的起点。沿用工作台右栏和 Pages 的文档绑定。只改 Pages 的入口、面板和中英日文案，保留评论、块备注各自的存储方式，助理仍由本人在助理面板启动。
+
+- 在工作台工具栏、编辑器和选区里用铅笔代表文档批注。项目讨论保留气泡。顶部只标一次文档名，评论与块备注可直接切换。等评论加载时切到块备注，载入结果不能把用户带回评论。窄栏、短栏、长标题和长正文都能读、能滚动、能操作，键盘能看清焦点。
+- 没有评论时可直接写整篇评论，也能从选区发起。有讨论时可切换、查看原文、定位、辨认回复对象和取消回复。原文被删保留摘录。输入区随内容长高，保留决定 2 的换行与 ⌘/Ctrl+Enter 发送，输入法选词不发。选 @助理 后才说明交接。重开、切文档和刷新不把未发送的草稿带到别处。
+- 整篇和各选区的未发草稿按目标恢复。团队文档即使切回其他讨论再刷新，也可从原入口找回。等待草稿恢复时重复打开不能用空白覆盖内容。上一条发送或刷新期间再次发起整篇评论，两条各自独立。若上一条发送失败，可从讨论列表切回未发草稿，核对后重试。
+- 备注以对应段落为线索，可原地修改、保存和发起讨论。区分无备注、读取失败和正在保存。提交检查当前文档版本和目标块，变成只读或回读未确认写入时提示并留稿。保存到回读完成前继续输入（含改回原文、清空后重写）或编辑另一段，已提交的值都不能覆盖这些修改。
+- 验收用 `pnpm --filter @molis-ai/molis-work-plugin-pages run build`、`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/security-invariants-assistant-thread-offer.test.ts`、`node scripts/run-tests.mjs tests/pages-actions.e2e.test.ts tests/team-composer-revocation.e2e.test.ts` 和 `pnpm t1`。隔离 Home 实看浅深色、三语、宽窄窗口与多个面板上下排列时的短栏。本人验收另记。
+
+#### 各插件范围
+
 - **对象和专用布局**。灵光、Cognia、Form、Dataset、PPT、Images 和 [112-2](../post-anticorruption-roadmap/reference/batches/112.md#batch-112-item-2) 后的 Jelly 按真实对象补齐 `accepts_objects` 和行定位。日历保留轻弹层，日历列表保留键盘多选。Pages 验文件夹、文稿定位和批量操作，Git 消除重复目录，Cognia 与 Pages 清死样式。按真实操作复核 BL-340。
 - **Pages**：收藏五角星去琥珀、报错改 `--red`、修英文 `"Imported / Replaced"`、补卡片 `<select>` 与接管 2 处原生日期、放开目录至 `960px`、编辑区 `--pages-gutter` 改 `clamp(24px, 6cqi, 64px)`、去色块 `:hover scale(1.12)` 与拖拽私造曲线、删除确认切危险红。
 - **Form**：取消整页 `inert` 冻屏改走 `molisBusy`、消除双阳色与视图页签乱涂状态色、接管原生 `date`、离线填写页清旧靛蓝 `#5e6ad2`、全屏试填加 `Esc` 脏草稿二次保护、切统一五态自动保存与 `@container`、发布接 `celebrate`。

@@ -1,6 +1,6 @@
 import { refreshReportedProjects } from "./session-list-store.js";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { EXTERNAL_TOOLS, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   type ExternalSessionNextStep,
@@ -51,14 +51,7 @@ export function findTopLevelTool(entryId: string): RegisteredToolEntry | undefin
 }
 
 export function isPersonalCaller(caller: SessionsCaller): boolean {
-  return (
-    caller.audience === "user"
-    && isDirectHuman(caller)
-    && !caller.host_plugin
-    && !caller.calling_plugin_uuid
-    && !caller.plugin_install_id
-    && !caller.delegated_action
-  );
+  return isDirectPerson(caller);
 }
 
 export function assertPersonalCaller(caller: SessionsCaller): void {

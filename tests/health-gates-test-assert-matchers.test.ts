@@ -65,6 +65,19 @@ test("F-TEST-03 findTautologicalAssertMatchers forbids always-true matchers acro
     assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => err instanceof Error);").length, 1, file);
     assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => err instanceof ActionError);").length, 1, file);
     assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => { assert.doesNotMatch(String(err), /secret/); return true; });").length, 1, file);
+    // P2-6 regressions: bare truthiness coercions on .code / .message and comment/no-op multi-statement bypasses must be refused.
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: { code?: string }) => Boolean(err.code));").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: { code?: string }) => !!err.code);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: Error) => Boolean(err.message));").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: Error) => !!err.message);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => err instanceof Error && Boolean((err as { code?: string }).code));").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => {\n  // err.code checked elsewhere\n  assert.doesNotMatch(String(err), /secret/);\n  return true;\n});").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: { code?: string }) => {\n  const c = err.code;\n  void c;\n  return true;\n});").length, 1, file);
+    // Paired with a real value comparison or matcher call, Boolean/!! and multi-statement predicates pass.
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => Boolean(err.code === "E_DENIED"));').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: Error) => !!/denied/.test(err.message));').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => { if (err.code !== "E_DENIED") return false; return true; });').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: unknown) => { assert.partialDeepStrictEqual({ ...(err as object) }, { code: "E_DENIED" }); return true; });').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'assert.throws(() => f(), { code: "host.owner_file_unsafe" });').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => { assert.equal(err.code, "x"); return true; });').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");').length, 0, file);

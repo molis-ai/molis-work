@@ -8,7 +8,6 @@ import { agentHostNoticeText, isAgentPeerNotice, readReviewWords } from "@molis-
 import { escapeHtml, renderSkillLine, say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay } from "../agent-next-steps.js";
-import { composerQuestion } from "./assistant-inputs.js";
 import { assistantOutcomeSteps } from "./assistant-outcome.js";
 import { deliveryNote, deliveryNoteHtml, type DeliveryNote } from "./assistant-delivery.js";
 import { assistantReviewDisplay } from "./assistant-review-words.js";
@@ -100,7 +99,7 @@ const isView = (value: unknown): value is AssistantWorkView => Boolean(value) &&
 
 /**
  * A reply's work views and cards, drawn on the Host so the page only binds them (specs/ai-interaction-experience A1, H2):
- * each waiting question with the person's half-written answer (and whether words from the composer answer it or go into its draft), each card, text, review, the next steps above the input, and the delivery note.
+ * each waiting question with the person's half-written answer, each card, text, review, the next steps above the input, and the delivery note.
  * Read by the Assistant's own page; the records themselves are unchanged.
  */
 export function drawAssistantReply(body: unknown, ports: { say: (text: string, values?: Record<string, string | number>) => string; drafts(workId: string): Record<string, InteractionValues>; card(card: AssistantCard): string }): void {
@@ -128,10 +127,8 @@ export function drawAssistantRounds(rounds: AssistantWorkView["rounds"], objects
   say: Parameters<typeof replyHtml>[3], drafts: Record<string, InteractionValues>, reask: boolean) {
   const objectsKey = JSON.stringify(objects);
   for (const round of rounds) {
-    const words = composerQuestion(round.awaiting_input);
     for (const question of round.awaiting_input) Object.assign(question, {
       html: agentQuestionHtml(question, say, drafts[question.pending_id], undefined, reask && question.unavailable_code === "closed"),
-      ...(question !== words?.question ? {} : words.field ? { draft_from_composer: words.field } : { from_composer: true }),
     });
     if (round.skills?.length) Object.assign(round, { skills_html: renderSkillLine({ picks: round.skills, round: round.run_id, words: {
       used: say("workbench.skill-picks.used"), auto: say("workbench.skill-picks.auto"), named: say("workbench.skill-picks.named"),

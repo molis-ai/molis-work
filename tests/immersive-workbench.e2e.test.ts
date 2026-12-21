@@ -309,15 +309,15 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   // RAC-1313: adding Feed to another project says Inbox came with it.
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  assert.match(await status(), /^已添加到 另一个项目；同时添加了：Inbox$/);
+  assert.match(await status(), /^已添加到项目「另一个项目」；同时添加了：Inbox$/);
   // RAC-1313: removing Inbox from it takes Feed with it.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);
-  assert.match(await status(), /^已移除自 另一个项目；同时移除了：Feed$/);
+  assert.match(await status(), /^已从项目「另一个项目」移除；同时移除了：Feed$/);
   // RAC-1314: adding Inbox to that project (no Feed now) says Feed does not come with it.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  assert.match(await status(), /^已添加到 另一个项目；依赖它的插件不会一并添加：Feed$/);
+  assert.match(await status(), /^已添加到项目「另一个项目」；依赖它的插件不会一并添加：Feed$/);
   // RAC-1314: once Feed is in it too, the Inbox card is a removal and says nothing about a plugin not coming with it.
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
@@ -354,20 +354,20 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   await waitFor("(() => { const t = document.querySelector('[data-toast]'); return t && /同时添加了：Inbox/.test(t.textContent || ''); })()", 10_000);
   assert.deepEqual((await membership()).filter(id => ["feed", "inbox"].map(builtinPluginUuid).includes(id)).sort(), ["feed", "inbox"].map(builtinPluginUuid).sort(), "Inbox came along");
   const addedWrites: string[] = await evaluate("window.__marketStatusWrites");
-  assert.ok(addedWrites.includes("已添加到 " + here), "the one existing sentence was written: " + JSON.stringify(addedWrites));
+  assert.ok(addedWrites.includes(`已添加到项目「${here}」`), "the one existing sentence was written: " + JSON.stringify(addedWrites));
   assert.deepEqual(addedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加/.test(line)), [],
     "the line never repeats what the toast says: " + JSON.stringify(addedWrites));
   // The list read again in the background does not wipe that receipt, which would move the cards twice.
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-open]') && !document.querySelector('[data-market-project]').disabled`, 10_000);
   assert.deepEqual((await evaluate<string[]>("window.__marketStatusWrites")).filter(line => !line || /正在读取/.test(line)), [], "a background read leaves the line alone");
-  assert.equal(await evaluate("document.querySelector('[data-market-status]').textContent"), "已添加到 " + here);
+  assert.equal(await evaluate("document.querySelector('[data-market-status]').textContent"), `已添加到项目「${here}」`);
   // Removing Inbox takes Feed with it: same rule, the other way.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);
   await waitFor("(() => { const t = document.querySelector('[data-toast]'); return t && /同时移除了：Feed/.test(t.textContent || ''); })()", 10_000);
   assert.deepEqual((await membership()).filter(id => ["feed", "inbox"].map(builtinPluginUuid).includes(id)), [], "Feed went with Inbox");
   const removedWrites: string[] = await evaluate("window.__marketStatusWrites");
-  assert.ok(removedWrites.includes("已移除自 " + here), "the one existing sentence was written: " + JSON.stringify(removedWrites));
+  assert.ok(removedWrites.includes(`已从项目「${here}」移除`), "the one existing sentence was written: " + JSON.stringify(removedWrites));
   assert.deepEqual(removedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加/.test(line)), [],
     "the line never repeats what the toast says: " + JSON.stringify(removedWrites));
 });

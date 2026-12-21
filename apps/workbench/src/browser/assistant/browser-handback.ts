@@ -23,8 +23,8 @@ export function createBrowserHandback({ paintSum, session, api, host, getWork, r
     if (detail.action !== "handback") return;
     browserHeld.delete(holder.work_id); paintSum();
     void (async () => {
-      // The note goes to a running round as a steer, or starts the next one. A round waiting on an answer would take it
-      // as that answer, and one waiting on a check refuses it: then the panel only says the browser is back.
+      // Handing the browser back can supplement a running round or start the next one.
+      // If an answer or a check is pending, acknowledge the handback locally.
       let latest = null;
       try {
         const seen = session.view && session.view.work.work_id === holder.work_id ? session.view : await api("/works/" + encodeURIComponent(holder.work_id));

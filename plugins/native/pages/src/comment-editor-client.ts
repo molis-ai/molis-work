@@ -1,24 +1,25 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { EditorView } from "prosemirror-view";
 import type { UiSideContext, UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PAGES_PLUGIN_ID } from "./contract.js";
+import type { CommentCommandResult } from "./comment-browser-types.js";
+import { PAGES_PLUGIN_ID, type PagesRecord } from "./contract.js";
 import { focusComment, commentBlock } from "./editor-comments.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters } from "./browser/dom.js";
 interface CommentEditorState {
   messages: UiPageMessages;
-  readonly selected: { id: string; version: number }|null;
+  readonly selected: Pick<PagesRecord, 'id' | 'version' | 'body'> | null;
   readonly editor: {view: EditorView}|null;
   readonly unshowable: boolean; readonly dirty: boolean;
   workbench: HTMLElement; persistCurrent(): Promise<unknown>; showFailure(error: unknown): void; translate(value: string): string;
 }
 interface CommentCommand {
-  context?: UiSideContext; command?: {request_id: string; kind: string; mark_id: string; index: number; version: number; note: string};
+  context?: UiSideContext; command?: {request_id: string; kind: string; mark_id: string; blockId: string; index: number; version: number; note: string; draftBlocks?: string[]};
 }
 interface CommentAnswer {
   type: "molis:side-context-result"; object_id: string; request_id: string; text?: string; version?: number; found?: boolean; opened?: boolean; saved?: boolean; error?: string;
   callId?: string; recovery?: string | null;
-  notes?: Array<{index: number; text: string; note: string}>;
+  notes?: CommentCommandResult["notes"];
 }
 /** The editor owns notes and anchors. The side view only requests operations on the currently bound document. */
 export function bindComments(state: CommentEditorState): (markId: string|null) => Promise<void> {
@@ -46,25 +47,42 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
         answer.version = state.selected.version;
       } else if (command.kind === 'notes') {
         const notes: NonNullable<CommentAnswer["notes"]> = [];
+        const drafts = new Set(command.draftBlocks);
         state.editor.view.state.doc.forEach((node, _pos, index) => {
-          if (String(node.attrs.note || '').trim()) notes.push({ index, text: firstCharacters(node.textContent, 100), note: String(node.attrs.note) });
+          const note = String(node.attrs.note || '');
+          if (note.trim() || drafts.has(node.attrs.id)) notes.push({
+            blockId: node.attrs.id, index, text: firstCharacters(node.textContent, 100), note,
+          });
         });
         answer.notes = notes; answer.version = state.selected.version;
       } else if (command.kind === 'focus-mark') {
         answer.found = focusComment(state.editor, command.mark_id);
         if(!answer.found) throw new Error(uiText.text('pages.comments.detached'));
-      } else if (command.kind === 'discuss-note') {
-        if (state.dirty || state.selected.version !== command.version) throw new Error(uiText.text('pages.comments.doc-changed'));
-        const markId = commentBlock(state.editor, command.index);
-        if (!markId) throw new Error(uiText.text('pages.comments.pick-text'));
-        await commentOpen(markId);answer.opened = true;
-      } else if (command.kind === 'save-note') {
-        if (state.dirty || state.selected.version !== command.version) throw new Error(uiText.text('pages.comments.doc-changed'));
-        const node = state.editor.view.state.doc.maybeChild(command.index);
-        if (!node || !('note' in node.attrs) || typeof command.note !== 'string') throw new Error(uiText.text('pages.error.request'));
-        let pos = 0; for (let i=0;i<command.index;i++) pos += state.editor.view.state.doc.child(i).nodeSize;
-        state.editor.view.dispatch(state.editor.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, note: command.note.trim() }));
-        await persistCurrent(); answer.saved = true;
+      } else if (command.kind === 'discuss-note' || command.kind === 'save-note') {
+        const { view } = state.editor;
+        const node = view.state.doc.maybeChild(command.index);
+        if (state.dirty || state.selected.version !== command.version || !node || !command.blockId || node.attrs.id !== command.blockId) {
+          throw new Error(uiText.text('pages.comments.doc-changed'));
+        }
+        if (command.kind === 'discuss-note') {
+          const markId = commentBlock(state.editor, command.index);
+          if (!markId) throw new Error(uiText.text(view.editable ? 'pages.comments.pick-text' : 'pages.realtime.read-only'));
+          await commentOpen(markId);
+          answer.opened = true;
+        } else {
+          if (!view.editable) throw new Error(uiText.text('pages.realtime.read-only'));
+          if (!('note' in node.attrs) || typeof command.note !== 'string') throw new Error(uiText.text('pages.error.request'));
+          const note = command.note.trim();
+          const pos = view.state.doc.resolve(0).posAtIndex(command.index);
+          view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, note }));
+          await persistCurrent();
+          // A room can become read-only during a save. Confirm the stored block, even if a concurrent edit moved it.
+          if (state.selected?.id !== answer.object_id || !state.selected.body.content?.some(block => {
+            const attrs = (block as { attrs?: { id?: string; note?: string } } | null)?.attrs;
+            return attrs?.id === command.blockId && (attrs.note ?? '') === note;
+          })) throw new Error(uiText.text('pages.comments.doc-changed'));
+          answer.saved = true;
+        }
       } else return;
     } catch (error) {
       // The side view receives only display words, the diagnostic ID and the named action.

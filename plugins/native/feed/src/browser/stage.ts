@@ -1,4 +1,4 @@
-import { waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
@@ -12,7 +12,6 @@ const ENTRY = "[data-feed-entry-id]";
 /** How long typing in search pauses before the list is read again (the same pause as Todo's search). */
 const SEARCH_PAUSE_MS = 250;
 
-const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** The list's filter controls (search is read on input, these on change). */
 export const FILTER_FIELDS = "[data-feed-source-filter],[data-feed-type-filter],[data-feed-time-filter],[data-feed-status-filter],[data-feed-sort]";
 
@@ -214,7 +213,7 @@ export function feedStage(page: FeedPage) {
       if (following) { following.tabIndex = 0; following.focus({ preventScroll: true }); }
       else q<HTMLElement>('[data-feed-quick][aria-pressed="true"]')?.focus({ preventScroll: true });
     };
-    if (list && window.molisReflow && !still()) window.molisReflow(list, change); else change();
+    if (list) reflow(list, change); else change();
     if (list) await waitForMotion(list);
   };
   const unignoring = new Set<string>();
@@ -232,7 +231,7 @@ export function feedStage(page: FeedPage) {
       if (!host.scope.alive) return;
       check();
       const back = rowOf(itemId);
-      if (back && shown(back) && page.panel === "messages") { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!still()) window.molisCraft?.land(back); }
+      if (back && shown(back) && page.panel === "messages") { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!isCraftStill()) window.molisCraft?.land(back); }
     } catch (error) {
       if (!host.scope.alive) return;
       try { check(); page.error(error); } catch { /* Old selection or unmounted view. */ }

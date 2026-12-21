@@ -17,8 +17,8 @@ import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
 import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
-import { assertOwnPartitionFile } from "./partition-platform-services.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
+import { assertOwnPartitionFile } from "./partition-plugin-scope.js";
 import { pluginInstallRecords, withInstallArchive } from "./plugin-install-records.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 

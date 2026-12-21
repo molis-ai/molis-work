@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { HOME_DATABASE_TABLES, ProjectDeletedHooks, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { projectDeletedRegistrar } from "../apps/local-host/dist/project-deleted-hooks.js";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
@@ -57,6 +58,36 @@ test("every owner registered for the Home gets a step in the receipt and clears 
       assert.deepEqual(catalog.listProjectDeletions()[0]?.owner_steps, result.deletion.owner_steps, "the receipt keeps the steps");
     } finally { for (const dispose of disposers) dispose(); }
   });
+});
+
+// 62-4B-2b: a service can only add its own owner (`projectDeletedRegistrar`); whoever reads or clears gets the Home's own owners with it,
+// in the same order and places whoever came first.
+test("a service that registers before anything is read takes nothing out: the Home's own owners run in their order, its own last", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-registrar-"));
+  const early = join(directory, "early"), late = join(directory, "late");
+  const live = recorder("assistant", "运行中的助理"), added = recorder("test-service");
+  const ids = (home: string) => projectDeletedHooksFor(home).owners().map(owner => owner.id);
+  try {
+    const disposeEarly = [projectDeletedRegistrar(early).register(added.owner), projectDeletedRegistrar(early).register(live.owner)];
+    const own = ids(late), disposeLate = [projectDeletedRegistrar(late).register(added.owner), projectDeletedRegistrar(late).register(live.owner)];
+    assert.ok(own.includes("assistant") && own.includes("memory"), "the Home's own owners are there without any service");
+    assert.deepEqual(ids(early), ids(late), "registering first or last makes no difference");
+    assert.deepEqual(ids(early).filter(id => id !== "test-service"), own);
+    assert.equal(await projectDeletedHooksFor(early).clear("assistant", "gone"), true);
+    assert.deepEqual(live.calls, ["gone"], "the running service clears in place of the Home's own owner of that id");
+    for (const dispose of [...disposeEarly, ...disposeLate]) dispose();
+    assert.deepEqual([ids(early), ids(late)], [own, own], "and gives the place back when it closes");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("owners that cannot be read yet leave the registry as it was, and are asked for again", () => {
+  const hooks = new ProjectDeletedHooks(), service = recorder("service"), declared = recorder("declared"), fixed = recorder("fixed");
+  hooks.register(service.owner);
+  assert.throws(() => hooks.addBase(() => { throw new Error("Home busy"); }, [fixed.owner]), /Home busy/u);
+  assert.deepEqual([hooks.based, hooks.owners().map(owner => owner.id)], [false, ["service"]]);
+  hooks.addBase(() => [declared.owner], [fixed.owner]);
+  hooks.addBase(() => [], []);
+  assert.deepEqual([hooks.based, hooks.owners().map(owner => owner.id)], [true, ["declared", "fixed", "service"]], "put in once");
 });
 
 test("a failed owner step stays pending in the receipt and a replay of the same deletion finishes it", async () => {

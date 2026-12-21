@@ -104,7 +104,7 @@ const BUNDLES: readonly BundleSpec[] = [
     script: readFileSync("plugins/native/git/dist/client.mjs", "utf8"),
     module: true,
     // SLIM-15 exercises marker widths in the shipped editor in git-edit-staging-reviews.e2e.test.ts.
-    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-picks"],
+    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-places"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,

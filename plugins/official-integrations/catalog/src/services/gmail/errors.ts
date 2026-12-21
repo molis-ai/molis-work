@@ -112,10 +112,10 @@ function rateLimitedFailure(stage: GmailFailureStage, response: Response, now: n
 export async function classifyGmailHttpBoundaryFailure(
   response: Response,
   stage: GmailFailureStage,
-  now = Date.now(),
+  now: number | (() => number) = () => Date.now(),
 ): Promise<ConnectorSyncFailure | null> {
   if (response.status === 401) return authFailure(stage, response.status);
-  if (response.status === 429) return rateLimitedFailure(stage, response, now);
+  if (response.status === 429) return rateLimitedFailure(stage, response, typeof now === "function" ? now() : now);
   if (response.status !== 403) return null;
   let payload: unknown = null;
   try {

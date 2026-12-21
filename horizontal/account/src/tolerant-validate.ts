@@ -1,3 +1,7 @@
+import {
+  containsSensitiveKey,
+  isSensitiveKey,
+} from '@molis-ai/molis-work-contracts/platform/sensitive-keys'
 import schemaDocument from './upstream/schemas.json' with { type: 'json' }
 import validatorProfile from './upstream/validator-profile.json' with { type: 'json' }
 
@@ -160,90 +164,8 @@ function validFormat(format: string, value: string): boolean {
   return false
 }
 
-const SENSITIVE_KEY_EXACT = new Set([
-  'accesstoken',
-  'refreshtoken',
-  'idtoken',
-  'sessiontoken',
-  'authtoken',
-  'apikey',
-  'clientsecret',
-  'secretkey',
-  'privatekey',
-  'password',
-  'passwd',
-  'token',
-  'secret',
-  'authorization',
-  'authheader',
-  'cookie',
-  'setcookie',
-  'bearer',
-  'credential',
-  'credentials',
-  'secretref',
-  'operationproof',
-  'resetproof',
-  'newidentityproof',
-  'verificationproof',
-  'initiatorproof',
-  'refreshproof',
-  'codeverifier',
-  'passcode',
-  'otp',
-  'xauthtoken',
-  'xapikey',
-])
-const SENSITIVE_KEY_SUBSTRINGS = [
-  'accesstoken',
-  'refreshtoken',
-  'idtoken',
-  'apikey',
-  'clientsecret',
-  'secretkey',
-  'privatekey',
-  'password',
-  'authorization',
-]
-const SENSITIVE_KEY_TOKENS = new Set([
-  'token',
-  'secret',
-  'password',
-  'passwd',
-  'authorization',
-  'privatekey',
-  'clientsecret',
-  'apikey',
-  'credential',
-  'credentials',
-  'cookie',
-  'bearer',
-  'passcode',
-  'otp',
-])
-
 /** Normalized case-insensitive detector for credential/proof keys that must never ride in unknown fields (3C #1). */
-export function isSensitiveAccountKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[^a-z0-9]/gu, '')
-  if (SENSITIVE_KEY_EXACT.has(compact) || compact.endsWith('proof')) return true
-  if (SENSITIVE_KEY_SUBSTRINGS.some((needle) => compact.includes(needle))) return true
-  const tokens = key
-    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/gu)
-  return tokens.some((token) => SENSITIVE_KEY_TOKENS.has(token))
-}
-
-function containsSensitiveAccountKey(value: unknown, seen = new Set<object>()): boolean {
-  if (value === null || typeof value !== 'object') return false
-  if (seen.has(value)) return true
-  seen.add(value)
-  if (Array.isArray(value)) return value.some((item) => containsSensitiveAccountKey(item, seen))
-  return Object.keys(value).some(
-    (key) => isSensitiveAccountKey(key) || containsSensitiveAccountKey((value as Record<string, unknown>)[key], seen),
-  )
-}
+export const isSensitiveAccountKey = (key: string): boolean => isSensitiveKey(key)
 
 type SanitizedMatch = { ok: true; value: unknown } | { ok: false }
 
@@ -351,7 +273,7 @@ function matchValue(
   }
   if (isObject(value)) {
     const keys = Object.keys(value)
-    if (keys.length < Number(schema.minProperties ?? 0)) return { ok: false }
+    if (!tolerantUnknown && keys.length < Number(schema.minProperties ?? 0)) return { ok: false }
     if (!tolerantUnknown && keys.length > Number(schema.maxProperties ?? Infinity))
       return { ok: false }
     if (schema.required && !(schema.required as string[]).every((key) => Object.hasOwn(value, key)))
@@ -368,7 +290,7 @@ function matchValue(
       } else if (schema.additionalProperties === false) {
         if (!tolerantUnknown) return { ok: false }
         // Response forward-compatibility (3C #1): block sensitive credential/proof keys, drop ordinary unknown keys.
-        if (isSensitiveAccountKey(key) || containsSensitiveAccountKey(value[key])) return { ok: false }
+        if (isSensitiveKey(key) || containsSensitiveKey(value[key])) return { ok: false }
       } else if (isObject(schema.additionalProperties)) {
         const result = matchValue(document, schema.additionalProperties, value[key], tolerantUnknown)
         if (!result.ok) return { ok: false }
@@ -377,8 +299,11 @@ function matchValue(
         out[key] = value[key]
       }
     }
-    if (tolerantUnknown && Object.keys(out).length > Number(schema.maxProperties ?? Infinity))
-      return { ok: false }
+    if (tolerantUnknown) {
+      const outLength = Object.keys(out).length
+      if (outLength < Number(schema.minProperties ?? 0) || outLength > Number(schema.maxProperties ?? Infinity))
+        return { ok: false }
+    }
     return { ok: true, value: out }
   }
   return { ok: true, value }

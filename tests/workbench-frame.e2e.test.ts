@@ -57,6 +57,15 @@ test("the directory is closed until asked for, lists what is in front, and is re
   await b.settle();
   const names = await b.evaluate<string[]>("[...document.querySelectorAll('[data-directory-list] .mw-text-dir__group')].map(node => node.textContent.trim())");
   assert.equal(names.length, 1, `one plugin is in front, so one group: ${names}`);
+  // The places at the top have a glyph each, as a group's name has; what is in a group stands in under that name.
+  const drawn = await b.evaluate<{ home: boolean; places: number[]; group: number; rows: number[] }>(`(() => {
+    const words = node => Math.round(node.querySelector(':scope > span').getBoundingClientRect().left), all = selector => [...document.querySelectorAll('[data-directory-list] ' + selector)];
+    return { home: Boolean(document.querySelector('[data-directory-list] [data-directory-place="home"] > svg')), places: all('section:first-child > .mw-text-dir__row').map(words),
+      group: words(all('.mw-text-dir__group')[0]), rows: all('[data-directory-row]').map(words) };
+  })()`);
+  assert.equal(drawn.home, true);
+  assert.deepEqual(new Set(drawn.places), new Set([drawn.group]), "their names start on one line");
+  assert.ok(drawn.rows.length && drawn.rows.every(left => left >= drawn.group), JSON.stringify(drawn));
   assert.ok((await b.box("[data-plugin-stage]")).left > before.left + 100, "the work gives way");
   assert.ok((await b.box("[data-directory-list]")).right <= (await b.box("[data-plugin-stage]")).left + 1, "nothing is covered");
 
@@ -616,6 +625,43 @@ test("the focused split pane clears the native controls when it fills a narrow w
     const toggle = await b.box("[data-directory-toggle]"), tab = await b.box(pane + " .tab-item");
     assert.ok(tab.width > 0 && tab.left >= toggle.right, `${side} pane overlaps the directory switch`);
     assert.ok(Math.abs((toggle.top + toggle.bottom - tab.top - tab.bottom) / 2) <= 1, `${side} pane has a different center line`);
+    await b.click("[data-directory-toggle]");
+    assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "over");
+    await b.key("Escape");
+    await b.setViewport(1440, 900);
+    await b.settle();
+  }
+});
+
+test("the focused split pane clears the directory switch in browser mode when it fills a narrow window", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  assert.equal(await b.evaluate("document.documentElement.hasAttribute('data-native-desktop')"), false, "running in browser mode");
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-split="right"]');
+  for (const side of ["right", "bottom"]) {
+    if (side === "bottom") {
+      await b.click("[data-layout-open]");
+      await b.click('[data-layout-action="turn"]');
+    }
+    const pane = side === "right" ? "[data-tab-pane]:not([data-at-start])" : "[data-tab-pane]:not([data-at-top])";
+    await b.waitFor(`document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('${pane}').length === 1`);
+    await b.click(pane + " .tab-item-trigger");
+    await b.waitFor(`document.querySelector('${pane}.is-focused')`);
+    await b.setViewport(460, 800);
+    await b.settle();
+    const toggle = await b.box("[data-directory-toggle]"), tab = await b.box(pane + " .tab-item");
+    assert.ok(toggle.left < 20, `${side} pane stays in browser layout`);
+    assert.ok(tab.width > 0 && tab.left >= toggle.right, `${side} pane overlaps the directory switch (${tab.left} < ${toggle.right})`);
+    assert.ok(tab.left - toggle.right <= 8, `${side} pane aligns with browser phone padding (${tab.left} vs ${toggle.right})`);
+    assert.ok(Math.abs((toggle.top + toggle.bottom - tab.top - tab.bottom) / 2) <= 1, `${side} pane has a different center line`);
+    assert.equal(
+      await b.evaluate(`(() => { const r = document.querySelector('[data-directory-toggle]').getBoundingClientRect(); return Boolean(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-directory-toggle]')); })()`),
+      true,
+      `${side} pane must not intercept clicks on the directory switch`,
+    );
     await b.click("[data-directory-toggle]");
     assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "over");
     await b.key("Escape");

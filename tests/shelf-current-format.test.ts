@@ -6,7 +6,7 @@ import test from "node:test";
 import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 
-test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, bad entries are isolated, and foreign versions stay untouched without bricking settings", async () => {
+test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, bad entries are isolated, and foreign versions refuse snapshot/settings untouched", async () => {
   const home = mkdtempSync(join(tmpdir(), "shelf-current-format-"));
   try {
     const store = openTestShelfStore(home);
@@ -18,7 +18,7 @@ test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, bad en
     const changedBytes = JSON.stringify(changedVersion); writeFileSync(filename, changedBytes);
     const foreign = openTestShelfStore(home);
     assert.throws(() => foreign.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file" && error.text_key === "common.error.invalid");
-    assert.equal(foreign.settings().drop_wheel_enabled, true, "foreign catalog version must not brick settings()");
+    assert.throws(() => foreign.settings(), error => isShelfFailure(error) && error.code === "shelf.invalid_file" && error.text_key === "common.error.invalid");
     assert.equal(readFileSync(filename, "utf8"), changedBytes, "foreign version file stays untouched on disk (C-11)");
     const missingDigest = JSON.parse(current); delete missingDigest.items[0].copy_hash;
     const oldSource = JSON.parse(current); oldSource.items[0].artifact_source = { project_id: "project", reference: { artifact_id: "line", version: 1 } };

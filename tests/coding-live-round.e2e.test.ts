@@ -79,15 +79,25 @@ test("CUI-01: a stream that is cut while the Host does not answer is followed ag
   const opened = await openSession(t, response => { reply = response; response.write(delta("开头。\n\n")); }); if (!opened) return;
   const { page, ask } = opened;
   // The stream runs through the workbench's own fetch: cut there, and the session's next read refused once.
-  await page.owner.evaluate(`(()=>{window.cut=null;window.refuse=0;const inner=window.fetch;window.fetch=async(input,init)=>{const url=String(input?.url||input);
-    if(refuse>0&&/\\/sessions\\/[^/?]+\\?window=/.test(url)){refuse--;return new Response(JSON.stringify({error:'busy'}),{status:503,headers:{'content-type':'application/json'}});}
-    const answer=await inner(input,init);if(!url.includes('plugin-run-stream'))return answer;
+  await page.owner.evaluate(`(()=>{window.cut=null;window.refuse=0;window.inFlight=0;window.sessionReads=0;const inner=window.fetch;window.fetch=async(input,init)=>{const url=String(input?.url||input);
+    const isSessionRead=/\\/sessions\\/[^/?]+\\?window=/.test(url);
+    if(isSessionRead){window.sessionReads++;if(refuse>0){refuse--;return new Response(JSON.stringify({error:'busy'}),{status:503,headers:{'content-type':'application/json'}});}window.inFlight++;}
+    let answer;try{answer=await inner(input,init);}finally{if(isSessionRead)window.inFlight--;}
+    if(!url.includes('plugin-run-stream'))return answer;
     const reader=answer.body.getReader();let out;const body=new ReadableStream({start(c){out=c;(async()=>{for(;;){const part=await reader.read();if(part.done){c.close();return;}c.enqueue(part.value);}})().catch(()=>{});}});
     cut=()=>{out.close();reader.cancel().catch(()=>{});};return new Response(body,{status:answer.status,headers:answer.headers});};})()`);
   const runId = await ask("说明登录为什么失败"), turn = `document.querySelector('[data-run="${runId}"] .coding-turn[data-kind=assistant]')`;
   await page.comeBack();
   await page.waitFor(`${turn}?.textContent.includes('开头')`);
-  await until(() => page.owner.evaluate<boolean>("Boolean(cut)"));
+  // Wait for the stream to open and for any readCurrent/readAgain triggered by starting the round to finish,
+  // otherwise an already-in-flight read can reopen the stream before the post-cut retry read runs.
+  let seen = -1, still = 0;
+  await until(async () => {
+    const state = await page.owner.evaluate<{ ready: boolean; count: number }>(`({ ready: Boolean(cut) && inFlight === 0, count: sessionReads })`);
+    still = state.ready && state.count === seen ? still + 1 : 0;
+    seen = state.count;
+    return still >= 20 || undefined;
+  });
   await page.owner.evaluate("refuse=1;cut()");
   reply!.write(delta("断开以后写的一句。"));
   await page.waitFor(`${turn}.textContent.includes('断开以后写的一句')`, 30_000);

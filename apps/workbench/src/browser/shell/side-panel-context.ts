@@ -181,6 +181,8 @@ export const bindSideContext = ({ panel, tools }: { panel: HTMLElement; tools: H
   watch();
   schedule();
   return {
+    // A click inside a frame can focus its pane and ask for a tool before the scheduled inspection runs.
+    sync: update,
     /** The page offers other views now. */
     refresh() {
       entries = found();

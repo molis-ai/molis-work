@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { getScheduleReminder, reminderActions, scheduledOperationActions, getScheduledOperation, listScheduledOperationOccurrences } from "@molis-ai/molis-work-plugin-schedule";
-import { runningPluginPlatform, runningProjectPluginPlatforms } from "../apps/local-host/dist/project-plugins.js";
+import { runningPluginPlatform, runningProjectPluginPlatforms } from "../apps/local-host/dist/project-plugin-state.js";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";

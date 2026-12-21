@@ -86,7 +86,7 @@ export function listen(page: TodoPage): void {
     const target = targetElement(event);
     if (target && page.popClick(target)) return;
     const button = targetElement(event)?.closest("button");
-    if (!button || button.matches("[data-molis-failure-step],[data-molis-call-id]") || button.closest("dialog") || button.disabled) return;
+    if (!button || button.matches('[data-molis-failure-step],[data-molis-call-id],[data-todo-batch-action="clear"]') || button.closest("dialog") || button.disabled) return;
     void runCommand(page, button);
   }, { signal });
 

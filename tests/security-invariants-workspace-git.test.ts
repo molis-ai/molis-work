@@ -145,7 +145,7 @@ for (const [folder, secret, open] of [[".config", "gcloud/tokens.txt", "app/sett
     const refused = await readStatusOrDiff(f.context, query(secret));
     assert.equal(refused.outcome, "denied");
     assert.doesNotMatch(JSON.stringify(refused), /HEAD-TEXT|INDEX-TEXT/u);
-    await assert.rejects(prepareGitIndex(f.context, { workspace_id: "w", path: secret.split("/"), action: "unstage", revision: "0".repeat(64) }), forbidden);
+    await assert.rejects(prepareGitIndex(f.context, { workspace_id: "w", files: [{ path: secret.split("/"), revision: "0".repeat(64) }], action: "unstage" }), forbidden);
     const file = { path: secret, before_text: null, after_text: null, before_mode: null, after_mode: null };
     await assert.rejects(inspectGitIndex(f.context, "w", { files: [file] }), forbidden);
     assert.equal(f.vcs.runs.some(run => run.args[0] === "cat-file"), false, "no content of a credential file was asked for");

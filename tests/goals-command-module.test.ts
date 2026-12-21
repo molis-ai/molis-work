@@ -86,8 +86,8 @@ test("Goals public Command API owns Goal, relation, and Guidance writes", () => 
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "goals.relation.already_exists");
         assert.equal(error.text_key, "goals.error.relation.already-exists");
-        assert.equal(error.kind, "invalid");
-        assert.equal(actionHttpStatus(error), 400);
+        assert.equal(error.kind, "conflict");
+        assert.equal(actionHttpStatus(error), 409);
         assert.equal(Object.hasOwn(error, "details"), false);
         return true;
       },

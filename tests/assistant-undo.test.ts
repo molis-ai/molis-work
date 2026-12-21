@@ -55,11 +55,11 @@ const remove: ActionDefinition = { capability_id: "fixture.notes.remove", operat
 test("an undo is declared only on a change that can be taken back, pointing at its input in the output", () => {
   assert.deepEqual(inspectActionDeclarations([add, remove], []), []);
   const onQuery = { ...add, operation: "query" as const };
-  assert.match(inspectActionDeclarations([onQuery], []).join(), /撤销声明/);
+  assert.match(inspectActionDeclarations([onQuery], []).join(), /undo must be a reversible command/);
   const irreversible = { ...add, action: { ...add.action, effect: "destructive" as const } };
-  assert.match(inspectActionDeclarations([irreversible], []).join(), /撤销声明/);
+  assert.match(inspectActionDeclarations([irreversible], []).join(), /undo must be a reversible command/);
   const badPath = { ...add, action: { ...add.action, undo: { capability_id: "fixture.notes.remove", input: { note_id: "not a path" } } } };
-  assert.match(inspectActionDeclarations([badPath], []).join(), /撤销声明/);
+  assert.match(inspectActionDeclarations([badPath], []).join(), /undo must be a reversible command/);
 });
 
 test("a change that can be undone runs when asked without a confirmation, and the person can take it back once; set to confirm each time it asks first", { timeout: 60_000 }, async t => {

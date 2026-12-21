@@ -121,6 +121,13 @@ class MiniElement {
   target = "";
   rel = "";
   title = "";
+  tabIndex = 0;
+  readOnly = false;
+  scrollTop = 0;
+  // Nothing is laid out here: the page reads itself as narrow and starts at its list.
+  readonly clientWidth = 0;
+  readonly scrollHeight = 0;
+  readonly style: Record<string, string> = {};
   private _text = "";
   private readonly onMutate?: () => void;
   readonly classList = {
@@ -242,6 +249,9 @@ class MiniElement {
     this.parentNode = null;
   }
   focus() {}
+  contains(node: MiniElement | null): boolean { for (let cur = node; cur; cur = cur.parentElement) if (cur === this) return true; return false; }
+  checkVisibility(): boolean { return this.isConnected && !this.closest("[hidden]"); }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   matches(selector: string): boolean { return matchSelector(this, selector); }
   closest(selector: string): MiniElement | null {
     for (let cur: MiniElement | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
@@ -277,7 +287,7 @@ class MiniElement {
     }
     return true;
   }
-  click() { if (!this.disabled) this.dispatchEvent({ type: "click", target: this }); }
+  click() { if (!this.disabled) this.dispatchEvent({ type: "click", target: this, button: 0 } as never); }
 }
 
 function parseMiniHtml(html: string, onMutate?: () => void): MiniElement[] {
@@ -435,7 +445,7 @@ export function mountGitClientHarness(
     crypto: { randomUUID, subtle: globalThis.crypto.subtle },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder,
     Uint8Array, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
-    setTimeout, clearTimeout, queueMicrotask,
+    setTimeout, clearTimeout, queueMicrotask, addEventListener() {}, removeEventListener() {},
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;

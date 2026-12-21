@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
@@ -19,6 +19,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
+import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -143,6 +144,48 @@ test("assistant close while reading delegated results prevents a hand-back reque
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual({ requests: claims.mock.callCount(), notices: store.openNotices("user").length, rounds: store.rounds(work.work_id).length },
     { requests: 0, notices: 0, rounds: 1 });
+});
+
+test("PWA-134: a final answer delivered before Pause reaches the executor leaves no round to resume", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t);
+  const system = ensureSystemAgentService(home.host, home.home);
+  await system.ready;
+  const adapter = system.agentHost.adapter("prologue");
+  const reply = Promise.withResolvers<string>();
+  t.after(() => reply.resolve("已完成。"));
+  const model = await connectorAssistantModel(t, home.home, () => reply.promise, home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "确认已收到。", request_id: crypto.randomUUID() });
+  await untilSetup(async () => model.requests[0], "the provider is preparing its final answer");
+  const control = adapter.control.bind(adapter);
+  t.mock.method(adapter, "control", async (...args: Parameters<typeof control>) => {
+    const [run, action] = args;
+    if (run.run_id === sent.run_id && action.kind === "pause") {
+      reply.resolve("已收到。");
+      await untilSetup(async () => (await adapter.read(run)).phase === "completed" || undefined, "the original round completed before Pause");
+    }
+    return control(...args);
+  });
+  const path = "/api/assistant/works/" + sent.work.work_id;
+  const view = await home.web.post<AssistantWorkView>(path + "/control", { kind: "pause" });
+  assert.deepEqual(view.rounds.map(round => [round.run_id, round.phase]), [[sent.run_id, "completed"]]);
+  assert.equal(view.work.state, "completed");
+  assert.equal(view.work.pending_control, undefined);
+  assert.equal((await home.web.get<AssistantWorkView>(path)).work.state, "completed");
+});
+
+test("PWA-134: an open round still awaiting input or review has not paused, but a held continuation can resume", async t => {
+  const { service, store } = await scheduledAssistant(t);
+  const work = store.create({ actor_id: "user", title: "Review", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const held = store.update("user", work.work_id, null, { continuation_hold: "paused" });
+  for (const state of ["waiting-input", "waiting-review"] as const) {
+    const shown = service.reads.publicWork(held, await service.continuations.state(held, state));
+    assert.equal(shown.state, state);
+    assert.equal(shown.pending_control, "pausing");
+  }
+  t.mock.method(service.continuations, "view", async () => ({ wait: { wait_id: "held", state: "waiting" } }));
+  const shown = service.reads.publicWork(held, await service.continuations.state(held, "completed"));
+  assert.equal(shown.state, "paused");
+  assert.equal(shown.pending_control, undefined);
 });
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {

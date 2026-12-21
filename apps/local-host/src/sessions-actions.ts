@@ -1,7 +1,7 @@
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SESSIONS_PROVIDER_ID, sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deleted-owners.js";
 import { setLiveSessions } from "./sessions-live.js";
 import { createHostSessionsPorts, type HostSessionsOptions } from "./sessions-ports.js";
@@ -61,7 +61,7 @@ export function createHostSessions(
 
   let closed = false;
   let stepDown = () => {};
-  const disposeOwner = projectDeletedHooksFor(homeDirectory).register({
+  const disposeOwner = projectDeletedRegistrar(homeDirectory).register({
     ...EXTERNAL_SESSIONS_OWNER,
     survivesRebuild: false,
     alive: () => !closed,

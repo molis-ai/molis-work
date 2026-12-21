@@ -126,6 +126,8 @@ export interface LingguangPage {
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
+  /** Saves before leaving the editor; on save failure asks the person whether to discard unsaved edits and leave. */
+  leaveEditing(): Promise<boolean>;
   queueSave(): void;
   syncTodo(): void;
   dropBlank(id: string | undefined): Promise<void>;

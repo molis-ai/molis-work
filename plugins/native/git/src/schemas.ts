@@ -3,12 +3,14 @@ import { object, id, text, integer, boolean, nullable, fileMode } from "@molis-a
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export const reviewIdentity = object({ review_id: id });
+/** A staging review, and which of the asked files it covers: the card names the ones it leaves out. */
+export const indexReviewIdentity = object({ review_id: id, paths: { type: "array", items: text } });
 const outcome = { enum: ["pending", "running", "succeeded", "failed", "denied", "cancelled", "unknown"] };
 /** Why a review failed, as the platform recorded it (`ReviewNotice`). */
 const failure = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
 /** What became of one Git operation (`GitOperationRecord`). */
 export const gitOperationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome, detail_text: OWNED_TEXT_REF_SCHEMA, failure,
-  requested_at: text, decided_by: nullable(text), decided_at: nullable(text) }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
+  requested_at: text, decided_by: nullable(text), decided_at: nullable(text), paths: { type: "array", items: text }, saved_version: integer }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
 /** A settled stage or unstage with its review (`GitReviewedResult`). */
 export const gitReviewedResult = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"] }, summary: text,
   review: object({ review_id: id, action: { enum: ["stage", "unstage"] }, paths: { type: "array", items: text }, requested_at: text,

@@ -164,6 +164,7 @@ export const WORKFLOWS_STYLES = `
     background: var(--paper); color: var(--ink-soft); font: inherit; font-size: 12px; cursor: grab;
     transition: border-color var(--wf-hover), color var(--wf-hover), opacity var(--wf-edge);
   }
+  @media (pointer: coarse) { [data-workflows="workbench"] .wf-chip { min-height: 44px; min-width: 44px; } }
   [data-workflows="workbench"] .wf-chip svg { width: 14px; height: 14px; color: var(--station-tint); }
   [data-workflows="workbench"] .wf-chip:hover:not(:disabled) { border-color: color-mix(in srgb, var(--station-tint) 50%, var(--line)); color: var(--ink); }
   [data-workflows="workbench"] .wf-chip:active { cursor: grabbing; }

@@ -12,10 +12,7 @@ export const iconSvg = (name: string) => `<svg aria-hidden="true"><use href="#ic
 
 /** Replays the arrival motion on a node that just appeared. */
 export function arrive(node: HTMLElement | null): void {
-  if (!node) return;
-  node.classList.remove("is-arriving");
-  void node.offsetWidth;
-  node.classList.add("is-arriving");
+  window.molisCraft?.land(node);
 }
 
 /** After code sets a text area's value: the shared intrinsic sizing (`data-fit`) measures it again. */

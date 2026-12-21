@@ -1,6 +1,6 @@
 {
   "revision": "bb4e658c359567f4368980b0edc2da953d0dbe35",
-  "generatedAt": "2026-12-21T08:47:28Z",
+  "generatedAt": "2026-12-21T08:49:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10073,6 +10073,10 @@
     {
       "number": 3606,
       "title": "62-4B-2d · 每个空间在内存里的表收进一个容器，Web 核心改成三个入口"
+    },
+    {
+      "number": 3631,
+      "title": "ci(full-suite): leave out the two live-model evaluations"
     }
   ]
 }

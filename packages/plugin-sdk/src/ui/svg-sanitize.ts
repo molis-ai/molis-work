@@ -20,20 +20,20 @@ const MAX_SVG_PATH_LENGTH = 256;
 const SVG_DATA_URI_PREFIX = "data:image/svg+xml;charset=utf-8,";
 const SAFE_SVG_PATH_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
-const SAFE_GEOMETRIC_SHAPES = new Set([
+const SAFE_GEOMETRIC_SHAPES = /* @__PURE__ */ new Set([
   "path", "circle", "ellipse", "rect", "line", "polyline", "polygon",
 ]);
-const GRADIENTS = new Set(["lineargradient", "radialgradient"]);
+const GRADIENTS = /* @__PURE__ */ new Set(["lineargradient", "radialgradient"]);
 const GRADIENT_ATTRS = ["id", "href", "gradientunits", "gradienttransform", "spreadmethod"];
-const RAW_TEXT_DROP_ELEMENTS = new Set(["script", "style", "textarea", "title", "xmp"]);
+const RAW_TEXT_DROP_ELEMENTS = /* @__PURE__ */ new Set(["script", "style", "textarea", "title", "xmp"]);
 
-const COMMON_PRESENTATION_ATTRS = new Set([
+const COMMON_PRESENTATION_ATTRS = /* @__PURE__ */ new Set([
   "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
   "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "fill-opacity", "fill-rule",
   "clip-rule", "opacity",
 ]);
 
-const ELEMENT_ALLOWED_ATTRS: Readonly<Record<string, ReadonlySet<string>>> = {
+const ELEMENT_ALLOWED_ATTRS: Readonly<Record<string, ReadonlySet<string>>> = /* @__PURE__ */ (() => ({
   svg: new Set(["viewbox", "width", "height", "preserveaspectratio", ...COMMON_PRESENTATION_ATTRS]),
   g: new Set(["transform", ...COMMON_PRESENTATION_ATTRS]),
   defs: new Set<string>(),
@@ -47,7 +47,7 @@ const ELEMENT_ALLOWED_ATTRS: Readonly<Record<string, ReadonlySet<string>>> = {
   line: new Set(["x1", "y1", "x2", "y2", "transform", ...COMMON_PRESENTATION_ATTRS]),
   polyline: new Set(["points", "transform", ...COMMON_PRESENTATION_ATTRS]),
   polygon: new Set(["points", "transform", ...COMMON_PRESENTATION_ATTRS]),
-};
+}))();
 
 const CANONICAL_NAMES: Readonly<Record<string, string>> = {
   lineargradient: "linearGradient",
@@ -59,7 +59,7 @@ const CANONICAL_NAMES: Readonly<Record<string, string>> = {
   preserveaspectratio: "preserveAspectRatio",
 };
 
-const SAFE_COLOR_KEYWORDS = new Set([
+const SAFE_COLOR_KEYWORDS = /* @__PURE__ */ new Set([
   "none", "currentcolor", "transparent",
   "black", "white", "gray", "grey", "silver", "red", "maroon", "yellow", "olive",
   "lime", "green", "aqua", "teal", "blue", "navy", "fuchsia", "purple", "orange",
@@ -78,7 +78,7 @@ const RGB_COLOR_PATTERN = /^rgba?\(\s*(?:\d{1,3}%?\s*,\s*){2}\d{1,3}%?(?:\s*,\s*
 const STOP_RGB_PERCENT = /^rgb\(\s*(?:\d{1,3}(?:\.\d+)?%\s*,\s*){2}\d{1,3}(?:\.\d+)?%\s*\)$/iu;
 const GRADIENT_ID = /^[A-Za-z_][A-Za-z0-9_.-]*$/u;
 const PRESERVE_ASPECT_RATIO_PATTERN = /^(?:none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max)(?:\s+(?:meet|slice))?)$/u;
-const SAFE_TRANSFORM_FNS = new Set(["translate", "scale", "rotate", "skewX", "skewY", "matrix"]);
+const SAFE_TRANSFORM_FNS = /* @__PURE__ */ new Set(["translate", "scale", "rotate", "skewX", "skewY", "matrix"]);
 const TRANSFORM_ARGS_CHARS = /^[-+0-9eE.,\s]+$/u;
 
 const FORBIDDEN_VALUE_PATTERN = /(?:javascript\s*:|vbscript\s*:|data\s*:|url\s*\(|@import|expression\s*\(|<|>|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f])/iu;

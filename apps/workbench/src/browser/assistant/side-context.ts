@@ -1,8 +1,11 @@
-import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantMaterialVersion, type AssistantMaterial, type AssistantMaterialText, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { citedLineRange, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { Preview as FilePreview } from "../side-tools/files/types.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createSideKit } from "./side-kit.js";
-import type { el as element } from "./stage.js";
-import type { ReadText, Round, View } from "./types.js";
+import { el, keyed, type el as element } from "./stage.js";
+import type { Api, Host, ReadText, Round, Session, View } from "./types.js";
+import { workUrl } from "./work-stream.js";
 
 const MATERIAL_KIND = {
   image: "workbench.assistant-island.material-kind-image", file: "workbench.assistant-island.material-kind-file", method: "workbench.assistant-island.material-kind-method",
@@ -110,3 +113,130 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
   };
   return { paint, placeReferences, materialKindLabel };
 };
+
+type SourceMaterial = Pick<AssistantMaterial, "kind" | "title"> & Partial<AssistantMaterial>;
+type MaterialReading = { image?: { media_type: string; data: string }; material?: AssistantMaterialText };
+
+export function answerSources(thread: HTMLElement, session: Session, host: Host, api: Api, t: ReadText, release: () => void) {
+  const previews = sourcePreviews(thread, { loading: t("workbench.assistant-source.loading"), open: t("workbench.assistant-source.open"),
+    close: t("workbench.assistant-source.close"), failed: error => molisWorkRequest.text(error, t("workbench.assistant-source.failed")), onReading: release });
+  let side: { controller: AbortController; available(): boolean } | undefined;
+  function closeSide() { side?.controller.abort(); side = undefined; }
+  const reset = () => { previews.dismiss(); closeSide(); };
+  // An object read from the full conversation uses the file panel's normal Back action, like an attachment.
+  function objectOrigin(): FilePreview["origin"] {
+    closeSide();
+    const controller = new AbortController(), id = session.curId, trigger = document.activeElement;
+    side = { controller, available: () => session.curId === id };
+    return { signal: controller.signal, back() {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    } };
+  }
+  function refresh() {
+    previews.refresh();
+    if (side && !side.available()) closeSide();
+  }
+  const location = (round: Round, index: number, line?: number) => {
+    const version = assistantMaterialVersion(round.materials, index);
+    const edition = version !== undefined ? t("workbench.assistant-source.version", { version })
+      : t("workbench.assistant-source.attachment", { n: index + 1 });
+    return line ? t("workbench.assistant-source.line", { edition, n: line }) : edition;
+  };
+  function reader(item: SourceMaterial, title: string, run?: string, line?: number) {
+    const work = session.view?.work;
+    if (!work || !item.material_id || item.expired || item.kind === "method" || item.kind === "capability") return;
+    // A later snapshot can withdraw one edition while keeping the conversation open.
+    const available = () => work.work_id === session.curId && (!run || !!session.view?.rounds.find(round => round.run_id === run)
+      ?.materials.some(other => other.material_id === item.material_id && !other.expired && other.citation?.anchor === item.citation?.anchor
+        && other.object?.version === item.object?.version));
+    function start() {
+      closeSide();
+      const controller = new AbortController();
+      side = { controller, available };
+      return controller.signal;
+    }
+    const suffix = "/materials/" + encodeURIComponent(item.material_id);
+    const url = (part = "") => workUrl(work, session, host.route, suffix + part) + (run ? "?run=" + encodeURIComponent(run) : "");
+    const read = async (signal: AbortSignal): Promise<FilePreview> => {
+      const { image, material } = await api<MaterialReading>(suffix, "GET", undefined, url(item.kind === "image" ? "/image" : ""), signal);
+      signal.throwIfAborted();
+      if (image) return { title, media_type: image.media_type, url: "data:" + image.media_type + ";base64," + image.data };
+      if (typeof material?.text !== "string") return { title, problem: t("workbench.assistant-conversation.material-has-no-text-preview") };
+      const mark = line ? citedLineRange(material.text, line) : undefined;
+      if (line && (!mark || mark.start === mark.end)) return { title, problem: t("workbench.assistant-source.changed") };
+      return { title, text: material.text, media_type: "text/plain", truncated: material.truncated, source_url: material.url, mark,
+        url: material.original_available ? url("/original") : undefined };
+    };
+    function open(preview: FilePreview, back: () => void, trigger?: HTMLElement) {
+      if (!available() || trigger && !trigger.isConnected) return;
+      release();
+      const signal = start();
+      const top = trigger?.getBoundingClientRect().top;
+      const origin = { signal, back() {
+        if (signal.aborted || session.curId !== work?.work_id) return;
+        requestAnimationFrame(() => {
+          if (signal.aborted || session.curId !== work?.work_id) return;
+          if (trigger?.isConnected && top !== undefined) thread.scrollTop += trigger.getBoundingClientRect().top - top;
+          back();
+        });
+      } };
+      const event = new CustomEvent("molis:side-open", { detail: { tab: "files", focus: false, target: { preview: { ...preview, origin } } }, cancelable: true });
+      if (document.dispatchEvent(event)) { closeSide(); host.showToast?.(t("workbench.assistant-source.unavailable"), true); }
+    }
+    return { read, open, start, available };
+  }
+  const bind = (trigger: HTMLElement, round: Round, index: number, line?: number) => {
+    const item = round.materials[index];
+    const source = reader(item, item.title, round.run_id, line);
+    if (!source) return false;
+    const where = location(round, index, line);
+    trigger.setAttribute("aria-label", t("workbench.assistant-source.marker", { name: item.title, where }));
+    previews.bind(trigger, { title: item.title, available: source.available, async read(signal) {
+      const preview = await source.read(signal);
+      if (preview.problem) return { problem: preview.problem, location: where };
+      const { text, mark } = preview;
+      return { location: where, excerpt: mark ? text?.slice(mark.start, mark.end) : text,
+        open: (back) => source.open({ ...preview, meta: where }, back, trigger) };
+    } });
+    return true;
+  };
+  const readBack = (material: SourceMaterial, title: string, run?: string) => {
+    const source = reader(material, title, run);
+    if (!source) return null;
+    return async () => {
+      if (!source.available()) return;
+      const signal = source.start();
+      const trigger = document.activeElement as HTMLElement | null;
+      try {
+        const preview = await source.read(signal);
+        if (!signal.aborted) source.open(preview, () => trigger?.focus({ preventScroll: true }), trigger ?? undefined);
+      } catch (error) { if (!signal.aborted) host.showToast?.(error, true); }
+    };
+  };
+  /** Copy the rendered words for an annotated answer; the original Markdown stays with the turn. */
+  function copy(bubble: HTMLElement) {
+    if (!bubble.querySelector(".mw-citation")) return bubble.dataset.text || "";
+    bubble.setAttribute("data-copy-words", "");
+    try { return bubble.innerText; }
+    finally { bubble.removeAttribute("data-copy-words"); }
+  }
+  function markers(bubble: HTMLElement, round: Round, refresh = false) {
+    for (const marker of bubble.querySelectorAll<HTMLElement>(refresh ? ".mw-citation" : ".mw-citation:not([data-mw-source])")) {
+      const index = Number(marker.dataset.sourceIndex), item = round.materials[index];
+      if (item?.citation) bind(marker, round, index, Number(marker.dataset.sourceLine));
+    }
+  }
+  function list(bubble: HTMLElement, round: Round, key: string, live: boolean, changed: boolean) {
+    const parent = bubble.parentElement!;
+    const old = Array.from(parent.children).find(child => (child as HTMLElement).dataset.entry === key) as HTMLDetailsElement | undefined;
+    if (old && !changed && !live) return old;
+    const links = !live && Array.from(bubble.querySelectorAll<HTMLElement>(".mw-citation[data-mw-source]"));
+    if (!links || !links.length) { old?.remove(); return; }
+    const box = old ?? keyed(parent, "data-entry", key, () => el("details", "assistant-sources"));
+    sourceList(box, links, round.materials.map((item, index) => item.kind === "method" || item.kind === "capability" ? null
+      : { name: t("workbench.assistant-source.marker", { name: item.title, where: location(round, index) }), preview: button => bind(button, round, index) }),
+    { cited: t("workbench.assistant-source.cited"), attached: t("workbench.assistant-source.attached"), jump: (name, count) => t("workbench.assistant-source.jump", { name, count }) });
+    return box;
+  }
+  return { bind, readBack, objectOrigin, markers, list, copy, reset, refresh, dispose() { reset(); previews.dispose(); } };
+}

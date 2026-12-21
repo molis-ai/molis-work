@@ -60,14 +60,14 @@ export interface ActionErrorOptions {
   readonly cause?: unknown;
 }
 
-const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
+const ACTION_ERROR_BRAND = /* @__PURE__ */ Symbol.for("molis.work.ActionError");
 
 /**
  * On a Host refusal a plugin in another process was handed: the Host's ref for it (`extension-host/marshal.ts` sets it with the same
  * registry key). A body the plugin answers with carries it as `platform_ref`, so the Host's exit can tell its own refusal by it and
  * read the Host's words; the ref never leaves the Host.
  */
-export const PLATFORM_REFUSAL_REF = Symbol.for("molis.work.platformRefusalRef");
+export const PLATFORM_REFUSAL_REF = /* @__PURE__ */ Symbol.for("molis.work.platformRefusalRef");
 
 export class ActionError extends Error {
   // `declare`: no own field unless the error was given one, so a plain error stays `{ name, code, message }`.
@@ -89,6 +89,8 @@ export class ActionError extends Error {
     if (recovery) this.recovery = recovery;
   }
 
+  get [ACTION_ERROR_BRAND](): true { return true; }
+
   /** Recognize ActionErrors constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC. */
   static [Symbol.hasInstance](this: { readonly prototype: object }, value: unknown): boolean {
     if (!(value instanceof Error)) return false;
@@ -96,8 +98,6 @@ export class ActionError extends Error {
     return this === ActionError && (value as { readonly [ACTION_ERROR_BRAND]?: unknown })[ACTION_ERROR_BRAND] === true;
   }
 }
-
-Object.defineProperty(ActionError.prototype, ACTION_ERROR_BRAND, { value: true });
 
 export function requireSynchronous<T>(value: T, message = "This operation requires an asynchronous call"): Exclude<T, PromiseLike<unknown>> {
   if (value && (typeof value === "object" || typeof value === "function") && "then" in value
@@ -114,7 +114,9 @@ export function asActionError<E extends Error & { readonly code: string }>(error
   return Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
 }
 
-const [K_INVALID, K_FORBIDDEN, K_NOT_FOUND, K_CONFLICT, K_TOO_LARGE, K_RATE_LIMITED, K_CANCELLED, K_INTERNAL, K_UPSTREAM, K_UNAVAILABLE, K_TIMEOUT] = ACTION_ERROR_KIND_NAMES;
+const K_INVALID = "invalid", K_FORBIDDEN = "forbidden", K_NOT_FOUND = "not_found", K_CONFLICT = "conflict",
+  K_TOO_LARGE = "too_large", K_RATE_LIMITED = "rate_limited", K_CANCELLED = "cancelled", K_INTERNAL = "internal",
+  K_UPSTREAM = "upstream", K_UNAVAILABLE = "unavailable", K_TIMEOUT = "timeout";
 
 /**
  * The platform's own codes (`actions.*`, and the protocol codes the helpers in this package raise) and what sort of failure each is.

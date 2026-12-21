@@ -4,7 +4,7 @@ import type { ActionSubject } from "../platform/action-presentation.js";
 // ── attention-errors.ts ──
 
 /** The Attention module's current refusals; Feed maps its own product edge separately. */
-export const attentionErrors = defineErrorCodes("attention", {
+export const attentionErrors = /* @__PURE__ */ defineErrorCodes("attention", {
   entry_not_found: "not_found",
   revision_conflict: "conflict",
   invalid_reference: "invalid",

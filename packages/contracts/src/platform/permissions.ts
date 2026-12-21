@@ -327,7 +327,7 @@ export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
  * (user decision 103: a plugin granted the manage permission may change every rule). One table for every plugin alike; a kind it does not
  * name is changed only by the person or a grant.
  */
-export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = Object.freeze({ "judgment-rule": "functions:manage" });
+export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = /* @__PURE__ */ Object.freeze({ "judgment-rule": "functions:manage" });
 
 /**
  * What the Assistant does to the person's own asset of a kind when the person asks it to, with no grant and no prompt: their asking is the
@@ -336,7 +336,7 @@ export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind
  * `destructive` is erasing a passage from one memory: user decision 61, and the person's answer of 2026-12-05 「助理直接抹」 (the Assistant
  * erases it and says which entry; only in the person's own space). One table for every kind alike.
  */
-export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = Object.freeze({ memory: Object.freeze(["destructive"] as const) });
+export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = /* @__PURE__ */ Object.freeze({ memory: /* @__PURE__ */ Object.freeze(["destructive"] as const) });
 
 /** The kind an `asset:edit:<kind>:<id>` capability names, or undefined for any other capability. */
 export function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined {

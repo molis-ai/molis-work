@@ -14,10 +14,10 @@ export interface PluginTextReader {
 
 interface Registration { readonly reader: PluginTextReader; readonly t: boolean }
 
-const platform = new Map<string, PluginTextReader>();
+const platform = /* @__PURE__ */ new Map<string, PluginTextReader>();
 const activated = new WeakMap<object, Registration>();
 // Prefix index for in-process `t` lookups; platform prefixes stay protected while non-platform plugins may share a prefix (A-22).
-const prefixes = new Map<string, Map<string, { platform: boolean; count: number }>>();
+const prefixes = /* @__PURE__ */ new Map<string, Map<string, { platform: boolean; count: number }>>();
 
 function reservePrefix(owner: TextOwner, isPlatform: boolean): () => void {
   const { prefix } = owner;

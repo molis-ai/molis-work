@@ -87,7 +87,7 @@ test("RAC-2408 the diagnostics read the version, the target window and the viewp
 
 test("102-1 plugin-frame fetch handles JSON, plain text, URLSearchParams, binary, and case-sensitive multipart FormData without JSON.parse crashes", () => {
   const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/fetch.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-io.ts", import.meta.url))],
     bundle: true,
     format: "iife",
     globalName: "frameFetchMod",
@@ -267,7 +267,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
 
   // 102-1 audit: childContext ignores key repeat and IME composition for Mod+. while forwarding genuine presses.
   const ctxBundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context-child.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameContextChildMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
   const ctxListeners = new Map<string, Array<(e: unknown) => void>>();
@@ -1325,7 +1325,7 @@ test("X1-04 C-11/D-13 the page port filters by installation, partition, view, or
 });
 
 test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw lists in parent DOM and returns only the single human-picked ref", async () => {
-  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker" }).outputFiles[0]!.text;
   const childScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-child.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerChild" }).outputFiles[0]!.text;
@@ -1666,7 +1666,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
 test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
   const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
-    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/subjects.ts"; export { sharedSurfaces } from "./browser/contextual/surfaces.ts";' },
+    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/parent-shell.ts"; export { sharedSurfaces } from "./browser/contextual/surfaces.ts";' },
   bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
   const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
   let failNext = false;
@@ -1758,7 +1758,7 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
   const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>) => {
     onOpenRecord(handler: () => boolean): () => void; receive(message: Ask): void;
-  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  } = runInNewContext(bundle("view.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
   const posted: unknown[] = [], selected: unknown[] = [];
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const page = records({ postMessage: message => posted.push(message) }, { signal: new AbortController().signal }, async detail => { selected.push(JSON.parse(JSON.stringify(detail))); return true; });
@@ -1900,7 +1900,7 @@ test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's 
   type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
   const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: unknown, signal?: AbortSignal) => Promise<boolean>) => {
     receive(message: Ask): void; cancel(message: { type: "open-record-cancel"; id: number }): void;
-  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  } = runInNewContext(bundle("view.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
   const answers: unknown[] = [];
   let stopped = false;
   const page = records({ postMessage: message => answers.push(message) }, { signal: new AbortController().signal },
@@ -1914,7 +1914,7 @@ test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's 
   // The shell's side: an ask withdrawn before the page is ready is never handed on; one withdrawn after is withdrawn from the page.
   const shellDocument = new EventTarget();
   const pageOpenRecords: (port: unknown, scope: unknown, root: unknown, pack: unknown, visible: () => boolean, ready: Promise<void>) => (message: unknown) => void =
-    runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.pageOpenRecords", { document: shellDocument });
+    runInNewContext(bundle("view.ts", "OpenRecords") + "; OpenRecords.pageOpenRecords", { document: shellDocument });
   const sent: unknown[] = [];
   let open: () => void = () => {};
   const ready = new Promise<void>(resolve => { open = resolve; });
@@ -1944,7 +1944,7 @@ test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's 
 // reaches the context bar as the page sent it (the bridge copies it as data, nothing more).
 test("a plugin frame's focus report with a 100,000-character selection reaches the workbench whole", async () => {
   const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameContextMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
   class Custom { constructor(readonly type: string, readonly init: { detail: unknown }) {} }
@@ -1968,7 +1968,7 @@ test("a plugin frame's focus report with a 100,000-character selection reaches t
 });
 
 test("P1-10 a framed page's oversized assistant context and storage writes are kept, and a refused one is answered to the page, never dropped", () => {
-  const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-writes.ts", import.meta.url))],
+  const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent-shell.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameWrites" }).outputFiles[0]!.text;
   const writes: {
     frameAssistantContext(value: string | null, pluginId: string): { context: string | null; refusal?: { type: string; of: string; code: string; message: string } };
@@ -2078,7 +2078,7 @@ test("P1-15 shell-event-stream recomputes followerGap on bfcache pageshow and de
 
 test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async () => {
   const parentScript = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker",
   }).outputFiles[0]!.text;
   const { MiniNode, body } = createMiniDom();

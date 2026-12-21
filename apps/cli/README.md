@@ -20,8 +20,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 
 | File | Purpose |
 | --- | --- |
-| [src/dispatch.ts](src/dispatch.ts) | dispatchCli: top-level dispatch and injected ports |
-| [src/command-dispatch.ts](src/command-dispatch.ts) | Project command routing: turns a JSON payload into the input of the platform review actions `review-request` / `review-decide` |
+| [src/dispatch.ts](src/dispatch.ts) | `dispatchCli` top-level dispatch and injected ports, plus `dispatchCliProjectCommand` routing for `review-request` / `review-decide` |
 | [src/protocol.ts](src/protocol.ts) | Argument and output protocol |
 
 To see how it is assembled, read the existing caller [apps/local-host/src/cli-host.ts](../local-host/src/cli-host.ts).

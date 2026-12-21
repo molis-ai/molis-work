@@ -175,7 +175,7 @@ export function limitsDeclarationProblems(value: unknown): string[] {
   return problems;
 }
 
-export const stateMachineErrors = defineErrorCodes("state_machines", {
+export const stateMachineErrors = /* @__PURE__ */ defineErrorCodes("state_machines", {
   declaration_invalid: "invalid",
   state_unknown: "invalid",
   transition_invalid: "conflict",

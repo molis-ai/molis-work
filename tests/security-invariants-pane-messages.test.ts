@@ -113,7 +113,7 @@ test("S-30 07-S2 the old side window cannot open, focus or show a pane alone", (
 });
 
 // Exercise the shipped page and tool bridges like the asset bridge below.
-function bridge(name: "messages" | "context", globals: Record<string, unknown>) {
+function bridge(name: "messaging" | "navigation", globals: Record<string, unknown>) {
   const path = "browser/plugin-frame/" + name;
   const entry = fileURLToPath(new URL(`../apps/workbench/src/${path}.ts`, import.meta.url));
   const script = buildSync({ entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "bridge" }).outputFiles[0]!.text;
@@ -125,7 +125,7 @@ function readingParent(side: boolean) {
   const opened: Array<{ target?: { preview?: Record<string, unknown> & { origin?: { signal: AbortSignal; back: () => void } } } }> = [];
   const posted: string[] = [], forwarded: string[] = [], focused: string[] = [];
   const scope = { visible: true, alive: true, listen: () => () => {} };
-  const { pageMessages } = bridge("messages", { AbortController, location: { origin: ORIGIN }, window: {},
+  const { pageMessages } = bridge("messaging", { AbortController, location: { origin: ORIGIN }, window: {},
     parent: { postMessage: (message: unknown) => forwarded.push(JSON.stringify(message)) },
     document: { dispatchEvent: (event: { type: string; detail: (typeof opened)[number] }) => (event.type === "molis:side-open" && opened.push(event.detail), true) } });
   const page = pageMessages({ postMessage: (message: unknown) => posted.push(JSON.stringify(message)) }, scope, "pages", side, {}, { focus: () => focused.push("frame") }) as
@@ -213,7 +213,7 @@ test("S-30 a side command returns once to the requesting tool, never across copi
     document, CSS: { escape: (key: string) => key }, location: { origin: ORIGIN }, CustomEvent, getComputedStyle: () => ({ visibility: "visible" }),
     requestAnimationFrame: (fn: () => void) => fn(), addEventListener(type: string, fn: typeof message) { if (type === "message") message = fn; },
   });
-  const { pageMessages } = bridge("messages", {});
+  const { pageMessages } = bridge("messaging", {});
   const receive = pageMessages({ postMessage: (data: { message: Command["data"] }) => commands.push(data.message.command.request_id) },
     { visible: true, listen: (node: EventTarget, name: string, fn: EventListener) => node.addEventListener(name, fn) }, "pages", false, root);
   root.addEventListener("molis:side-context-result", event => result({ target: event.target, detail: (event as CustomEvent).detail }));
@@ -244,7 +244,7 @@ test("S-30 a side command returns once to the requesting tool, never across copi
 // A real context reaches the tool. Retired messages must reach neither that port nor the moved object's.
 function windowDelivery(parent: unknown, self: unknown) {
   const listeners: Array<(event: unknown) => void> = [], delivered: unknown[] = [];
-  const { pageMessages } = bridge("messages", { parent, window: self, location: { origin: ORIGIN } });
+  const { pageMessages } = bridge("messaging", { parent, window: self, location: { origin: ORIGIN } });
   const scope = { listen(target: unknown, name: string, listener: (event: unknown) => void) {
     if (target === self && name === "message") listeners.push(listener);
   } };
@@ -329,7 +329,7 @@ test("S-30 no window can mark a record gone even with the former exact shape", (
 
 test("S-30 only the chosen port runs an attachment once, never after disposal", async () => {
   const window = new EventTarget(), document = new EventTarget();
-  const { frameContext } = bridge("context", { window, document });
+  const { frameContext } = bridge("navigation", { window, document });
   const mount = () => {
     const root = new EventTarget(), out: Array<{ choice?: string; error?: string; value?: unknown }> = [];
     const cleanup: Array<() => void> = [];
@@ -1122,7 +1122,7 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
 
     // S-30: a main-stage sandboxed plugin sending molis:side-open over MessagePort (`plugin-frame/messages.ts`)
     // must also have `close` stripped before dispatching onto `document` -> `side-panel.ts`.
-    const messagesEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/messages.ts", import.meta.url));
+    const messagesEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/messaging.ts", import.meta.url));
     const messagesBundle = buildSync({
       entryPoints: [messagesEntry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "pluginFrameMessages",
     }).outputFiles[0]!.text;
@@ -1286,7 +1286,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
 });
 
 test("pageModal restores and recomputes aside inert nodes on reparent without making new ancestors or cover inert", () => {
-  const modalEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/modal.ts", import.meta.url));
+  const modalEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/over-frame.ts", import.meta.url));
   const modalBundle = buildSync({
     entryPoints: [modalEntry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "pluginFrameModal",
   }).outputFiles[0]!.text;
@@ -1741,7 +1741,7 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
 
 test("childTransfer bounds pending pull landings and clears timers on arrival and dispose", () => {
   const childBundle = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/transfer-child.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/transfer.ts", import.meta.url))],
     bundle: true,
     format: "iife",
     globalName: "pluginFrameTransferChild",

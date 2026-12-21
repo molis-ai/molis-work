@@ -167,7 +167,7 @@ export interface AcceptanceReviewRequest {
   draft?: Readonly<Record<string, unknown>>;
 }
 
-export const acceptanceErrors = defineErrorCodes("acceptance", {
+export const acceptanceErrors = /* @__PURE__ */ defineErrorCodes("acceptance", {
   /** Not called in a project, or the subject is not well formed. */
   scope: "invalid",
   invalid: "invalid",

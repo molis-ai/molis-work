@@ -1,10 +1,73 @@
+import type { AssistantMaterial, AssistantMethod, AssistantSurfaceContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerCommand } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { AssistantMethod, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createChoosers } from "./choosers.js";
 import type { createMaterials } from "./materials.js";
-import { emit, uuid } from "./shared.js";
-import type { createStarters } from "./starters.js";
-import type { ReadText, Session, Tray } from "./types.js";
+import { emit, uuid } from "./stage.js";
+import type { ReadText, Session, Starter, Tray } from "./types.js";
+
+export type { Starter };
+
+interface StarterOptions {
+  signal: AbortSignal; readText: ReadText; tray: Tray;
+  heading: { paintEmpty(): void };
+  materials: Pick<ReturnType<typeof createMaterials>, "pageCtx">;
+  input: HTMLTextAreaElement;
+}
+
+export function createStarters({ signal, readText, tray, heading, materials, input }: StarterOptions) {
+  const plainStarters = () => [
+    { label: readText("workbench.assistant-composer.summarize-page"), prompt: readText("workbench.assistant-composer.summarize-key-points-page") },
+    { label: readText("workbench.assistant-composer.list-page-s-key-points"), prompt: readText("workbench.assistant-composer.list-key-points-page-one-one") },
+    { label: readText("workbench.assistant-composer.what-could-come-next"), prompt: readText("workbench.assistant-composer.based-page-what-could-i-do-next") },
+  ];
+  const offered = {
+    signature: "", request: "", answer: null as { at: number; items: Starter[]; object_key: string } | null, timer: 0,
+    read(ctx: AssistantSurfaceContext) {
+      const inHand = Boolean(tray.sel && !tray.removed.has("selection"));
+      const signature = JSON.stringify([ctx.plugin_id, ctx.object || null, inHand]);
+      const fresh = this.answer && Date.now() - this.answer.at < 15000;
+      if (signature === this.signature && !inHand && (fresh || !this.answer)) return this.answer ? this.answer.items : undefined;
+      if (signature !== this.signature) { this.signature = signature; this.answer = null; }
+      const req = this.request = uuid();
+      clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => { if (this.request === req && !this.answer) this.settle(req, "", []); }, 2000);
+      emit(new CustomEvent("molis:assistant-starters-request", { detail: { context: ctx, request_id: req } }));
+      return this.answer ? this.answer.items : undefined;
+    },
+    settle(req: string, objectKey: string, items: Starter[]) {
+      if (req !== this.request) return;
+      const changed = !this.answer || JSON.stringify([this.answer.object_key, this.answer.items]) !== JSON.stringify([objectKey, items]);
+      this.answer = { object_key: objectKey, items, at: Date.now() };
+      if (!changed) return;
+      queueMicrotask(heading.paintEmpty);
+    },
+  };
+  signal.addEventListener("abort", () => clearTimeout(offered.timer), { once: true });
+  document.addEventListener("molis:assistant-starters", (event) => {
+    const detail = (event as CustomEvent<{ request_id: string; object_key?: string; items?: Starter[] }>).detail || {};
+    const items = Array.isArray(detail.items) ? detail.items.filter((item) => item && typeof item.key === "string" && typeof item.label === "string") : [];
+    offered.settle(detail.request_id, typeof detail.object_key === "string" ? detail.object_key : "", items);
+  }, { signal });
+  const startersFor = (): Starter[] => {
+    const ctx = materials.pageCtx();
+    if (!ctx) return [];
+    const items = offered.read(ctx);
+    if (items === undefined) return [];
+    if (!items.length) return plainStarters();
+    const objectKey = offered.answer!.object_key;
+    return items.map((item) => ({ label: item.label, hint: item.hint, kind: item.kind, key: item.key, object_key: objectKey }));
+  };
+  const setWords = (text: string) => { input.value = text; window.molisFit?.(input); input.dispatchEvent(new Event("input", { bubbles: true })); };
+  const useStarter = (starter: Starter) => {
+    if (starter.key) {
+      emit(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: starter.object_key, key: starter.key } }));
+      return false;
+    }
+    setWords(starter.prompt!);
+    return true;
+  };
+  return { startersFor, useStarter, setWords };
+}
 
 type Capability = NonNullable<AssistantMaterial["capability"]> & { provider: string; enabled: boolean; description?: string };
 interface Rows { capabilities: Capability[]; methods: AssistantMethod[] }
@@ -20,9 +83,6 @@ interface Options {
 }
 
 export function createCatalog({ choices, compose, tray, materials, starters, input, session, readText }: Options) {
-  /* “/”: what this work may use now and the methods it may follow, read again each time the person comes to the input (a plugin
-     turned off or a method taken away meanwhile is gone from it); the last list stays until the new one is in, so the menu does not
-     flicker. A method (how to do it) or a capability (what to use) chosen there goes with the next Send only, on the strip above the input. */
   let catalog: Promise<void> | null = null, catalogSeq = 0, catalogFor: string | null = null, rows: Rows = { capabilities: [], methods: [] }, rowsIn = false;
   const isInput = (event: Event) => (event.target as Element).matches?.(".mw-composer__input");
   const catalogReady = () => rowsIn && catalogFor === choices.selectedPartition();
@@ -49,15 +109,11 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
     if (!tray.files.some((file) => file.kind === material.kind && same(file))) tray.files.push({ material_id: material.kind + "-" + uuid(), explicit: true, ...material });
     materials.paintMats(); input.focus();
   };
-  // Every method and capability is listed (the menu scrolls); the composer's "/" narrows them by the words typed after it.
   const commands = (): ComposerCommand[] => [
-    // 手边 (specs/work-line §4.2): the side pages plugins keep things on, one press from the input; what is picked there goes with the next send.
     ...(session.project ? Array.from(document.querySelectorAll<HTMLElement>("[data-side-tools] :is([data-side-tool='files'],[data-side-tool][data-side-plugin]:not([data-side-context-owner]):not([data-side-keys]))")).map((tab) => ({ slash: readText("workbench.work-line.at-hand"), icon: "sidebar" as const,
       label: tab.getAttribute("aria-label") || "", hint: readText("workbench.work-line.at-hand-hint"), run: () => document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: tab.dataset.sideTool } })) })) : []),
-    // Each kind keeps the glyph Coding gives the same kind (its ＋), so a method or a capability looks the same wherever it is added.
     ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
       run: () => { if (starters.useStarter(starter)) input.focus(); } })),
-    /* A Skill is chosen by its exact reference from the shared catalog; a role by its Plugin id and role id. */
     ...(catalogReady() ? rows.methods : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
       if (row.kind === "skill") {
         const skill = row.skill, same = (ref: typeof skill.ref) => ref && ref.install_id === skill.ref.install_id && ref.skill_id === skill.ref.skill_id;
@@ -76,8 +132,6 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
     ...(session.project && document.documentElement.dataset.knowledgePicker === "1" ? [{ slash: readText("workbench.settings-agent-diagnostics.materials"), icon: "paperclip" as const, label: readText("workbench.assistant-composer.choose-project-knowledge"), hint: readText("workbench.assistant-composer.several-once-their-text-goes-assistant"),
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),
   ];
-
   const resetCatalog = () => { catalogSeq++; catalog = null; rows = { capabilities: [], methods: [] }; rowsIn = false; };
-
   return { readCatalog, commands, resetCatalog };
 }

@@ -333,7 +333,7 @@ test("R3-1 the settings editor syncs defaultValue/defaultChecked/defaultSelected
 
   const scope = { alive: true };
   const { submitSetting } = browserModule("settings/editor");
-  const { saveSetting } = browserModule("plugin-frame/setting-parent", {
+  const { saveSetting } = browserModule("plugin-frame/parent-shell", {
     crypto: { randomUUID: () => "req-1" },
     molisWorkRequest: Object.assign(async (url: string, init: { body: Record<string, unknown>; scope: unknown }) => {
       assert.equal(url, "/api/settings/plugin-entries/write");

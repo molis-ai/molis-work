@@ -82,7 +82,7 @@ export type OpenOwnPromptTexts = (db: ReplicaDatabase, ownerId: string) => OwnPr
 /** A prompt body's hash as it is recorded: lower-case hex SHA-256. */
 export const PROMPT_HASH_PATTERN = "^[0-9a-f]{64}$";
 
-export const promptErrors = defineErrorCodes("prompts", {
+export const promptErrors = /* @__PURE__ */ defineErrorCodes("prompts", {
   /** No prompt is registered under this owner and id, so there is nothing to send, show or save. */
   not_found: "not_found",
   /** A declaration or a body that cannot be used. */

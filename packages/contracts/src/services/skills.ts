@@ -23,7 +23,7 @@ export { parseSkillRefs } from "../platform/shared-helpers.js";
  * The refusals of the Skill actions, declared once. A reference no longer current, off, not named, or unavailable is `read_refused`
  * with `details.reason` a `SkillReadRefusal`; `skills.body.read` answers the same reasons item by item instead of refusing the call.
  */
-export const skillErrors = defineErrorCodes("skills", {
+export const skillErrors = /* @__PURE__ */ defineErrorCodes("skills", {
   /** No Skill of this installation and id in this scope's catalog. */
   not_found: "not_found",
   read_refused: "forbidden",

@@ -142,7 +142,7 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
   }
   for (const id of ["git", "diff"].map(builtinPluginUuid))
     assert.notEqual(releasePage(id).client, releasePage(builtinPluginUuid("coding")).client, id);
-  const { framePolicy } = browserModule("plugin-frame/document", { URL });
+  const { framePolicy } = browserModule("plugin-frame/frame-io", { URL });
   const origin = "http://127.0.0.1:4173";
   for (const client of clients.values()) {
     assert.equal(client.bundle, client.id, client.id);

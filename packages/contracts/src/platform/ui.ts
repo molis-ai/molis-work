@@ -68,7 +68,7 @@ const MAX_ROW_SELECTOR_LENGTH = 160;
 const ROW_SELECTOR_PATTERN = /^(?:[a-z][a-z0-9-]*)?(?:\.[a-zA-Z_][a-zA-Z0-9_-]*)*(?:\[[a-z][a-z0-9-]*(?:=(?:"[a-zA-Z0-9_.:/-]*"|[a-zA-Z0-9_-]+))?\])+$/u;
 const ROW_DATA_ATTRIBUTE = /\[data-[a-z0-9-]+(?:=|\])/u;
 const ROW_DATASET_KEY = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
-const STYLE_FEATURE_SET = new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
+const STYLE_FEATURE_SET = /* @__PURE__ */ new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
 
 /**
  * Validates and normalizes a manifest-declared `search_row` / `record_row` against a strict, always-valid single

@@ -14,11 +14,11 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 
 | File | Purpose |
 | --- | --- |
-| [src/protocol.ts](src/protocol.ts) | handleMcpMessage: protocol handling |
-| [src/tool-catalog.ts](src/tool-catalog.ts) | The platform tool catalog: the 7 connection tools (`RUNTIME_MCP_TOOLS`), and `platformMcpTools()` (0 arguments), which returns the platform's `MANAGEMENT_REVIEW_TOOLS` (`review_request`, `review_decide`) and `CONTEXT_TOOLS`. `isPlatformMcpTool` recognizes only the platform's own tool names |
-| [src/management-tools.ts](src/management-tools.ts) | The wire of the management tools that plugins declare (`PluginManagementActionDeclaration.mcp_tool`): the transport carries its own project and database fields, while the description and the business fields come from the action's definition; the platform's two review tools |
-| [src/tool-dispatch.ts](src/tool-dispatch.ts) | The wire adapter for management tools. It connects only to the management action port that the Host builds, or null. A declared tool finds its action by name and accepts only the business fields that action declares. `MANAGEMENT_REVIEW_TOOL_NAMES` lists the read/decide of the platform's `trustedReviewActions`. It names no plugin and imports no plugin contract |
-| [src/launcher-validation.ts](src/launcher-validation.ts) | Launcher validation |
+| [src/protocol.ts](src/protocol.ts) | `handleMcpMessage` wire protocol, `formatMcpToolError` / `mcpRefusalWords`, and `McpPresentationErrorFactory` |
+| [src/stdio.ts](src/stdio.ts) | `serveMcpStdio` transport and `validateMolisWorkMcpLauncher` launcher validation probe |
+| [src/tool-catalog.ts](src/tool-catalog.ts) | Platform tool catalog (the 7 connection tools `RUNTIME_MCP_TOOLS`, `MANAGEMENT_REVIEW_TOOLS` for `review_request` / `review_decide`, shared schemas, `platformMcpTools()`, `isPlatformMcpTool`, `isRuntimeContextMcpTool`) and `dispatchMcpProjectTool` wire adapter for the protected management port |
+| [src/action-tools.ts](src/action-tools.ts) | Action-to-MCP tool naming, schema envelopes, and `createActionMcpPorts` |
+| [src/runtime-context-tools.ts](src/runtime-context-tools.ts) | `createMcpRuntimeContextHandlers`, `createMcpContextPresenter`, and `mcpWebUrl` |
 
 To see how it is assembled, read the existing caller [apps/local-host/src/mcp-server.ts](../local-host/src/mcp-server.ts).
 

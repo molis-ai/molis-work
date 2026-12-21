@@ -49,7 +49,7 @@ export type AssistantWorkState =
  * - `waits_on_person`: nothing goes on until the person acts: an answer, a review, or a check of an interrupted round.
  * - `unknown`: the state could not be read, so nothing may assume the round is over: hand-over, archive and a follow-up wait.
  */
-export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = Object.freeze({
+export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = /* @__PURE__ */ Object.freeze({
   idle: { round_open: false, resumes: false, waits_on_person: false, unknown: false },
   running: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
   "waiting-input": { round_open: true, resumes: true, waits_on_person: true, unknown: false },

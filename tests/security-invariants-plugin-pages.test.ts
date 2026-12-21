@@ -1040,7 +1040,7 @@ test("F-hc2-08 S-47 closing an ordinary plugin page during async scope validatio
 // S-extension-host-isolation, C-10: a plugin frame's policy lets in its own page code at its exact path and nothing of another plugin's; it has
 // no network of its own, and the one nested frame it may hold is a `blob:` document it made itself, which keeps the frame's sandbox and policy.
 test("SEC: C-10 a plugin frame loads only its own page code: another plugin's client.mjs, an inline script and the network are refused by its policy", () => {
-  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))], bundle: true, write: false,
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-io.ts", import.meta.url))], bundle: true, write: false,
     format: "iife", globalName: "FrameDocument", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
   const context = vm.createContext({ URL, encodeURIComponent });
   vm.runInContext(source, context);

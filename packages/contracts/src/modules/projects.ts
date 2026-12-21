@@ -10,7 +10,7 @@ import { MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_O
 // ── projects-errors.ts ──
 
 /** Why a project directory was refused (specs/shared-sources-and-surfaces §3, §4). */
-export const projectDirectoryErrors = defineErrorCodes("projects", {
+export const projectDirectoryErrors = /* @__PURE__ */ defineErrorCodes("projects", {
   /** The folder could not be verified by realpath (it is gone or unreadable), or it has stopped being there. */
   directory_missing: "not_found",
   /** The folder is no longer granted to this project. */
@@ -34,7 +34,7 @@ export const directoryReadOnly = (workspaceId: string) =>
 // ── projects.ts ──
 
 // A project, plugin or folder membership that is not there is a 404; other refusals are the caller's mistake (400).
-const projectErrors = defineErrorCodes("catalog", {
+const projectErrors = /* @__PURE__ */ defineErrorCodes("catalog", {
   invalid_name: "invalid",
   plugin_not_found: "not_found",
   project_not_found: "not_found",
@@ -42,7 +42,7 @@ const projectErrors = defineErrorCodes("catalog", {
   /** `personal` is the reserved personal-space partition (S-personal-partition-reserved): no entry may create, take, rename, recycle or delete it. */
   personal_space: "invalid",
 });
-const workspaceErrors = defineErrorCodes("catalog.context", {
+const workspaceErrors = /* @__PURE__ */ defineErrorCodes("catalog.context", {
   user_confirmation_required: "invalid",
   workspace_membership_not_found: "not_found",
   workspace_required: "invalid",

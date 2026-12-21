@@ -58,7 +58,8 @@ export { CATALOG_PRIMITIVE_STYLES, CHART_STYLES, COMPOSITION_STYLES, APPEARANCE_
 export { WORKSPACE_FRAME_STYLES, CAPSULE_COMPOSER_STYLES } from "./styles/chrome-layout.js";
 export { SUBTASK_CONVERSATION_STYLES } from "./styles/motion-finish.js";
 export { COMPOSER_SWEEP_LIMIT, COMPOSER_DRAFT_PREFIX, composerDeliveries, composerDraft, composerDraftInner, composerDraftKey, composerGenerations, parseComposerDraftKey, pickComposerDelivery, staleComposerDrafts, type ComposerChoice, type ComposerDraftPlace, type ComposerStorage } from "./composer-rules.js";
-export { renderComposerFolderChip, composerShortcuts, renderComposerAddMenu, renderComposerNotice, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick, renderComposerRestore, renderComposerStrip, COMPOSER_STYLES, composerRestRules, composerRestTouch, type ComposerMenuCommand, type ComposerMenuGroups, type ComposerMenuSource, type ComposerStripItem, type Fill as ComposerFill } from "./composer-parts.js";
+export { renderComposerFolderChip, composerShortcuts, renderComposerAddMenu, renderComposerNotice, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick, renderComposerRestore, renderComposerStrip, type ComposerMenuCommand, type ComposerMenuGroups, type ComposerMenuSource, type ComposerStripItem, type Fill as ComposerFill } from "./composer-parts.js";
+export { COMPOSER_STYLES, composerRestRules, composerRestTouch } from "./styles/controls.js";
 export { SELECT_MENU_CLIENT_SCRIPT, SELECT_MENU_STYLES } from "./select-menu-client.js";
 export { renderFilePreviewHtml, FILE_PREVIEW_STYLES, FILE_PREVIEW_CLIENT_SCRIPT, type FilePreviewContent } from "./file-preview.js";
 export { ARRIVAL_MOTION_CLIENT_SCRIPT } from "./arrival-motion-client.js";

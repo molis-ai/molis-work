@@ -89,7 +89,7 @@ export interface KitPackFile {
 }
 
 /** The gatherer's refusals (§4.11). */
-export const kitErrors = defineErrorCodes("kit", {
+export const kitErrors = /* @__PURE__ */ defineErrorCodes("kit", {
   /** A reporter's answer repeats an `entry_id`: that reporter's answer is dropped and listed among the issues. */
   report_invalid: "invalid",
 });

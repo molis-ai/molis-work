@@ -264,7 +264,7 @@ export const MODEL_FAILURE_RECOVERIES = {
   keyless_remote: "open_model_settings", timed_out: "retry", response_invalid: "retry", context_overflow: "adjust_materials",
   check_failed: "open_model_settings",
 } as const satisfies Readonly<Partial<Record<ModelProviderCheckReason, ActionRecovery>>>;
-export const modelProviderCheckErrors = defineErrorCodes("model_provider", MODEL_PROVIDER_REASONS, MODEL_FAILURE_RECOVERIES);
+export const modelProviderCheckErrors = /* @__PURE__ */ defineErrorCodes("model_provider", MODEL_PROVIDER_REASONS, MODEL_FAILURE_RECOVERIES);
 
 export function modelFailureRecovery(reason: ModelProviderCheckReason): ActionRecovery | undefined {
   return Object.hasOwn(MODEL_FAILURE_RECOVERIES, reason) ? MODEL_FAILURE_RECOVERIES[reason as keyof typeof MODEL_FAILURE_RECOVERIES] : undefined;

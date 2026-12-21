@@ -172,7 +172,7 @@ export function renderCommand(options: {
 // disclosure, placed by the page. (2) Check line: under the review card's title, one line of status marks each with its source,
 // one row per error under it; filled unless everything is done, so 没查 never looks like 没有错误. On a narrow card only a done
 // fact's source gives way, never the file that explains a failure.
-export const CODING_BASICS_STYLES = `${COMPOSER_CHIP_STYLES}
+export const CODING_BASICS_STYLES = /* @__PURE__ */ (() => `${COMPOSER_CHIP_STYLES}
   .mw-cmdprompt { max-width: 100%; min-width: 0; font-size: 12px; color: var(--ink-soft); }
   .mw-cmdprompt > pre { margin: 4px 0 0; max-height: 160px; overflow: auto; padding: 8px 10px; border-radius: var(--r-row); background: var(--surface-soft); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   .mw-checks { display: grid; min-width: 0; background: var(--surface-soft); box-shadow: inset 0 1px 0 var(--line); }
@@ -191,7 +191,7 @@ export const CODING_BASICS_STYLES = `${COMPOSER_CHIP_STYLES}
   .mw-checks__errors span { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
   @media (max-width: 760px) { .mw-checks__fact.is-done > small { display: none; } }
   .assistant-code pre { tab-size: var(--code-tab, 4); }
-`;
+`)();
 
 /**
  * The one input (styles/capsule-composer.ts): the platform's composer with the circle of how things stand at its start, and next steps
@@ -420,7 +420,7 @@ export const MATERIALS_RECOVERY_PARTS_STYLES = `
 @media (prefers-reduced-motion:reduce){.mw-mr-track>i{transition:none}}
 `;
 
-export const RECOVERY_PARTS_STYLES = `${RECOVERY_STAGE_PARTS_STYLES}${MATERIALS_RECOVERY_PARTS_STYLES}`;
+export const RECOVERY_PARTS_STYLES = /* @__PURE__ */ (() => `${RECOVERY_STAGE_PARTS_STYLES}${MATERIALS_RECOVERY_PARTS_STYLES}`)();
 
 /*
  * The arrival components: what the opening, the Welcome questions, the project chooser and the new-project journey

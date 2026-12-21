@@ -253,7 +253,7 @@ export interface ActionResultSummaryRef {
   readonly owner: "workbench";
   readonly key: ActionResultSummaryKey;
 }
-const RESULT_SUMMARY_KEYS: ReadonlySet<string> = new Set(ACTION_RESULT_SUMMARY_KEYS);
+const RESULT_SUMMARY_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(ACTION_RESULT_SUMMARY_KEYS);
 
 /** Provider-owned presentation of a successful return, separate from the business output contract. */
 export interface ActionResultView {
@@ -381,7 +381,7 @@ function pendingConnection(view: ActionResultView, result: unknown): Pick<Action
 
 export type SceneConfigurationInput = { binding_id: string; expected_revision?: string | null; judgment: ActionReference & { provider_id: string } };
 const sceneConfigId = { type: "string", minLength: 1 } as const;
-const pinnedReference = { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } as const;
+const pinnedReference = /* @__PURE__ */ (() => ({ ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } as const))();
 const availability = { type: "object", properties: { available: { type: "boolean" }, code: sceneConfigId, reason: { type: "string" } }, required: ["available"] };
 export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targets: { type: "array", items: {
   type: "object", properties: { binding_id: sceneConfigId, title: { type: "string" }, href: { type: "string" }, revision: { type: ["string", "null"] },

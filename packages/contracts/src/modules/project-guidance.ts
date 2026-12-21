@@ -164,7 +164,7 @@ export const PROJECT_GUIDANCE_READ_PERMISSION = "projects:guidance-read";
 export const PROJECT_GUIDANCE_WRITE_PERMISSION = "projects:guidance";
 
 /** The project guidance refusals, under the platform's name `projects.guidance.*`. */
-export const projectGuidanceErrors = defineErrorCodes("projects.guidance", {
+export const projectGuidanceErrors = /* @__PURE__ */ defineErrorCodes("projects.guidance", {
   action_invalid: "invalid",
   already_active: "invalid",
   already_inactive: "invalid",

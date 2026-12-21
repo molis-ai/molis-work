@@ -1,7 +1,9 @@
-import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
-import { setConnectionItemOpen, updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
-import type { SettingsPage } from "../page.js";
+import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import type { UiRequestFailure, UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createConnectorAuthorizationMonitor as createAuthorizationMonitor } from "../../../scripts/connector-authorization-monitor.js";
 import type { connectorSwitchLeft } from "../../../scripts/connector-replacement.js";
+import { setConnectionItemOpen, updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
+import type { SettingsPage } from "../elements.js";
 
 export type SwitchReport = Parameters<typeof connectorSwitchLeft>[0];
 export type UsageRead = { usages?: Parameters<typeof connectorSwitchLeft>[1]; issues?: string[] };
@@ -9,6 +11,7 @@ export type Field = HTMLInputElement | HTMLSelectElement;
 type StateMark = HTMLElement & { molisBefore?: HTMLElement };
 type Action = (area: HTMLElement, button: HTMLButtonElement) => Promise<void>;
 type Control = HTMLButtonElement | HTMLSelectElement | HTMLInputElement;
+type AuthorizationState = Awaited<ReturnType<Parameters<typeof createAuthorizationMonitor>[0]["read"]>>;
 export interface Notice {
   id?: string;
   message: string;
@@ -31,6 +34,148 @@ export interface Protocol {
   [field: string]: unknown;
 }
 
+const connectorRemember = (key: string, value: unknown) => {
+  try {
+    value ? sessionStorage.setItem(key, JSON.stringify(value)) : sessionStorage.removeItem(key);
+  } catch {
+    /* Ignore sessionStorage write failure for connector draft state. */
+  }
+};
+const connectorRecalled = <T>(key: string): T | null => {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || "null");
+  } catch {
+    return null;
+  }
+};
+const connectorGlue = (...parts: (string | null)[]) =>
+  parts
+    .filter((part): part is string => Boolean(part))
+    .reduce(
+      (first, second) => (first ? globalThis.t.text("workbench.connectors-settings.sentence-pair", { first, second }) : second),
+      "",
+    );
+const connectorReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const connectorMake = <K extends keyof HTMLElementTagNameMap>(tag: K) => document.createElement(tag);
+const connectorBusy = (node: Control | null, on: boolean) => {
+  if (node) {
+    node.disabled = on;
+    node.setAttribute("aria-busy", String(on));
+  }
+};
+const connectorSay = (message: string | null, urgent = false) => {
+  if (message) window.molisAnnounce?.(message, { urgent });
+};
+const connectorApi = <T>(path: string, body: unknown, method: UiRequestInit["method"] = "POST", signal?: AbortSignal) =>
+  molisWorkRequest<T>("/api/settings/connectors/" + path, {
+    method,
+    body,
+    ...(signal ? { signal } : {}),
+    fallback: globalThis.t.text("workbench.connectors-settings.can-t-reach-service-right-now-please-retry"),
+  });
+const connectorOutput = (node: HTMLElement, message: string, error = false, details?: unknown) => {
+  if (!node) return;
+  node.hidden = false;
+  node.dataset.tone = error ? "error" : "success";
+  const text = connectorMake("p");
+  text.textContent = message;
+  node.replaceChildren(text);
+  connectorSay(message, error);
+  if (details !== undefined) {
+    const fold = connectorMake("details");
+    const summary = connectorMake("summary");
+    summary.textContent = globalThis.t.text("workbench.connectors-settings.technical-details");
+    const pre = connectorMake("pre");
+    pre.className = "settings-connection-output";
+    pre.textContent = typeof details === "string" ? details : JSON.stringify(details, null, 2);
+    fold.append(summary, pre);
+    node.append(fold);
+  }
+};
+const connectorFail = (node: HTMLElement, error: unknown) => {
+  if (!node) return;
+  connectorOutput(node, "", true);
+  const text = node.querySelector("p")!;
+  molisWorkRequest.show(text, error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry"));
+  connectorSay(text.textContent, true);
+};
+function createUsageLoader() {
+  const usagesRead = new Map<string, Promise<UsageRead>>();
+  const usagesOf = (id: string, fresh = false) => {
+    if (fresh || !usagesRead.has(id))
+      usagesRead.set(
+        id,
+        connectorApi<UsageRead>("connections/" + encodeURIComponent(id) + "/usages", undefined, "GET").catch((error) => {
+          usagesRead.delete(id);
+          throw error;
+        }),
+      );
+    return usagesRead.get(id)!;
+  };
+  const loadUsages = (item: HTMLElement) =>
+    item.querySelectorAll<HTMLElement>("[data-connection-usages]:not([data-loaded])").forEach(async (node) => {
+      node.dataset.loaded = "1";
+      try {
+        const read = await usagesOf(node.dataset.connectionUsages!);
+        const titles = (read.usages || []).map((usage) => usage.title).filter(Boolean);
+        const issues = read.issues || [];
+        node.textContent =
+          titles.length > 2
+            ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: globalThis.listArg(titles.slice(0, 2)), count: titles.length })
+            : titles.length
+              ? globalThis.format.list.text(titles)
+              : issues.length
+                ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere")
+                : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
+        node.title = [...titles, ...issues].join("\n");
+      } catch {
+        node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now");
+        delete node.dataset.loaded;
+      }
+    });
+  const rereadUsages = (item: HTMLElement) => {
+    usagesRead.clear();
+    if (!item) return;
+    item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => delete node.dataset.loaded);
+    loadUsages(item);
+  };
+  return { usagesOf, loadUsages, rereadUsages };
+}
+
+async function reloadConnectorPage(
+  box: HTMLElement,
+  page: SettingsPage,
+  pageUrl: (id: string) => string,
+  noticeKey: string,
+  draftKey: (service: string) => string,
+  stopWaiting: () => void,
+  rebind: (next: HTMLElement, page: SettingsPage) => void,
+  id: string,
+  notice?: Notice,
+) {
+  stopWaiting();
+  if (notice) {
+    connectorRemember(noticeKey, { service: id, ...notice });
+    connectorRemember(draftKey(id), null);
+  }
+  let locale, html;
+  do {
+    locale = document.documentElement.dataset.uiLanguageTag;
+    html = await molisWorkRequest<string>(pageUrl(id), {
+      as: "text",
+      headers: { Accept: "text/html" },
+      fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
+    });
+    if (!box.isConnected) return;
+  } while (locale !== document.documentElement.dataset.uiLanguageTag);
+  const next = new DOMParser().parseFromString(html, "text/html").querySelector<HTMLElement>("[data-connectors-settings]");
+  if (!next) throw new Error(globalThis.t.text("workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"));
+  next.dataset.openConnector = id;
+  page.replaced?.(box, next);
+  box.replaceWith(next);
+  rebind(next, page);
+}
+
 export type ConnectionPage = ReturnType<typeof createConnectionPage>;
 export function createConnectionPage(
   box: HTMLElement,
@@ -38,10 +183,13 @@ export function createConnectionPage(
   rebind: (next: HTMLElement, page: SettingsPage) => void,
 ) {
   let waiting: { authorizationId: string; stop(): void } | null = null;
+  const stateKey = "molis-connectors-pending";
+  const noticeKey = "molis-connectors-notice";
+  const draftKey = (service: string) => "molis-connectors-draft:" + service;
   function stopWaiting() {
     waiting?.stop();
     waiting = null;
-    remember(stateKey, null);
+    connectorRemember(stateKey, null);
   }
   const click = (selector: string, handler: (button: HTMLButtonElement) => void) =>
     box.querySelectorAll<HTMLButtonElement>(selector).forEach((node) => node.addEventListener("click", () => handler(node)));
@@ -51,86 +199,10 @@ export function createConnectionPage(
   const panelFor = (id: string) => byData("[data-connector-detail]", "connectorDetail", id);
   const itemFor = (id: string) => byData("[data-connector-item]", "connectorItem", id);
   const rowFor = (id: string) => byData("[data-connection-row]", "connectionRow", id);
-  const stateKey = "molis-connectors-pending";
-  const noticeKey = "molis-connectors-notice";
-  const draftKey = (service: string) => "molis-connectors-draft:" + service;
-  const remember = (key: string, value: unknown) => {
-    try {
-      value ? sessionStorage.setItem(key, JSON.stringify(value)) : sessionStorage.removeItem(key);
-    } catch {
-      /* Ignore sessionStorage write failure for connector draft state. */
-    }
-  };
-  const recalled = <T>(key: string): T | null => {
-    try {
-      return JSON.parse(sessionStorage.getItem(key) || "null");
-    } catch {
-      return null;
-    }
-  };
-  // Sentences the page puts side by side: Chinese runs them on, other languages leave a space; the dictionary's words carry none.
-  const glue = (...parts: (string | null)[]) =>
-    parts
-      .filter((part): part is string => Boolean(part))
-      .reduce(
-        (first, second) => (first ? globalThis.t.text("workbench.connectors-settings.sentence-pair", { first, second }) : second),
-        "",
-      );
-  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // Small helpers the page uses often: bring a part into view, the service a node is in, and a new element.
-  const reveal = (node?: Element | null) => node?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
-  const itemOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-item]")!,
-    detailOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-detail]")!;
-  const make = <K extends keyof HTMLElementTagNameMap>(tag: K) => document.createElement(tag);
-  // A connection or an authorization this page finished: the workbench's return trip reads it back and, when it is met, takes the
-  // person back (specs/draft-and-return §2.5, R4). Only the settings section in the workbench has a page that hears it.
-  const settled = () => {
-    void page.saved?.("connection");
-    void page.saved?.("setup");
-  };
-  const busy = (node: Control | null, on: boolean) => {
-    if (node) {
-      node.disabled = on;
-      node.setAttribute("aria-busy", String(on));
-    }
-  };
-  // A result box is shown in place and read out once through the page's one announcer; the box itself is not a live region.
-  const say = (message: string | null, urgent = false) => {
-    if (message) window.molisAnnounce?.(message, { urgent });
-  };
-  const output = (node: HTMLElement, message: string, error = false, details?: unknown) => {
-    if (!node) return;
-    node.hidden = false;
-    node.dataset.tone = error ? "error" : "success";
-    const text = make("p");
-    text.textContent = message;
-    node.replaceChildren(text);
-    say(message, error);
-    if (details !== undefined) {
-      const fold = make("details");
-      const summary = make("summary");
-      summary.textContent = globalThis.t.text("workbench.connectors-settings.technical-details");
-      const pre = make("pre");
-      pre.className = "settings-connection-output";
-      pre.textContent = typeof details === "string" ? details : JSON.stringify(details, null, 2);
-      fold.append(summary, pre);
-      node.append(fold);
-    }
-  };
-  const fail = (node: HTMLElement, error: unknown) => {
-    if (!node) return;
-    output(node, "", true);
-    const text = node.querySelector("p")!;
-    molisWorkRequest.show(text, error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry"));
-    say(text.textContent, true);
-  };
-  const api = <T>(path: string, body: unknown, method: UiRequestInit["method"] = "POST", signal?: AbortSignal) =>
-    molisWorkRequest<T>("/api/settings/connectors/" + path, {
-      method,
-      body,
-      ...(signal ? { signal } : {}),
-      fallback: globalThis.t.text("workbench.connectors-settings.can-t-reach-service-right-now-please-retry"),
-    });
+  const reveal = (node?: Element | null) => node?.scrollIntoView({ block: "center", behavior: connectorReduced() ? "auto" : "smooth" });
+  const itemOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-item]")!;
+  const detailOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-detail]")!;
+  const settled = () => { void page.saved?.("connection"); void page.saved?.("setup"); };
   const template = (name: string) =>
     box
       .querySelector<HTMLTemplateElement>('[data-connector-template="' + name + '"]')
@@ -143,54 +215,8 @@ export function createConnectionPage(
     if (box.dataset.setupId) next.searchParams.set("setup", box.dataset.setupId);
     return next.pathname + next.search;
   };
-  // Who uses an account: read once when its service opens, shared with the offer after a new login (N42～N56); a switch reads again.
-  const usagesRead = new Map<string, Promise<UsageRead>>();
-  const usagesOf = (id: string, fresh = false) => {
-    if (fresh || !usagesRead.has(id))
-      usagesRead.set(
-        id,
-        api<UsageRead>("connections/" + encodeURIComponent(id) + "/usages", undefined, "GET").catch((error) => {
-          usagesRead.delete(id);
-          throw error;
-        }),
-      );
-    return usagesRead.get(id)!;
-  };
-  const loadUsages = (item: HTMLElement) =>
-    item.querySelectorAll<HTMLElement>("[data-connection-usages]:not([data-loaded])").forEach(async (node) => {
-      node.dataset.loaded = "1";
-      try {
-        const read = await usagesOf(node.dataset.connectionUsages!);
-        const titles = (read.usages || []).map((usage) => usage.title).filter(Boolean),
-          issues = read.issues || [];
-        node.textContent =
-          titles.length > 2
-            ? globalThis.t.text("workbench.connectors-settings.list-more-count", {
-                list: globalThis.listArg(titles.slice(0, 2)),
-                count: titles.length,
-              })
-            : titles.length
-              ? globalThis.format.list.text(titles)
-              : issues.length
-                ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere")
-                : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
-        node.title = [...titles, ...issues].join("\n");
-      } catch {
-        node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now");
-        delete node.dataset.loaded;
-      }
-    });
-  // After a switch (done, failed or timed out: the service may have moved some uses anyway), every account of the service reads again.
-  const rereadUsages = (item: HTMLElement) => {
-    usagesRead.clear();
-    if (!item) return;
-    item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => delete node.dataset.loaded);
-    loadUsages(item);
-  };
-  const openItem = (item: HTMLElement) => {
-    setConnectionItemOpen(item, true);
-    loadUsages(item);
-  };
+  const { usagesOf, loadUsages, rereadUsages } = createUsageLoader();
+  const openItem = (item: HTMLElement) => { setConnectionItemOpen(item, true); loadUsages(item); };
   const openService = (id: string, focus = true) => {
     const item = itemFor(id);
     if (!item) return null;
@@ -198,45 +224,28 @@ export function createConnectionPage(
     if (standalone()) page.replace(new URL(pageUrl(id), location.origin));
     if (focus)
       requestAnimationFrame(() => {
-        item.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+        item.scrollIntoView({ block: "start", behavior: connectorReduced() ? "auto" : "smooth" });
         item.querySelector<HTMLElement>("[data-connection-toggle]")?.focus({ preventScroll: true });
       });
     return item;
   };
-  // The parts' program has toggled the row by now; an opened service reads its accounts' uses and becomes the address.
   box.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null,
-      item = target?.closest<HTMLElement>("[data-connector-item], [data-connector-orphan]");
-    if (
-      !target ||
-      !item ||
-      !(
-        target.closest<HTMLElement>("[data-connection-toggle]") ||
-        target.closest<HTMLElement>(".settings-connection-row")?.parentElement === item
-      )
-    )
-      return;
+    const target = event.target instanceof Element ? event.target : null;
+    const item = target?.closest<HTMLElement>("[data-connector-item], [data-connector-orphan]");
+    if (!target || !item || !(target.closest<HTMLElement>("[data-connection-toggle]") || target.closest<HTMLElement>(".settings-connection-row")?.parentElement === item)) return;
     if (item.dataset.open !== "true") return;
-    // A connection whose service left the catalog is no service the page can open as the address, but its uses are read all the same.
     loadUsages(item);
     if (item.dataset.connectorItem && standalone()) page.replace(new URL(pageUrl(item.dataset.connectorItem), location.origin));
   });
-  // The row's state while a connection runs in it, put back as it was if the person stops or the service refuses.
-  const stateOf = (item: HTMLElement) =>
-    item?.querySelector<StateMark>(":scope > .settings-connection-row > [data-connector-state]")!;
+  const stateOf = (item: HTMLElement) => item?.querySelector<StateMark>(":scope > .settings-connection-row > [data-connector-state]")!;
   const showState = (item: HTMLElement, name: string) => {
-    const now = stateOf(item),
-      next = template(name);
+    const now = stateOf(item), next = template(name);
     if (!now || !next) return;
     next.setAttribute("data-connector-state", "");
     next.molisBefore = now.molisBefore || now;
     now.replaceWith(next);
   };
-  const restoreState = (item: HTMLElement) => {
-    const now = stateOf(item);
-    if (now?.molisBefore) now.replaceWith(now.molisBefore);
-  };
-  // The steps of a login or a key, drawn once from the page's template just above the place its results are said.
+  const restoreState = (item: HTMLElement) => { const now = stateOf(item); if (now?.molisBefore) now.replaceWith(now.molisBefore); };
   const step = (area: HTMLElement, kind: string, at: number, state: ConnectionProgressState) => {
     let node: HTMLElement | null | undefined = area.querySelector<HTMLElement>("[data-connection-progress]");
     if (!node) {
@@ -246,88 +255,40 @@ export function createConnectionPage(
     }
     updateConnectionProgress(node, { at, state });
   };
-  const checkTime = (at: string) => (at ? globalThis.format.date(at, "datetime") : "");
   const recheck = (node: HTMLElement) => {
-    const at = Date.parse(node.dataset.connectionRetryAt || ""),
-      button = node.closest<HTMLElement>("[data-connection-row]")?.querySelector<HTMLButtonElement>("[data-connection-check]")!;
+    const at = Date.parse(node.dataset.connectionRetryAt || "");
+    const button = node.closest<HTMLElement>("[data-connection-row]")?.querySelector<HTMLButtonElement>("[data-connection-check]")!;
     if (!button || !(at > Date.now())) return;
-    setTimeout(
-      () => {
-        if (box.isConnected && !button.disabled) button.click();
-      },
-      Math.min(at - Date.now(), 3600000) + 500,
-    );
+    setTimeout(() => { if (box.isConnected && !button.disabled) button.click(); }, Math.min(at - Date.now(), 3600000) + 500);
   };
   const reach = (id: string, kind: string, at: string) => {
-    const node = rowFor(id)?.querySelector<HTMLElement>("[data-connection-state]")!,
-      mark = template("reach-" + kind);
+    const node = rowFor(id)?.querySelector<HTMLElement>("[data-connection-state]")!;
+    const mark = template("reach-" + kind);
     if (!node || !mark) return;
     const label = mark.lastElementChild!;
-    label.textContent = label.textContent!.replace("{time}", checkTime(at));
+    label.textContent = label.textContent!.replace("{time}", at ? globalThis.format.date(at, "datetime") : "");
     node.replaceChildren(mark);
-    if (kind === "limited") {
-      node.dataset.connectionRetryAt = at;
-      recheck(node);
-    } else delete node.dataset.connectionRetryAt;
+    if (kind === "limited") { node.dataset.connectionRetryAt = at; recheck(node); }
+    else delete node.dataset.connectionRetryAt;
   };
-  const reload = async (id: string, notice?: Notice) => {
-    stopWaiting();
-    if (notice) {
-      remember(noticeKey, { service: id, ...notice });
-      remember(draftKey(id), null);
-    }
-    let locale, html;
-    do {
-      locale = document.documentElement.dataset.uiLanguageTag;
-      html = await molisWorkRequest<string>(pageUrl(id), {
-        as: "text",
-        headers: { Accept: "text/html" },
-        fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
-      });
-      if (!box.isConnected) return;
-    } while (locale !== document.documentElement.dataset.uiLanguageTag);
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const next = doc.querySelector<HTMLElement>("[data-connectors-settings]");
-    if (!next) throw new Error(globalThis.t.text("workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"));
-    next.dataset.openConnector = id;
-    page.replaced?.(box, next);
-    box.replaceWith(next);
-    rebind(next, page);
-  };
+  const reload = (id: string, notice?: Notice) =>
+    reloadConnectorPage(box, page, pageUrl, noticeKey, draftKey, stopWaiting, rebind, id, notice);
   const completed = (result: Connected, service: string, message: string, replaces?: string) =>
-    reload(service, {
-      id: result.connection?.connection_id || result.connectionId || result.connection_id,
-      message,
-      ...(replaces ? { replaces } : {}),
-    });
+    reload(service, { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
   const resultFor = (area: HTMLElement) => area.querySelector<HTMLElement>("[data-protocol-result]")!;
   const perform = async (button: Control | null, result: HTMLElement, run: () => Promise<void>, undo?: () => void) => {
-    busy(button, true);
-    try {
-      await run();
-    } catch (error) {
-      undo?.();
-      fail(result, error);
-    } finally {
-      busy(button, false);
-    }
+    connectorBusy(button, true);
+    try { await run(); } catch (error) { undo?.(); connectorFail(result, error); } finally { connectorBusy(button, false); }
   };
   const action = (selector: string, scope: string, result: string, run: Action) =>
     click(selector, (button) => {
       const area = button.closest<HTMLElement>(scope)!;
       return perform(button, area.querySelector<HTMLElement>(result)!, () => run(area, button));
     });
-  const protocolAction = (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run);
-  const connectionAction = (selector: string, run: Action) =>
-    action(selector, "[data-connection-scope]", "[data-connection-result]", run);
-  const connectionPath = (id: string) => "connections/" + encodeURIComponent(id);
   const serviceName = (panel: HTMLElement) =>
-    (
-      itemOf(panel)?.querySelector<HTMLElement>(".settings-connection-row__identity strong") || panel.querySelector("h2")!
-    )?.textContent!.trim() || panel.dataset.connectorDetail!;
-  const nameFor = (panel: HTMLElement) =>
-    panel.querySelector<HTMLInputElement>("[data-connector-new-name]")?.value.trim() || serviceName(panel);
-  // A name the page put in for logging in again goes once that login is no longer the one being started, unless the person changed it.
+    (itemOf(panel)?.querySelector<HTMLElement>(".settings-connection-row__identity strong") || panel.querySelector("h2")!)?.textContent!.trim() ||
+    panel.dataset.connectorDetail!;
+  const nameFor = (panel: HTMLElement) => panel.querySelector<HTMLInputElement>("[data-connector-new-name]")?.value.trim() || serviceName(panel);
   const unname = (scope: HTMLElement) =>
     scope.querySelectorAll<HTMLInputElement>("[data-connector-new-name][data-prefilled]").forEach((input) => {
       if (input.value === input.dataset.prefilled) input.value = "";
@@ -335,8 +296,7 @@ export function createConnectionPage(
     });
   const protocolBody = (area: HTMLElement) => {
     const body: Protocol = { service_id: area.dataset.protocolService!, display_name: nameFor(detailOf(area)), settings: {} };
-    if (area.dataset.connectionId || box.dataset.setupConnection)
-      body.connection_id = area.dataset.connectionId || box.dataset.setupConnection;
+    if (area.dataset.connectionId || box.dataset.setupConnection) body.connection_id = area.dataset.connectionId || box.dataset.setupConnection;
     if (area.dataset.addScope && area.dataset.connectionId) body.additional_scopes = [area.dataset.addScope];
     if (box.dataset.setupId) body.setup_id = box.dataset.setupId;
     area.querySelectorAll<Field>("[data-protocol-field]").forEach((input) => {
@@ -347,9 +307,7 @@ export function createConnectionPage(
     return body;
   };
   const validate = (area: HTMLElement) =>
-    [...area.querySelectorAll<HTMLInputElement>("input[required]")].every(
-      (input) => input.checkValidity() || (input.reportValidity(), false),
-    );
+    [...area.querySelectorAll<HTMLInputElement>("input[required]")].every((input) => input.checkValidity() || (input.reportValidity(), false));
   const expand = (node: HTMLElement) => {
     for (let p: HTMLElement | null = node; p && p !== box; p = p.parentElement) {
       if (p.tagName === "DETAILS") (p as HTMLDetailsElement).open = true;
@@ -357,52 +315,257 @@ export function createConnectionPage(
     }
   };
   return {
-    box,
-    page,
-    click,
-    byData,
-    panelFor,
-    stateKey,
-    noticeKey,
-    draftKey,
-    remember,
-    recalled,
-    glue,
-    reveal,
-    itemOf,
-    detailOf,
-    make,
-    settled,
-    stopWaiting,
-    wait(session: NonNullable<typeof waiting>) {
-      waiting = session;
-    },
-    isWaiting: () => Boolean(waiting),
-    busy,
-    say,
-    output,
-    fail,
-    api,
-    template,
-    usagesOf,
-    rereadUsages,
-    openService,
-    showState,
-    restoreState,
-    step,
-    recheck,
-    reach,
-    reload,
-    completed,
-    resultFor,
-    perform,
-    protocolAction,
-    connectionAction,
-    connectionPath,
-    nameFor,
-    unname,
-    protocolBody,
-    validate,
-    expand,
+    box, page, click, byData, panelFor, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
+    reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
+    isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
+    template, usagesOf, rereadUsages, openService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
+    protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
+    connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
+    connectionPath: (id: string) => "connections/" + encodeURIComponent(id),
+    nameFor, unname, protocolBody, validate, expand,
   };
+}
+
+const reserveBrowser = () => {
+  if (globalThis.molisWorkOpenExternalUrl) return null;
+  const popup = window.open("", "_blank");
+  if (popup) {
+    popup.opener = null;
+    popup.document.title = globalThis.t.text("workbench.connectors-settings.opening-official-authorization-page");
+    popup.document.body.textContent = globalThis.t.text("workbench.connectors-settings.preparing-sign-please-wait");
+  }
+  return popup;
+};
+const openAuthorization = async (url: string, popup: Window | null) => {
+  const target = new URL(url);
+  if ((target.protocol !== "https:" && !isLoopbackHttpUrl(target)) || target.username || target.password)
+    throw new Error(globalThis.t.text("workbench.connectors-settings.service-returned-invalid-authorization-address-please-retry"));
+  if (globalThis.molisWorkOpenExternalUrl) {
+    await globalThis.molisWorkOpenExternalUrl(target.href);
+    return true;
+  }
+  if (popup && !popup.closed) {
+    popup.location.replace(target.href);
+    return true;
+  }
+  return false;
+};
+
+function createWaitControls(
+  context: ConnectionPage,
+  area: HTMLElement,
+  url: string | null,
+  session: { authorizationId: string },
+  poll: () => Promise<void>,
+) {
+  const { api, make, output, resultFor, stopWaiting, reload, fail } = context;
+  const result = resultFor(area);
+  output(result, globalThis.t.text("workbench.connectors-settings.waiting-sign-browser-after-sign-approve-ll-come"));
+  const actions = make("div");
+  actions.className = "settings-connector-actions";
+  if (url) {
+    const link = make("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = globalThis.t.text("workbench.connectors-settings.open-sign-page-again");
+    link.className = "mw-btn mw-btn--secondary";
+    actions.append(link);
+  }
+  const check = make("button");
+  check.type = "button";
+  check.className = "mw-btn mw-btn--secondary";
+  check.textContent = globalThis.t.text("workbench.connectors-settings.i-ve-authorized-check-result");
+  check.addEventListener("click", () => void poll());
+  const cancel = make("button");
+  cancel.type = "button";
+  cancel.className = "mw-btn mw-btn--secondary";
+  cancel.textContent = globalThis.t.text("workbench.connectors-settings.cancel-connection-request");
+  cancel.addEventListener("click", async () => {
+    try {
+      if (session.authorizationId) await api("authorizations/" + session.authorizationId, undefined, "DELETE");
+      stopWaiting();
+      await reload(area.dataset.protocolService!);
+    } catch (error) {
+      fail(result, error);
+    }
+  });
+  actions.append(check, cancel);
+  result.append(actions);
+}
+
+function watchConnectorAuthorization(
+  context: ConnectionPage,
+  area: HTMLElement,
+  id: string | undefined,
+  url: string | null,
+  expires = Date.now() + 600000,
+  authorizationId: string,
+) {
+  const { box, api, stopWaiting, stateKey, remember, wait, output, make, busy, resultFor, reload, itemOf, showState, restoreState, step, settled } = context;
+  stopWaiting();
+  const service = area.dataset.protocolService!;
+  const replaces = area.dataset.replaces;
+  const item = itemOf(area);
+  remember(stateKey, { service, method: area.dataset.protocol, id, expires, authorizationId, url, ...(replaces ? { replaces } : {}) });
+  const start = area.querySelector<HTMLButtonElement>("[data-protocol-start]")!;
+  busy(start, true);
+  step(area, "login", 0, "running");
+  showState(item, "running");
+  const finish = () => { stopWaiting(); busy(start, false); };
+  const notice = {
+    id,
+    message: globalThis.t.text("workbench.connectors-settings.signed-below-what-account-can-do-now"),
+    ...(replaces ? { replaces } : {}),
+  };
+  const refreshFailed = (error: unknown) => {
+    finish();
+    const result = resultFor(area);
+    output(result, globalThis.t.text("workbench.connectors-settings.account-authorized-but-page-failed-refresh-reload-connection"), true);
+    if (error) {
+      const detail = make("p");
+      molisWorkRequest.show(detail, error);
+      result.append(detail);
+    }
+    const retry = make("button");
+    retry.type = "button";
+    retry.className = "mw-btn mw-btn--secondary";
+    retry.textContent = globalThis.t.text("workbench.connectors-settings.reload-connection-info");
+    retry.addEventListener("click", async () => {
+      busy(retry, true);
+      try { await reload(service, notice); } catch (err) { refreshFailed(err); }
+    });
+    result.append(retry);
+  };
+  const monitor = createAuthorizationMonitor({
+    read: async () => {
+      try {
+        return (await api<{ status: AuthorizationState }>("authorizations/" + encodeURIComponent(authorizationId), undefined, "GET")).status;
+      } catch (error) {
+        if ((error as UiRequestFailure).status === 404) return "expired";
+        throw error;
+      }
+    },
+    connected: async () => { busy(start, false); step(area, "login", 1, "running"); await reload(service, notice); settled(); },
+    ended: (status) => {
+      finish();
+      restoreState(item);
+      step(area, "login", 0, status === "cancelled" ? "cancelled" : "failed");
+      if (box.dataset.setupId) { reload(service).catch(refreshFailed); return; }
+      output(
+        resultFor(area),
+        globalThis.t.text(
+          status === "cancelled"
+            ? "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"
+            : status === "expired"
+              ? "workbench.connectors-settings.signing-timed-out-nothing-changed-here-can-connect"
+              : "workbench.connectors-settings.sign-didn-t-finish-nothing-changed-here-if",
+        ),
+        status !== "cancelled",
+      );
+    },
+    refreshFailed,
+    alive: () => box.isConnected,
+    expires,
+    now: Date.now,
+    schedule: (run, delay) => setTimeout(run, delay),
+    unschedule: (timer) => clearTimeout(timer),
+  });
+  const session = { authorizationId, stop: () => { monitor.stop(); busy(start, false); } };
+  wait(session);
+  createWaitControls(context, area, url, session, monitor.check);
+}
+
+export function bindAuthorization(context: ConnectionPage) {
+  const {
+    box, click, protocolAction, api, protocolBody, connectionPath, isWaiting,
+    output, make, busy, fail, resultFor, itemOf, detailOf, restoreState, step, validate, completed, say,
+  } = context;
+  const watchConnection = (area: HTMLElement, id: string | undefined, url: string | null, expires: number | undefined, authorizationId: string) =>
+    watchConnectorAuthorization(context, area, id, url, expires, authorizationId);
+  const deviceFlow = async (area: HTMLElement, body: Protocol, popup: Window | null, name: string) => {
+    const started = await api<{ verification_uri: string; expires_in: number; authorization_id: string; user_code: string }>("methods/device/start", body);
+    watchConnection(area, undefined, started.verification_uri, Date.now() + started.expires_in * 1000, started.authorization_id);
+    const code = make("p");
+    code.textContent = globalThis.t.text("workbench.connectors-settings.enter-device-code-name-code", { name, code: started.user_code });
+    resultFor(area).prepend(code);
+    say(code.textContent);
+    await openAuthorization(started.verification_uri, popup);
+  };
+  click("[data-protocol-start]", async (button) => {
+    const area = button.closest<HTMLElement>("[data-protocol]")!;
+    const body = protocolBody(area);
+    const item = itemOf(area);
+    if (!area.dataset.connectionId && !validate(area)) return;
+    const popup = reserveBrowser();
+    busy(button, true);
+    output(resultFor(area), globalThis.t.text("workbench.connectors-settings.preparing-official-authorization"));
+    try {
+      let authorizationFlow;
+      if (body.connection_id) {
+        const existing = await api<{ authorization_flow: string; connection: { display_name: string } }>(connectionPath(body.connection_id), undefined, "GET");
+        authorizationFlow = existing.authorization_flow;
+        if (!detailOf(area).querySelector<HTMLInputElement>("[data-connector-new-name]")?.value.trim())
+          body.display_name = existing.connection.display_name;
+      }
+      if ("deviceLogin" in button.dataset && !body.client_id && authorizationFlow !== "oauth") {
+        await deviceFlow(area, body, popup, button.dataset.deviceLogin!);
+        return;
+      }
+      const payload = await api<Connected & { authorization_url?: string; authorization_id: string; manual_callback?: boolean }>(
+        "methods/" + button.dataset.protocolStart + "/start",
+        body,
+      );
+      const url = payload.authorization_url;
+      const id = payload.connection_id || payload.connection?.connection_id;
+      area.querySelectorAll<HTMLInputElement>("input[type=password]").forEach((input) => { input.value = ""; });
+      if (url) {
+        const opened = await openAuthorization(url, popup);
+        watchConnection(area, id, url, undefined, payload.authorization_id);
+        if (!opened)
+          say((resultFor(area).querySelector("p")!.textContent = globalThis.t.text("workbench.connectors-settings.browser-blocked-new-window-click-open-sign-page")));
+        const manual = area.querySelector<HTMLElement>("[data-oauth-return]");
+        if (manual) manual.hidden = !(payload.manual_callback || body.redirect_uri);
+      } else {
+        popup?.close();
+        await completed(payload, body.service_id, globalThis.t.text("workbench.connectors-settings.tools-connected-can-now-view-available-tools"), area.dataset.replaces);
+      }
+    } catch (error) {
+      popup?.close();
+      restoreState(item);
+      if (area.querySelector<HTMLElement>("[data-connection-progress]")!) step(area, "login", 0, "failed");
+      fail(resultFor(area), error);
+    } finally {
+      if (!isWaiting()) busy(button, false);
+    }
+  });
+  protocolAction("[data-oauth-complete]", async (area) => {
+    await completed(
+      await api<Connected>("methods/" + area.dataset.protocol + "/complete", protocolBody(area)),
+      area.dataset.protocolService!,
+      globalThis.t.text("workbench.connectors-settings.authorization-complete"),
+      area.dataset.replaces,
+    );
+  });
+  click("[data-copy-code]", async (button) => {
+    const code = button.parentElement!.querySelector("code")!;
+    if (
+      (await window.molisCopy?.(button, code.textContent!, {
+        done: globalThis.t.text("workbench.connectors-settings.copied"),
+        failed: globalThis.t.text("workbench.connectors-settings.could-not-copy"),
+      })) === false
+    ) {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+    }
+  });
+  box.querySelectorAll<HTMLElement>("[data-oauth-callback], [data-mcp-callback]").forEach((node) => {
+    const kind = node.hasAttribute("data-mcp-callback") ? "mcp" : "oauth";
+    const address = new URL(node.dataset.callbackPath || "/api/settings/connectors/methods/" + kind + "/callback", location.origin);
+    address.hostname = node.dataset.callbackHost || address.hostname;
+    node.textContent = address.href;
+  });
+  return watchConnection;
 }

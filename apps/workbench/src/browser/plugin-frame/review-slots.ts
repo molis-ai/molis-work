@@ -1,7 +1,7 @@
-import type { UiPageReviews, UiPageReviewQuery, UiPageReviewOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageReviewOutcome, UiPageReviewQuery, UiPageReviews, UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentReviewDecisionInput, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { childPlaces } from "./over-frame.js";
-import type { FrameDown, FrameScope, FrameUp } from "./types.js";
+import type { FrameDown, FrameScope, FrameUp, SurfaceSlotDown, SurfaceSlotUp } from "./types.js";
 
 /** The page owns only the empty slot. Review text, controls and receipts never cross this channel. */
 export function childReviews(port: MessagePort, scope: FrameScope): UiPageReviews<HTMLElement> {
@@ -11,8 +11,7 @@ export function childReviews(port: MessagePort, scope: FrameScope): UiPageReview
   const close = (id: number, keepHeight = false) => {
     const entry = slots.get(id); if (!entry) return;
     for (const pending of entry.pending) pending.resolve();
-    entry.stop?.();
-    slots.delete(id); places.untrack(id);
+    entry.stop?.(); slots.delete(id); places.untrack(id);
     if (!keepHeight) entry.element.style.removeProperty("height");
     port.postMessage({ type: "review-close", id } satisfies FrameUp);
   };
@@ -25,7 +24,6 @@ export function childReviews(port: MessagePort, scope: FrameScope): UiPageReview
     if (message.type === "review-size") entry.element.style.height = Math.max(0, message.height) + "px";
     else if (message.type === "review-decided") entry.onDecision?.(message.outcome);
     else {
-      // An answer settles the shows up to the one it names; a later show of the same slot keeps waiting for its own (BL-1016).
       places.resend(message.id);
       const settled = entry.pending.filter(pending => pending.nonce <= message.nonce);
       entry.pending = entry.pending.filter(pending => pending.nonce > message.nonce);
@@ -47,7 +45,6 @@ export function childReviews(port: MessagePort, scope: FrameScope): UiPageReview
     const waiting = new Promise<void>((resolve, reject) => entry.pending.push({ nonce, resolve, reject }));
     if (entry.signal !== options.signal) {
       entry.stop?.(); entry.signal = options.signal;
-      // A temporary cover ends the trusted slot but leaves room at the reader's scroll position.
       const abort = () => close(id, scope.alive && document.body.hidden);
       options.signal?.addEventListener("abort", abort, { once: true });
       entry.stop = () => options.signal?.removeEventListener("abort", abort);
@@ -57,12 +54,51 @@ export function childReviews(port: MessagePort, scope: FrameScope): UiPageReview
   } };
 }
 
+/** The child owns only an empty element and receives no state about the objects in it. */
+export function childSurfaceSlots(port: MessagePort, scope: FrameScope): UiPageView<HTMLElement>["surfaceSlot"] {
+  let sequence = 0;
+  const mounts = new Map<number, { element: HTMLElement; resolve(): void; reject(error: Error): void }>();
+  const send = (message: SurfaceSlotUp) => port.postMessage(message);
+  const close = (id: number) => {
+    const mount = mounts.get(id);
+    if (!mount) return;
+    mounts.delete(id); places.untrack(id);
+    mount.element.style.removeProperty("height");
+    mount.reject(new DOMException("Slot closed", "AbortError"));
+    send({ type: "surface-slot-close", id });
+  };
+  const places = childPlaces(scope, (id, box) => send({ type: "surface-slot-layout", id, box }), close, "framed");
+  scope.own(() => { for (const id of mounts.keys()) close(id); });
+  port.addEventListener("message", (event: MessageEvent<SurfaceSlotDown>) => {
+    const message = event.data;
+    if (message.type !== "surface-slot-ready" && message.type !== "surface-slot-size") return;
+    const mount = mounts.get(message.id);
+    if (!mount) return;
+    if (message.type === "surface-slot-size") mount.element.style.height = Math.max(0, message.height) + "px";
+    else if (message.error) { mount.reject(new Error("Surface slot unavailable")); close(message.id); }
+    else { mount.resolve(); places.resend(message.id); }
+  });
+  return (element, options) => {
+    if (!scope.alive) return { ready: Promise.reject(new DOMException("Page closed", "AbortError")), dispose() {} };
+    for (const [id, old] of mounts) if (old.element === element) close(id);
+    if (!Array.isArray(options.subjects))
+      return { ready: Promise.reject(new Error("Surface slot unavailable")), dispose() {} };
+    const id = ++sequence;
+    const ready = new Promise<void>((resolve, reject) => {
+      mounts.set(id, { element, resolve, reject });
+      try { send({ type: "surface-slot-open", id, slot_id: options.slot_id, subjects: options.subjects }); }
+      catch { reject(new Error("Surface slot unavailable")); close(id); return; }
+      places.track(id, element);
+    });
+    return { ready, dispose: () => close(id) };
+  };
+}
+
 export interface HostReviewFactory {
   (host: { mountPluginClient(root: HTMLElement): FrameScope | null; route(path: string): string; headers(): Record<string, string>;
-    /** Host-only routing to an original owner; never included in the plugin page bridge. */
     decide?(input: Omit<AgentReviewDecisionInput, "actor_id">, signal: AbortSignal): Promise<{ receipt: AgentReviewReceipt }>;
     permission?(trigger: HTMLElement, id: string, version: string): Promise<boolean>;
-    confirm(message: string): Promise<boolean>; onDecision(result: {error?: string | null; receipt?: {status?: string; effect_uncertain?: unknown; effect_error?: unknown; reconciliation?: unknown; effect_settled?: boolean} | null}): void }):
-    (container: HTMLElement, refs: {run_id: string}[], session: string | null, workspace: string | null,
-      query: Pick<UiPageReviewQuery, "runSession" | "limit">, control: {lifetime: FrameScope; signal: AbortSignal}) => Promise<void>;
+    confirm(message: string): Promise<boolean>; onDecision(result: { error?: string | null; receipt?: { status?: string; effect_uncertain?: unknown; effect_error?: unknown; reconciliation?: unknown; effect_settled?: boolean } | null }): void }):
+    (container: HTMLElement, refs: { run_id: string }[], session: string | null, workspace: string | null,
+      query: Pick<UiPageReviewQuery, "runSession" | "limit">, control: { lifetime: FrameScope; signal: AbortSignal }) => Promise<void>;
 }

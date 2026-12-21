@@ -143,7 +143,7 @@ export interface TaskPlaceResult { task: ActionSubject; serves: ActionSubject[];
 export interface ObjectOpenRequest { subject: ActionSubject }
 export interface ObjectOpenResult { subject: ActionSubject; title: string; target: OpenTarget | null }
 
-export const mainlineErrors = defineErrorCodes("mainline", {
+export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   /** The provider a row came from no longer answers this caller. */
   source_changed: "conflict",
   /** The task is gone, or no longer offers the command as it was shown. */

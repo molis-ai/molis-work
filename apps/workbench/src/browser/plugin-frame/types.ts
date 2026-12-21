@@ -6,14 +6,14 @@ import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { HostReviewFactory } from "./review-slots.js";
 import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ContextUp, ContextDown } from "./context.js";
-import type { PresentationMessage } from "./presentation.js";
+import type { ContextUp, ContextDown } from "./navigation.js";
+import type { PresentationMessage } from "./messaging.js";
 import type { UiFrameBlock, OpenRecordRequest, UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
-import type { FrameLanguage } from "./language.js";
+import type { FrameLanguage } from "./appearance.js";
 import type { BarReceiver, ComposerDown, ComposerUp } from "./composer-bridge.js";
-import type { OpenRecordAsk } from "./open-record.js";
+import type { OpenRecordAsk } from "./view.js";
 
 export type Translate = UiClientTranslate;
 export interface FrameScope extends UiClientScope {

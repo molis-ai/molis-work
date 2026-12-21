@@ -1,6 +1,6 @@
-import type { element } from "./elements.js";
-
-export function scopeViews(el: typeof element) {
+export function scopeViews(
+  el: <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string | null) => HTMLElementTagNameMap[K],
+) {
   function scopeList<T>(items: readonly T[], render: (item: T, index: number) => Node) {
     const pageSize = 10;
     if (items.length <= pageSize) {

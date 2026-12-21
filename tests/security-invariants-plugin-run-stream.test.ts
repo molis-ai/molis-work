@@ -409,8 +409,8 @@ test("S-plugin-run-stream: the plugin page guard admits the stream request of an
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-const { frameRunFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/run-stream.js") =
-  browserModule("plugin-frame/run-stream", { AbortController, URLSearchParams, TextDecoder, queueMicrotask });
+const { frameRunFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/streams.js") =
+  browserModule("plugin-frame/streams", { AbortController, URLSearchParams, TextDecoder, queueMicrotask });
 
 test("one upstream per page and round replays the newest view until its last subscriber leaves", async () => {
   const lifetime = new AbortController();

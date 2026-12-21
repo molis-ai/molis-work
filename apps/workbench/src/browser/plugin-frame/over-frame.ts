@@ -1,13 +1,13 @@
-import type { FrameBox, FrameScope } from "./types.js";
+import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
+import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
+import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
 
-/**
- * Lays a trusted sibling over an opaque page (reviews, embedded views, platform areas): `holder` takes the part of `box` (in
- * the frame's coordinates) the frame shows and clips to it, and `inner` sits at the whole box inside it. `inner` keeps its own
- * height when `sized` is false. Says whether any of the box shows.
- */
+/* ─── Geometry, layout scheduler & child slot tracker ─── */
+
 export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTMLElement, inner: HTMLElement, box: FrameBox, sized = true): boolean {
-  // Both absolute siblings already scroll with the containing block. Convert viewport coordinates
-  // back to its padding origin exactly once.
   const bounds = root.getBoundingClientRect();
   const x = owner.left - bounds.left - root.clientLeft + root.scrollLeft;
   const y = owner.top - bounds.top - root.clientTop + root.scrollTop;
@@ -18,13 +18,6 @@ export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTM
   return right > left && bottom > top;
 }
 
-/**
- * Only the page can see its own scrolling boxes: a platform area no taller than this can always be scrolled wholly into view.
- * It is the window's height and that of every box around `element` that clips and whose height does not follow its content: a
- * set height (a percentage when its parent's is set), a box pinned at both top and bottom, a flex or grid item stretched by a
- * parent whose height is set, or the cap of a `max-height`. A box that grows with what is in it is left out, or an area pressed
- * low would keep it low and never grow back. A browser without typed computed styles counts every clipping box.
- */
 export function pageRoom(element: HTMLElement): number {
   const root = document.documentElement;
   const known = new Map<Element, boolean>();
@@ -58,15 +51,12 @@ export function pageRoom(element: HTMLElement): number {
     if (typeof node.computedStyleMap !== "function" || set(node)) { tallest = Math.min(tallest, node.clientHeight); continue; }
     const cap = style.maxHeight.endsWith("px") ? Number.parseFloat(style.maxHeight) : NaN;
     if (!Number.isFinite(cap)) continue;
-    // The cap in the box's own inner height: less its borders and scrollbar, or plus its padding.
     tallest = Math.min(tallest, style.boxSizing === "border-box" ? cap - (node.offsetHeight - node.clientHeight)
       : cap + Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom));
   }
   return Math.max(0, Math.floor(tallest));
 }
 
-// Colour, opacity and an unrelated spinner must not keep a layout alive. A sibling changing its size
-// can displace the anchor, but a transform only moves the element itself and its descendants.
 function affectsPosition(animation: Animation, path: Set<Element>) {
   const effect = animation.effect;
   if (animation.playState !== "running" || !(effect instanceof KeyframeEffect) || !effect.target) return false;
@@ -84,7 +74,6 @@ type Layout = {
 };
 const layouts = new WeakMap<FrameScope, ReturnType<typeof pageLayout>>();
 
-/** All sibling kinds in one document share the same visible lifetime, observers and scheduled frame. */
 export function frameLayout(scope: FrameScope, entries: { readonly size: number }, layout: Layout) {
   let update = layouts.get(scope);
   if (!update) { update = pageLayout(scope); layouts.set(scope, update); }
@@ -102,13 +91,11 @@ function pageLayout(scope: FrameScope) {
     if (!scheduled && active.size && scope.visible) scheduled = requestAnimationFrame(sample);
   };
   const changed = () => {
-    // Another slot may already have queued the frame. Each visible place still needs to disarm once.
     for (const layout of active) layout.invalidatePage?.();
     queue();
   };
   const nearby = (node: Node) => watched.has(node as Element) || node.parentElement && watched.has(node.parentElement);
   const mutations = new MutationObserver(records => {
-    // Even distant content can reflow the page. Sample it once, but only disarm affected places.
     const page = [...active].some(layout => layout.invalidatePage);
     if (page) for (const layout of active) layout.invalidatePage?.(records);
     if (page || records.some(({ target }) => nearby(target))) queue();
@@ -122,11 +109,10 @@ function pageLayout(scope: FrameScope) {
     }
     for (const node of watched) if (!path.has(node)) { resize.unobserve(node); watched.delete(node); }
     for (const node of path) if (!watched.has(node)) { watched.add(node); resize.observe(node); }
-    // Check live effects, so even removing the animated node or cancelling halfway leaves one final sample.
     const moving = document.getAnimations().some(animation => affectsPosition(animation, path));
     for (const layout of active) layout.measure(moving, resized);
     resized.clear();
-    mutations.takeRecords(); // Ignore our own placement, mounting and readiness writes.
+    mutations.takeRecords();
     if (moving && stop) queue();
   };
   const watch = (signal: AbortSignal) => {
@@ -152,11 +138,8 @@ function pageLayout(scope: FrameScope) {
   };
 }
 
-/** A pending measurement can only suspend a press. The shell still verifies the rectangle it actually draws. */
 export type PlaceBox = FrameBox & { pending?: "measure" | "motion" };
 
-// A change to the place, its ancestors or the flow before them can invalidate the last box immediately.
-// Text edits and status updates elsewhere go through the next sample's normal box comparison.
 function mayMove(place: Element, { type, target, attributeName, previousSibling }: MutationRecord) {
   const before = (node: Node) => Boolean(node.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING);
   if (type === "childList") return target.contains(place) && (!previousSibling || !previousSibling.contains(place) && before(previousSibling));
@@ -164,12 +147,9 @@ function mayMove(place: Element, { type, target, attributeName, previousSibling 
   return target.contains(place) || target.parentElement?.contains(place) && before(target);
 }
 
-/** The page's half of every sibling. Resend after mounting or becoming visible even if the box did not move. */
 export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed") {
   const places = new Map<number, { element: HTMLElement; last?: PlaceBox | null }>();
   const visible = new WeakSet<Element>();
-  // The browser includes clipping by scroll containers inside the opaque frame. A positive threshold distinguishes
-  // a visible sliver from edges that only touch. Offscreen slots still need their initial and resized height.
   const intersection = kind === "framed" ? new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (entry.isIntersecting && entry.intersectionRatio > 0) visible.add(entry.target);
@@ -200,7 +180,6 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBo
       }
     },
     invalidatePage(records) {
-      // Do not leave the previous coordinates armed between a scroll/layout change and the next sample.
       if (intersection) for (const [id, place] of places) {
         if (!place.last || place.last.inView === false || place.last.pending) continue;
         if (records && place.element.isConnected && !records.some(record => mayMove(place.element, record))) continue;
@@ -217,15 +196,278 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBo
     }
   });
   return {
-    track(id: number, element: HTMLElement) {
-      places.set(id, { element });
-      intersection?.observe(element);
-      schedule();
-    },
+    track(id: number, element: HTMLElement) { places.set(id, { element }); intersection?.observe(element); schedule(); },
     untrack,
-    resend(id: number) {
-      const place = places.get(id);
-      if (place) { place.last = undefined; schedule(); }
+    resend(id: number) { const place = places.get(id); if (place) { place.last = undefined; schedule(); } },
+  };
+}
+
+/* ─── Child modal backdrop & inert ancestor cover ─── */
+
+export function childModal(port: MessagePort, scope: FrameScope): void {
+  let open = false;
+  let disconnectWatch: MutationObserver | null = null;
+  const stopWatch = () => { disconnectWatch?.disconnect(); disconnectWatch = null; };
+  const report = () => {
+    const now = document.querySelector("dialog:modal") !== null;
+    if (now !== open) {
+      open = now;
+      port.postMessage({ type: "modal", open } satisfies FrameUp);
+      if (open && !disconnectWatch) {
+        disconnectWatch = new MutationObserver(report);
+        disconnectWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+      } else if (!open) stopWatch();
+    }
+  };
+  const scheduleReport = () => queueMicrotask(() => queueMicrotask(report));
+  const proto = HTMLDialogElement.prototype;
+  const nativeShowModal = proto.showModal;
+  const nativeClose = proto.close;
+  proto.showModal = function showModalPatched() { nativeShowModal.call(this); scheduleReport(); };
+  proto.close = function closePatched(returnValue?: string) {
+    if (arguments.length > 0) nativeClose.call(this, returnValue);
+    else nativeClose.call(this);
+    scheduleReport();
+  };
+  const onClose = () => queueMicrotask(report);
+  document.addEventListener("close", onClose, true);
+  report();
+  scope.own(() => {
+    proto.showModal = nativeShowModal;
+    proto.close = nativeClose;
+    document.removeEventListener("close", onClose, true);
+    stopWatch();
+  });
+}
+
+export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: () => boolean) {
+  let open = false;
+  let aside: HTMLElement[] = [], parents: HTMLElement[] = [], cover: HTMLElement | null = null;
+  let dimmed: Element | null = null, parentWatch: MutationObserver | null = null, box = "";
+  const stopParentWatch = () => { parentWatch?.disconnect(); parentWatch = null; };
+  const ancestors = (): HTMLElement[] | null => {
+    const list: HTMLElement[] = [];
+    let node: HTMLElement | null = frame;
+    for (; node && node !== document.body; node = node.parentElement) list.push(node);
+    return node === document.body ? list : null;
+  };
+  const sameParents = (nodes: HTMLElement[]) => nodes.length === parents.length && nodes.every((node, at) => node === parents[at]);
+  const clearAside = () => {
+    for (const element of aside) element.inert = false;
+    aside = []; parents = []; dimmed?.removeAttribute("data-page-dialog"); dimmed = null;
+  };
+  const applyAside = (nodes: HTMLElement[]) => {
+    dimmed = frame.closest("[data-work-surface]");
+    dimmed?.setAttribute("data-page-dialog", "");
+    parents = nodes;
+    for (const node of nodes) {
+      for (const sibling of node.parentElement?.children ?? []) {
+        if (sibling !== node && sibling !== cover && sibling instanceof HTMLElement && !sibling.inert) {
+          sibling.inert = true; aside.push(sibling);
+        }
+      }
+    }
+  };
+  const watchParents = (nodes: HTMLElement[]) => {
+    stopParentWatch();
+    if (!cover) return;
+    const observer = new MutationObserver(() => { if (cover && refreshAside()) schedule(); });
+    const observed = new Set<HTMLElement>();
+    for (const node of nodes) {
+      const parent = node.parentElement;
+      if (parent && !observed.has(parent)) { observed.add(parent); observer.observe(parent, { childList: true }); }
+    }
+    parentWatch = observer;
+  };
+  const refreshAside = (): boolean => {
+    if (!open || !cover) return false;
+    if (!visible()) { release(); return false; }
+    const nodes = ancestors();
+    if (!nodes) { release(); return false; }
+    if (sameParents(nodes)) return false;
+    clearAside(); applyAside(nodes); watchParents(nodes);
+    return true;
+  };
+  const position = () => {
+    if (!cover) return;
+    const { left, top, right, bottom } = frame.getBoundingClientRect();
+    const x = Math.max(0, left), y = Math.max(0, top);
+    const now = `"above above above" ${y}px "left . right" ${Math.max(0, bottom - y)}px "below below below" auto / ${x}px ${Math.max(0, right - x)}px auto`;
+    if (now !== box) cover.style.gridTemplate = box = now;
+  };
+  const schedule = frameLayout(scope, { get size() { return cover ? 1 : 0; } }, {
+    anchors: () => (cover ? [frame] : []),
+    measure: () => { if (cover) { refreshAside(); position(); } },
+  });
+  const release = () => { stopParentWatch(); clearAside(); cover?.remove(); cover = null; box = ""; schedule(); };
+  const lay = (nodes: HTMLElement[]) => {
+    const shade = cover = Object.assign(document.createElement("div"), { className: "mw-modal-cover", popover: "manual" });
+    for (const area of ["above", "left", "right", "below"]) {
+      const strip = document.createElement("div"); strip.style.gridArea = area; shade.append(strip);
+    }
+    document.body.append(shade); shade.showPopover();
+    watchParents(nodes); box = ""; position(); schedule();
+  };
+  scope.own(release);
+  const sync = (shown: boolean) => {
+    if (!open || !shown) return release();
+    const nodes = ancestors();
+    if (!nodes) return release();
+    if (cover) {
+      if (sameParents(nodes)) return;
+      clearAside(); applyAside(nodes); watchParents(nodes); schedule();
+      return;
+    }
+    applyAside(nodes); lay(nodes);
+  };
+  return { sync, report(value: unknown) { open = value === true; sync(visible()); } };
+}
+
+/* ─── Embedded object views ─── */
+
+type EmbedMessage = Extract<FrameUp, { type: "embed-open" | "embed-layout" | "embed-close" }>;
+type EmbedTarget = Extract<EmbedMessage, { type: "embed-open" }>["target"];
+type EmbedMount = NonNullable<FrameHost["mountObject"]>;
+type EmbedEntry = { holder: HTMLDivElement; place: string; box: FrameBox | null; object?: ReturnType<EmbedMount> };
+
+const embeddedViews = new WeakMap<HTMLElement, { open(target: EmbedTarget, view?: string): void; unavailable(itemId?: string): void }>();
+export const embeddedView = (root: HTMLElement) => embeddedViews.get(root);
+
+function resolveEmbedTarget({ surface, itemId, title = "" }: EmbedTarget) {
+  if (typeof surface !== "string" || !WORK_SURFACE.test(surface)
+    || typeof itemId !== "string" || !itemId || itemId.length > 1000 || typeof title !== "string" || title.length > 1000) return;
+  const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]:not([data-surface-host])');
+  if (surface === "artifacts" && target?.hasAttribute("data-artifact-stage-shell")) {
+    return isUuid(itemId) ? { plugin: "system.artifacts", surface, itemId, title, fragment: true } : undefined;
+  }
+  const plugin = target?.dataset.installedPlugin || target?.dataset.pluginOwner || target?.dataset.pluginClient;
+  if (plugin) return { plugin, surface, itemId, title, fragment: false };
+}
+
+export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement,
+  pageId: string, route: (path: string) => string, placeKey: () => string, mountObject: FrameHost["mountObject"]) {
+  const entries = new Map<number, EmbedEntry>();
+  const slot = embeddedView(root);
+  if (slot) scope.listen(root, "molis-work:item-unreadable", event => {
+    if (event.target === root) slot.unavailable((event as CustomEvent<{ itemId: string }>).detail.itemId);
+  });
+  const show = ({ holder, object }: EmbedEntry, shown: boolean) => {
+    if (holder.hidden === !shown) return;
+    holder.hidden = !shown; object?.setVisible(shown);
+  };
+  const layout = frameLayout(scope, entries, {
+    anchors: () => [owner],
+    measure() {
+      const bounds = owner.getBoundingClientRect();
+      for (const entry of entries.values()) {
+        if (entry.object) show(entry, !owner.hidden && !!entry.box && overFrame(root, bounds, entry.holder, entry.object.root, entry.box));
+      }
     },
+  });
+  const close = (id: number) => {
+    const entry = entries.get(id);
+    if (!entry) return;
+    entries.delete(id); entry.object?.dispose(); entry.holder.remove(); layout();
+  };
+  const failed = (id: number, error = uiText.text("workbench.browser-ui.content-unavailable")) => {
+    close(id);
+    if (scope.alive) port.postMessage({ type: "embedded", id, error } satisfies FrameDown);
+  };
+  scope.own(() => { for (const id of entries.keys()) close(id); });
+  scope.whenVisible(() => () => { for (const entry of entries.values()) { entry.box = null; show(entry, false); } });
+  scope.listen(document, "molis-work:plugins-changed", () => {
+    for (const [id, entry] of entries) if (entry.object && !entry.object.root.isConnected) failed(id);
+  });
+  const freePlace = () => {
+    const prefix = `embed:${placeKey()}/`;
+    const occupied = new Set(Array.from(entries.values(), entry => entry.place));
+    let index = 0;
+    while (occupied.has(prefix + index)) index++;
+    return prefix + index;
+  };
+  const open = async (id: number, target: EmbedTarget, previous?: EmbedEntry, view?: string) => {
+    const next = target && resolveEmbedTarget(target);
+    if (!next || !mountObject) { if (!previous) failed(id); return; }
+    const entry: EmbedEntry = previous ? { ...previous } : { holder: document.createElement("div"), place: freePlace(), box: null };
+    const current = () => entries.get(id) === entry;
+    entries.set(id, entry);
+    try {
+      const caller = previous ? previous.object?.root.dataset.pluginPage : pageId;
+      if (!caller) { failed(id); return; }
+      await checkPageGrant(route, caller, scope);
+      scope.assertCurrent(); if (!current()) return;
+      const { holder } = entry;
+      entry.object?.dispose();
+      holder.dataset.pluginEmbedded = next.surface;
+      holder.style.cssText = "position:absolute;overflow:hidden;z-index:1;opacity:0";
+      holder.hidden = true; holder.inert = true;
+      if (!previous) root.append(holder);
+      const { plugin, surface, itemId, title } = next;
+      const object = entry.object = mountObject(holder, { plugin, surface, itemId, view, placeKey: entry.place, reason: previous ? "open" : "initial" });
+      object.root.style.cssText = "position:absolute;overflow:hidden;padding:0;background:var(--surface)";
+      embeddedViews.set(object.root, {
+        open(nextTarget, nextView) { if (current() && scope.visible) void open(id, nextTarget, entry, nextView); },
+        unavailable(item) { if (current() && (item === undefined || item === itemId)) failed(id); },
+      });
+      layout();
+      const ready = await object.ready;
+      scope.assertCurrent(); if (!current()) return;
+      const grant = object.root.dataset.pluginPage;
+      if (!ready || (!next.fragment && !grant)) { failed(id); return; }
+      await Promise.all([checkPageGrant(route, pageId, scope), grant && checkPageGrant(route, grant, scope)]);
+      scope.assertCurrent(); if (!current()) return;
+      if (!object.root.isConnected || object.root.dataset.pluginPage !== grant) { failed(id); return; }
+      const frame = object.root.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
+      if (title && frame) frame.title = title;
+      holder.style.removeProperty("opacity"); holder.inert = false;
+      port.postMessage({ type: "embedded", id } satisfies FrameDown);
+    } catch (error) {
+      if (current()) failed(id, error instanceof DOMException && error.name === "HierarchyRequestError" ? uiText.text("workbench.plugin-frame.embed-cycle") : undefined);
+    }
+  };
+  const receive = (message: EmbedMessage) => {
+    const { id } = message;
+    if (!isSafePositiveId(id)) return;
+    if (message.type === "embed-close") { close(id); return; }
+    if (message.type === "embed-layout") {
+      const entry = entries.get(id); if (!entry) return;
+      entry.box = scope.visible && validBox(message.box) && message.box.height > 0 ? message.box : null;
+      if (!entry.box) show(entry, false);
+      layout();
+      return;
+    }
+    if (!entries.has(id)) void open(id, message.target);
+  };
+  return { receive, revoke() { slot?.unavailable(); for (const id of entries.keys()) failed(id); } };
+}
+
+export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HTMLElement>["embed"] {
+  let sequence = 0;
+  const entries = new Map<number, { element: HTMLElement; shown?: boolean; resolve(): void; reject(error: Error): void }>();
+  const send = (message: FrameUp) => port.postMessage(message);
+  const close = (id: number) => {
+    const entry = entries.get(id); if (!entry) return;
+    entry.reject(new Error("View closed")); entries.delete(id); places.untrack(id); send({ type: "embed-close", id });
+  };
+  const places = childPlaces(scope, (id, box) => send({ type: "embed-layout", id, box }), id => close(id));
+  scope.own(() => { for (const id of entries.keys()) close(id); });
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    if (event.data.type !== "embedded") return;
+    const entry = entries.get(event.data.id); if (!entry) return;
+    places.resend(event.data.id);
+    if (event.data.error) {
+      if (entry.shown) entry.element.textContent = event.data.error;
+      else entry.reject(new Error(event.data.error));
+      close(event.data.id);
+    } else { entry.shown = true; entry.resolve(); }
+  });
+  return (element, target) => {
+    scope.assertCurrent();
+    for (const [prior, entry] of entries) if (entry.element === element || !entry.element.isConnected) close(prior);
+    const id = ++sequence;
+    const ready = new Promise<void>((resolve, reject) => entries.set(id, { element, resolve, reject }));
+    send({ type: "embed-open", id, target });
+    places.track(id, element);
+    return { ready, dispose: () => close(id) };
   };
 }

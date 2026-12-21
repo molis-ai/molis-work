@@ -69,7 +69,7 @@ export type ComposerMaterial =
  * pick it cannot read is its `not_found`, `forbidden` or `conflict`), and the client says it as `subject_unreadable`. Every one of
  * them leaves the way out to the person (pick again, fill the gap); the client never retries the same send by itself.
  */
-export const composerErrors = defineErrorCodes("composer", {
+export const composerErrors = /* @__PURE__ */ defineErrorCodes("composer", {
   /** A source the menu listed is off, uninstalled or no longer granted. */
   source_unavailable: "unavailable",
   /** The target cannot read a picked reference at send time; the send stops with the draft and the pick kept. */

@@ -1,6 +1,6 @@
 import type {
-  AssistantCard, AssistantCharacter, AssistantExecutorOffer, AssistantMaterial, AssistantPendingReview,
-  AssistantRound, AssistantWork, AssistantWorkView,
+  AssistantCard, AssistantCharacter, AssistantExecutorOffer, AssistantMaterial, AssistantObjectRef,
+  AssistantPendingReview, AssistantPluginMessage, AssistantRound, AssistantWork, AssistantWorkView,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   InteractionClient, InteractionClientHost,
@@ -8,9 +8,6 @@ import type {
 import type { InputReceipts } from "@molis-ai/molis-work-design-system";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { subscribeShellEvents } from "../shell-event-stream.js";
-import type { createStepRow } from "./step-row.js";
-import type { createPresentation } from "./maximized.js";
-import type { PageMessage } from "./page-messages.js";
 
 export type ReadText = typeof globalThis.t.text;
 export type Subject = { kind: string; id: string };
@@ -93,9 +90,31 @@ export interface Selection {
   nextScope: "personal" | "project"; nextExec: string; nextMode: string;
   nextChar?: AssistantCharacter | null; pendingChar?: AssistantCharacter | null; talkDraft: string;
 }
+export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
+export interface RecordElement extends HTMLElement {
+  ix?: InteractionClient; ixBase?: string; ixKey?: string; ixBound?: ChildNode | null;
+}
+export interface PageMessage {
+  message_id: string; purpose: AssistantPluginMessage["purpose"];
+  source: AssistantPluginMessage["source"] & { title: string };
+  object: AssistantObjectRef | null; thread: NonNullable<AssistantPluginMessage["thread"]> | null;
+  materials: { kind?: "object"; title: string; text?: string; url?: string }[];
+  text: string; work_id: string | null; executor: string | null;
+}
+export interface StepRowHandle {
+  paint(): void;
+  offer(message: PageMessage, unconfirmed: boolean): void;
+}
+export interface PresentationHandle {
+  set(next: boolean): void;
+  showDirectory(): void;
+  closeDrawer(): void;
+  restore(): void;
+  readonly on: boolean;
+}
 export interface Display {
   drawerOpen: boolean; discussionMode: boolean; discussionThreadId: string;
-  presentation?: ReturnType<typeof createPresentation>; stepRow?: ReturnType<typeof createStepRow> | null;
+  presentation?: PresentationHandle; stepRow?: StepRowHandle | null;
 }
 export type SelectedText = { text: string; surface: HTMLElement | null; externalSession: boolean };
 export interface Tray {

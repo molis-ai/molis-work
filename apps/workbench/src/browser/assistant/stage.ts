@@ -37,6 +37,42 @@ export function keyed<T extends HTMLElement>(parent: HTMLElement, attribute: str
 }
 export function setText(node: Element, text: string) { if (node.textContent !== text) node.textContent = text; }
 
+export const attr = (node: Element | null, key: string, value: string) => node?.setAttribute(key, value);
+export const uuid = () => crypto.randomUUID();
+export const emit = (event: Event) => document.dispatchEvent(event);
+export const clip = (text: string, size: number) => text.length > size ? text.slice(0, size - 1) + "…" : text;
+export const isMacPlatform = () => /Mac|iPhone|iPad/.test(navigator.platform);
+export const subjectKey = (subject: { kind: string; id: string }) => subject.kind + ":" + subject.id;
+export const workApiPath = (id: string, suffix = "") => "/works/" + encodeURIComponent(id) + suffix;
+export const formatClock = (seconds: number) =>
+  String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+
+/** Cycle focus across keyboard-navigable controls for vertical or horizontal lists. */
+export function moveFocusByArrow(items: HTMLElement[], current: Element | null, key: string, includeBounds = false) {
+  const at = items.indexOf(current as HTMLElement);
+  if (!items.length) return false;
+  if (includeBounds && key === "Home") { items[0]?.focus(); return true; }
+  if (includeBounds && key === "End") { items[items.length - 1]?.focus(); return true; }
+  const delta = key === "ArrowDown" || key === "ArrowRight" ? 1 : key === "ArrowUp" || key === "ArrowLeft" ? -1 : 0;
+  if (!delta) return false;
+  items[(at + delta + items.length) % items.length]?.focus();
+  return true;
+}
+
+/** Collect every cursor page sequentially while stopping immediately if the caller aborts or goes stale. */
+export async function readCursorPages<T>(
+  fetchPage: (cursor: string | null) => Promise<{ items: T[]; next_cursor: string | null }>,
+  onPage?: (items: T[], hasMore: boolean) => boolean | void,
+) {
+  let cursor: string | null = null;
+  do {
+    const page = await fetchPage(cursor);
+    cursor = page.next_cursor;
+    if (onPage && onPage(page.items, Boolean(cursor)) === false) return false;
+  } while (cursor);
+  return true;
+}
+
 /** Keep the sheets above the dock and share its resting height with the bar. */
 export function measureDock(bar: HTMLElement, titlebar?: Element | null) {
   const height = bar.offsetHeight;

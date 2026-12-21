@@ -60,7 +60,7 @@ export { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } fro
 export { createUiFailureView, createUiRequest, readRefusedResponse, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";
 export type { UiFailureViewPorts, UiFetchInit, UiRequestPorts, UiReadText, UiViewDocument, UiViewElement } from "./request-client.js";
 
-const uiHostErrors = defineErrorCodes("ui_host", {
+const uiHostErrors = /* @__PURE__ */ defineErrorCodes("ui_host", {
   contribution_conflict: "conflict",
   contribution_not_found: "not_found",
   slot_incompatible: "invalid",

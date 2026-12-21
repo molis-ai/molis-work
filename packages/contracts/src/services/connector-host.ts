@@ -325,13 +325,13 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
     readonly agent_available?: boolean;
   };
 
-const connectionFailures = defineErrorCodes("connector.connection", {
+const connectionFailures = /* @__PURE__ */ defineErrorCodes("connector.connection", {
   disconnected: "invalid",
   invalid: "invalid",
   not_found: "invalid",
   service_mismatch: "invalid",
 });
-const mcpFailures = defineErrorCodes("connector.mcp", {
+const mcpFailures = /* @__PURE__ */ defineErrorCodes("connector.mcp", {
   authorization: "invalid",
   configuration: "invalid",
   disconnected: "invalid",

@@ -10,7 +10,7 @@ import test from "node:test";
 // search-sources.ts:84` is a documented exception of the other kind: contracts is below the SDK and keeps its own `charCodeAt` check.
 const ALLOWED = new Map([
   ["packages/plugin-sdk/src/whole-units.ts", "the one implementation of the whole-character cut"],
-  ["apps/workbench/src/browser/plugin-frame/intake.ts", "a browser package: importing the SDK helper would grow the page asset for the same cut"],
+  ["apps/workbench/src/browser/plugin-frame/pickers.ts", "a browser package: importing the SDK helper would grow the page asset for the same cut"],
   ["plugins/native/lingguang/src/browser/editor.ts", "a browser package: importing the SDK helper would grow the page asset for the same cut"],
 ]);
 // A cut made by spreading the whole text into code points (`[...text]`) is a different shape and is recorded as a MISC line, not seen here.

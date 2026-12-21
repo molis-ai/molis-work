@@ -1,4 +1,4 @@
-import type { SettingsPage, ModelOptions } from "./page.js";
+import type { SettingsPage, ModelOptions } from "./elements.js";
 
 interface Binding extends ModelOptions {
   page?: SettingsPage & { retain(lifetime: { dispose(): void; beforeReplace?(): Promise<boolean> }): void };

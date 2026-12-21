@@ -358,8 +358,8 @@ test("choice options follow destination context unless keys are custom", () => {
 const rulesClient = browserBundle("browser/settings/judgment/entry");
 
 test("the rules page suggests options by the real page rule: destination, version and subject kind", () => {
-  const { createCatalog }: typeof import("../apps/workbench/src/browser/settings/judgment/catalog.js") =
-    browserModule("settings/judgment/catalog");
+  const { createCatalog }: typeof import("../apps/workbench/src/browser/settings/judgment/context.js") =
+    browserModule("settings/judgment/context");
   const build = (selected: { scene_id: string; scene_version: number; scene_provider_id: string } | undefined, cat: JudgmentRuleAuthoringCatalog) => {
     const { hints, destOf } = createCatalog({ cat, sel: selected ?? null }, () => selected?.scene_id ?? "", pageText("zh"));
     // Browser exports run in a separate realm. Compare their results as local arrays.

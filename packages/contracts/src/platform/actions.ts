@@ -795,7 +795,7 @@ export function serviceOutcomeUnknown(): ActionError {
   return new ActionError("actions.outcome_unknown", "Delivery could not be confirmed", { text_key: SERVICE_REFUSAL_KEYS.unknown });
 }
 
-export const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+export const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = /* @__PURE__ */ (() => new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
   ...Object.values(ACTION_ERROR_TEXT_KEYS),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
@@ -834,7 +834,7 @@ export const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   "common.error.diff-incomplete",
   "common.error.diff-unreadable",
   "common.error.sync-read-only",
-]);
+]))();
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 
 /**

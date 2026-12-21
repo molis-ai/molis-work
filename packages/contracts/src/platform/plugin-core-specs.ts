@@ -638,7 +638,7 @@ export const PUSH_POINTER_PATTERN = /^(?:\/[a-z][a-z0-9_]*){1,4}$/u;
 export const PLUGIN_PROJECTS_EXIST_PERMISSION = "projects:exist";
 
 /** The internal query batch size after deduplication. */
-export const PLUGIN_PROJECTS_EXIST_LIMITS = Object.freeze({ ids: 200 });
+export const PLUGIN_PROJECTS_EXIST_LIMITS = /* @__PURE__ */ Object.freeze({ ids: 200 });
 
 export interface PluginProjectsClient {
   /**

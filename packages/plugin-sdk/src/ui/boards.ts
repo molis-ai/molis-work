@@ -32,7 +32,7 @@ export type TaskLine = {
   attrs?: Record<string, AttrValue>;
 };
 
-const MOVING: ReadonlySet<TaskLineState> = new Set(["running", "waiting", "failed", "held", "checking"]);
+const MOVING: ReadonlySet<TaskLineState> = /* @__PURE__ */ new Set(["running", "waiting", "failed", "held", "checking"]);
 
 /** Whether a task, or anything under it, is under way or needs someone. */
 export const taskIsLive = (line: TaskLine): boolean => MOVING.has(line.state) || (line.children ?? []).some(taskIsLive);
@@ -148,7 +148,7 @@ export type ConversationBoardWords = {
   readonly elapsed: (ms: number) => string;
 };
 
-const SPOKEN: ReadonlySet<AgentBoardTaskState> = new Set(["waiting", "failed", "held", "checking", "skipped"]);
+const SPOKEN: ReadonlySet<AgentBoardTaskState> = /* @__PURE__ */ new Set(["waiting", "failed", "held", "checking", "skipped"]);
 
 /** Count only the leaves still present in this snapshot. A new attempt replaces
  * its predecessor. Neither a holder nor a receipt is another task. */

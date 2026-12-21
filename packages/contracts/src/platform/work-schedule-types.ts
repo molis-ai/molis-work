@@ -62,7 +62,7 @@ export const WORK_EVENT_WINDOW_SCHEMA = { type: "object", properties: { from: wo
 export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: ["item", "group", "surface"] }, surface: workEventToken,
   id: { type: ["string", "null"], minLength: 1 }, title: workEventId, label: workEventId }, required: ["kind", "surface", "id", "title", "label"],
   anyOf: [{ properties: { kind: { const: "surface" }, id: { type: "null" } } }, { properties: { kind: { enum: ["item", "group"] }, id: workEventId } }] } as const;
-const WORK_EVENT_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
+const WORK_EVENT_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: workEventId, event_kind: workEventId, subject: ACTION_SUBJECT_SCHEMA, occurred_at: workEventInstant, scheduled_at: workEventInstant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: workEventId, summary: workEventText, content: workEventText,
   facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" },
@@ -173,7 +173,7 @@ export interface BackgroundTask {
 }
 
 /** The ring states a task ended well in. A row in one stays in the table only while its owner keeps it to be reported (`reports_to`). */
-export const BACKGROUND_TASK_DONE_STATES: ReadonlySet<StateRingState> = new Set(["done", "saved", "partial"]);
+export const BACKGROUND_TASK_DONE_STATES: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["done", "saved", "partial"]);
 
 export interface BackgroundTaskCollection {
   /** Who answers: the workbench surface its tasks open on, with its name and glyph. */
@@ -191,7 +191,7 @@ const command = (roles: readonly string[]) => ({ type: "object", properties: { r
 export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id: bgId, reference: REVIEW_REFERENCE_SCHEMA, ask: nonemptyText, why: nonemptyText,
   changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: bgText, format: { const: "diff" } }, required: ["label", "value"] } },
   answers: { type: "array", items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
-const BACKGROUND_TASK_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
+const BACKGROUND_TASK_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, title: bgText, state: { enum: BACKGROUND_TASK_STATES }, step: phrase, details: { type: "array", items: phrase },
   waiting: { type: "boolean" }, started_at: bgInstant, updated_at: bgInstant,
@@ -505,7 +505,7 @@ const role = (name: WorkExecutorRole, operation: "query" | "command", input_sche
   ({ operation, input_type: `molis.work-executor.${name}.input.v${ROLE_TYPE_VERSIONS[name].input}`, output_type: `molis.work-executor.${name}.output.v${ROLE_TYPE_VERSIONS[name].output}`, input_schema, output_schema });
 
 /** Each role at its version above. */
-export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = {
+export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = /* @__PURE__ */ (() => ({
   state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
     workspace_id: nullable(executorId), workspaces: list(closed({ workspace_id: executorId, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
   "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE }, ["title"])), closed({ session_id: executorId })),
@@ -528,7 +528,7 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
       mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words }, ["text"]),
     control("withdraw", { input_id: words }), control("stop"), control("pause"), control("resume"),
   ] }, closed({ accepted: { type: "boolean" }, receipt: closed({ input_id: executorId, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } }) }, ["accepted"])),
-};
+}))();
 
 /** The role an action takes on by its two types, or null; one type of a role without the other is no role (the SDK refuses it). */
 export function workExecutorRoleOf(action: { input_type?: string; output_type?: string }): WorkExecutorRole | null {

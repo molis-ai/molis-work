@@ -179,7 +179,7 @@ function jsonOf(bytes: Buffer): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
-const errors = defineErrorCodes("material", {
+const errors = /* @__PURE__ */ defineErrorCodes("material", {
   invalid_filename: "invalid", unsupported: "invalid", invalid_data: "invalid",
 });
 

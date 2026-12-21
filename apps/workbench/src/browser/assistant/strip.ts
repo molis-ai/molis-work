@@ -1,17 +1,101 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { createBrowserHandback } from "./browser-handback.js";
-import type { createConversation } from "./conversation.js";
-import type { createLayout } from "./layout.js";
-import { clip } from "./shared.js";
 import type { createSideKit } from "./side-kit.js";
-import type { ReadText, Session, Display } from "./types.js";
+import { clip } from "./stage.js";
+import type { Display, ReadText, Session } from "./types.js";
+
+interface LayoutOptions {
+  signal: AbortSignal;
+  changed: () => void;
+  paintStrip: () => void;
+  syncComposer: () => void;
+  side: HTMLElement;
+  sideToggle: HTMLElement | null;
+  display: Display;
+  island: HTMLElement;
+  panel: HTMLElement;
+}
+
+/** The gap between two sheets, and what the information needs to stand beside the conversation. */
+const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
+
+/**
+ * The conversation stands on the input, as wide as it, and what is known about it beside it where there is room: never over the
+ * right column's blocks, which keep their place. Elsewhere the information lies over the conversation when asked for.
+ */
+export function createLayout({ signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
+  const expandMenu = island.querySelector<HTMLElement>("[data-assistant-expand-menu]");
+  let beside = false, fullWidth = false, folded = false, maximized = false, previousDrawer = false;
+  const spacious = () => beside;
+  const sideOpen = () => beside ? !maximized || !folded : display.drawerOpen;
+  const lift = () => {
+    const both = !maximized && window.innerWidth <= 760 && !panel.hidden && document.body.dataset.sideOpen === "true";
+    document.body.toggleAttribute("data-side-lifted", both);
+    if (both) document.body.style.setProperty("--side-lift", `${Math.round(window.innerHeight - island.getBoundingClientRect().top + panel.offsetHeight + GAP * 2)}px`);
+  };
+  const paintLayout = () => {
+    if (!panel) return;
+    const box = island.getBoundingClientRect(), phone = window.innerWidth <= 760;
+    const blocks = document.body.dataset.sideOpen === "true" && !phone ? document.getElementById("side-panel") : null;
+    const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
+    const was = beside, wasFull = fullWidth, wasMax = maximized;
+    maximized = panel.hasAttribute("data-max");
+    const room = maximized ? Math.min(SIDE_MAX, Math.round(window.innerWidth * .23))
+      : blocks || phone ? 0 : Math.min(SIDE_MAX, Math.floor(end - box.right - GAP));
+    fullWidth = !maximized && room >= SIDE_MAX;
+    beside = maximized ? window.innerWidth >= 940 : room >= SIDE_MIN;
+    if (!wasMax && maximized) previousDrawer = display.drawerOpen;
+    if (was !== beside || wasMax !== maximized) display.drawerOpen = wasMax && !maximized && !beside && previousDrawer;
+    if (expandMenu) expandMenu.hidden = maximized || beside;
+    const width = Math.min(box.width, end - box.left);
+    panel.style.setProperty("--assistant-side-w", `${room}px`);
+    panel.style.setProperty("--assistant-w", `${Math.round(beside ? width + GAP + room : width)}px`);
+    panel.dataset.layout = beside ? "split" : "drawer";
+    panel.dataset.side = sideOpen() ? "open" : "closed";
+    sideToggle?.setAttribute("aria-expanded", String(sideOpen()));
+    if (maximized) document.querySelector("[data-assistant-info-toggle]")?.setAttribute("aria-expanded", String(sideOpen()));
+    island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
+    lift();
+    paintStrip(); syncComposer();
+    if (was !== beside || wasFull !== fullWidth || wasMax !== maximized) changed();
+  };
+  const liftObserver = new ResizeObserver(lift);
+  if (panel) liftObserver.observe(panel);
+  const setSide = (open: boolean) => {
+    if (maximized && beside) folded = !open;
+    else display.drawerOpen = open;
+    paintLayout();
+  };
+  sideToggle?.addEventListener("click", () => {
+    setSide(!sideOpen());
+    if (sideOpen()) side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button")?.focus();
+  }, { signal });
+  const refresh = () => { if (panel && !panel.hidden) paintLayout(); };
+  window.addEventListener("resize", refresh, { passive: true, signal });
+  document.addEventListener("molis:side-shown", refresh, { signal });
+  const column = document.getElementById("side-panel");
+  const sizeObserver = new ResizeObserver(refresh);
+  sizeObserver.observe(island);
+  if (column) sizeObserver.observe(column);
+  signal.addEventListener("abort", () => {
+    liftObserver.disconnect();
+    sizeObserver.disconnect();
+  }, { once: true });
+  island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("click", (event) => {
+    if (beside || !display.drawerOpen || sideToggle?.contains(event.target as Node)) return;
+    display.drawerOpen = false;
+    paintLayout();
+  }, { capture: true, signal });
+  return { spacious, canRestoreList: () => fullWidth, paintLayout, sideOpen, setSide };
+}
 
 interface Options {
   handback: ReturnType<typeof createBrowserHandback>;
   kit: ReturnType<typeof createSideKit>;
   readText: ReadText;
   when: (iso: string) => string;
-  conversation: ReturnType<typeof createConversation>;
+  conversation: { scrollOwner(): ScrollFollower | undefined };
   thread: HTMLElement;
   island: HTMLElement;
   getWork: () => AssistantWork | null;
@@ -29,20 +113,19 @@ export function createStrip({
   handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
   WAITING, workLabel, ringState,
 }: Options) {
-  /* 概况: the work's state and what it is doing now, where it belongs, who carries it, and what can be done to it now. */
   const nowLine = (work: AssistantWork | null) => {
     if (!work) return readText("workbench.assistant-strip.starts-first-message-choose-who-does-where-lives");
     if (handback.browserHeld.has(work.work_id)) return readText("workbench.assistant-strip.have-browser-hand-back-side-panel-assistant-will");
     if (work.pending_control) return "";
-    const rounds = session.view && session.view.work.work_id === work.work_id ? session.view.rounds : [];
+    const view = session.view && session.view.work.work_id === work.work_id ? session.view : null;
+    const rounds = view?.rounds ?? [];
     const last = rounds[rounds.length - 1];
-    const reviews = session.view && session.view.work.work_id === work.work_id ? session.view.reviews : [];
-    // The state above already says it waits on the person; this line says on what.
+    const reviews = view?.reviews ?? [];
     if (reviews.length) return reviews[0].summary + (reviews.length > 1 ? " · +" + (reviews.length - 1) : "");
     const question = last?.awaiting_input.find(item => item.answerable !== false);
     if (question) return clip(question.prompt, 80);
     if (work.state === "running") { const live = last && [...last.activity].reverse().find((item) => item.state === "started"); return live ? kit.activityLine(live) : readText("workbench.assistant-strip.working"); }
-    const ready = (session.view && session.view.cards ? session.view.cards : []).filter((card) => card.status === "ready" || card.status === "needs-input").length;
+    const ready = (view?.cards ?? []).filter((card) => card.status === "ready" || card.status === "needs-input").length;
     if (ready) return ready + " " + readText("workbench.assistant-strip.actions-waiting");
     if (work.state === "paused") return readText("workbench.assistant-strip.paused-click-continue-go");
     if (work.state === "needs-check") return readText("workbench.assistant-strip.operation-s-outcome-unconfirmed-check-first");
@@ -51,7 +134,6 @@ export function createStrip({
     if (work.state === "completed" && last && last.ended_at) return readText("workbench.assistant-strip.finished") + " " + when(last.ended_at);
     return "";
   };
-  /** Scrolls the conversation to what waits on the person and marks it for a moment; a drawer steps aside first. */
   const jumpTo = (target: string | HTMLElement) => {
     const node = typeof target === "string" ? thread.querySelector<HTMLElement>(target) : target;
     if (!node) return;
@@ -60,15 +142,11 @@ export function createStrip({
     conversation.scrollOwner()?.release(); thread.scrollTo({ top: node.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop - 16, behavior: still ? "auto" : "smooth" });
     node.removeAttribute("data-flash"); void node.offsetWidth; node.setAttribute("data-flash", "");
     setTimeout(() => node.removeAttribute("data-flash"), 700);
-    // The card's own decision first (允许执行, 回答, the action), not a copy button inside the code it shows.
     (node.querySelector<HTMLElement>('.assistant-card-actions button:not([disabled]), [data-ix-action]:not([disabled]), [data-ix-focus]')
       || node.querySelector<HTMLElement>("button:not([disabled]):not(.assistant-code-copy):not(.assistant-code-more), input, select, textarea"))?.focus({ preventScroll: true });
   };
-  // Something in this work waits on the person; what to press is in the row above the input.
   const waitsOn = (work: AssistantWork | null) => Boolean(work && session.view && session.view.work.work_id === work.work_id && session.view.next_html && (WAITING.has(work.state) || session.view.has_waiting_step));
   const strip = island.querySelector<HTMLElement>("[data-assistant-strip]");
-  /* Plain progress already belongs to the thread. Keep the compact top line
-     for decisions and controls that the editor cannot offer. */
   function paintStrip() {
     if (!strip || !panel) return;
     const work = session.view && session.view.work.work_id === session.curId ? session.view.work : getWork();
@@ -86,6 +164,5 @@ export function createStrip({
     stateNode.textContent = workLabel(work!); stateNode.dataset.state = state; stateNode.dataset.mwState = ringState(state);
     nowNode.textContent = nowLine(work); nowNode.title = nowNode.textContent;
   }
-
   return { paintStrip, waitsOn, jumpTo, nowLine };
 }

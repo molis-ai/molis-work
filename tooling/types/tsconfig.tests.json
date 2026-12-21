@@ -21,8 +21,9 @@
     "../../apps/workbench/src/browser/language-entry.ts",
     "../../apps/workbench/src/browser/onboarding-recovery-primitives.ts",
     "../../apps/workbench/src/browser/personal-account.ts",
-    "../../apps/workbench/src/browser/settings/project/identity.ts",
-    "../../apps/workbench/src/browser/settings/sync/types.ts",
+    "../../apps/workbench/src/browser/settings/loader.ts",
+    "../../apps/workbench/src/browser/settings/project/entry.ts",
+    "../../apps/workbench/src/browser/settings/sync/dialogs.ts",
     "../../apps/workbench/src/browser/side-tools/discussion/entry.ts"
   ],
   "include": [

@@ -27,7 +27,7 @@ const USE: WebStorageUse = {
 function drawn(use: WebStorageUse, view: "space" | "plugin", locale: WebLocale = "en") {
   const page = createContext({ document: { documentElement: {} } });
   runInContext(pageTextScript(locale), page);
-  const { renderStorageRows, storageTotal } = browserModule("settings/storage/view", page) as typeof import("../apps/workbench/src/browser/settings/storage/view.js");
+  const { renderStorageRows, storageTotal } = browserModule("settings/storage/entry", page) as typeof import("../apps/workbench/src/browser/settings/storage/entry.js");
   const html = renderStorageRows(use, view, (_key, first) => first);
   const words = (part: string) => part.replace(/<span class="mw-sr-only">[^<]*<\/span>/gu, "").replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ").trim();
   const rows = html.split('<li class="storage-row"').slice(1).map(row => ({

@@ -83,8 +83,8 @@ const version = ARTIFACT_REFERENCE_SCHEMA;
 const accesses = ["read", "read_write"] satisfies DirectoryAccess[];
 
 /** The JSON shape only. A workspace file id's path also has to stay inside its folder, and its `read_revision` has to be the sha256 of its bytes or `size:<bytes>`, so an owner runs `assertMaterialRef` on what it accepts. */
-const subject = closed({ kind: text, id: text });
-export const MATERIAL_REF_SCHEMA = closed({
+const subject = /* @__PURE__ */ closed({ kind: text, id: text });
+export const MATERIAL_REF_SCHEMA = /* @__PURE__ */ (() => closed({
   subject,
   pin: { oneOf: [
     closed({ mode: { const: "current" }, read_revision: text }),
@@ -92,10 +92,10 @@ export const MATERIAL_REF_SCHEMA = closed({
     closed({ mode: { const: "snapshot" }, version }),
   ] },
   range: { ...closed({ anchor: text, line: positive, length: positive, page: positive }, []), minProperties: 1 },
-}, ["subject", "pin"]);
+}, ["subject", "pin"]))();
 
 const anyText = { type: "string" };
-export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
+export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = /* @__PURE__ */ (() => ({
   ...closed({
     source: { enum: ["directory", "import", "object"] },
     owner: closed({ kind: { enum: ["plugin", "system"] }, id: anyText, title: anyText }),
@@ -111,19 +111,19 @@ export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
     then: { if: { properties: { state: { enum: ["missing", "forbidden"] } } }, then: true, else: { required: ["directory"] } },
     else: { not: { required: ["directory"] } },
   },
-};
+}))();
 
-export const MATERIAL_ORIGIN_QUERY_SCHEMA = { oneOf: [closed({ ref: MATERIAL_REF_SCHEMA }), closed({ subject })] } as const;
-export const MATERIAL_ORIGIN_ANSWER_SCHEMA: ActionSchema = closed({ origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } });
+export const MATERIAL_ORIGIN_QUERY_SCHEMA = /* @__PURE__ */ (() => ({ oneOf: [closed({ ref: MATERIAL_REF_SCHEMA }), closed({ subject })] } as const))();
+export const MATERIAL_ORIGIN_ANSWER_SCHEMA: ActionSchema = /* @__PURE__ */ (() => closed({ origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }))();
 
 /** The platform's materials service (Files retirement, specs/batch-06-shared-tools §3): a system provider of actions and of process items. */
 export const MATERIALS_PROVIDER_ID = "system.materials";
 
 /** Its four output ports: the folder being read, a fixed text before and after, and a fixed selection. `before` and `after` share one type. */
-export const MATERIALS_PORTS = Object.freeze({ files: "files", before: "before", after: "after", selection: "selection" } as const);
+export const MATERIALS_PORTS = /* @__PURE__ */ Object.freeze({ files: "files", before: "before", after: "after", selection: "selection" } as const);
 
 /** The one registration of the platform as a producer: what it may write and which ports it offers. */
-export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
+export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = /* @__PURE__ */ (() => Object.freeze({
   plugin_id: MATERIALS_PROVIDER_ID,
   name: "Materials",
   signature: "molis-work:system.materials",
@@ -138,10 +138,10 @@ export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
     Object.freeze({ port: MATERIALS_PORTS.after, artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }),
     Object.freeze({ port: MATERIALS_PORTS.selection, artifact_type_id: FILE_TEXT_SELECTION_TYPE, schema_version: FILE_TEXT_SELECTION_SCHEMA_VERSION }),
   ]),
-});
+}))();
 
 /** The platform producers a Manifest may name as a port's `default_source` and a binding may read from: today only the materials service. */
-export const SYSTEM_OUTPUT_SOURCES: readonly SystemOutputSource[] = Object.freeze([SYSTEM_MATERIALS_SOURCE]);
+export const SYSTEM_OUTPUT_SOURCES: readonly SystemOutputSource[] = /* @__PURE__ */ Object.freeze([SYSTEM_MATERIALS_SOURCE]);
 export const systemOutputSource = (pluginId: string): SystemOutputSource | undefined => SYSTEM_OUTPUT_SOURCES.find(source => source.plugin_id === pluginId);
 
 /** One of the project's folders as the materials service shows it; `handle` is the folder's id, never a path. */
@@ -226,7 +226,7 @@ const cursorShape = { type: "string", minLength: 1 } as const;
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3 and materials-ui-contract §1, §5): open a file of the
  * project's folders, fix what was seen as a process item, and read a reference back. Project, person and calling plugin come from the call.
  */
-export const materialsActions = {
+export const materialsActions = /* @__PURE__ */ (() => ({
   open: {
     capability_id: "materials.open",
     operation: "command",
@@ -275,7 +275,7 @@ export const materialsActions = {
       output_schema: closed({ items: { type: "array", items: closed({ version, ref: nullable(MATERIAL_REF_SCHEMA), title: nullable({ type: "string" }), read_revision: nullable({ type: "string" }) }) } }),
       output_type: "materials.pinned" },
   } as ActionDefinition<MaterialsPinnedInput, MaterialsPinnedResult>,
-};
+}))();
 
 /**
  * The files of the project's folders as a side panel source (materials-ui-contract §6): every folder of the project, listed under its name

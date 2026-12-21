@@ -12,7 +12,7 @@ import { buildSync } from "esbuild";
 
 const LINKS = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/links.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Links", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
-const FILES = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/files.ts", import.meta.url))],
+const FILES = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/links.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Files", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 
 type Scope = { signal: undefined; assertCurrent(): void; own(release: () => void): void };

@@ -130,8 +130,8 @@ test("the plugin page guard admits the board stream request of an open page and 
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-const { frameBoardFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/board-stream.js") =
-  browserModule("plugin-frame/board-stream", { AbortController, AbortSignal, URLSearchParams, TextDecoder });
+const { frameBoardFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/streams.js") =
+  browserModule("plugin-frame/streams", { AbortController, AbortSignal, URLSearchParams, TextDecoder });
 
 test("a refused board response releases its unread body before reconnecting", async () => {
   let calls = 0, cancelled = 0;

@@ -18,7 +18,7 @@ export const EFFECT_CLASSES = ["read", "local_write", "exec", "external_send", "
 export type EffectClass = typeof EFFECT_CLASSES[number];
 
 /** Effect allowlist for read-only callbacks that may inspect directory metadata without executing writes or metered queries. */
-export const READ_ONLY_EFFECTS: readonly EffectClass[] = Object.freeze(["read"]);
+export const READ_ONLY_EFFECTS: readonly EffectClass[] = /* @__PURE__ */ Object.freeze(["read"]);
 
 /** True when `allowed_effects` permits at most `"read"` (including the empty allowlist). */
 export function isReadOnlyEffects(allowed: readonly EffectClass[] | undefined): boolean {

@@ -6366,7 +6366,6 @@
     "workbench.judgment-rules-client.choose-project-first-then-configure-home-actions-available": "先にプロジェクトを選び、そのプロジェクトで利用できるホームのアクションを設定してください。",
     "workbench.judgment-rules-client.choose-specific-version-original-purpose": "元の用途について具体的なバージョンを選択してください。",
     "workbench.judgment-rules-client.home": "ホーム",
-    "workbench.judgment-rules-client.how-judge": "判定方法",
     "workbench.judgment-rules-client.keep-least-two-results-explain-when-each-should": "結果は2つ以上残し、それぞれどのような場合に選ぶのかを説明してください。",
     "workbench.judgment-rules-client.key": "キー",
     "workbench.judgment-rules-client.level": "段階の説明",

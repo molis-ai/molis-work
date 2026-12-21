@@ -113,7 +113,7 @@ export function platformTextOwner(name: string): TextOwner {
 }
 
 /** The platform's own words, and the owner every `common.*` key is bound to. */
-export const WORKBENCH_TEXT_OWNER: TextOwner = platformTextOwner(PLATFORM_TEXT_OWNER);
+export const WORKBENCH_TEXT_OWNER: TextOwner = /* @__PURE__ */ platformTextOwner(PLATFORM_TEXT_OWNER);
 
 /** Owners found by the first segment of a key (`t`): prefix → owner. Platform prefixes stay owned by the platform. */
 export interface TextOwnerIndex {
@@ -171,7 +171,7 @@ export function projectedTextOwner({ owner, prefix }: UiProjectedLocalePack): Te
 /** The shape of a placeholder, the same as the locale file parser holds messages to. */
 const ARG_NAME = /^[A-Za-z_]\w*$/u;
 
-const REF_FIELDS = new Set(["key", "args", "fallback", "literal"]);
+const REF_FIELDS = /* @__PURE__ */ new Set(["key", "args", "fallback", "literal"]);
 
 const ARG_VALUE_FIELDS = { text: ["text"], number: ["number", "style"], date: ["at", "style", "time_zone"], list: ["items"] } as const;
 

@@ -6426,7 +6426,6 @@
     "workbench.judgment-rules-client.choose-project-first-then-configure-home-actions-available": "请先选择项目，再配置这个项目可用的首页动作。",
     "workbench.judgment-rules-client.choose-specific-version-original-purpose": "请为原用途选择具体版本。",
     "workbench.judgment-rules-client.home": "首页",
-    "workbench.judgment-rules-client.how-judge": "怎么判断",
     "workbench.judgment-rules-client.keep-least-two-results-explain-when-each-should": "至少保留两个结果，说明各自在什么情况下被选中。",
     "workbench.judgment-rules-client.key": "标识",
     "workbench.judgment-rules-client.level": "档位说明",

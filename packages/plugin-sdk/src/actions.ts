@@ -115,7 +115,7 @@ export function callerProject(caller: Pick<ActionCallContext, "project_id">): st
   return caller.project_id;
 }
 
-const errors = defineErrorCodes("service", {
+const errors = /* @__PURE__ */ defineErrorCodes("service", {
   reauth_required: "forbidden", scope_required: "forbidden", forbidden: "forbidden", not_found: "not_found",
   rate_limited: "rate_limited", upstream: "upstream", invalid: "invalid",
 });

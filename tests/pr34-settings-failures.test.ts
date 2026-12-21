@@ -618,7 +618,7 @@ installRenderers({
 const { createSurroundings } = await import("../apps/workbench/src/browser/assistant/surroundings.js");
 const { createSessionsScopeSheet } = await import("../apps/workbench/src/browser/sessions/scope-sheet.js");
 const { materialsReader } = await import("../apps/workbench/src/browser/materials/reader.js");
-const { bindPreferences, readMemorySummary } = await import("../apps/workbench/src/browser/settings/assistant/preferences.js");
+const { bindPreferences, readMemorySummary } = await import("../apps/workbench/src/browser/settings/assistant/sections.js");
 const { mount: mountCrossSpace } = await import("../apps/workbench/src/browser/settings/cross-space.js");
 const { bindKnowledgePicker } = await import("../apps/workbench/src/browser/knowledge/picker.js");
 const { mountMainlineSwitcher } = await import("../apps/workbench/src/browser/mainline-switcher.js");

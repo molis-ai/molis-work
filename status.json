@@ -1,6 +1,6 @@
 {
   "revision": "a17468b7bcc0b45b6b00956a58f296944ff5d539",
-  "generatedAt": "2026-12-21T03:26:36Z",
+  "generatedAt": "2026-12-21T03:31:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10118,6 +10118,10 @@
     {
       "number": 3603,
       "title": "fix(test-kit): 按下后、松开前目标移走的一次点击也重按（WLN-32 偶发）"
+    },
+    {
+      "number": 3604,
+      "title": "test(form): 假 scope 的 own 按合同返回 release（#3602 补漏）"
     }
   ]
 }

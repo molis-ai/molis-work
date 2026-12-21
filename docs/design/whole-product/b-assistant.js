@@ -52,7 +52,7 @@ batch("117-1", () => ({ n: L("个人助理", "The assistant"), s: [
   ["offers", L("安静准备", "Quiet drafts"), L("虚线的一行，不点就不算数", "One dashed row. Nothing counts until you tap"), () => { F().help = true; F().ready = ""; one("home"); $(".offer")?.scrollIntoView({ block: "center" }); }],
   ["terminal", L("终端", "Terminal"), L("带上什么写在上面，能去掉", "What it carries is listed and removable"), () => { [0, 1, 2].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term", "chat"], "term"]], { ratio: .52, f: wide() ? 0 : 1 }); }]
 ] }));
-batch("118-1", () => OB_BATCH());
+batch("118-1", () => (window.OB_BATCH_X || OB_BATCH)());
 batch("120-1", () => ({ n: L("输入与回执", "Input and receipts"), s: [
   ["mic-first", L("第一次用麦克风", "First use of the mic"), L("先说清用什么听写、录音留不留", "Says what transcribes and what is kept"), () => { one("doc:guide"); F().micok = ""; A.pop("at|mic"); }],
   ["voice", L("在录", "Recording"), L("说完变成文字，改好再发", "Becomes text you can edit before sending"), () => { one("doc:guide"); S.rec = true; F().micok = 1; foot(); }],

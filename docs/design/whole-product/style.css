@@ -228,3 +228,4 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .obdots{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}.obdots i{width:5px;height:5px;border-radius:50%;background:var(--low);animation:obp .9s ease-in-out infinite alternate}.obdots i:nth-child(2){animation-delay:.2s}.obdots i:nth-child(3){animation-delay:.4s}.still .obdots i{animation:none}
 .app.phone .oba{grid-template-columns:1fr}.app.phone .oba>.who{display:none}.app.phone .obac{margin-left:0}.app.phone .obat>h1{font-size:20px}
 .obc:is([aria-checked=true],[aria-pressed=true]){background:var(--paper);color:var(--ink);box-shadow:0 0 0 1.5px var(--ink);font-weight:600}
+.obba{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}.obba .low{margin-bottom:6px}.chip.gone{text-decoration:line-through;opacity:.45}.chip.add{box-shadow:0 0 0 1.5px var(--ink);font-weight:600}.app.phone .obba{grid-template-columns:1fr}

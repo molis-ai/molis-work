@@ -35,7 +35,7 @@
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆 | 分类、卡片、一条条三层；一条只有一份，范围能多选；会过期的写日期，会变的写「用前先查」；归纳出来的挂着依据；整理过的都能还原 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-dream` `mem-past` `mem-used` `mem-said` `mem-inc` |
 | 117-1 助理 | 自己拆活派人，也能直接 @；「每步先问我」「一直办到完」在对话右边开；设置三块：认识你、定时简报、主动帮手；安静准备的只有一行虚线 | `team` `ask-step` `as-goal` `dock` `intro` `intro-done` `briefing` `brief-page` `helper` `offers` `terminal` |
-| 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `prep` `ob-save` |
+| 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架 | 划选条五个位置固定，停半秒第四个换成推荐；轻的松手就放加撤销，重的先看样子；在一行上按 M 能用键盘放 | `pick` `pick-date` `pick-more` `make` `drag-light` `drag-heavy` `drag-key` `shelf` `recipe` `edge` `service` |
 | 120-1 输入与回执 | 第一次用麦克风先说清用什么听写；每句话下面写用在哪、没用上为什么；新材料到了接着办，到次数就停下问 | `mic-first` `voice` `voice-fail` `receipt` `steer` `arrive` `arrive-limit` `receipt-else` |
 | 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
@@ -72,6 +72,7 @@
 | 7 看一眼 | 一直有 | 助理用一段话说清：叫什么、放在哪、打开哪些插件、谁来帮、首页和第一件事、资料和示例；下划线的地方点了就能改。点「就这样，开始」后下面一样样打勾 |
 
 - **像对话，不像填表**（用户 12-21 评论）：每一步左边是助理，说一句、问一句；你答过的以你的话留在上面；选项是一排圆角按钮。
+- **整理这个项目**（12-21 补，待用户确认）：项目圆的菜单里多一行「整理这个项目」。助理先说现状，再问想怎么整理，最后给一张改动单：加什么、收什么、不动什么写成一段话，下面现在和改完并排；收起来的不删，整次能撤销。平时对话里说要整理，助理不在对话里动手，只给一个按钮打开整理。
 - **跳过**一直在右上角同一个位置。第一次打开时，跳过就进个人空间，第一张卡留着，可以接着弄完；新建项目时，跳过就建一个空项目。
 - **键盘**：回车走主按钮；在第一问里 Shift+回车换行；Esc 回上一步；Tab 走遍所有选项。
 - **没画的**：三套官方场景包每套里的具体角色提示词和技能，在 118-3、118-5 各自定；补问回到原任务的跨插件联调在 118-4。

@@ -299,15 +299,16 @@ test("CUI-18: an edit made before the chooser starts survives editor loading and
   assert.equal(browser.model!.requests.length, 1);
 });
 
+const flush = `(async () => {
+  const writes = [];
+  document.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: write => writes.push(write) } }));
+  await Promise.all(writes);
+})()`;
+
 test("CUI-18: handing a saved edit to the loaded composer preserves another window's newer draft", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
   const second = await otherWindow(t, browser);
   await second.wait(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
-  const flush = `(async () => {
-    const writes = [];
-    document.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: write => writes.push(write) } }));
-    await Promise.all(writes);
-  })()`;
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
   try {
@@ -402,6 +403,9 @@ for (const accepted of ["earlier", "later"]) test(`CUI-18: two windows reuse a r
         responseHeaders: [{ name: "Content-Type", value: "application/json" }],
         body: Buffer.from(JSON.stringify({ code: "assistant.stale", error: "原先的工作已变化" })).toString("base64") }, first.sessionId);
       await first.wait("document.querySelector('[data-assistant-composer] .mw-composer[data-state=failed]')");
+      // Finish saving the recovered editor before the other window reloads, even on a fast machine.
+      await first.evaluate(flush);
+      assert.equal(await first.evaluate(`${field}.value`), a);
     }
     await next.close();
     await original.close();

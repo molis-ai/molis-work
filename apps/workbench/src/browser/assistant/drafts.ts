@@ -89,6 +89,7 @@ export function createDrafts({ newDraftKey, workAddress, store, host, api, sessi
         // Compare the version we actually read or wrote. Another window may
         // have started a new draft with exactly the same words.
         let saved: string | null = null;
+        const snapshot = (edit: string, text: string) => JSON.stringify({ edit, text });
         return {
           async read() {
             saved = store.get(key);
@@ -97,8 +98,11 @@ export function createDrafts({ newDraftKey, workAddress, store, host, api, sessi
             return value?.text ?? "";
           },
           async write(text) {
+            // Restoring a refused send can flush the same edit after another window has saved.
+            // Only a fresh input clears savedEdit, even when the person retypes the same words.
+            if (this.savedEdit && saved === snapshot(this.savedEdit, text)) return;
             const edit = text ? crypto.randomUUID() : undefined;
-            saved = text ? JSON.stringify({ edit, text }) : null;
+            saved = edit ? snapshot(edit, text) : null;
             store.set(key, saved);
             if (store.get(key) !== saved) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
             this.savedEdit = edit;

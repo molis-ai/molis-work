@@ -8,8 +8,7 @@ import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugi
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { resolveWebLocale } from "../web-locale.js";
-import type { BrowserHost, BrowserListener, BrowserPage } from "./browser-host.js";
-import { browserErrors } from "./errors.js";
+import { browserErrors, type BrowserHost, type BrowserListener, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 
 /**
  * The side panel's browser channel: screencast frames down, the person's input up. Authenticated like the terminal

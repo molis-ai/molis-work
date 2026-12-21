@@ -1,7 +1,8 @@
+import "./fixtures/host-text-tools.js";
 import { openSideTool } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BrowserHost } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 import { browserTransport } from "./fixtures/surface-transport.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 

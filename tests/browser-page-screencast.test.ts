@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { BrowserHost } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 import { browserTransport } from "./fixtures/surface-transport.js";
 
 /*

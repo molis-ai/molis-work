@@ -6,7 +6,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { attachMolisWorkBrowserSocket, BrowserHost } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkBrowserSocket } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 import { readErrorWord } from "@molis-ai/molis-work-host-base";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";

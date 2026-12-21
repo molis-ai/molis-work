@@ -2,6 +2,9 @@
 
 状态：执行中（2026-12-19 更新：第 `113` 批、`113.1` 批、`111-3b`、`127-5`、`128-1`～`128-3`、`129-2`、`129-6`、`62-3`、`62-4A`、`62-4B-1`、`63-1`、`63-2`、`75-A`、`91-3`、`91-4`、`91B-2` 已合入 `main`，`91B-3` 部分合入；实时进度以 `pnpm roadmap:status --all` 为准）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
 
+<a id="sample-123-1"></a>
+**2026-12-21 · [第 123 批交互定样](reference/batches/123.md#batch-123-review)**　一骏在六项可点样稿上的答复为「确认这六项定样，检查和独立评审通过后合入关闭」。在对比页导出 Word 默认选「对比后」的版本，从普通菜单导出默认选最新固定版。定稿或导出时冻结眼前的图表，想用新数值先刷新。编辑后页末仍能查看出处。本次只交付[设计样稿](../../docs/design/whole-product/index.html#data)与体检，产品实现和验收另计。
+
 **当前入口：[本期 01～129 和 132](reference/batches/) · [后续独立批次](#later-batches) · [泳道并行执行手册](reference/batch-runbook.md) · [本人试用单](reference/acceptance-01.md)。** 批次文件说明排期、前置和验收要求，在途工作看开放 PR。
 
 **从当前已解锁的前置往下做。** 同一批次下，每个独立交付各占一行；点内容看该项产出和前置，点批次号看共同约束、来源、并行和 UI 要求。批次号保持不变；同批无关的子项不互相等待，有先后的写在该项前置里。每批一个文件：开头「给人讲清楚」用大白话说这批做什么、为什么做，末尾「Goal Prompt」可整段交给执行会话。每项开始前按[需求开发流程](reference/development-workflow.md#kickoff-brief)与[决定 86](reference/decisions.md#decision-86) Step 0 先核实实码并拆小，再切工作树写代码。
@@ -398,7 +401,7 @@
 |  | [`120-5` · 回执阶段 6：其余场景与增量插件平等收口](reference/batches/120.md#batch-120-item-5)（原 `89-B`） |
 |  | [`120-6` · 整项验收](reference/batches/120.md#batch-120-item-6) |
 | [121](reference/batches/121.md) | [`121-1` · 体检与定样（含动态下一步推荐按钮双方案高保真对照）](reference/batches/121.md#batch-121-item-1)（2026-11-30 新增智能呈现专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-|  | [`121-2` · 智能呈现第二片：各类卡片统一挂载、声明式 `ActionCardDeclaration`、独占 5→1 审批／3→1 恢复卡、对话交互控件与 `acceptance` 收口](reference/batches/121.md#batch-121-item-2)（原 `53-2`＋`53-1` 交互控件；[决定 78](reference/decisions.md#decision-78)） |
+|  | [`121-2` · 智能呈现第二片：各类卡片统一挂载、声明式 `ActionCardDeclaration`、独占 5→1 审批／3→1 恢复卡、对话交互控件与 `acceptance` 收口](reference/batches/121.md#batch-121-item-2)（含 [121-2c「在办」圆钮统一入口、插件与 AI 声明接入及第一层智能 UI](../intelligent-surfaces/spec.md#workbench-status-circle)，原 `53-2`＋`53-1` 交互控件，[决定 78](reference/decisions.md#decision-78)） |
 |  | [`121-3` · 智能组合第三片：跨插件动态拼面、自定义首页与按需「智能整理」](reference/batches/121.md#batch-121-item-3)（原 `64-2`） |
 |  | [`121-4` · 全站呈现声明补缺与旧项清账（原三语帮助与 `FSS-40` 总审计移交 `126-3`，[决定 84](reference/decisions.md#decision-84)）](reference/batches/121.md#batch-121-item-4)（原 `83-B`） |
 |  | [`121-5` · 整项验收](reference/batches/121.md#batch-121-item-5) |
@@ -452,13 +455,19 @@
 
 ## 后续独立批次
 
-独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)。131-1 和 133-1 分别单独排期，互不等待，也不等 130。
+独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)。131、133、134 分别单独排期，互不等待，也不等 130。
 
 | 批次 | 独立交付项 |
 | --- | --- |
 | [130](reference/batches/130.md) | [`130-1` · 行业规划技能、工具使用指引与现有插件协作](reference/batches/130.md#batch-130-item-1)（原 `70-10`，含增量评测与三语验收） |
 | [131](reference/batches/131.md) | [`131-1` · 外部会话页面改版与工作台内整理](reference/batches/131.md#batch-131-item-1)（[高保真已定](../../docs/design/external-sessions/README.md)，控制与交接留在 [115-6](reference/batches/115.md#batch-115-item-6)） |
 | [133](reference/batches/133.md) | [`133-1` · 助理最大化对话界面](reference/batches/133.md#batch-133-item-1)（[仅最大化已定样](../../docs/design/assistant-maximized/README.md)，普通浮窗保持不变） |
+| [134](reference/batches/134.md) | [`134-1` · 两端现状核对与联合定样](reference/batches/134.md#batch-134-item-1) |
+|  | [`134-2` · 内部说明与可见记录分离](reference/batches/134.md#batch-134-item-2) |
+|  | [`134-3` · 两端共用的正文、过程与结果呈现](reference/batches/134.md#batch-134-item-3) |
+|  | [`134-4` · 助理的回答与资料归属](reference/batches/134.md#batch-134-item-4) |
+|  | [`134-5` · Coding 的回答、改动与检查](reference/batches/134.md#batch-134-item-5) |
+|  | [`134-6` · 两端连续操作与实物验收](reference/batches/134.md#batch-134-item-6) |
 
 <a id="server-batch"></a>
 

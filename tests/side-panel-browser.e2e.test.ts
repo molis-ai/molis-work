@@ -1,3 +1,4 @@
+import "./fixtures/host-text-tools.js";
 import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
@@ -12,9 +13,7 @@ import { isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui
 import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { captureHostLog, readWorkbenchRef, readWorkbenchText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
-import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
-import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
-import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";
+import { BrowserHost, type BrowserListener, type BrowserPage, createBrowserSurfaceDriver, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserPageState, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 

@@ -66,10 +66,19 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
     ...(subagents.workspaces ? { workspaces: true as const } : {}),
     list: async run => { await read(run); return subagents.list(run); },
     ...(subagents.listForRuns ? { listForRuns: parents => subagents.listForRuns!(parents, read) } : {}),
+    ...(subagents.admission ? { admission: async (parent, child) => { await read(parent); return subagents.admission!(parent, child); } } : {}),
+    ...(subagents.questionCandidates ? { questionCandidates: session => subagents.questionCandidates!(session) } : {}),
+    ...(subagents.queuedParents ? { queuedParents: owner => subagents.queuedParents!(owner) } : {}),
+    ...(subagents.queueCandidates ? { queueCandidates: sessions => subagents.queueCandidates!(sessions) } : {}),
+    ...(subagents.queueUnconfirmed ? { queueUnconfirmed: subagents.queueUnconfirmed } : {}),
+    ...(subagents.resumeQueued ? { resumeQueued: async (parent, id, attempt, control) => {
+      await read(parent);
+      return hold(subagents.sessionOf(parent, id), () => subagents.resumeQueued!(parent, id, attempt, control));
+    } } : {}),
     ...(subagents.resultCandidates ? { resultCandidates: sessions => subagents.resultCandidates!(sessions) } : {}),
     ...(subagents.subscribe ? { subscribe: async (run, changed) => { await read(run); return subagents.subscribe!(run, changed); } } : {}),
     ...(subagents.conversation ? { conversation: async (run, id) => { await read(run); return subagents.conversation!(run, id); } } : {}),
-    ...(subagents.assertCurrent ? { assertCurrent: (run, id, childRun) => subagents.assertCurrent!(run, id, childRun) } : {}),
+    ...(subagents.assertCurrent ? { assertCurrent: (...args) => subagents.assertCurrent!(...args) } : {}),
     ...(subagents.command ? { command: async (run, id, input, control) => {
       await read(run);
       if (input.kind !== "continue" && input.kind !== "retry" && input.kind !== "resume-answer") return subagents.command!(run, id, input, control);

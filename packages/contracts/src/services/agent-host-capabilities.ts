@@ -204,7 +204,7 @@ const subagentBudgetOutput = shape(["attempt", "max_attempts"], {
   })),
 });
 const subagentOutput = { type: "object", required: ["subagent_id", "parent_run", "role_id", "execution", "task", "state", "result", "workspace_path"], properties: {
-  child_run: runRefOutput, activity: list(activityOutput), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
+  child_run: runRefOutput, queued: { const: true }, activity: list(activityOutput), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
   role_id: { type: "string" }, execution: { enum: ["read-only", "text-edit", "operate"] }, role_name: { type: "string" }, task: { type: "string" }, continuation_task: { anyOf: [
     shape(["status", "text"], { status: { const: "available" }, text: string }), shape(["status"], { status: { const: "unavailable" } })] }, state: { type: "string" }, result: { type: ["string", "null"] }, workspace_path: { type: ["string", "null"] },
   node_id: { type: "string" }, budget: subagentBudgetOutput } } as const;
@@ -239,7 +239,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
-  continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string,
+  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string,
   history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
   character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,

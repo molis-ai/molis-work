@@ -96,7 +96,7 @@ export interface PrologueHostStop {
 
 export interface PrologueControlPort extends RoundInputs {
   state: PrologueControlState;
-  stop(reason: "stopped" | "cancelled"): void | Promise<void>;
+  stop(reason: "stopped" | "cancelled", replyOnly?: true): void | Promise<void>;
   /** Why the Host itself stopped this round: its category and a diagnostic; absent when the person or the runtime stopped it. */ readonly hostStop?: PrologueHostStop;
   pause(): void;
   resume(): void;
@@ -111,6 +111,8 @@ export interface PrologueStartInput {
   beforeStart?: AgentStartExecution["beforeStart"];
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
+  childSlot?: AgentStartExecution["childSlot"];
+  informChild?: AgentStartExecution["informChild"];
   selectPrompt?: import("../model-dispatch.js").SelectPrompt;
   materialDispatch?: import("../model-dispatch.js").MaterialDispatch;
   onModelDispatch?: import("../model-dispatch.js").Sent;
@@ -168,6 +170,7 @@ export interface PrologueStartInput {
   history?: "digest";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
+  background_wait_id?: string;
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */
   session_title?: string;
@@ -306,7 +309,7 @@ export interface PrologueAdapterOptions extends PrologueAdapterPorts {
    */
   approvals?: PrologueApprovalBridge;
   /** Delivers an answer to one pending question the Run is stopped on; `queued` when the Run was parked and the answer waits for the session's next round. */
-  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>): Promise<"delivered" | "queued">;
+  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<"delivered" | "queued">;
   /**
    * Narrows the matrix further. Writes and commands stay off until the
    * approval bridge is attached for this Runtime.

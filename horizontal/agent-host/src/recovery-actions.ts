@@ -67,7 +67,7 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
         // The other cited commands are the check itself; anything else after it that may write a file means it did not see what was left.
         // A background command or a child started earlier may still be writing: nothing here says when its work ended.
         const changed_after = at === undefined || run.activity.some(item => !cited.has(item.call_id) && item.state !== "failed"
-          && (mayKeepWriting(item.name) || mayWriteFiles(item.name) && (item.sequence ?? Infinity) > at))
+          && (mayKeepWriting(item.name, item.activity_kind) || mayWriteFiles(item.name) && (item.sequence ?? Infinity) > at))
           || (run.turn_changes ?? []).some(change => change.sequence > at);
         return { call_id, recorded: true, exit_code: receipt.exit_code, timed_out: receipt.timed_out === true || receipt.stop_reason === "timed-out",
           cancelled: receipt.cancelled === true || receipt.stop_reason === "cancelled", changed_after };

@@ -100,15 +100,16 @@ export async function ownedReferences(read: ReferenceReader | undefined, owner: 
 
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */
 export function answeredWords(receipt: string) {
-  let parsed: { kind?: unknown; value?: unknown; picked?: unknown } | null;
+  let parsed: { kind?: unknown; value?: unknown; picked?: unknown; answeredBy?: { kind?: unknown } } | null;
   try { parsed = JSON.parse(receipt); } catch { return; }
-  if (parsed?.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return [{ values: [String(parsed.value)] }];
+  const source = parsed?.answeredBy?.kind === "parent" ? { answered_by_parent: true as const } : {};
+  if (parsed?.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return { ...source, answers: [{ values: [String(parsed.value)] }] };
   if (parsed?.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return;
-  return parsed.picked.map((one: { id?: unknown; labels?: unknown; other?: unknown; value?: unknown } | null) => {
+  return { ...source, answers: parsed.picked.map((one: { id?: unknown; labels?: unknown; other?: unknown; value?: unknown } | null) => {
     const values = typeof one?.value === "string" || typeof one?.value === "number" ? [String(one.value)]
       : Array.isArray(one?.value) ? one.value.flatMap(ref => typeof ref?.label === "string" ? [ref.label] : [])
       : Array.isArray(one?.labels) ? one.labels.filter((label): label is string => typeof label === "string") : [];
     if (typeof one?.other === "string" && one.other) values.push(one.other);
     return { ...(typeof one?.id === "string" ? { question_id: one.id } : {}), values };
-  });
+  }) };
 }

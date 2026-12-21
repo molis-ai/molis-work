@@ -1,10 +1,57 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentStartExecution, AgentFrozenStart, AgentFrozenSubagentRole } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRuntimeAdapter, AgentSessionView, AgentStartExecution, AgentFrozenStart, AgentFrozenSubagentRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import type { AgentStartAuthority } from "./index.js";
+import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { agentErrors } from "./errors.js";
 import { currentCharacterMatches } from "./character-import.js";
+
+/** Start, retry and recovery all bind to the installation and original parent session. */
+export function sessionBinding(host: AgentHost, authority: AgentStartAuthority, { owner, session }: AgentSessionView, role: string) {
+  const installation = authority.sessionInstallation, grants = host.workDelegations(session.runtime_id);
+  if (authority.delegation || !installation || !grants) return { delegation: authority.delegation, childSlot: authority.childSlot };
+  const delegation: NonNullable<AgentStartExecution["delegation"]> = {
+    session_owner_id: owner.project_id, subject: { kind: "work", actor_id: owner.actor_id, project_id: owner.project_id,
+      work: { owner_id: owner.plugin_id, id: session.session_id }, executor: { plugin_id: owner.plugin_id, install_id: owner.install_id,
+        installation_generation: installation.generation, role_id: role } },
+  };
+  const offer = installation.childSlot;
+  const childSlot = offer ? async (child: string) => offer(child, delegation.subject, await grants.permission(delegation.subject)) : undefined;
+  return { delegation, childSlot };
+}
+
+/** A new grant can start new work, but never claim a result earned under a former one.
+ * Only the SDK's triggering attempts count. Neither siblings nor the plugin supply the proof. */
+export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, session: AgentSessionView,
+  waitId: string, slot: AgentStartExecution["childSlot"]) {
+  const stale = () => agentErrors.collaboration_unknown("Original subtask return is unavailable", { key: "workbench.prologue.error.subtask-changed" });
+  const port = adapter.subagents, id = session.session.session_id;
+  const view = (await adapter.collaboration?.read(session.owner.project_id, id))?.[0];
+  const parts = view?.wait?.background_subtasks;
+  if (!slot || !port?.assertCurrent || !port.admission || !parts?.length || view?.wait?.wait_id !== waitId
+    || view.continuation?.state !== "eligible" || !view.continuation.auto || view.session_id !== id) throw stale();
+  const checks = await Promise.all(parts.map(async ({ parent_run, child_run, subagent_id }) => {
+    if (parent_run.session_id !== id) throw stale();
+    const proof = await slot(child_run.session_id);
+    if (proof.reservation !== await port.admission!(parent_run, child_run)) throw stale();
+    return () => {
+      proof.assertCurrent();
+      port.assertCurrent!(parent_run, subagent_id, child_run);
+    };
+  }));
+  const check = () => { for (const verify of checks) verify(); };
+  check();
+  // Only the wait owner's recorded attempt may supply the original assignment on a later dispatch.
+  return { check, parts, origin: view.wait.run_id ? { session_id: id, run_id: view.wait.run_id } : undefined };
+}
+
+export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView, parent: AgentFrozenStart): AgentStartExecution {
+  return {
+    ...subagentExecution(authority, session.session.runtime_id, parent, session.owner),
+    ...sessionBinding(host, authority, session, parent.role_id),
+    revocationSignal: authority.revocationSignal,
+  };
+}
 
 /** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(authority: AgentStartAuthority, runtimeId: string,

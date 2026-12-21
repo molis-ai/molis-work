@@ -1,7 +1,7 @@
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
-import type { BackgroundTask, ExactRef, HeldWait, Runtime, WaitCondition } from "@prologue/sdk";
+import type { BackgroundTask, ExactRef, HeldWait, Runtime, SubagentHandle, WaitCondition } from "@prologue/sdk";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationCondition, AgentCollaborationControl, AgentCollaborationPort, AgentCollaborationSessionView, AgentCollaborationWait, AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentCollaborationCondition, AgentCollaborationControl, AgentCollaborationPort, AgentCollaborationSessionView, AgentCollaborationWait, AgentContinuationView, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 
@@ -90,6 +90,31 @@ function observationNote(condition: WaitCondition, seen: HeldWait["observations"
   return seen.note;
 }
 
+export function subagentReturn(child: SubagentHandle): AgentSubagentReturn {
+  return { parent_run: { session_id: child.parentSession.id, run_id: child.parentRun.id }, subagent_id: child.ref.id,
+    child_run: { session_id: child.session.id, run_id: child.run.id } };
+}
+
+// Only conditions met by this wait can cause a background turn. A still running sibling
+// must not lend its grant to the result of another child.
+function returnedChildren(runtime: Runtime, wait: StepWait): AgentSubagentReturn[] {
+  // On an early continuation no child has to be done. Verify the grants of the steps the person continued from.
+  const nodes = new Set(wait.on.flatMap((item, i) => item.kind === "node" && item.board === wait.scope.board
+    && (wait.continued || ["satisfied", "failed"].includes(wait.observations[i]!.status)) ? [item.node] : []));
+  if (!nodes.size) return [];
+  return runtime.subagents.list().flatMap(child => {
+    const scope = child.authority;
+    if (!scope || scope.board.id !== wait.scope.board || !nodes.has(scope.node) || child.parentSession.id !== wait.session.id
+      || child.state === "cancelled") return [];
+    const node = boardNode(runtime, scope.board.id, scope.node);
+    if (child.queued || child.unstartedRun === child.run.id) return wait.continued && child.queued
+      && node?.generation === scope.generation && child.startedAtMs <= wait.settledAtMs! ? [subagentReturn(child)] : [];
+    const attempt = node?.attempts.at(-1);
+    return attempt?.session.id === child.session.id && attempt.run?.id === child.run.id
+      && attempt.startedAtMs <= (wait.settledAtMs ?? wait.createdAtMs) ? [subagentReturn(child)] : [];
+  });
+}
+
 const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
   for (const [index, condition] of wait.on.entries()) {
@@ -97,10 +122,10 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait
     const note = observationNote(condition, seen);
     conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
-  // The SDK arms its background-child wait with an "asks since" cursor on each step.
-  // A model's own board-wait has no such cursor. Keep its reason verbatim.
+  // Automatic child waits listen for both questions and results. A model's
+  // explicit board-wait has no question condition. Keep its reason verbatim.
   const background = wait.by === "agent" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
-  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: true as const } : {}), ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
+  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait) } : {}), ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
     by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,
     ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined ? {} : { settled_at: iso(wait.settledAtMs) }),
     ...(wait.note === undefined ? {} : { note: wait.note }) };

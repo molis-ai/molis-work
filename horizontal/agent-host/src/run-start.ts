@@ -318,7 +318,7 @@ export function startGuards(authority: AgentStartAuthority, character: AgentFroz
   } : undefined;
   const assertBeforeStart = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); validateCharacter?.(); };
   const beforeStart = async () => { await authority.beforeStart?.(); assertBeforeStart(); };
-  const assertBeforeDispatch = () => { requireSynchronous(authority.assertBeforeDispatch?.(), "Final authorization check must be synchronous"); validateCharacter?.(); };
+  const assertBeforeDispatch = (purpose?: "stop-record") => { requireSynchronous(authority.assertBeforeDispatch?.(purpose), "Final authorization check must be synchronous"); validateCharacter?.(); };
   const beforeDispatch = async () => {
     const fence = await authority.beforeDispatch?.();
     assertBeforeDispatch();

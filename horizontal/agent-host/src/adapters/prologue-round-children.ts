@@ -11,7 +11,30 @@ import { watchReplyIds } from "./prologue-reply-ids.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildRole, ChildMaterials, ChildDispatches } from "./prologue-run-deps.js";
 
-/** A subtask a round dispatched, from the moment the runtime starts it: checked, recorded under its own index, and bridged to the Host's reviews. */
+/** Bind the real SDK run to the Home slot. A late event of the previous attempt cannot release its successor. */
+export function observeChildSlot(state: RunDeps["state"], session: string, child: Pick<Awaited<ReturnType<Runtime["startAgentRun"]>>, "run" | "control">,
+  slot: Awaited<ReturnType<NonNullable<PrologueStartInput["childSlot"]>>>, signal?: AbortSignal) {
+  state.childSlots.set(session, slot);
+  let done = false, offControl: (() => void) | undefined, offRun: (() => void) | undefined;
+  const end = () => {
+    if (done) return;
+    done = true;
+    signal?.removeEventListener("abort", revoke);
+    if (state.childSlots.get(session) === slot) {
+      state.childSlots.delete(session);
+      slot.release();
+    }
+    queueMicrotask(() => { offControl?.(); offRun?.(); });
+  };
+  const revoke = () => { end(); void child.run.cancel().catch(() => undefined); };
+  signal?.addEventListener("abort", revoke, { once: true });
+  offControl = child.control.subscribe(() => { if (child.control.state === "paused" && state.childSlots.get(session) === slot) slot.suspend(); });
+  offRun = child.run.subscribe(event => {
+    if ((event.type === "awaiting-input" || event.type === "awaiting-approval") && state.childSlots.get(session) === slot) slot.suspend();
+    if (isTerminalEventType(event.type)) end();
+  });
+  if (signal?.aborted) revoke();
+}
 
 /**
  * A child the round dispatched, as the runtime starts it: checked against the round's fixed roles and directories, and
@@ -98,6 +121,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
         state.actionControllers.delete(observed.run.ref.id);
       });
     }
+    const slot = await input.childSlot?.(observed.childSession.ref.id);
     await deps.index.update(observed.parentSession.id, saved => {
       const attempt = saved.attempts[attemptIndex];
       if (saved.ref.id !== index.ref.id || observed.parentSession.id !== index.ref.id || !attempt || attempt.refused
@@ -105,8 +129,14 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
       const fact = { parent_run: observed.parentRun.id, session: { ...observed.childSession.ref }, run: { ...observed.run.ref }, format: "caller-only-v2" as const };
       const held = attempt.child_openings ??= [];
       if (held.some(item => item.session.id === fact.session.id || item.run.id === fact.run.id)) throw new Error("Subtask creation already recorded");
-      held.push(fact);
+      held.push({ ...fact, ...(slot && { reservation: slot.reservation }) });
     });
+    if (slot) {
+      observeChildSlot(state, observed.childSession.ref.id, observed, slot, input.revocationSignal);
+      const permit = slot.enter();
+      if (slot.waiting()) observed.defer(slot.reservation, permit);
+      else (await permit)();
+    }
     // A child with operations to review is tracked by the Host: one in its own directory, one in the main folder that may run
     // commands, and one that acts through the parent's gateway. A read-only child in the main folder has nothing to review.
     const operatesInMain = role.execution === "operate" && Boolean(children.root && input.root_path);

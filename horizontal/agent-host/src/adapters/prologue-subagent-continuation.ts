@@ -1,3 +1,4 @@
+import { observeChildSlot } from "./prologue-round-children.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
@@ -80,7 +81,7 @@ function continuationGrantGuard(deps: PortDeps, parentRun: AgentRunRef, owner: S
 
 function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullable<PrologueSubagentHooks["continueChild"]>>[0], "parentRun" | "execution">,
   role: NonNullable<SessionIndex["attempts"][number]["subagent_roles"]>[number][1],
-  work: Awaited<ReturnType<typeof bindExistingWorkDelegation>>, fallbackGuard: DispatchGuard) {
+  work: Awaited<ReturnType<typeof bindExistingWorkDelegation>>, fallbackGuard: DispatchGuard, session: string) {
   const { runtime, state } = deps, { parentRun, execution } = input;
   let stopped = false;
   const policies = new Map<string, () => void>(), exact = new Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>();
@@ -109,7 +110,13 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
     return () => { original?.(); current?.(); assertGrant?.(); assertCurrent(); };
   };
   // The SDK recalls while preparing the attempt. Its actual run dispatch must also wait for the new run id to be bound.
-  const guard = async () => { await bound.promise; return prepare(); };
+  const guard = async () => {
+    await bound.promise;
+    assertCurrent();
+    const slot = await state.childSlots.get(session)?.enter();
+    const fence = await prepare();
+    return () => { slot?.(); fence(); };
+  };
   const control: DispatchControl = {
     assertCurrent,
     prepareDispatch: guard,
@@ -159,8 +166,9 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
 }
 
-function childAttempt({ queued, text, source, baseTask, attemptNumber, reason }: ChildContinuation,
+function childAttempt({ queued, text, source, baseTask, attemptNumber, reason, reservation }: ChildContinuation,
   dispatch?: ReturnType<ChildPromptDispatch>): { opening: ChildAttemptOpening; directive?: string } {
+  if (reservation) return { opening: { kind: "dispatch", text: baseTask } };
   if (queued) {
     dispatch?.select(PARKED_ANSWER);
     return { opening: { kind: "resume-answer", text: "", source }, directive: PARKED_ANSWER.body };
@@ -228,7 +236,7 @@ async function continueSubagentAttempt(
   const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
-    continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
+    continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof), child.session.id);
   const { assertCurrent, control, bound } = authority;
   const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
     parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys()), dispatch?.select) : undefined;
@@ -254,9 +262,8 @@ async function continueSubagentAttempt(
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
     ...(renewedRoot ? { renewedRoot } : {}),
-    history: "session",
+    ...(input.reservation ? { resumeReservation: input.reservation } : { history: "session" as const, readOpening }),
     ...(queued ? { queued } : {}),
-    readOpening,
     start: {
       protocol: model.protocol,
       endpoint: model.endpoint,
@@ -348,11 +355,12 @@ async function continueSubagentAttempt(
     }
   });
   try {
+    const slot = await execution?.childSlot?.(child.session.id);
     await deps.effects.start(execution, async () => {
     await deps.index.update(parentRun.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
       if (!attempt) return;
-      (attempt.subagent_retry_tasks ??= {})[newRunId] = opening;
+      (attempt.subagent_retry_tasks ??= {})[newRunId] = slot ? { ...opening, reservation: slot.reservation } : opening;
       if (opening.kind === "continue") (attempt.subagent_person_continuations ??= []).push(newRunId);
     });
     if (childIndex && baseFrozen && (rootRef || baseFrozen.action_gateway)) {
@@ -361,6 +369,9 @@ async function continueSubagentAttempt(
       });
     }
     });
+    if (slot) {
+      observeChildSlot(state, child.session.id, continued, slot, execution?.revocationSignal);
+    }
     bound.resolve();
   } catch (error) {
     bound.reject(error);
@@ -388,9 +399,11 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
         errors: { ...attempt.subagent_errors, ...deps.state.subagentBridgeErrors.get(run.run_id) },
       };
     }, {
+      unconfirmedQueues: deps.state.unconfirmedQueues,
+      waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),
-      answerQuestion: async (parent, child, answer) => (await answerPending(deps, await childQuestionScope(deps.index, parent, child))({ session_id: child.session.id, run_id: child.run.id }, answer)) as "delivered" | "queued",
+      answerQuestion: async (parent, child, answer, fromParent) => (await answerPending(deps, await childQuestionScope(deps.index, parent, child))({ session_id: child.session.id, run_id: child.run.id }, answer, fromParent)) as "delivered" | "queued",
       async extendBudget(parentRun, subagentId, addAttempts) {
         await deps.index.update(parentRun.session_id, saved => {
           const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
@@ -405,6 +418,55 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
   return {
     workspaces: true as const,
     ...port,
+    async admission(parent, child) {
+      const index = await deps.index.read(parent.session_id);
+      const attempt = index?.attempts.find(one => one.run_id === parent.run_id && !one.refused);
+      const original = attempt?.child_openings?.find(item => item.parent_run === parent.run_id && item.session.id === child.session_id);
+      if (!original) return;
+      return original.run.id === child.run_id ? original.reservation : attempt?.subagent_retry_tasks?.[child.run_id]?.reservation;
+    },
+    questionCandidates: session => deps.runtime.subagents.list().flatMap(child =>
+      child.parentSession.id === session && !child.queued && (child.state === "running" || child.state === "reconcile-required")
+        && deps.runtime.effects.pendings.openOf(child.session.id).some(item => item.origin?.run === child.run.id && item.kind !== "effect-approval")
+        ? [{ parent_run: { session_id: session, run_id: child.parentRun.id }, subagent_id: child.ref.id }] : []),
+    async queuedParents(owner) {
+      const sessions = new Set<string>();
+      const candidates = deps.runtime.subagents.list().filter(child => child.queued && child.state === "failed");
+      for (const id of new Set(candidates.map(child => child.parentSession.id))) {
+        const parent = await deps.index.read(id);
+        if (parent && !parent.parent_run && sameSessionOwner(parent.owner, owner)) sessions.add(id);
+      }
+      return sessions;
+    },
+    queueCandidates: sessions => deps.runtime.subagents.list().flatMap(child =>
+      !child.queued || child.state !== "failed" || !sessions.has(child.parentSession.id) ? [] : [{
+        parent_run: { session_id: child.parentSession.id, run_id: child.parentRun.id }, child_run: { session_id: child.session.id, run_id: child.run.id },
+        subagent_id: child.ref.id, accepted_at: child.startedAtMs, reservation: child.queued,
+      }]),
+    queueUnconfirmed(parent, id, attempt) {
+      const child = deps.runtime.subagents.list().find(item => item.queued && item.state === "failed"
+        && item.ref.id === id && item.parentSession.id === parent.session_id && item.parentRun.id === parent.run_id
+        && item.session.id === attempt.session_id && item.run.id === attempt.run_id);
+      if (!child || deps.state.unconfirmedQueues.has(child)) return;
+      deps.state.unconfirmedQueues.add(child);
+      for (const notify of deps.state.queueChanges) notify(parent.session_id);
+      for (const notify of deps.state.subagentListeners) notify(parent.run_id);
+    },
+    async resumeQueued(parentRun, id, expected, { execution, actor_id }) {
+      const child = deps.runtime.subagents.list().find(item => item.ref.id === id && item.parentSession.id === parentRun.session_id
+        && item.parentRun.id === parentRun.run_id && item.session.id === expected.session_id && item.run.id === expected.run_id);
+      if (!child?.queued || child.state !== "failed" || !execution.childSlot) throw agentErrors.collaboration_conflict("The queued subtask changed", { key: "workbench.prologue.error.subtask-changed" });
+      port.assertCurrent!(parentRun, id, expected);
+      const view = (await port.list(parentRun)).find(item => item.subagent_id === id);
+      if (view?.continuation_task?.status !== "available") throw agentErrors.capability_unavailable("Original input unavailable", { key: "workbench.subtask-conversation.notice.task-unavailable" });
+      const slot = await execution.childSlot(child.session.id);
+      if (slot.reservation !== child.queued) throw agentErrors.review_not_permitted("Reservation owner changed", { key: "workbench.prologue.error.run-revoked" });
+      const baseTask = view.continuation_task.text;
+      return deps.effects.start(execution, () => continueSubagentAttempt(deps, {
+        parentRun, child, execution, baseTask, actorId: actor_id, attemptNumber: 1, requestKey: "admit-" + child.run.id,
+        reservation: child.queued,
+      }, restoreRole));
+    },
     async subscribe(run, changed) {
       const listen = (parentRunId: string, kind?: "delta") => { if (parentRunId === run.run_id) changed(kind); };
       deps.state.subagentListeners.add(listen);

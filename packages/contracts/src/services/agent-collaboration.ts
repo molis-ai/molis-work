@@ -17,6 +17,19 @@ export interface AgentCollaborationCondition {
 
 export type AgentCollaborationWaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation";
 
+/** The attempt that actually satisfied the wait. A child session can be retried under a different grant. */
+export interface AgentSubagentReturn {
+  parent_run: AgentRunRef;
+  subagent_id: string;
+  child_run: AgentRunRef;
+}
+
+export interface AgentConversationReady {
+  taskboard_id: string;
+  request_key: string;
+  native?: readonly AgentSubagentReturn[];
+}
+
 export interface AgentCollaborationWait {
   wait_id: string;
   session_id: string;
@@ -30,7 +43,7 @@ export interface AgentCollaborationWait {
   /** What it waits for, in the words of whoever registered it. */
   reason: string;
   /** The runtime armed this wait for a delegated task to finish or ask a question. Its reason contains internal references. */
-  background_subtasks?: true;
+  background_subtasks?: readonly AgentSubagentReturn[];
   mode: "all" | "any";
   until: "success" | "settled";
   on_failure: "block" | "continue";
@@ -128,6 +141,12 @@ export interface AgentCollaborationPort {
 /** A cell of a work's conversation board as the work's owner reads it: the SDK's state, who holds it, and whether a person ended it. */
 export interface AgentBoardCell {
   node_id: string;
+  /** The authority and attempts on this exact step, including attempts interrupted at dispatch. */
+  generation?: number;
+  attempted?: true;
+  attempt_run?: string;
+  /** A settled attempt can be returned to the assigning session on restart. */
+  settled_session?: string;
   /** The step it hangs under; the work's root has none. */
   parent?: string;
   title: string;
@@ -194,10 +213,14 @@ export interface AgentConversationBoardPort {
    * the board, so a step a round took up in between is left to that round, and a change in between fails the end.
    */
   end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
+  /** Only the owner can revalidate a settled cross-session assignment on restart. No proof leaves the step untouched. */
+  reconcileDelegations?(verify: (board: string, owner: string, step: AgentBoardCell, run: AgentRunRef) => Promise<(() => void) | undefined>): Promise<void>;
+  /** Invite the waiting parent to take up a factual question on an assigned step. */
+  question?(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
   /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /** Each time a work's root may go on (the wait on it is over), and at once for each that may go on now. */
-  onReady(listener: (ready: { taskboard_id: string; request_key: string }) => void): () => void;
+  onReady(listener: (ready: AgentConversationReady) => void, taskboard_id?: string): () => void;
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within

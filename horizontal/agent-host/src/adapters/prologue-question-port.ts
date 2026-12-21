@@ -29,6 +29,8 @@ export async function readPendingQuestion(deps: QuestionDeps, run: AgentRunRef, 
   const parked = !live && pending.state === "open" ? await parkedOn(deps.runtime, deps.index, run, pending.ref, scope?.session) : undefined;
   const unavailable = questionUnavailable(pending, live || parked !== undefined);
   return { pending_id: pending.ref.id, pending_revision: pending.ref.revision, kind: pending.kind,
+    ...(pending.purpose === "information" && pending.questionParent
+      ? { information: { parent_session: pending.questionParent.session, asked_at: new Date(pending.preparedAtMs).toISOString() } } : {}),
     prompt: pending.why, options: [], allows_free_text: pending.kind === "text",
     ...(pending.kind === "questionnaire" ? { questions: pending.questions.map(projectQuestion) } : {}), answerable: unavailable === undefined,
     ...(parked && !unavailable ? { parked: true as const } : {}), ...(unavailable ? { unavailable_code: unavailable } : {}) };
@@ -64,7 +66,7 @@ async function parkedOn(runtime: Runtime, index: SessionIndexStore, run: AgentRu
  * own final authority check, the gateway's, at the moment it writes (S-33).
  */
 export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNullable<PrologueAdapterOptions["answerPending"]> {
-  return async (run, answer) => {
+  return async (run, answer, fromParent) => {
     const { runtime } = deps;
     if (!Number.isInteger(answer.pending_revision) || answer.pending_revision! < 1) {
       throw agentErrors.pending_not_open("Missing original question revision", { key: "common.agent.question.unreadable" });
@@ -88,6 +90,22 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();
+    if (fromParent) {
+      // For an SDK child, childQuestionScope has proved the exact parent, original run and owner.
+      // Read-only children have no separate review index. A standalone work still needs its own.
+      const child = scope ?? await deps.index.read(run.session_id), parent = await deps.index.read(fromParent.run.session_id);
+      const session = child && ("session" in child ? child.session : child.ref);
+      if (!child || !session || session.id !== run.session_id || !parent || pending.questionParent?.session !== parent.ref.id || pending.purpose !== "information"
+        || (["project_id", "plugin_id", "install_id", "actor_id"] as const).some(key => child.owner[key] !== parent.owner[key]))
+        throw agentErrors.collaboration_unknown("Question belongs to another assignment", { key: "common.error.invalid" });
+      const outcome = await runtime.answerAndContinue({
+        session, run: { kind: "run", id: run.run_id, revision: 1 }, pending: pending.ref, answer: reply,
+        ...(parked ? { expectedVersion: parked.view.version } : {}),
+        fromParent: { run: { kind: "run", id: fromParent.run.run_id, revision: 1 }, basis: fromParent.basis },
+        assertCurrent: deps.effects.assertCurrent,
+      });
+      return outcome.status === "queued" ? "queued" : "delivered";
+    }
     if (!parked) { await runtime.effects.answer(pending.ref, reply, { assertBeforeAnswer: deps.effects.assertCurrent }); return "delivered"; }
     await runtime.sessions.answerInterrupted(parked.session, parked.view.ref, parked.view.version, pending.ref, reply, { assertBeforeAnswer: deps.effects.assertCurrent });
     return "queued";

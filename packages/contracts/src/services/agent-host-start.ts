@@ -26,6 +26,18 @@ export interface AgentStartExecution extends ActionCallOrigin {
   assertBeforeStart?(): void;
   /** Live owner authority beyond startup; an optional same-call synchronous fence only tightens this check at transport. */
   beforeDispatch?(): void | (() => void) | Promise<void | (() => void)>;
+  /** Only the Host can bind the exact factual questions that woke this parent. Never plugin input. */
+  informChild?(sender: import("./agent-host-runtime.js").AgentRunRef, workId: string, pendingId: string, facts: readonly string[], signal: AbortSignal): Promise<{ basis: string[] }>;
+  /** Local Host owns one background budget across sessions and installations. The SDK owns the child and its run. */
+  childSlot?(session: string): Promise<{
+    readonly reservation: string;
+    /** Recheck the issuing authority without acquiring another execution slot. */
+    assertCurrent(): void;
+    waiting(): boolean;
+    enter(): Promise<() => void>;
+    suspend(): void;
+    release(): void;
+  }>;
   /** Release Host-only selected material controls at rejection or actual Run termination. */
   disposeDispatch?(): void;
   /** Bind a gateway round's real child before its first Run freezes tools; re-resolve on an explicit continuation. */
@@ -35,7 +47,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** The plugin's own check of the conversation's goal (`conversation_board.goal_verifier_action`), called with this round's grant. */
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
-  assertBeforeDispatch?(): void;
+  assertBeforeDispatch?(purpose?: "stop-record"): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
   revocationSignal?: AbortSignal;
   /**
@@ -549,6 +561,11 @@ export interface AgentDelivery {
 }
 
 export interface AgentDelegatedWork {
+  /** The original board attempt whose terminal state this receipt conveys. */
+  result_run_id?: string;
+  /** Still-open facts the assigning session may supply. Decisions stay in the person's own channel. */
+  information?: { pending_id: string; prompt: string; fields?: readonly Pick<import("./agent-interaction.js").AgentQuestion,
+    "prompt" | "type" | "min" | "max" | "integer" | "unit">[]; choices?: readonly { field: number; labels: string[]; allow_other: boolean }[] };
   work_id: string;
   title: string;
   /** The work's state: running, waiting-input/-review (on the person), completed, failed, stopped… */
@@ -573,13 +590,14 @@ export interface AgentReportRange {
 }
 
 export interface AgentDelegation {
+  inform?(workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
   /**
    * `character`: one of the professional roles offered this round (its id); the sub-task then runs as exactly that role.
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
   start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
-  /** The delegated works (all, or the given ones), waiting up to `wait_ms` for them to finish or need the person. */
+  /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
@@ -759,6 +777,8 @@ interface AgentStartInputFields extends MaterialNotices {
   continue_plan_of?: string;
   /** The wait this round was queued behind (see queueProjectRound); the round takes its cell over when it starts. */
   queued_wait_id?: string;
+  /** Automatic pickup of this SDK child wait. Requires the original child's execution grant and leaves personal input queued. */
+  background_wait_id?: string;
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;

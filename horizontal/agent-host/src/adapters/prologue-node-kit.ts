@@ -151,12 +151,16 @@ export interface RoundState {
   readonly runRefs: Map<string, ExactRef<"run">>;
   readonly reviewEffects: Map<string, ExactRef<"effect">>;
   readonly commandEvents: Map<string, CommandEvent[]>;
+  /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
+  readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
+  readonly queueChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
   /** Each running round's own pre-dispatch check, asked again before every child it dispatches. */
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
+  readonly childSlots: Map<string, Awaited<ReturnType<NonNullable<AgentStartExecution["childSlot"]>>>>;
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
   readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
@@ -169,8 +173,8 @@ export function createRoundState(): RoundState {
     registeredMethods: new Map(), sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
+    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };
 }
 

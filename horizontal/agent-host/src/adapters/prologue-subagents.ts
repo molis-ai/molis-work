@@ -42,16 +42,19 @@ interface PrologueSubagentProvenance {
 }
 
 export interface PrologueSubagentHooks {
+  unconfirmedQueues?: WeakSet<SubagentHandle>;
+  waitingForSlot?(session: string): boolean;
   defaultMaxTurns?: number;
   readQuestion?(parent: AgentRunRef, child: SubagentHandle, id: string, revision: number): Promise<AgentPendingQuestion | null>;
-  answerQuestion?(parent: AgentRunRef, child: SubagentHandle, answer: AgentAnswerControl): Promise<"delivered" | "queued">;
+  answerQuestion?(parent: AgentRunRef, child: SubagentHandle, answer: AgentAnswerControl, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<"delivered" | "queued">;
   extendBudget?(run: AgentRunRef, subagentId: string, addAttempts: number): Promise<void>;
   continueChild?(input: {
     parentRun: AgentRunRef;
     child: SubagentHandle;
     baseTask: string;
     reason?: string;
-    source: AgentSubagentRetrySource;
+    source?: AgentSubagentRetrySource;
+    reservation?: string;
     actorId: string;
     attemptNumber: number;
     requestKey: string;
@@ -114,10 +117,11 @@ function childView(
   roles: ReadonlyMap<string, AgentFrozenSubagentRole>,
   defaultMaxTurns: number,
   { attempts, latest, opening }: ChildLedgerFacts,
+  hooks: PrologueSubagentHooks,
 ): AgentSubagentView {
-  const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.map(({ ref, terminal, usage, stop_reason }, idx) => {
+  const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.filter(({ ref }) => ref.id !== child.unstartedRun).map(({ ref, terminal, usage, stop_reason }, idx, admitted) => {
     // An earlier attempt that left no terminal event did not finish: a retry replaced it.
-    const state: AgentSubagentView["state"] = terminal ?? (idx === attempts.length - 1 ? child.state : "failed");
+    const state: AgentSubagentView["state"] = terminal ?? (idx === admitted.length - 1 ? child.state : "failed");
     const retry = idx === 0 ? undefined : provenance.retry_openings?.[ref.id];
     const error = provenance.errors?.[ref.id] ?? stop_reason;
     return { attempt: idx + 1, run_id: ref.id, state, ...(retry?.source ? { source: retry.source } : {}), ...(retry?.reason ? { reason: retry.reason } : {}),
@@ -130,7 +134,7 @@ function childView(
   if (child.workspace && !root || provenance.roots?.length && !root) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
   const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
-  const usedAttempts = attempts.length;
+  const usedAttempts = attemptSummaries.length;
   const latestRunId = attempts[attempts.length - 1]!.ref.id;
   const latestRetrySource = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.source : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.reason : undefined;
@@ -139,7 +143,9 @@ function childView(
   const usedTokens = latest.usage && whole(latest.usage.coverage?.input) && whole(latest.usage.coverage?.output)
     ? latest.usage.tokens.input + latest.usage.tokens.output
     : undefined;
-  const effectiveState = attemptSummaries.at(-1)?.state ?? child.state;
+  const blocked = !!child.queued && hooks.unconfirmedQueues?.has(child);
+  const queued = !blocked && child.state !== "reconcile-required" && (!!child.queued || (child.state === "running" && hooks.waitingForSlot?.(child.session.id)));
+  const effectiveState = blocked ? "reconcile-required" : queued ? "running" : child.unstartedRun === child.run.id ? child.state : attemptSummaries.at(-1)?.state ?? child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
   const rawNode = provenance.nodes?.[child.session.id];
   const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
@@ -156,6 +162,8 @@ function childView(
     role_name: role.name,
     task: task ?? "",
     state: effectiveState,
+    ...(queued && { queued: true as const }),
+    ...(blocked && { queue_unconfirmed: true as const }),
     result: latest.result,
     workspace_path: root?.path ?? provenance.path,
     // Each view gets its own copies: the facts behind it may be shared by every later list.
@@ -204,7 +212,7 @@ export function createPrologueSubagents(
   };
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
     const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
-    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)));
+    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
   const projectChildren = async (run: AgentRunRef, children: readonly SubagentHandle[]) => {
@@ -212,7 +220,7 @@ export function createPrologueSubagents(
     const result: AgentSubagentView[] = [];
     for (const child of children) {
       const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
-      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts));
+      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts, hooks));
     }
     return result;
   };
@@ -235,10 +243,11 @@ export function createPrologueSubagents(
     },
     sessionOf: (run, id) => childOf(run, id).session.id,
     resultCandidates: parentSessionIds => runtime.subagents.list().flatMap(child => {
-      if (!parentSessionIds.has(child.parentSession.id)) return [];
+      if (child.queued || !parentSessionIds.has(child.parentSession.id)) return [];
       const parent_run = { session_id: child.parentSession.id, run_id: child.parentRun.id };
       const settled = ["completed", "failed", "cancelled"].includes(child.state);
       return (child.attempts ?? [child.run]).filter(attempt => settled || attempt.id !== child.run.id)
+        .filter(attempt => attempt.id !== child.unstartedRun)
         .map(attempt => ({ parent_run, subagent_id: child.ref.id, attempt_run_id: attempt.id }));
     }),
     ...subagentConversation(runtime, childOf, project, hooks),

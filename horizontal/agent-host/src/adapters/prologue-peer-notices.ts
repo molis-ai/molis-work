@@ -8,7 +8,7 @@ const CHILD_FACTS = new Set(["subagent-parent-run", "subagent-message", "subagen
 /** Display only: the original SDK ledger and model protocol remain with their owners. */
 export function projectPeerNotice(runtime: Runtime, recipient: ExactRef<"session">, event: PrologueEvent): PrologueEvent {
   if (event.type !== "prompt" || event.role !== "user" || event.source !== "peer") return event;
-  const { reportedChild: _unverified, selfUpdate: _own, ...prompt } = event as Extract<PrologueEvent, { type: "prompt" }>;
+  const { reportedChild: _unverified, reportedRun: _unverifiedRun, selfUpdate: _own, ...prompt } = event as Extract<PrologueEvent, { type: "prompt" }>;
   const unknown = { ...prompt, text: "", notice: "peer-update" as const };
   if (!prompt.injection) return unknown;
   try {
@@ -27,6 +27,7 @@ export function projectPeerNotice(runtime: Runtime, recipient: ExactRef<"session
     const content = contents.length === 1 ? contents[0] : undefined;
     if (!content || !(child.attempts ?? [child.run]).some(run => matches(content, run))) return unknown;
     if (content.kind === "subagent-input") return { ...prompt, text: "", notice: "subagent-input" };
-    return content.summary?.trim() ? { ...prompt, text: content.summary, reportedChild: child.ref.id } : unknown;
+    return content.summary?.trim() ? { ...prompt, text: content.summary, reportedChild: child.ref.id, reportedRun: content.id }
+      : { ...unknown, reportedRun: content.id };
   } catch { return unknown; }
 }

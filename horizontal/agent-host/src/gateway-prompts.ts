@@ -82,7 +82,7 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.start]: {
     description: internalPrompt("system:agent-host", "tool.delegate",
-      "Delegate one independent subtask to a separate work for the same person and scope. It has its own session and cannot delegate further. The Host enforces its permissions and reviews. Do small tasks yourself."),
+      "Create one background assignment. The required top-level fields are title, brief and acceptance. Put source text in materials as [{title, text}]. This form is always asynchronous. The worker sees only the assignment and cannot delegate further. The Host enforces permissions and reviews."),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
       "Short name of the sub-task, as the person would recognise it."),
     brief: internalPrompt("system:agent-host", "tool.delegate.brief",
@@ -106,13 +106,14 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.check]: {
     description: internalPrompt("system:agent-host", "tool.check",
-      "Read the state, latest reply and results of all delegated works or the given work_ids. With wait_seconds, wait up to the allowed limit for completion or a question for the person. Verify the results against the acceptance criteria before relying on a report."),
+      "Read the state, latest reply and results of all delegated works or the given work_ids. Results return automatically. Omit wait_seconds for an immediate update. Queued, paused and waiting tasks return immediately. Verify results against the acceptance criteria."),
     report: internalPrompt("system:agent-host", "tool.check.report",
       "Read the referenced report by UTF-16 offset. Follow next until null."),
   },
   [DELEGATION_TOOLS.follow]: {
     description: internalPrompt("system:agent-host", "tool.follow",
-      "Tell a delegated work exactly what to fix or add in its next round. Follow-up attempts are limited. If it still falls short, stop it and report the blocker to the person."),
+      "Answer an information request with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    text: internalPrompt("system:agent-host", "tool.follow.text", "For corrections after completion use work_id and text."),
   },
   [DELEGATION_TOOLS.stop]: {
     description: internalPrompt("system:agent-host", "tool.stop",

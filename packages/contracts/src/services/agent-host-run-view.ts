@@ -15,7 +15,7 @@ export interface AgentRunHandle {
 export type AgentRunControl =
   | { kind: "pause" }
   | { kind: "resume" }
-  | { kind: "stop" }
+  | { kind: "stop"; reply_only?: true }
   | { kind: "cancel" }
   /**
    * Send this Run's later model calls to another configured model, from its next model call. History, tools,
@@ -131,6 +131,8 @@ export interface AgentToolActivity {
   child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
   read_material_id?: string;
+  /** Exact completed attempts returned to this run by its delegation tools. */
+  read_delegated_runs?: readonly string[];
   call_id: string;
   name: string;
   /** From the tool catalog, written once by the platform when the step is recorded. */
@@ -156,6 +158,7 @@ export interface AgentToolActivity {
   /** The verified command receipt's end; absent means no readable receipt. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
   /** Original answers or selected labels grouped by question (decision 91). Only from a successful ask-user receipt. */
+  answered_by_parent?: true;
   answers?: readonly { question_id?: string; values: readonly string[] }[];
   /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;

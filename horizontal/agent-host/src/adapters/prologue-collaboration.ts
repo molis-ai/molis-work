@@ -46,6 +46,7 @@ export type ContinuationStarts = ReturnType<typeof createContinuationStarts>;
 
 /** What the Host asks of a parent round before its child is let out: the round's own pre-dispatch check (authority, install, cancel). */
 export interface DispatchChecks {
+  beforeChildDispatch?: CollaborationHost["beforeChildDispatch"];
   selectPrompt(runId: string): SelectPrompt | undefined;
   forRun(runId: string): import("./prologue-node-kit.js").DispatchGuard | undefined;
   onAdmitted?(request: { parentRunId: string; parentSessionId: string; childSessionId: string; node: string;
@@ -79,6 +80,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
         return "refused" in answer ? { refused: bounded(answer.refused) } : { later: bounded(answer.later) };
       } finally { done(); }
     },
+    ...(checks.beforeChildDispatch && { beforeChildDispatch: checks.beforeChildDispatch }),
     async admitDispatch(request) {
       const run = request.parent.run.id;
       const check = checks.forRun(run);

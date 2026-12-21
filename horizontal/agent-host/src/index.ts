@@ -22,7 +22,9 @@ export { readSavedAgentHistory, savedAgentHistoryView, type PrologueSavedHistory
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
-import { subagentExecution } from "./subagent-authority.js";
+import { childInformation } from "./subagent-information.js";
+export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
+import { backgroundReturnGuard, sessionBinding, subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
@@ -40,7 +42,6 @@ import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/a
 import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog, type AgentSkillSource } from "./round-skills.js";
 import type {
   AgentActionClient,
-  AgentSessionOwner,
   AgentHostApi,
   AgentSessionRef,
   AgentRunHandle,
@@ -89,7 +90,7 @@ export { listProviderModels, type ListedModel, type ModelListSend } from "./mode
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-ports.js";
 export { namedSkills } from "./turn-context.js";
-export { subagentExecution } from "./subagent-authority.js";
+export { sessionSubagentExecution, subagentExecution } from "./subagent-authority.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
@@ -126,13 +127,8 @@ function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/ser
   if (input.role_id !== undefined && !authority.manifest.roles.some(row => row.role_id === input.role_id)) throw agentErrors.role_not_declared(`Plugin did not declare role ${input.role_id}`, { key: "common.error.invalid" });
 }
 
-function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, role: string, generation: string): NonNullable<AgentStartAuthority["delegation"]> {
-  return { session_owner_id: owner.project_id, subject: { kind: "work", actor_id: owner.actor_id, project_id: owner.project_id,
-    work: { owner_id: owner.plugin_id, id: session.session_id }, executor: { plugin_id: owner.plugin_id, install_id: owner.install_id,
-      installation_generation: generation, role_id: role } } };
-}
-
 export interface AgentStartAuthority {
+  childSlot?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["childSlot"];
   /**
    * In-process Host callers only: the round may use the project's side panel (browser, desktop), under the person's own switches for it.
    * A plugin's start (`agent.run.start`, `services.agents.run`) can never ask for it: who may drive the person's screen is not yet a grant
@@ -157,7 +153,7 @@ export interface AgentStartAuthority {
   /** Host-only lifetime transferred to the actual accepted Run. */
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
-  assertBeforeDispatch?(): void;
+  assertBeforeDispatch?(purpose?: "stop-record"): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
   revocationSignal?: AbortSignal;
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
@@ -165,7 +161,12 @@ export interface AgentStartAuthority {
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
   delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];
   /** The original activation, used only after the runtime verified the session and selected role. */
-  sessionInstallation?: { readonly generation: string };
+  sessionInstallation?: {
+    readonly generation: string;
+    childSlot?(child: string, subject: NonNullable<AgentStartAuthority["delegation"]>["subject"], grant: {
+      readonly version: string; assertCurrent(): void;
+    }): ReturnType<NonNullable<AgentStartAuthority["childSlot"]>>;
+  };
   /**
    * Reads one of the caller's own conversation attachments as a picture (its installation, its project or the Home), from the
    * platform's material service. Absent: the caller cannot bring pictures.
@@ -448,10 +449,14 @@ export class AgentHost implements AgentHostApi {
     const { continues } = session;
     if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,
       title: "Earlier in this conversation", text: await conversationText(adapter, continues) }));
-    const delegation = authority.delegation ?? (authority.sessionInstallation && this.workDelegations(runtimeId)
-      ? sessionDelegation(session.owner, session.session, role.role_id, authority.sessionInstallation.generation) : undefined);
+    const { delegation, childSlot } = sessionBinding(this, authority, session, role.role_id);
     const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority);
-    const { validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
+    if (request.background_wait_id && (request.queued !== "leave" || request.queued_wait_id || request.resume_answer || request.original_input || request.continued_from))
+      throw agentErrors.capability_unavailable("A background return cannot take personal input", { key: "common.error.invalid" });
+    const checkReturn = request.background_wait_id ? await backgroundReturnGuard(adapter, session, request.background_wait_id, childSlot) : undefined;
+    if (checkReturn?.origin) request = { ...request, continued_from: checkReturn.origin };
+    const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
+    const assertBeforeStart = () => { checkStart(); checkReturn?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
       throw agentErrors.role_execution_exceeded("Character does not allow plan reporting", { key: "workbench.agent-host.error.plan-tools" });
     }
@@ -509,6 +514,12 @@ export class AgentHost implements AgentHostApi {
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
+    const questions = checkReturn && !gateway && subagents?.length && hostTools.includes("dispatch-subagent")
+      ? await childInformation(this, authority, session, checkReturn.parts) : undefined;
+    if (questions) resolvedTextMaterials.push(planTextMaterial({
+      material_id: `subtask-questions-${randomUUID()}`, title: "Subtask information requests",
+      text: JSON.stringify({ source: "subtask-questions", works: questions.works }),
+    }));
     const self = subagents?.find(child => child.role_id === authority.rolelessSubagent);
     if (self) self.allow_roleless = true;
     const directories = runDirectoriesOf(authority, place);
@@ -584,7 +595,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
+    }, { beforeStart, assertBeforeStart, childSlot, ...(questions && { informChild: questions.inform }), beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
       select: dispatch.selectMaterial, deferInstructions: dispatch.deferInstructions, taskSpans: dispatch.taskSpans, replay: dispatch.replay,
       inline() {
         dispatch.selectMaterial(null);

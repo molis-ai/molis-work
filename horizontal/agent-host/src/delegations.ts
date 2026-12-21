@@ -190,7 +190,7 @@ export class WorkDelegationStore {
     const task = read(); this.#lists.add(task);
     void task.finally(() => this.#lists.delete(task)).catch(() => undefined); return task;
   }
-  async permission(subject: AgentDelegationSubject): Promise<WorkDelegationPermission> {
+  async permission(subject: AgentDelegationSubject): Promise<WorkDelegationPermission & { readonly version: string; stoppedByPerson(): boolean }> {
     if (subject.kind !== "work") throw agentErrors.delegation_invalid("Execution permission requires a work subject", { key: "common.error.invalid" });
     const work = await this.read(subject);
     if (!work) throw agentErrors.delegation_unreadable("Work delegation has not been loaded", { key: "common.error.unavailable" });
@@ -202,7 +202,17 @@ export class WorkDelegationStore {
     if (permission.automatic) this.assertCurrent(permission.automatic.state.subject, permission.automatic.state.epoch, permission.automatic.selection);
     const key = workDelegationKey(subject), ongoingKey = workDelegationKey(ongoingSubject);
     const fence = this.#fences.get(key) ?? 0, ongoingFence = this.#fences.get(ongoingKey) ?? 0;
-    return { ...permission, subject: structuredClone(subject), work_epoch: work.epoch, assertCurrent: () => {
+    // A delayed dispatch must still be under the exact work and ongoing choices accepted at assignment time.
+    const version = JSON.stringify([current.epoch, current.storage_version, ongoing?.epoch, ongoing?.storage_version, permission.mode]);
+    // S-subtask-stop-record permits one transition from this exact grant to its own stop.
+    // A changed selection, revocation or new lifetime cannot stand in for that transition.
+    const stoppedByPerson = () => {
+      const state = this.#states.get(key);
+      return !this.#closed && !this.#unreadable.has(key) && !this.#unreadable.has(ongoingKey)
+        && state?.epoch === work.epoch && state.lifecycle !== "open" && state.ended_reason === "stopped"
+        && this.#fences.get(key) === fence + 1 && (this.#fences.get(ongoingKey) ?? 0) === ongoingFence;
+    };
+    return { ...permission, version, stoppedByPerson, subject: structuredClone(subject), work_epoch: work.epoch, assertCurrent: () => {
       this.assertCurrent(subject, work.epoch); this.#executing(ongoingKey, this.#states.get(ongoingKey));
       const live = workDelegationPermission(this.#states.get(key)!, this.#states.get(ongoingKey));
       if ((this.#fences.get(key) ?? 0) !== fence || (this.#fences.get(ongoingKey) ?? 0) !== ongoingFence

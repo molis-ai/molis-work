@@ -57,7 +57,15 @@ export class PrologueActionReviews {
   #run?: string;
   #assertRunCurrent?: () => void;
   constructor(readonly session: string, assertRunCurrent: () => void,
-    private readonly refused: GatewayRefusalRecorder, private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission }) { this.#assertRunCurrent = assertRunCurrent; }
+    private readonly refused: GatewayRefusalRecorder, private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission },
+    private readonly resume?: () => Promise<void>) { this.#assertRunCurrent = assertRunCurrent; }
+
+  /** An approval releases its waiter before the next model dispatch. Re-enter at the executor, outside the decision lock. */
+  beforeExecution(id?: string): Promise<void> | undefined {
+    if (!this.resume || !id || !this.#calls.has(id)) return;
+    this.#assertRun();
+    return this.resume().then(() => this.#assertRun());
+  }
 
   #assertRun(): void {
     if (!this.#assertRunCurrent) throw agentErrors.pending_not_open("The originating round has ended", { key: "workbench.agent-host.error.round-ended" });

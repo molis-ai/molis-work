@@ -122,6 +122,8 @@ export const AGENT_QUESTION_UNAVAILABLE_KEYS = {
  * answering on the user's behalf is the one thing a question surface must not do.
  */
 export interface AgentPendingQuestion {
+  /** Set only by the execution owner for an information request to the assigning session. */
+  information?: { parent_session: string; asked_at: string };
   pending_id: string;
   pending_revision?: number;
   /** Position of the original waiting event among this Run's visible entries. */

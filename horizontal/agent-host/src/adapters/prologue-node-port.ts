@@ -555,7 +555,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       stop: (project, taskId) => deps.waitsPort.background.stop(project, taskId),
     },
     projectBoard: projectBoardPort(deps),
-    conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index),
+    conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index, deps.state),
     conversation: conversationPort(deps),
     images: createPrologueImageIntake(runtime, deps.options.storageRoot, RUN_MATERIAL_BYTES.item),
     memory: deps.platformMemory.capability,

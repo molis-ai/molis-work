@@ -472,7 +472,7 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,
         required: ["work_id", "request_id", "run_id", "offset"], properties: { work_id: { type: "string" }, request_id: { type: "string" }, run_id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 } } }, work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: MAX_DELEGATE_WAIT_SECONDS } } }, "read"),
     tool(DELEGATION_TOOLS.follow,
-      { type: "object", required: ["work_id", "text"], properties: { work_id: { type: "string" }, text: { type: "string" } } }, "external_send"),
+      { type: "object", required: ["work_id"], properties: { ...FACT_FIELDS, text: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.follow].text.body } } }, "external_send"),
     tool(DELEGATION_TOOLS.stop,
       { type: "object", required: ["work_id"], properties: { work_id: { type: "string" } } }, "external_send"),
     tool(DELIVERY_TOOLS.report, DELIVERY_REPORT, "external_send"),
@@ -697,6 +697,35 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: G
   };
 }
 
+/** Fixed-action parents get only the factual branch of the same delegation tool. */
+export function childAnswerTool(inform: NonNullable<import("./prologue-ports.js").PrologueStartInput["informChild"]>,
+  session: string, timeoutMs: number, feedback: GatewayFeedback, signal: AbortSignal, reviews: PrologueActionReviews,
+  refused: GatewayRefusalRecorder): import("./prologue-round-extension.js").RoundExtensionToolAugmentation {
+  const name = DELEGATION_TOOLS.follow;
+  return { name, apply: ({ tools, executors }) => ({
+    tools: [...tools, { executor: name, registration: { name, timeoutMs, effectKind: "external_send",
+      description: GATEWAY_GUIDES[name].description.body,
+      parameters: { type: "object", required: ["work_id", "pending_id", "facts"], additionalProperties: false, properties: FACT_FIELDS } } }],
+    executors: { ...executors, [name]: call => {
+      const run = call.origin?.run;
+      if (!run || call.origin?.session !== session) throw createPrologueError("HOST_CAPABILITY_MISSING", feedback("closed"));
+      const tool = delegationTool((work: string, pending: string, facts: readonly string[], abort: AbortSignal) =>
+        inform({ session_id: session, run_id: run }, work, pending, facts, abort),
+        execute => guardGatewayTool(execute, feedback, signal, reviews, refused), feedback, "noDelegate");
+      return tool((send, args, execution) => supplyInformation(args, execution, send, feedback))(call);
+    } },
+  }) };
+}
+
+const FACT_FIELDS = { work_id: { type: "string" }, pending_id: { type: "string" }, facts: { type: "array", items: { type: "string" } } };
+async function supplyInformation(args: Record<string, unknown>, { signal, dispatchWrite }: ActionToolExecution,
+  inform: ((work: string, pending: string, facts: readonly string[], signal: AbortSignal) => Promise<{ basis: string[] }>) | undefined, feedback: GatewayFeedback) {
+  const work = requireText(feedback, args.work_id, "work_id"), pending = requireText(feedback, args.pending_id, "pending_id");
+  if (!inform || args.text !== undefined || !Array.isArray(args.facts) || !args.facts.length) throw toolFeedback(new ActionError("actions.input_invalid", feedback("delegateFacts"), { text_key: "common.error.invalid" }));
+  const facts = args.facts.map(fact => requireText(feedback, fact, "facts"));
+  return JSON.stringify({ supplied: await dispatchWrite(DELEGATION_TOOLS.follow, () => inform(work, pending, facts, signal)) });
+}
+
 /** The delegation tools, each a thin call into the caller's delegation (which owns limits and the works themselves). */
 function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
   const tool = delegationTool(given, guarded, feedback, "noDelegate");
@@ -731,8 +760,12 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
       const works = await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal);
       return JSON.stringify({ works: works.map(receipt) });
     }),
-    [DELEGATION_TOOLS.follow]: tool(async (delegate, args, { signal, dispatchWrite }) => JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow,
-      () => delegate.follow_up(requireText(feedback, args.work_id, "work_id"), requireText(feedback, args.text, "text"), signal))) })),
+    [DELEGATION_TOOLS.follow]: tool(async (delegate, args, execution) => {
+      if (args.pending_id !== undefined || args.facts !== undefined) return supplyInformation(args, execution, delegate.inform?.bind(delegate), feedback);
+      const { signal, dispatchWrite } = execution;
+      const work = requireText(feedback, args.work_id, "work_id");
+      return JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.follow_up(work, requireText(feedback, args.text, "text"), signal))) });
+    }),
     [DELEGATION_TOOLS.stop]: tool(async (delegate, args, { signal, dispatchWrite }) => JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.stop,
       () => delegate.stop(requireText(feedback, args.work_id, "work_id"), signal))) })),
   };

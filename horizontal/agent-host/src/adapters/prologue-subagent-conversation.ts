@@ -1,4 +1,5 @@
 import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
+import { answerProblems } from "./prologue-questions.js";
 import { originalRunEvents } from "./prologue-original-inputs.js";
 import { canonicalCallerOpening } from "./prologue-session-opening.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
@@ -146,7 +147,7 @@ export function subagentConversation(
     const questions = hooks.readQuestion ? (await Promise.all(open.filter(one => ["text", "questionnaire"].includes(one.kind))
       .map(one => hooks.readQuestion!(run, child, one.ref.id, one.ref.revision)))).filter(one => one !== null) : [];
     const queued = await queuedAnswer(session, child, pendings);
-    return { child: view, messages, phase: latest.phase, questions,
+    return { child: view, messages, phase: view.queue_unconfirmed ? "reconcile-required" : latest.phase, questions,
       ...(queued ? { queued_answer: { pending_id: queued.pending_id, pending_revision: queued.pending_revision } } : {}),
       approvals: latest.awaiting_approval.filter(one => pending.has(one.pending_id)).map(({ pending_id }) => ({ pending_id, pending_revision: pending.get(pending_id)! })),
       ...(reason ? { input_unavailable: refusalWords(reason) } : {}),
@@ -154,9 +155,16 @@ export function subagentConversation(
   };
   return {
     conversation,
-    assertCurrent(run, id, childRun) {
+    assertCurrent(run, id, childRun, answered) {
       const child = owned(run, id);
-      if (child.session.id !== childRun.session_id || child.run.id !== childRun.run_id)
+      // A parked answer starts a new attempt. Only a receipt for this parent's answer to the immediately
+      // preceding attempt keeps the question material valid. Control operations always require the exact Run.
+      const receipt = answered && runtime.effects.pendings.get({ kind: "pending", id: answered.pending_id, revision: answered.revision });
+      const resumed = receipt?.state === "settled" && receipt.origin?.session === childRun.session_id
+        && receipt.origin.run === childRun.run_id && receipt.answeredBy?.session === run.session_id
+        && receipt.answeredBy.run === answered?.by && child.attempts?.at(-2)?.id === childRun.run_id
+        && child.attempts.at(-1)?.id === child.run.id;
+      if (child.session.id !== childRun.session_id || (child.run.id !== childRun.run_id && !resumed))
         throw agentErrors.collaboration_unknown("Original subtask run changed", { key: "workbench.prologue.error.subtask-changed" });
       const reason = subagentAuthorityProblem(runtime, child);
       if (reason) throw agentErrors.capability_unavailable("Cannot verify subtask authority", { key: SUBTASK_AUTHORITY_KEYS[reason] });
@@ -181,9 +189,22 @@ export function subagentConversation(
       if ((input.kind === "send" || input.kind === "continue") && (!input.text.trim() || input.text !== control.original_text)) {
         throw agentErrors.capability_unavailable("Missing proof of original subtask input", { key: "common.error.invalid" });
       }
+      // A parent answers one Pending under one stable request. Refuse an invalid
+      // candidate before claiming that request so the same question can still be
+      // corrected. The owner validates again at acceptance, including on recovery.
+      if (input.kind === "answer" && control.fromParent && input.answers) {
+        const pending = runtime.effects.pendings.get({ kind: "pending", id: input.pending_id, revision: input.pending_revision });
+        if (pending?.kind === "questionnaire" && pending.state === "open" && pending.purpose === "information"
+          && pending.origin?.run === child.run.id && pending.origin.session === child.session.id
+          && pending.questionParent?.session === run.session_id && !subagentAuthorityProblem(runtime, child)) {
+          const problems = answerProblems(pending.questions, input.answers);
+          if (problems.length) return { state: "not-applied", problems,
+            reason: refusalWords("workbench.prologue.error.answers-invalid", { count: problems.length }) };
+        }
+      }
       const result = await runtime.idempotent<StoredCommandResult>({ command: commandName, key,
         fingerprint: createHash("sha256").update(JSON.stringify([input.kind, input.child_run.session_id, input.child_run.run_id,
-          "text" in input ? input.text : null, "pending_id" in input ? input.pending_id : null, "pending_revision" in input ? input.pending_revision : null, input.kind === "answer" ? input.answers : null, "attempts" in input ? input.attempts : null,
+          "text" in input ? input.text : null, "pending_id" in input ? input.pending_id : null, "pending_revision" in input ? input.pending_revision : null, input.kind === "answer" ? input.answers : null, ...(control.fromParent ? [control.fromParent] : []), "attempts" in input ? input.attempts : null,
           input.kind === "retry" ? input.source ?? "user-requested" : null, input.kind === "retry" ? input.reason ?? null : null])).digest("hex") }, async () => {
         let current = owned(run, id);
         if (current.session.id !== input.child_run.session_id || current.run.id !== input.child_run.run_id) return { state: "not-applied", failure: { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.subtask-changed" } };
@@ -194,7 +215,7 @@ export function subagentConversation(
         if (input.kind === "answer") {
           if (!hooks.answerQuestion) return { state: "not-applied", failure: { code: "agent.capability_unavailable", text_key: "workbench.agent-question-card.this-question-cannot-be-answered-right-now" } };
           try {
-            const delivery = await hooks.answerQuestion(run, current, input);
+            const delivery = await hooks.answerQuestion(run, current, input, control.fromParent);
             return { state: "applied", run: input.child_run, answer_delivery: delivery };
           } catch (error) {
             // Only owner validation refusals prove non-acceptance. Storage/transport loss remains unknown.

@@ -32,7 +32,7 @@ export const subtaskTitle = (child: { readonly key: string }) => child.key.slice
 
 /** The board as a person reads it: only what the board says, with each holder placed relative to this conversation. */
 export function conversationBoardView(runtime: Runtime, board: Board, session: string, others: ReadonlyMap<string, { readonly plugin?: string; readonly own: boolean }>,
-  sessionOf: (board: string) => string | undefined): AgentConversationBoardView {
+  sessionOf: (board: string) => string | undefined, unconfirmed?: WeakSet<import("@prologue/sdk").SubagentHandle>): AgentConversationBoardView {
   const subtasks = runtime.subagents.list();
   const holderOf = (node: Node): AgentBoardHolder | undefined => {
     const who = node.assignee;
@@ -55,11 +55,14 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     // The SDK increments generation on handback. A child that finished its
     // run without reporting the step no longer owns it. Only its exact retained
     // authority can link back to that conversation, never its task name/key.
-    const returned = !latest && holder?.kind === "session" && holder.relation === "self" && subtasks.find(child =>
+    const bound = holder?.kind === "session" && subtasks.find(child =>
       child.parentSession.id === session && child.authority?.board.id === board.ref.id
-      && child.authority.node === node.id && child.authority.generation === node.generation);
+      && child.authority.node === node.id && child.authority.generation === node.generation
+      && (holder.relation === "subtask" ? child.session.id === holder.session_id : !latest && holder.relation === "self"));
+    const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
+    const queued = bound && bound.queued && bound;
     return {
-      id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host", state: stateOf(node),
+      id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host", state: queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(holder ? { holder } : {}),
@@ -77,7 +80,8 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * Each conversation's board, read by its session: the conversation board the AI works on, never another copy. `watch` calls back
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
-export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore) {
+export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
+  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "queueChanges">) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
   const known = new Map<string, { plugin?: string; conversation: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
@@ -94,7 +98,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const { plugin, conversation: theirs } = known.get(who.id)!;
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation });
     }
-    return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; });
+    return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues);
   };
   return {
     read,
@@ -105,17 +109,23 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
     },
     watchQuestions(changed: () => void) { return runtime.effects.pendings.subscribe(changed); },
     watch(session: string, listener: (view: AgentConversationBoardView) => void, failed: (error: unknown) => void): () => void {
-      let stopped = false, reading: Promise<void> = Promise.resolve(), sent: number | undefined;
-      // Reads run one after another, so a slow read never lands after the next one; a board already sent at its version is not
-      // sent again (several changes can land before one read), unless a read failed since.
+      let stopped = false, reading: Promise<void> = Promise.resolve(), sent: string | undefined;
+      // Admission changes the child record independently of the board version. Read in order and
+      // coalesce events that already produced the same projection, including during recovery.
       const next = () => { reading = reading.then(async () => {
         if (stopped) return;
         const view = await read(session);
-        if (!stopped && view.version !== sent) { sent = view.version; listener(view); }
+        const key = JSON.stringify([view.version, view.tasks.map(task => task.state)]);
+        if (!stopped && key !== sent) { sent = key; listener(view); }
       }).catch(error => { sent = undefined; if (!stopped) failed(error); }); };
       const stop = boards.watch(target => { if (target.kind === "conversation" && target.id === session) next(); });
+      const changed = (parent: string) => { if (parent === session) next(); };
+      const off = runtime.subagents.subscribe(event => {
+        if (event.type === "admission") changed(event.handle.parentSession.id);
+      });
+      state?.queueChanges.add(changed);
       next();
-      return () => { stopped = true; stop(); };
+      return () => { stopped = true; state?.queueChanges.delete(changed); off(); stop(); };
     },
   };
 }

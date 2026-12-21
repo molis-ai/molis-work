@@ -1,6 +1,6 @@
 {
   "revision": "eaddd9ea7bf808713e9a194ef045506a61f2362c",
-  "generatedAt": "2026-12-21T09:11:42Z",
+  "generatedAt": "2026-12-21T09:11:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10068,6 +10068,10 @@
     {
       "number": 3631,
       "title": "ci(full-suite): leave out the two live-model evaluations"
+    },
+    {
+      "number": 3632,
+      "title": "62-4B-2e · 公用底层抽成一个包（2e 第一步）"
     }
   ]
 }

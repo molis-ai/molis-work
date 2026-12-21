@@ -450,13 +450,22 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
   await other.waitFor("document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=claude-code]')?.checked");
   assert.equal(await evaluate("window.__readerObserver.disconnect(); window.__lostReader"), false,
     "revoking AI access must not clear the person's authorized transcript");
+  await evaluate("window.__scopeEvents = 0; document.addEventListener('molis-work:sessions-scope-changed', () => { window.__scopeEvents++; })");
   await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
   await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
   await waitFor("!!document.querySelector('[data-first-read]')");
   // The other window's save reaches this one as an event: the list, the reader and the Assistant's context strip each repaint on it,
   // not necessarily in one frame. Each must end up without the revoked session.
   await waitFor("!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')");
-  await waitFor("!document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')");
+  try { await waitFor("!document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')"); }
+  catch (error) {
+    // TEMPORARY diagnostics for the CI-only failure; removed before merge.
+    const state = await evaluate(`JSON.stringify({ events: window.__scopeEvents, hidden: document.hidden, focus: document.hasFocus(),
+      strip: document.querySelector('[data-assistant-context-strip]')?.innerHTML.slice(0, 1500),
+      contexts: [...document.querySelectorAll('[data-assistant-context]')].map(node => ({ tag: node.tagName, cls: node.className, hidden: Boolean(node.closest('[hidden]')), rects: node.getClientRects().length, value: node.getAttribute('data-assistant-context').slice(0, 300) })),
+      selection: String(getSelection()).slice(0, 200) })`);
+    assert.fail(`strip kept the revoked session: ${state}`);
+  }
 });
 
 for (const entry of ["paging", "list-search", "system-search"] as const) {

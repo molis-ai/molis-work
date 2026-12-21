@@ -63,9 +63,11 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
         }
       }
       /* A tap below a short list belongs to the glass. Long lists keep their scroll area. */
-      &:not([data-assistant-directory]) > .workbench-directory {
-        pointer-events:none;
-        & > * { flex:0 1 auto; pointer-events:auto }
+      & > .workbench-directory, & .assistant-directory { pointer-events:none }
+      & > .workbench-directory > :not(.assistant-directory), & .assistant-directory > * { pointer-events:auto }
+      & > .workbench-directory > :not(.assistant-directory), & .conversation-list { flex:0 1 auto }
+      & .assistant-directory > [data-archive-undo], & .assistant-directory > [data-archive-undo][hidden] + [data-archives] {
+        margin-top:auto;
       }
       & > :is(.immersive-titlebar,.arrival-titlebar) > :not(.titlebar-start,[aria-controls=assistant-directory]),
       & .workspace-history, & .tab-pane>.tab-strip, &:not([data-assistant-directory]) > .workbench-bar {
@@ -75,9 +77,9 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     }
   }
   @media (pointer:coarse) {
-    html body.immersive-workbench [data-workspace]:is([data-directory=over],[data-assistant-directory=over]) {
-      & :is(.settings-directory .mw-dir-row,.assistant-directory button,.assistant-directory a,[aria-controls=assistant-directory]) { min-height:44px }
-      & [aria-controls=assistant-directory] { min-width:44px }
+    html body.immersive-workbench [data-workspace] {
+      & [aria-controls=assistant-directory] { min-width:44px; min-height:44px }
+      &:is([data-directory=over],[data-assistant-directory=over]) :is(.settings-directory .mw-dir-row,.assistant-directory button,.assistant-directory a) { min-height:44px }
     }
   }
   html body.immersive-workbench.is-tab-dragging [data-workspace][data-directory=over] > :is(.workbench-directory,.immersive-sidebar-scrim) {

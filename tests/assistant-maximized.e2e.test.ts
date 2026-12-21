@@ -123,6 +123,19 @@ async function replayBoard(page: SendBrowser) {
   })()`);
 }
 
+async function dismissShortList(page: SendBrowser, toggle: string) {
+  const center = () => page.evaluate<number>(`bounds('${toggle}').x + bounds('${toggle}').width / 2`);
+  const before = await center();
+  await page.click(toggle);
+  await page.waitFor("shown('.assistant-directory .conversation-link') && !shown('.assistant-side')");
+  const opened = await center();
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.command("Input.dispatchMouseEvent", { type, x: 195, y: 420, button: "left", clickCount: 1 }, page.sessionId);
+  }
+  await page.waitFor(`!shown('.assistant-directory') && document.activeElement === one('${toggle}')`);
+  assert.equal(opened, before, "the close key stays where the directory was opened");
+}
+
 test("a live board shares the column with references and context, then returns to the original floating tabs", { timeout: 90_000 }, async t => {
   const page = await replayWork(t);
   if (!page) return;
@@ -145,6 +158,7 @@ test("a live board shares the column with references and context, then returns t
   await shot(page, "phone");
   await click("[data-assistant-info-toggle]");
   await waitFor("shown('[data-task=plan]')");
+  await dismissShortList(page, ".arrival-titlebar [aria-controls=assistant-directory]");
   await click(".arrival-titlebar [aria-controls=assistant-directory]");
   await waitFor("shown('.assistant-directory') && !shown('.assistant-side')");
   await shot(page, "list");
@@ -457,6 +471,7 @@ test("keyboard focus stays in the front drawer and Escape returns to its trigger
   const { page } = setup;
   await page.setViewport(390, 844, true);
   await page.waitFor("!shown('.assistant-directory') && !shown('.assistant-side')");
+  await dismissShortList(page, "[data-directory-toggle]");
   for (const [trigger, drawer] of [["[data-directory-toggle]", ".assistant-directory"], ["[data-assistant-info-toggle]", ".assistant-side"]] as const) {
     await page.click(trigger);
     await page.waitFor(`shown('${drawer}')`);

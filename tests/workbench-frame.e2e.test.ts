@@ -145,6 +145,27 @@ test("the floating directory softens the page beyond its rows and dismissing it 
   assert.ok(await contrast() > clear * 0.9);
 });
 
+test("the floating directory keeps focus out of an open side panel and Escape leaves that panel intact", sandboxTimeout, async t => {
+  const b = await open(t, 960, 844);
+  if (!b) return;
+  const toggle = "[data-directory-toggle]";
+  await b.click("[data-side-tool]:not([hidden])");
+  const sideFocus = () => b.evaluate<boolean[]>(`['[data-side-block]:not([hidden]) [data-side-fold]', '.side-panel-divider'].map(selector => {
+    const node = document.querySelector(selector);
+    node.focus();
+    return document.activeElement === node;
+  })`);
+  assert.deepEqual(await sideFocus(), [true, true]);
+  await b.click(toggle);
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'over'");
+  await b.key("Tab");
+  assert.ok(await b.evaluate("!document.activeElement.closest('[data-side-panel], .side-panel-divider')"));
+  assert.deepEqual(await sideFocus(), [false, false]);
+  await b.key("Escape");
+  await b.waitFor("document.activeElement.matches('[data-directory-toggle][aria-expanded=false]')");
+  assert.deepEqual(await sideFocus(), [true, true]);
+});
+
 test("a floating directory leaves just the close key, then gives back the tab and draft", sandboxTimeout, async t => {
   const b = await open(t, 390, 844);
   if (!b) return;

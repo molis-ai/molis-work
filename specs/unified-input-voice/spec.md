@@ -2,6 +2,9 @@
 
 状态：第 10 批已实现并合入 main（2026-11-09，[#1991](https://github.com/molis-ai/molis-work/pull/1991)，合入提交 `ecdfe102d2`）：K0／K0b／K0c／K1／K2／K3 与 H4 用词已实现，首页与助理已换上统一输入组件；第 11 批已实现并随 [#2016](https://github.com/molis-ai/molis-work/pull/2016) 合入 main（2026-11-11，合入提交 `83b10e462c`）：K4 Coding 换上统一输入组件、K5 第一个真实来源「待办」，见[第 11 批进展](../post-anticorruption-roadmap/reference/batches/11.md#batch-11-progress)；UIV-20 的框架页来源未完成，随 [BL-composer-frame-sources](../../docs/backlog-removed.md) 留待 K6 灵光之前；K6 其余入口与语音待后续批；本人验收待 [BL-unified-input-acceptance](../backlog/BL-unified-input-acceptance.md)、[BL-unified-input-coding-acceptance](../backlog/BL-unified-input-coding-acceptance.md)。此前状态（2026-11-04）：需求已整理（2026-10-15），2026-10-27 用户确定统一输入组件由平台负责，并增加开放注册与插件通用扩展要求（§2.1～2.2）；2026-11-04 用户定下第 10 批定样（§10），实施方案与开工前检查见[第 10 批实施方案](implementation-plan.md)（当时待审），尚未实现，当时只更新需求书、不代表功能验收通过。目标完成程度为**内部完整**。
 
+<a id="sample-120-1"></a>
+**2026-12-21 · [第 120 批交互定样](../post-anticorruption-roadmap/reference/batches/120.md#batch-120-review)**　一骏在六项可点样稿上的答复为「确认这六项定样，检查和独立评审通过后合入关闭」。转写完成后仅在原目标、原稿都没变时插入，改过稿就由你决定是否插入。保留原文，不自动发出。材料和交接回执贴着原消息，可回查遗漏原因。本次只交付[设计样稿](../../docs/design/whole-product/index.html#mic-first)与体检，产品实现和验收另计。
+
 ## 1. 目标与完成标准
 
 用户在首页、助手、Coding 中，都能用熟悉的方式输入、补充上下文、口述和发送内容，不需要在不同入口重新学习操作。

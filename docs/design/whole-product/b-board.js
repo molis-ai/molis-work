@@ -91,7 +91,7 @@ function BOARD(k) {
   const b = tbOf(k), s = F().tbs; if (!b) return "";
   if (s === "err") return `<div class="tbb" data-k="${k}"><p class="low">${L("没读到任务，事情还在照常办。", "Couldn't read the tasks. The work goes on.")}</p><div style="margin-top:8px">${bt(L("再读一次", "Try again"), "set", "tbs=", "s")}</div></div>`;
   const past = b.past || [], open = F().fo?.past;
-  return `<div class="tbb ${s === "off" ? "off" : ""}" data-k="${k}">${s === "off" ? `<p class="low xs" style="margin:0 0 8px">${L("断线了，这是 14:32 的样子", "Offline. This is how it stood at 14:32")}</p>` : ""}${past.length ? (open ? past.map(x => LN(k, x, 0)).join("") : `<button class="ln ok" data-id="past" style="--d:0" data-a="tbfold" data-v="${k}|past" aria-expanded="false"><span class="mk ok">${I("check")}</span><span class="n el">${L(`之前办完 ${past.length} 件`, `${past.length} done earlier`)}</span></button>`) : ""}${b.items.map(x => LN(k, x, 0)).join("")}</div>`;
+  return `<div class="tbb ${s === "off" ? "off" : ""}" data-k="${k}">${s === "off" ? `<p class="low xs" style="margin:0 0 8px">${L("断线了，这是 14:32 的样子", "Offline. This is how it stood at 14:32")}</p>` : ""}${past.length ? (open ? past.map(x => LN(k, x, 0)).join("") : `<button class="ln ok" data-id="past" style="--d:0" data-a="tbfold" data-v="${k}|past" aria-expanded="false"><span class="mk ok">${I("check")}</span><span class="n el">${L(`之前办完 ${past.length} 件`, `${past.length} done earlier`, `完了済み ${past.length}件`)}</span></button>`) : ""}${b.items.map(x => LN(k, x, 0)).join("")}</div>`;
 }
 A.tbfold = v => { const [k, id] = v.split("|"), r = tbFind(k, id); const f = (F().fo ||= {}); f[id] = id in f ? !f[id] : r ? !(lit(r.x) && r.x.c) : true; draw(); };
 

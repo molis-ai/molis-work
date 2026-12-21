@@ -39,7 +39,8 @@ import { materialsActions } from "@molis-ai/molis-work-contracts/platform/projec
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readDerivedDirectories } from "./plugin-vcs-derived.js";
 import { draftText } from "./model-draft.js";
 import { answerAside } from "./conversation-aside.js";

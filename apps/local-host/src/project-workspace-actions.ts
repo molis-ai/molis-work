@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { attentionChanged } from "./attention-changes.js";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";

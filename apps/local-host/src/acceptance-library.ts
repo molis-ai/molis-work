@@ -3,7 +3,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { acceptanceErrors, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 
 /**
  * The platform's requirements and acceptance of one project, on that project's library (contract-design §10.2). A decision made through

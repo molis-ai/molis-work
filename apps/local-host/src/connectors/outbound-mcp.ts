@@ -35,7 +35,8 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { OUTBOUND_MCP_HOME_TABLES } from "../home-table-schemas.js";
 import { CONNECTOR_MCP_PROVIDER_PREFIX, connectorMcpProviderId } from "../local-provider-permissions.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "../project-host.js";
+import type { MolisWorkLocalHost } from "../project-host.js";
+import type { MolisWorkProjectRuntime } from "../project-host-options.js";
 import { observeConnectionCall, observeConnectorCall } from "./store.js";
 import { connectionEffectGuard, withConnectorConnections } from "./store.js";
 import {

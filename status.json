@@ -1,6 +1,6 @@
 {
   "revision": "bbea389aa5f4e24d2dc79cc781d8df54e5197229",
-  "generatedAt": "2026-12-21T05:54:52Z",
+  "generatedAt": "2026-12-21T06:31:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6537,8 +6537,8 @@
       "batch": "116",
       "title": "记忆工作方式定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10066,6 +10066,10 @@
     {
       "number": 3606,
       "title": "62-4B-2d · 每个空间在内存里的表收进一个容器，Web 核心改成三个入口"
+    },
+    {
+      "number": 3611,
+      "title": "fix: 修 main 上 #3568 带来的两处红（会话图标颜色变量、第二窗口撤销来源的用例时序）"
     }
   ]
 }

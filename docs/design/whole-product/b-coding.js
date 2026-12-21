@@ -59,23 +59,7 @@ POPS.deep = () => ({ at: "#deepb", w: 300, right: 1, h: `<div style="padding:10p
 A.deepgo = () => { F().deep = "run"; S.pop = null; draw(); setTimeout(() => { F().deep = "ok"; draw(); }, 2600); };
 
 const codeAt = (o = {}, p = {}) => { Object.assign(F(), { long: "", ap: "", apd: "", hooks: "", back: "", btw: "", doubt: "", wb: "", handed: "", exs: "", hold: "", cell: 3, fork: "", ...o }); one(p.c || "code:signup", { m: "m:signup", ...p }); };
-batch("115-1", () => ({ n: L("Coding 日常", "Coding, day to day"), s: [
-  ["coding", L("主路径", "Main path"), L("四样：标准或 Goal、联网、旁问、分叉", "Four controls: mode, network, side question, fork"), () => { delete S.done.npm; codeAt(); }],
-  ["goal", L("Goal 长跑", "Goal run"), L("说清跑到什么样算完，卡住才叫你", "Say what done means. It calls only when stuck"), () => codeAt({ long: "1" })],
-  ["recover", L("断了再接上", "Recovery"), L("本地的自己核对，对外发没发出去要你定", "Local work checks itself. Outside effects need you"), () => codeAt({ back: 1, long: "1" })],
-  ["net", L("联网和规则", "Network and rules"), L("这次断、这个项目断；答应过的都在放行规则里", "Offline once or for the project"), () => { codeAt(); A.pop("at|net"); }],
-  ["approve-out", L("写到仓库外", "Writing outside"), L("说清命令和位置", "Shows the command and where it writes"), () => { delete S.done.npm; codeAt({ ap: "out" }); }],
-  ["approve-box", L("没有沙箱", "No sandbox"), L("先说会怎样，默认停住", "Says what that means. Stops by default"), () => { delete S.done.npm; codeAt({ ap: "box" }); }],
-  ["hooks", L("检查脚本", "Check scripts"), L("第一次打开或改过，先看差异", "See the diff the first time and after changes"), () => codeAt({ hooks: "new" })],
-  ["browser", L("浏览器排队", "Sharing the browser"), L("右下角那一格；只有一个，人优先，看得到谁在等", "From the bottom-right icons. One browser, people first"), () => codeAt({}, { side: "web" })],
-  ["browser-ai", L("它在用的时候", "While it browses"), L("看得到它点哪里，你一点就归你", "See where it clicks. One click takes over"), () => codeAt({ wb: "ai" }, { side: "web" })],
-  ["computer-ask", L("要用电脑", "Using the computer"), L("先说用哪个应用、做什么", "Says which app and what for"), () => { F().pc = "ask"; one("ppt:intro", { side: "pc" }); }],
-  ["computer", L("在电脑上办", "On the computer"), L("画面、每一步、停下和接手都在右边那一块", "Screen, steps, stop and take over"), () => { F().pc = "run"; one("ppt:intro", { side: "pc" }); }],
-  ["fork", L("分叉", "Fork"), L("记得前面的话，不动文件，不自己跑", "Remembers, leaves files alone, waits for you"), () => codeAt({ fork: 1 }, { c: "code:fork" })],
-  ["btw", L("旁问", "Side question"), L("虚线气泡，不打断；有用再带进去", "Outlined bubble, no interruption"), () => codeAt({ btw: 1 })],
-  ["outside", L("外部会话", "Outside sessions"), L("看得到、能接着说、能停", "See it, talk to it, stop it"), () => codeAt({}, { c: "ext:cc" })],
-  ["handoff", L("交接", "Hand over"), L("交给谁、怎么接、带什么", "To whom, how, and what goes along"), () => codeAt({}, { c: "ext:cc", side: "handoff" })]
-] }));
+/* 115-1 uses the shared task board. Register it after b-board.js in b-coding-115.js. */
 batch("115-10", () => ({ n: L("Coding 第二波", "Coding, wave two"), s: [
   ["plan", L("实施计划", "Plan page"), L("主张、代码、要你定的放一起，能批注", "Claims, code and open questions together"), () => { Object.assign(F(), { plan: "", pn1: "", pq: "", po: "", pe: "c" }); one("plan:signup", { m: "m:signup" }); }],
   ["modern", L("老代码现代化", "Modernizing"), L("先摸清，再分片换", "Survey, then replace in slices"), () => { F().md = ""; one("modern", { m: "m:signup" }); }],

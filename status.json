@@ -1,6 +1,6 @@
 {
   "revision": "e68ce67fd385803e654ef81d46ad597e565a4c34",
-  "generatedAt": "2026-12-21T07:22:51Z",
+  "generatedAt": "2026-12-21T07:30:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10097,6 +10097,10 @@
     {
       "number": 3627,
       "title": "docs(review): 补强横向平台能力复用与逻辑分叉审查规范，并入库全仓端到端审计 Goal Prompt"
+    },
+    {
+      "number": 3628,
+      "title": "工作台主目录与正文同色，窄屏毛玻璃覆盖并联动上下栏"
     }
   ]
 }

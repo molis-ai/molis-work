@@ -260,7 +260,8 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   const url = browser.origin + "/projects/" + projectId + "/?openObject=coding_session&openItem=" + sessionId;
   await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
   const coding = `${CODING_OPEN} && globalThis.molisBarReceivers.front()?.options.receiver()?.label === '合同代码'`;
-  await waitFor(coding);
+  // The first open of the Coding page in this Home loads its client cold; on an overloaded runner that passed the default 10 seconds.
+  await waitFor(coding, 30_000);
   await click(CODING_BOX);
   await browser.command("Input.insertText", { text: "先核对这两行代码" }, browser.sessionId);
   await evaluate(`${INPUT}.setSelectionRange(1, 4, 'backward')`);

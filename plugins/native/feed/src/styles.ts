@@ -13,10 +13,8 @@ ${F} {
 /* Focus ring */
 .feed-workbench :is(button:not(.mw-select), summary, select:not(.mw-select), input:not(.mw-input), textarea:not(.mw-textarea)):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
 
-/* Article column. Areas part by space and light, never a line or a grey desk (decision 101 ⑥, DESIGN「Sheet」), as the platform's list
-   stage does: the column sits on the ground (--page), the reading side stays the sheet (--paper). In light the two are one white; in
-   dark the column is the darker ground. */
-${F} > .feed-column { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--page); }
+/* Let the sheet show through to the directory in both themes. */
+${F} > .feed-column { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 ${F} .feed-column-head { flex: none; padding: 16px 16px 0; border: 0; }
 /* The tab names the page, so the column opens on the source menu with this page's own tools beside it. The menu's list drops
    under the whole row. */

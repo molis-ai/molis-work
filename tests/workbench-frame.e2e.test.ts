@@ -84,9 +84,20 @@ test("the directory is closed until asked for, lists what is in front, and is re
   await b.click("[data-directory-toggle]");
   assert.equal(await standing(), "over");
   assert.equal(await b.evaluate("document.querySelector('[data-plugin-stage]').inert"), true);
+  await b.waitFor("document.querySelectorAll('[data-directory-list] [data-directory-row]').length >= 2");
   await b.key("Escape");
   await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
   assert.equal(await b.evaluate("document.activeElement?.hasAttribute('data-directory-toggle')"), true);
+
+  // Reopen with the rows loaded. Read their running animations before a later refresh can replace them.
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, b.sessionId);
+  const delays = await b.evaluate<number[]>(`(() => {
+    document.documentElement.removeAttribute("data-craft-still");
+    document.querySelector("[data-directory-toggle]").click();
+    return [...document.querySelectorAll("[data-directory-list] [data-directory-row]")].slice(0, 2).map(row =>
+      row.getAnimations().find(a => a.effect.getKeyframes().some(frame => frame.filter?.includes("blur(")))?.effect.getTiming().delay);
+  })()`);
+  assert.ok(delays.length === 2 && delays[0]! > 0 && delays[1]! > delays[0]!, `rows clear in order: ${delays}`);
 });
 
 test("Pages keeps the title, search and documents aligned with the input as the sheet changes", sandboxTimeout, async t => {
@@ -116,6 +127,138 @@ test("Pages keeps the title, search and documents aligned with the input as the 
     await b.setViewport(width, 850, width === 390);
     await aligned();
   }
+});
+
+async function pixels(b: NonNullable<Awaited<ReturnType<typeof open>>>) {
+  await b.settle();
+  const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+  return decodePng(Buffer.from(shot.data, "base64"));
+}
+
+test("the floating directory softens the page beyond its rows and dismissing it restores the page", sandboxTimeout, async t => {
+  const b = await open(t, 700, 800);
+  if (!b) return;
+  // The home controls are on the far side of the page. A solid cover loses them, a transparent one leaves them sharp.
+  const contrast = async () => {
+    const { data, width } = await pixels(b);
+    const box = await b.box("[data-home-control=adjust]");
+    const values = [];
+    for (let y = Math.ceil(box.top); y < box.bottom; y++) {
+      for (let x = Math.ceil(box.left); x < box.right; x++) values.push(data[4 * (y * width + x)]!);
+    }
+    return Math.max(...values) - Math.min(...values);
+  };
+  const clear = await contrast();
+  await b.click("[data-directory-toggle]");
+  const glass = await b.box("[data-directory-dismiss]");
+  assert.deepEqual([glass.left, glass.top, glass.right, glass.bottom], [0, 0, 700, 800]);
+  assert.equal(await b.evaluate("getComputedStyle(document.querySelector('[data-plugin-stage]')).filter"), "none");
+  const frosted = await contrast();
+  assert.ok(frosted > 0 && frosted < clear / 3, `control contrast before ${clear}, under glass ${frosted}`);
+  await b.click("[data-directory-dismiss]");
+  assert.ok(await contrast() > clear * 0.9);
+});
+
+test("the floating directory keeps focus out of an open side panel and Escape leaves that panel intact", sandboxTimeout, async t => {
+  const b = await open(t, 960, 844);
+  if (!b) return;
+  const toggle = "[data-directory-toggle]";
+  await b.click("[data-side-tool]:not([hidden])");
+  const sideFocus = () => b.evaluate<boolean[]>(`['[data-side-block]:not([hidden]) [data-side-fold]', '.side-panel-divider'].map(selector => {
+    const node = document.querySelector(selector);
+    node.focus();
+    return document.activeElement === node;
+  })`);
+  assert.deepEqual(await sideFocus(), [true, true]);
+  await b.click(toggle);
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'over'");
+  await b.key("Tab");
+  assert.ok(await b.evaluate("!document.activeElement.closest('[data-side-panel], .side-panel-divider')"));
+  assert.deepEqual(await sideFocus(), [false, false]);
+  await b.key("Escape");
+  await b.waitFor("document.activeElement.matches('[data-directory-toggle][aria-expanded=false]')");
+  assert.deepEqual(await sideFocus(), [true, true]);
+});
+
+test("a floating directory leaves just the close key, then gives back the tab and draft", sandboxTimeout, async t => {
+  const b = await open(t, 390, 844);
+  if (!b) return;
+  const toggle = "[data-directory-toggle]";
+  const field = "[data-assistant-composer] textarea";
+  await b.click(field);
+  await b.command("Input.insertText", { text: "Keep this thought" }, b.sessionId);
+  await b.settle();
+  const before = await b.box(field);
+  // The harness suppresses transitions by default. Sample the real page between the endpoints in both directions.
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, b.sessionId);
+  await b.evaluate("document.documentElement.removeAttribute('data-craft-still')");
+  const during = () => b.evaluate<number[]>(`(() => {
+    const nodes = ["[data-titlebar-tabs]", "[data-work-bar]", "[data-directory-dismiss]", "[data-directory-pane]"].map(s => document.querySelector(s));
+    document.querySelector("[data-directory-toggle]").click();
+    for (const node of nodes) {
+      for (const effect of node.getAnimations()) {
+        const { delay, duration } = effect.effect.getTiming();
+        effect.currentTime = delay + duration / 2;
+      }
+    }
+    return nodes.map(node => node.getClientRects().length ? Number(getComputedStyle(node).opacity) : 0);
+  })()`);
+  const shown = () => b.evaluate<boolean[]>(`["[data-directory-toggle]", "[data-titlebar-tabs]", "[data-work-bar]", "[data-directory-pane]"].map(s =>
+    document.querySelector(s).checkVisibility({ visibilityProperty: true, opacityProperty: true }))`);
+  assert.deepEqual(await shown(), [true, true, true, false]);
+  const opening = await during();
+  assert.ok(opening.every(value => value > 0 && value < 1), `opening opacities: ${opening}`);
+  await b.settle();
+  assert.deepEqual(await shown(), [true, false, false, true]);
+  assert.ok(await b.evaluate(`(() => {
+    const editor = document.querySelector('${field}');
+    editor.focus();
+    return document.activeElement !== editor && document.elementFromPoint(340, innerHeight - 28).matches('[data-directory-dismiss]');
+  })()`), "the covered editor accepts neither focus nor a press");
+  const closing = await during();
+  assert.ok(closing.every(value => value > 0 && value < 1), `closing opacities: ${closing}`);
+  await b.settle();
+  assert.deepEqual(await shown(), [true, true, true, false]);
+  assert.deepEqual(await b.box(field), before);
+  assert.equal(await b.evaluate(`document.querySelector('${field}').value`), "Keep this thought");
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, b.sessionId);
+  await b.click(toggle);
+  assert.deepEqual(await shown(), [true, false, false, true]);
+  await b.click(toggle);
+  assert.deepEqual(await shown(), [true, true, true, false]);
+});
+
+test("the docked directory meets the home, a plugin list and both settings covers without a seam in either theme", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["feed"]);
+  if (!b) return;
+  await b.click("[data-directory-toggle]");
+  const check = async (surface: string) => {
+    const selector = `[data-work-surface="${surface}"]`;
+    await b.waitFor(`document.querySelector('[data-directory="open"] ${selector}')?.checkVisibility()`);
+    for (const theme of ["light", "dark"]) {
+      await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+      await b.waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
+      const { data, width } = await pixels(b);
+      const box = await b.box(selector);
+      // Read across the empty margin, including the last pixel outside the page where a hairline can hide.
+      const start = 4 * (width * Math.floor(box.top + box.height * 0.6) + Math.floor(box.left));
+      for (let channel = 0; channel < 3; channel++) {
+        const strip = Array.from({ length: 29 }, (_, x) => data[start + 4 * (x - 24) + channel]!);
+        assert.ok(Math.max(...strip) - Math.min(...strip) <= 1, `${surface} ${theme} channel ${channel}: ${strip}`);
+      }
+    }
+  };
+  await check("home");
+  const feed = builtinPluginUuid("feed");
+  await b.plugin(feed);
+  const frame = await pluginFrameBrowser(t, b, feed);
+  await frame.waitFor("document.querySelector('[data-feed-column]')?.checkVisibility()");
+  await check(feed);
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  await check("settings");
+  await b.click('[data-plugin-section="settings"] [data-directory-open="project-settings"]');
+  await check("project-settings");
 });
 
 test("settings line up with the assistant input and leave room for the directory and side tools", sandboxTimeout, async t => {
@@ -349,12 +492,10 @@ test("a stacked sheet keeps the upper sheet's shadow on three sides and fades on
   await b.click("[data-layout-split=bottom]");
   const upper = "[data-tab-pane][data-at-top]", lower = "[data-tab-pane]:not([data-at-top])";
   await b.waitFor(`document.querySelector('${lower} [data-tab-pane-body]')?.checkVisibility()`);
-  await b.settle();
+  const { data, width } = await pixels(b);
   // Measure the painted edge. A nonempty computed box-shadow can still be entirely lost to a mask.
   const top = await b.box(upper + " [data-tab-pane-body]"), bottom = await b.box(lower + " [data-tab-pane-body]");
   const page = await b.box(lower + " [data-work-surface]:not([hidden])");
-  const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-  const { data, width } = decodePng(Buffer.from(shot.data, "base64"));
   // Red channel on the light skin. Sample away from the tabs and the controls on the bar.
   const pixel = (x: number, y: number) => data[4 * (Math.floor(y) * width + Math.floor(x))]!;
   const mid = top.left + top.width / 2;

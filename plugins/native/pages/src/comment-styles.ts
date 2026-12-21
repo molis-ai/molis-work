@@ -7,7 +7,8 @@ export const PAGES_COMMENT_STYLES = `
     color: var(--ink); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
     [hidden] { display: none !important; }
     :is(p, h2, figure, blockquote) { margin: 0; }
-    > header { flex: none; display: grid; gap: 12px; padding: 4px 18px 10px; }
+    .pages-comment-context { display: contents; }
+    .pages-comment-context > header { flex: none; display: grid; gap: 12px; padding: 4px 18px 10px; }
     .pages-comment-document {
       display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-soft);
       svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
@@ -75,6 +76,8 @@ export const PAGES_COMMENT_STYLES = `
     }
     [data-comment-failure] { margin: 0 18px; color: var(--red); }
     [data-comment-form] { flex: none; padding: 6px 16px 16px; }
+    :is([data-comment-scope], [data-comment-unsaved]) { flex: none; margin-inline: 16px; }
+    [data-comment-discussion][hidden] ~ :is([data-comment-scope], [data-comment-unsaved]) { display: none; }
     [data-comment-unsaved] { display: flex; align-items: center; gap: 6px; }
     .pages-comment-composer {
       background: var(--paper); border-radius: var(--r-composer); box-shadow: var(--lift-2);
@@ -113,27 +116,37 @@ export const PAGES_COMMENT_STYLES = `
     }
   }
   @container page-comments (width < 300px) {
-    .pages-comments > :is(header, [data-comment-discussion], [data-comment-notes], [data-comment-form]) { padding-inline: 12px; }
+    .pages-comments :is(.pages-comment-context > header, [data-comment-discussion], [data-comment-notes], [data-comment-form]) { padding-inline: 12px; }
     .pages-comments [data-comment-shortcut]:not([data-waiting=true]) { display: none; }
   }
   @container page-comments (height < 360px) {
     .pages-comments {
-      > header { gap: 6px; padding-block: 0 5px; }
+      .pages-comment-context > header { gap: 6px; padding-block: 0 5px; }
       .pages-comment-empty > svg { display: none; }
       [data-comment-discussion], [data-comment-notes] { min-height: 44px; padding-bottom: 4px; }
       [data-comment-form] { padding-block: 4px 10px; }
       .pages-comment-composer [data-comment-draft] { min-height: 1.6em; }
     }
   }
+  /* On failure keep the draft and recovery visible together. Let the heading scroll
+     with the thread instead of pushing the editor below a short stacked panel. */
+  @container page-comments (height < 360px) {
+    .pages-comments:has(:is([data-comment-failure], [data-comment-scope]):not([hidden])):has([data-comment-form]:not([hidden])) {
+      .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
+      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: max(44px, 28cqh); overflow: auto; }
+      [data-comment-error] { display: flex; align-items: center; gap: 6px; }
+      .mw-failure-actions { flex: none; max-width: 50%; margin-top: 0; }
+    }
+  }
   /* A stacked panel can leave only 184px below the workbench title. Keep sending within reach. */
   @container page-comments (height < 300px) {
     .pages-comments {
-      > header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+      .pages-comment-context > header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
       .pages-comment-document svg, .pages-comment-empty p { display: none; }
       .mw-toggle-group > button { padding-inline: 7px; flex: auto; }
       [data-comment-anchor] { display: flex; align-items: start; gap: 6px; margin-block: 5px; }
       [data-comment-anchor] figcaption { flex: none; max-width: 40%; }
-      [data-comment-scope] { max-height: 2lh; overflow: auto; padding: 0; }
+      [data-comment-scope] { padding-bottom: 4px; }
       .pages-comment-composer {
         display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 4px 5px 4px 8px;
         [data-comment-replying] { grid-column: 1 / -1; }
@@ -146,6 +159,17 @@ export const PAGES_COMMENT_STYLES = `
   @media (pointer: coarse) {
     .pages-comments[data-pages-comments] :is(button, summary, [data-comment-unsaved], [data-comment-replying] button) { min-height: 44px; min-width: 44px; }
     .pages-comments .pages-comment-composer [data-comment-send] { min-height: 44px; height: 44px; width: 44px; }
-    .pages-comments[data-pages-comments] textarea[data-fit] { font-size: 16px; }
+    .pages-comments[data-pages-comments] textarea[data-fit] { font-size: 16px; min-height: 44px; }
+    /* Four touch rows fit in the shortest stack: mode, recovery, reply and send.
+       Spend the remaining height on the thread, keeping each target at 44px. */
+    @container page-comments (height < 230px) {
+      .pages-comments:has([data-comment-replying]:not([hidden])) {
+        .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
+        .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
+        [data-comment-form] { padding-block: 2px 4px; }
+        [data-comment-replying] { margin-bottom: 0; }
+        [data-comment-draft] { max-height: 44px; line-height: 1.35; }
+      }
+    }
   }
 `;

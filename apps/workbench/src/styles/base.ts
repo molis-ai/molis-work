@@ -103,10 +103,6 @@ export const TREE_DOCUMENT_STYLES = `
   .business-copy { padding-left: 32px; color: var(--ink-soft); }
   .business-copy p { margin: 8px 0; }
   .business-copy .outcome { color: var(--ink); }
-  .trash-summary { margin-left: 32px; color: var(--ink-soft); }
-  .trash-summary p { margin: 8px 0; }
-  .trash-restore-row { margin-left: 32px; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--ink-soft); }
-  .trash-restore-row p { max-width: 62ch; margin: 0; }
   .draft-gaps { margin: 4px 0 12px 32px; padding: 12px 12px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--amber-soft); display: flex; align-items: center; gap: 16px; }
   .draft-gaps > div { min-width: 0; flex: 1; }
   .draft-gaps strong { color: var(--amber); }

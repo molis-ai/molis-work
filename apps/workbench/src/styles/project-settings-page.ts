@@ -13,13 +13,11 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   .project-preferences-chrome svg { width: 16px; height: 16px; }
   html[data-native-desktop="true"] .project-preferences-chrome { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   :is(body.project-preferences-page, .settings-stage) .settings-shell { grid-template-columns: 228px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  :is(body.project-preferences-page, .settings-stage) .settings-navigation.settings-navigation--codex { padding: 16px 12px; background: var(--nav-bg); }
+  :is(body.project-preferences-page, .settings-stage) .settings-navigation.settings-navigation--codex { padding: 16px 12px; }
   .settings-project-identity { display: grid; gap: 4px; padding: 16px 12px 24px; min-width: 0; }
   .settings-project-identity strong { font-size: 15px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .settings-project-identity > span { font-size: 12px; color: var(--muted); }
-  :is(body.project-preferences-page, .settings-stage) .settings-content { display: block; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 36px clamp(24px, 4vw, 56px) 48px; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--page); }
-  /* Dark parts the navigation from the page by lightness (decision 101 ⑥): the navigation keeps the darker ground, the content is the sheet. */
-  html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content { background: var(--paper); box-shadow: none; }
+  :is(body.project-preferences-page, .settings-stage) .settings-content { display: block; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 36px clamp(24px, 4vw, 56px) 48px; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--paper); }
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.settings-document, .appearance-document) { background: transparent; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.project-settings-page, .settings-document, .guidance-document, [data-settings-panel], [data-settings-loading]) { display: block; width: 100%; max-width: 760px; height: auto; min-height: 0; overflow: visible; margin-inline: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
   :is(.settings-page, .settings-stage) .settings-content:has(> [data-settings-surface], > [data-settings-panel]:not([hidden]) > [data-settings-surface]) { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }

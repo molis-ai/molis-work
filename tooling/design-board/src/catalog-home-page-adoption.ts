@@ -13,6 +13,8 @@ import {
 } from "@molis-ai/molis-work-design-system";
 
 export const HOME_PAGE_ADOPTION_BOARD_STYLES = HOME_PAGE_ADOPTION_STYLES + `
+  .mw-catalog .mw-check-summary { display: grid; justify-items: start; gap: 6px; width: 100%; }
+  .mw-catalog .mw-check-summary__popover { width: min(360px, 100%); }
   .mw-catalog :is([data-primitive="compare-adopt-bar"], [data-primitive="check-summary"], [data-primitive="edit-conflict"]) .mw-catalog__specimens {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
     align-items: start;

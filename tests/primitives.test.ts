@@ -6,7 +6,6 @@ import test from "node:test";
 import { escapeHtml, installTextForTest, renderAttrs, renderButton, renderDirectoryPanel, renderDirectoryRow, renderField, renderInput, renderSlider } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import {
-  CATALOG_PRIMITIVE_STYLES,
   INTERACTION_TEXTURE_STYLES,
   MICRO_INTERACTION_CLIENT_SCRIPT,
   MICRO_INTERACTION_STYLES,
@@ -21,7 +20,7 @@ import {
   renderPaletteTokens,
   renderSheet,
 } from "@molis-ai/molis-work-design-system";
-import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
+import { CATALOG_PRIMITIVE_STYLES, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 

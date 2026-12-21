@@ -1,5 +1,5 @@
 export const FUNCTIONS_STYLES = `
-  [data-functions=workbench] { --plugin-tint: var(--ink-soft); }
+  .capabilities-system-editor { --plugin-tint: var(--ink-soft); }
   .capabilities-stage-chrome { pointer-events: auto; }
   .capabilities-editor {
     display: flex; flex-direction: column;
@@ -37,8 +37,8 @@ export const FUNCTIONS_STYLES = `
   .capabilities-option-key summary { font-size: 12px; color: var(--muted); cursor: pointer; }
   .capabilities-option-key input { margin-top: 8px; width: 100%; min-width: 0; }
   .capabilities-criterion > button { margin-top: 16px; }
-  [data-functions-criteria], [data-functions-map], [data-functions-samples] { display: grid; gap: 12px; }
-  [data-functions=workbench] :is(button, input, textarea, select, summary):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  .capabilities-rows { display: grid; gap: 12px; }
+  .capabilities-system-editor :is(button, input, textarea, select, summary):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   @media (prefers-reduced-motion: reduce) { .capabilities-col { animation: none; } }
   .capabilities-name .mw-input { font-size: 16px; font-weight: 500; letter-spacing: -0.02em; }
   .capabilities-field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--ink-soft); }

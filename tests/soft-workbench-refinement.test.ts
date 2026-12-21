@@ -107,30 +107,30 @@ test("motion never animates layout properties", () => {
   assert.deepEqual(NATURAL_HEIGHT_ROWS.filter(row => !folds.has(row)), [], "every named fold is found, so no exception is dead");
 });
 
-// The other expected change (VUX-14): `filter` moves only in the fresh-text reveal, a 2 px blur on a piece of newly written
-// text; no other keyframes, transition or element blurs, and the reveal is the only user of its duration and curve.
-// The guard's expected change (user, 2026-12-16): where the directory floats over the page (narrow windows), the page blurs and
-// fades under it and the directory's lines come clear one after another, as the finalized design does. Only these two.
-const DIRECTORY_HAZE = /^html body\.immersive-workbench:not\(\.arrival-page\) \.immersive-workspace\[data-workspace\]>\.immersive-plugin-stage$/;
-test("filter animates only in the fresh-text reveal and under the floating directory", () => {
-  let haze = 0, lines = 0;
+// VUX-14: the glass fades as a layer. Its blur stays fixed, including when opening is reversed.
+// Only newly written text and the staggered directory rows can animate a blur.
+test("the floating directory fades one glass layer and only fresh text and directory rows animate blur", () => {
+  let lines = 0;
   for (const [name, css] of sheets()) {
+    const glass = [...css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])backdrop-filter\s*:\s*([^;}]+)/g)]
+      .filter(([, selector]) => selector!.includes("[data-directory-dismiss]") && selector!.includes(".assistant-directory-dismiss"));
+    assert.equal(glass.length, name === "settings" ? 0 : 1, name + ": one shared glass layer on frames with a directory");
+    for (const rule of glass) assert.match(rule[2]!, /\bblur\([1-9]\d*px\)/, name);
     const frames = [...css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
     for (const [, frame, body] of frames) {
-      if (!/(?<![\w-])filter\s*:/.test(body!)) continue;
+      if (!/(?<![\w-])(?:-webkit-)?(?:backdrop-)?filter\s*:/.test(body!)) continue;
       if (name === "workbench" && frame === "directory-line") { lines += 1; continue; }
       assert.equal(frame, "mw-fresh", `${name}: @keyframes ${frame} blurs`);
     }
     assert.match(css, /@keyframes mw-fresh\{from\{opacity:0;filter:blur\(2px\)\}\}/, `${name}: the reveal starts from 2 px and ends on the text as it is`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
-      if (name === "workbench" && DIRECTORY_HAZE.test(match[1]!.trim()) && match[2]!.trim() === "filter var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)") { haze += 1; continue; }
-      assert.doesNotMatch(match[2]!, /(?<![\w-])(?:filter|backdrop-filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
+      assert.doesNotMatch(match[2]!, /(?<![\w-])(?:(?:-webkit-)?(?:backdrop-)?filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
     }
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])animation(?:-name)?\s*:\s*[^;}]*(?<![\w-])mw-fresh(?![\w-])/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: only .mw-fresh plays the reveal`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*var\(--(?:dur|ease)-reveal\)/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: the reveal tokens belong to the reveal`);
     assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.mw-fresh\{animation:none\}\}/, `${name}: reduced motion shows fresh text at once`);
   }
-  assert.deepEqual([haze, lines], [1, 1], "the page under the floating directory and the directory's lines, and nothing else");
+  assert.equal(lines, 1, "only the workbench directory rows animate their blur alongside fresh text");
 });
 
 // VUX-27: an edge that fades is the one shared overflow fade, shown only where there is more; no surface keeps a fixed

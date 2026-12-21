@@ -42,7 +42,7 @@ export function createWebStorageResources(options: {
   cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
   teamReadOnly?: () => boolean;
   home: string; localHost: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; fixture: ResolvedWebBoardOptions | null;
-  periodic: PeriodicTasks; webViewCache: MolisWorkWebViewCache; server(): Server;
+  periodic: PeriodicTasks; webViewCache: MolisWorkWebViewCache; listening(): ReturnType<Server["address"]>;
   resources: Array<readonly [string, () => unknown]>;
 }) {
   const { home, localHost, withCatalog, fixture, periodic, webViewCache, resources } = options;
@@ -64,7 +64,7 @@ export function createWebStorageResources(options: {
     });
   }, localHost,cloud,Boolean(teamId));
   resources.push(["discussion", () => im.close()]);
-  const browserHost = lazyBrowserHost(home, options.server);
+  const browserHost = lazyBrowserHost(home, options.listening);
   resources.push(["browser", () => browserHost.current()?.close()]);
   const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost));

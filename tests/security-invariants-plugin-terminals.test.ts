@@ -9,6 +9,7 @@ import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
 import { readErrorWord, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 function terminalProbe(name: string, launch: () => string) {
   const probe = partitionProbe(name), start = probe.definition.start;
@@ -50,7 +51,7 @@ test("SYS-15 S-47 terminal page controls only its server-created panel and canno
   await f.grant(a); await f.grant(b);
   const server = createServer(), connections = new Set<Socket>();
   server.on("connection", socket => { connections.add(socket); socket.once("close", () => connections.delete(socket)); });
-  pty = attachMolisWorkPtySocket(server, "fixture-terminal-owner", f.home);
+  pty = attachMolisWorkPtySocket(listenerAttachments(server), "fixture-terminal-owner", f.home);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => { pty.killAll(); for (const socket of connections) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address === "object");
@@ -156,7 +157,7 @@ test("R-07 F-hc2-20 PTY socket rejects invalid resize dimensions, closes failed 
   const server = createServer(), connections = new Set<Socket>();
   server.on("connection", socket => { connections.add(socket); socket.once("close", () => connections.delete(socket)); });
   const fixtureToken = ["fixture", "terminal", "r07"].join("-");
-  const pty = attachMolisWorkPtySocket(server, fixtureToken, f.home);
+  const pty = attachMolisWorkPtySocket(listenerAttachments(server), fixtureToken, f.home);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => { pty.killAll(); for (const socket of connections) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address === "object");

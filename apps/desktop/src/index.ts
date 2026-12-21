@@ -2,6 +2,6 @@
 export * from "./shell.js";
 
 export { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "./project-catalog.js";
-export { createDesktopWebHost, createDesktopWebCore } from "./web-host.js";
+export { createDesktopHomeCore, createDesktopWebHost, createDesktopWebCore } from "./web-host.js";
 export { createDesktopUninstallService } from "./uninstall.js";
 export { MolisWorkServer } from "./mcp-host.js";

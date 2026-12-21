@@ -16,14 +16,13 @@ import { test as m_account_billing_test } from 'node:test';
 import { accountManagementActions, matchAccountManagementRoute } from '@molis-ai/molis-work-service-account';
 import m_installation_confirmation_assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdtemp as m_installation_confirmation_mkdtemp, rm as m_installation_confirmation_rm } from "node:fs/promises";
 import { tmpdir as m_installation_confirmation_tmpdir } from "node:os";
 import { join as m_installation_confirmation_join } from "node:path";
 import m_installation_confirmation_test from "node:test";
-import { handleLocalRuntimeSettingsHttp, MolisWorkWebServiceManager, RuntimeIntegrationService, type SpaceWebSurface } from "@molis-ai/molis-work-app-local-host";
-import { accountRefreshFixture } from "./fixtures/account-refresh.js";
+import { handleLocalRuntimeSettingsHttp, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { accountRefreshFixture, fakeCore } from "./fixtures/account-refresh.js";
 
 interface Reply { status: number; headers: IncomingHttpHeaders; body: Record<string, unknown>; text: string }
 function request(origin: string, path: string, headers: Record<string, string> = {}, body?: string, method = "GET"): Promise<Reply> {
@@ -711,7 +710,7 @@ for (const kind of ["runtime", "service"] as const) {
       m_installation_confirmation_assert.equal(typeof options.assertAccountCurrent, "function", "the real installation factory must supply this personal core's original lease");
       const current = options.assertAccountCurrent!;
       cores.push({ home, current });
-      return createServer((request, response) => {
+      return fakeCore((request, response) => {
         const held = request.url === path && holdNext;
         if (held) holdNext = false;
         let capturedRefusal: unknown;
@@ -727,7 +726,7 @@ for (const kind of ["runtime", "service"] as const) {
             response.end(JSON.stringify({ error: error instanceof Error ? error.message : "unexpected" }));
           }
         }).finally(() => { if (held) oldHandler.resolve({ error: capturedRefusal, status: response.statusCode }); });
-      }) as SpaceWebSurface;
+      });
     });
     t.after(async () => { release.resolve(); try { await f.close(); } finally { await m_installation_confirmation_rm(area, { recursive: true, force: true }); } });
     const first = await f.login("alice"); m_installation_confirmation_assert.equal(first.identity.userId, "alice"); m_installation_confirmation_assert.equal(first.ready, true);

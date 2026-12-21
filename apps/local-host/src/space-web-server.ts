@@ -91,14 +91,20 @@ function dispatchPersonalSurface(entry:Surface,request:IncomingMessage,response:
       if(response.statusCode>=200&&response.statusCode<300&&valid())notify(entry.space.spaceId);
     });
   }
-  entry.server.emit('request',request,response);
+  entry.server.handleRequest(request,response);
 }
 
 type SelectedSpace = { space:StorageSpace; directory:string; session:WebAccountSession|null; lease:PersonalAccountLease|undefined };
 
-export interface SpaceWebSurface extends http.Server {
-  /** Resolves after the runtime and background writers have released their Home. */
-  spaceDisposed?:Promise<void>;
+/**
+ * One Home's web core. It does not listen: the installation's one listener hands it the requests and upgrades for its Home and tells it
+ * where it listens (`WebServerOptions.listener`).
+ */
+export interface SpaceWebSurface {
+  handleRequest(request:IncomingMessage,response:ServerResponse):void;
+  handleUpgrade(request:IncomingMessage,socket:Duplex,head:Buffer):void;
+  /** Stops its streams, then the Home's transport and the Host it owns; settles once they have released the Home. */
+  close():Promise<void>;
   storageOwner?():StorageOwner;
   projectSyncLifecycle?:import('./project-deletion-service.js').ProjectDeletionService;
   withSyncCatalog?:LocalWebCatalogRunner;
@@ -118,7 +124,7 @@ function dispatchNativeAccountCallback(request:IncomingMessage,response:ServerRe
   if(!entry.server.matchesNativeAccountCallback?.(callbackUrl,request.headers.origin))return false;
   entry.responses.set(response,valid);
   response.once('close',()=>entry.responses.delete(response));
-  entry.server.emit('request',request,response);
+  entry.server.handleRequest(request,response);
   return true;
 }
 
@@ -421,8 +427,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     }):undefined;
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
-    core.address=address;
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,listener:{address},webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
     result={home:directory,space,token,server:core,readOnly,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind!=='local'){
       const current=result;
@@ -457,7 +462,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     resetSecretStoreCache();
     surfaces.delete(entry.space.spaceId);
     disconnectSurface(entry,graceful);
-    const disposed=closeSpaceSurface(entry.server);
+    const disposed=entry.server.close();
     const retirement:{home:string;disposed:Promise<void>;token:string;retry?:()=>void}={home:entry.home,disposed,token:entry.token};
     retiring.set(entry.space.spaceId,retirement);
     void disposed.then(()=>{if(retiring.get(entry.space.spaceId)===retirement)retiring.delete(entry.space.spaceId);},()=>{retirement.retry=()=>retire(entry);});
@@ -556,13 +561,6 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     }};
 }
 
-async function closeSpaceSurface(core: SpaceWebSurface):Promise<void> {
-  await new Promise<void>((resolve,reject)=>core.close(error=>{
-    if(error && (error as NodeJS.ErrnoException).code!=='ERR_SERVER_NOT_RUNNING')reject(error);else resolve();
-  }));
-  await core.spaceDisposed;
-}
-
 function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selection,attach,account}:Pick<ReturnType<typeof createSpaceContext>,'surface'|'selection'|'attach'|'account'>):void {
   server.on('upgrade',(request,socket,head)=>{
     void (async()=>{try{
@@ -577,7 +575,7 @@ function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selec
       const valid=attach(entry,request);
       if(!valid()||entry.readOnly())throw spaceChangedError();
       entry.connections.set(socket,valid);socket.once('close',()=>entry.connections.delete(socket));
-      entry.server.emit('upgrade',request,socket,head);
+      entry.server.handleUpgrade(request,socket,head);
     }catch{socket.destroy();}})();
   });
 }
@@ -693,7 +691,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
                 }
               });
             }
-            entry.server.emit('request', request, response);
+            entry.server.handleRequest(request, response);
             return;
           }
           // A valid root credential may reach its own gate, which reports the Home mismatch.
@@ -839,7 +837,10 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
   } catch(error){
     throw retainInitializationCleanup(error,async()=>{
       clearInterval(timer);stop();
-      if(shutdown)await shutdown();else if(server)await closeSpaceSurface(server);
+      if(shutdown)await shutdown();
+      else if(server)await new Promise<void>((resolve,reject)=>server.close(error=>{
+        if(error && (error as NodeJS.ErrnoException).code!=='ERR_SERVER_NOT_RUNNING')reject(error);else resolve();
+      }));
 
     },'web_initialization_cleanup_failed');
   }

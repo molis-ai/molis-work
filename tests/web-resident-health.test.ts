@@ -1,4 +1,4 @@
-import {createServer,type ServerResponse} from 'node:http';
+import type {ServerResponse} from 'node:http';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {randomBytes} from 'node:crypto';
@@ -6,7 +6,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createMcpResidentStarter} from '@molis-ai/molis-work-app-local-host';
-import {accountRefreshFixture} from './fixtures/account-refresh.js';
+import {accountRefreshFixture,fakeCore} from './fixtures/account-refresh.js';
 import {serveTestHost} from './fixtures/test-home.js';
 
 test('the public space listener proves a ready resident after catalog startup and stops proving it on close',async t=>{
@@ -30,7 +30,7 @@ test('the public space listener proves a ready resident after catalog startup an
 test('closing a space listener stops NDJSON streams while pending action responses can finish',async t=>{
  let pending:ServerResponse|undefined,stream:ServerResponse|undefined,entered!:()=>void;
  const reached=new Promise<void>(resolve=>{entered=resolve;});
- const fixture=await accountRefreshFixture(t,()=>createServer((request,response)=>{
+ const fixture=await accountRefreshFixture(t,()=>fakeCore((request,response)=>{
   if(request.url==='/events'){stream=response;response.writeHead(200,{'content-type':'application/x-ndjson'});response.write('{"ready":true}\n');}
   else {pending=response;entered();}
  }));

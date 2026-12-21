@@ -92,8 +92,8 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
     desk,
     close: dispose,
     handleHttp: (request, response, url) => handleComputerHttp(request, response, url, { settings, helper, desk, records, shelf }),
-    attach: (server, controlToken) => { attachMolisWorkComputerSocket(server, controlToken, () => desk);
-      server.once("close", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); }); },
+    attach: (core, controlToken) => { attachMolisWorkComputerSocket(core, controlToken, () => desk);
+      core.closed.addEventListener("abort", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); }, { once: true }); },
   };
 }
 
@@ -101,5 +101,5 @@ export interface InstalledComputerDesk {
   readonly desk: ComputerDesk;
   close(): Promise<void>;
   handleHttp(request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse, url: URL): Promise<boolean>;
-  attach(server: import("node:http").Server, controlToken: string): void;
+  attach(core: import("../web-types.js").WebCoreAttachments, controlToken: string): void;
 }

@@ -770,3 +770,54 @@ test("protected GET sends the page control token only to its own origin", async 
   await assert.rejects(request("https://outside.invalid/api/account/session", {control: true}), { code: "ui_host.cross_origin" });
   assert.equal(seen.length, 1);
 });
+
+test("UXP-12 Home, side and independent pages carry appearance, feedback and keyboard handling", async () => {
+  const { installHostUiText, runWithLocale, createLocalHostWorkbenchRenderer, pagePluginDirectory, htmlLang, readText } = await import("@molis-ai/molis-work-app-local-host");
+  const { desktopWorkbenchRendererPorts } = await import("@molis-ai/molis-work-app-desktop");
+  const { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript } = await import("@molis-ai/molis-work-app-workbench");
+  const { SERVER_SNAPSHOT } = await import("./fixtures/ui-files-samples.js");
+  const { PAGE_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
+  const { builtinPluginUuid } = await import("./fixtures/builtin-plugin-uuids.js");
+  const { MICRO_INTERACTION_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+    FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT } = await import("@molis-ai/molis-work-design-system");
+  installHostUiText();
+  runWithLocale("zh", () => {
+    const TOKEN = "page-control-token-0123456789abcdef";
+    const appearance = { snapshot: SERVER_SNAPSHOT, stylesheet: "/assets/ui-skin/soft-workbench-1.css",
+      selection: { skin: SERVER_SNAPSHOT.skin, font: { policy: "follow-skin" as const }, mono: null } };
+    const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts, false, {
+      current: () => appearance, choices: () => { throw new Error("no settings picker in a side panel"); },
+    });
+    const programs = [FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT];
+    const frameMarkers = ["textarea[data-fit]", "molisFit", "[role^=menuitem]", "^(absolute|fixed)$", ".mw-capsule__state"];
+    const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+    assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
+    const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang, appearance });
+    const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+        resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+          mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
+    assert.ok(side, "the side view is served");
+    const standalone = renderPluginDocumentShell({ plugin_id: entry.manifest.plugin_uuid, title: "Tasks", lang: "zh", project_id: "p1",
+      route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "project" }, appearance });
+    for (const [name, html] of Object.entries({ home, side, standalone })) {
+      const head = html.slice(0, html.indexOf("</head>"));
+      const scope = head.indexOf('id="ui-environment"');
+      assert.ok(scope > 0 && head.indexOf(appearance.stylesheet, scope) > scope, name);
+      assert.ok(head.includes(JSON.stringify(appearance.snapshot)), name);
+      assert.ok(head.includes('href="' + appearance.stylesheet + '"'), name);
+      if (name === "home") continue; // Installs the cached frame's shared controls below.
+      for (const program of [MICRO_INTERACTION_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+        CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT]) assert.ok(html.includes(program), name);
+    }
+    const frameScript = renderPluginFrameClientScript();
+    const framePos = home.indexOf('<script src="/assets/molis-work-plugin-frame.js"></script>');
+    assert.ok(framePos >= 0, "the Home plugin page loads the cached plugin frame runtime");
+    assert.ok(home.indexOf("globalThis.molisFrameUi()", framePos) > framePos, "the Home plugin page installs shared controls through molisFrameUi()");
+    for (const marker of frameMarkers) {
+      assert.ok(frameScript.includes(marker), `the cached plugin frame runtime carries ${marker}`);
+    }
+    for (const program of programs) {
+      assert.ok(side!.includes(program), "the side view carries every shared program");
+    }
+  });
+});

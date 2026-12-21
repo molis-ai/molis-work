@@ -1,4 +1,4 @@
-import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-executor-input.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-changes.js";
@@ -368,11 +368,11 @@ async function runPlaces(options: Pick<AgentHostCompositionOptions, "workspaceFo
  * The derived directories plugins allocated of the default directory (Git's writers among them), read from the directory tree that is
  * their only registry (git-plugin-contract-design §2(c)); an installation stopped or removed has none a round may run in.
  */
-function derivedWorktrees(host: Pick<MolisWorkLocalHost, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
+function derivedWorktrees(host: Pick<HostPluginReach, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
   return readDerivedDirectories(outputPath, host.projectPluginInstalls(projectId)).map(row => ({ worktree_id: row.worktree_id, canonical_path: row.canonical_path }));
 }
 
-type RoundHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<MolisWorkLocalHost, "permissions">>;
+type RoundHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<HostAuthorizationAccess, "permissions">>;
 
 /** Filter the live catalog at discovery, invocation and every authority recheck. */
 function scopedRoundHost(host: RoundHost, accepts: (view: ActionView) => boolean): RoundHost {
@@ -461,7 +461,7 @@ const hostRevocations = new WeakMap<AbortSignal, AbortSignal>();
  * (prologue-recovery); that stop is not a revocation and does not cancel the round. Dispatch stays refused either way (`assertBeforeDispatch`).
  * One derived signal per caller, so the rounds and reads of a long-lived installation add no listeners.
  */
-function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<MolisWorkLocalHost, "lifecycle">): AbortSignal {
+function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<HostProjects, "lifecycle">): AbortSignal {
   let revoked = hostRevocations.get(signal);
   if (!revoked) {
     const controller = new AbortController();

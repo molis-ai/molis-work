@@ -1,4 +1,4 @@
-import type { HostAuthorizationAccess } from "./project-host-ports.js";
+import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -41,7 +41,7 @@ export interface HomeOverviewSource {
 }
 
 /** The Home's source as this Host serves it, or undefined before its catalog is bound. */
-export function hostOverviewSource(host: Pick<MolisWorkLocalHost, "overviewHome" | "projectPluginReach"> & Partial<Pick<MolisWorkLocalHost, "overviewReadable" | "currentProjectPluginReach">>): HomeOverviewSource | undefined {
+export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPluginReach, "overviewHome" | "projectPluginReach"> & Partial<Pick<HostAuthorizationAccess & HostPluginReach, "overviewReadable" | "currentProjectPluginReach">>): HomeOverviewSource | undefined {
   const home = host.overviewHome();
   return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId) } : undefined;
 }

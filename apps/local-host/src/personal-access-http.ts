@@ -9,7 +9,6 @@ import { clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
 import { mcpErrors } from "./mcp-errors.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
@@ -24,7 +23,7 @@ export interface PersonalAccessAttention extends PersonalAccessRequest {
 const PERSONAL: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
 
 /** What the card on the person's page lists: the outside clients waiting to use the personal space, named as the person knows them. */
-export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
+export function personalAccessAttention(host: Pick<HostAuthorizationAccess, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
   return () => {
     const clients = integrations.clientDescriptors();
     return (host.permissions?.personalRequests.pending() ?? []).map(request => ({ ...request,

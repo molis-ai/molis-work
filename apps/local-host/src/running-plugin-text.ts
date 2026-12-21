@@ -3,7 +3,6 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { LocalProjectDatabase } from "./project-database.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import type { ShelfPart } from "./shelf-part.js";
 
@@ -58,6 +57,6 @@ export function runningPluginTextIn({ store, localHost, projectId }: {
 }
 
 /** Outside a project only Shelf runs in the Home. */
-export function runningHomePluginText(localHost: Pick<MolisWorkLocalHost, "shelf">): (release: RunningRelease) => Promise<RunningPluginText | null> {
+export function runningHomePluginText(localHost: Pick<HostHomeParts, "shelf">): (release: RunningRelease) => Promise<RunningPluginText | null> {
   return async release => runningShelfText(localHost.shelf, release);
 }

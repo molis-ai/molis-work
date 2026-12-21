@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";

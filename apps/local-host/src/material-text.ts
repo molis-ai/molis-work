@@ -11,7 +11,7 @@ import {
   type RawMaterialTextExtraction,
   type TextWorkerIssue,
 } from "./material-text-core.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 export {
   boundedMaterialText,

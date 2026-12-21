@@ -11,7 +11,7 @@ import { ExtensionHost } from "./extension-host.js";
 import { PREINSTALLED_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
 import { startNetworkForwarder, type NetworkForwarder } from "./network-forwarder.js";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 interface HomeHosts {
   readonly tiers: Map<string, Promise<ExtensionHost>>;

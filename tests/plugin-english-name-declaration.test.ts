@@ -9,7 +9,8 @@ import {
   islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
-import { pagePluginDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, installHostUiText, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
 

@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { homeKey } from "@molis-ai/molis-work-storage";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * What this process keeps in memory for each Home it serves, in one place per Home (62-4B-2d). A table that belongs to a Home is a slot

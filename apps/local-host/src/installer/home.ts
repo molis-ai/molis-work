@@ -1,5 +1,5 @@
 import { cliText } from "@molis-ai/molis-work-app-cli";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { lstatOrNull } from "../file-reads.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";

@@ -17,7 +17,8 @@ import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-brows
 import { projectInstallation, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
-import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build } from "esbuild";

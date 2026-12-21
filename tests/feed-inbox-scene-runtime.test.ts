@@ -6,7 +6,8 @@ import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/func
 import { INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { createFeedSceneRuntime, feedCaptureContent, feedCaptureScene, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanPrompt, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest, createInboxSceneRuntime, inboxNextScene, inboxSceneBindingId, withStagedFeedContent } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 // FI-1 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime.md, PG-034): the judgment side of Feed's capture scene and of Inbox's
 // next-step scene belongs to the plugins. The Host supplies the owners' data (the judgment ledger, the readable item) to Feed and decides

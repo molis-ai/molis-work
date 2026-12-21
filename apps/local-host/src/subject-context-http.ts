@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUiSubjectContextKind, SUBJECT_CONTEXT_PATH, type SubjectContextAnswer, type UiSubjectContextKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { pinOwnerRead, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { writeLocalJson } from "./web-http.js";
 

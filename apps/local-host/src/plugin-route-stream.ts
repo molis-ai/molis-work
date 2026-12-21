@@ -4,7 +4,7 @@ import type { PluginRouteResponse, PluginRouteStreamLine } from "@molis-ai/molis
 import { recordedCallIdField } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
 import { routeRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { markMutationResponseFailed } from "./web-http.js";

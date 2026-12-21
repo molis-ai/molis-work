@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { HostSurfaceAction, HostSurfaceActReceipt, HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget, HostSurfaceObservationKind, HostSurfacePointerTarget, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scopedDeskContext } from "./computer-round.js";

@@ -44,7 +44,7 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { hostOwnCall, simulatedPrincipal } from "./fixtures/principals.js";
 import { assertPluginActionCurrent, runInPluginAction } from "../packages/plugin-runtime/dist/action-scope.js";
 import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-availability.js";
-import { readWorkbenchText } from '../apps/local-host/dist/ui-error-words.js';
+import { readWorkbenchText } from '@molis-ai/molis-work-host-base';
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
 /** A test-only Runtime that, like any Runtime without a Host approval bridge, can read but not write or run commands. */

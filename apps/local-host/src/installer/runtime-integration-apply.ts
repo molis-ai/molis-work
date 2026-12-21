@@ -1,5 +1,5 @@
 import { readTextOrNull, statOrNull } from "../file-reads.js";
-import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installerErrors, installerFailure, type InstallerFailure } from "./errors.js";
 import { promises as fs, type Stats } from "node:fs";

@@ -14,7 +14,7 @@ import {projectCatalogTitle} from './personal-sync-words.js';
 import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 import {partitionMembersMoved} from './project-workspace-actions.js';
 import {pluginPagesFor} from './plugin-page-authority.js';
-import {hostLog} from './host-log.js';
+import {hostLog} from '@molis-ai/molis-work-host-base';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 
 /** Project facts are owned by Projects, not by Goals or a synthetic plugin. No discovery or network side effects. */

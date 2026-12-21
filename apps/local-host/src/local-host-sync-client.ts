@@ -1,7 +1,7 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, requireSynchronous, type ActionCallContext, type ActionReference, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { LocalHostOptions } from "./local-host-types.js";
 import { normalizeReference, type ProjectLine } from "./local-host-project-line.js";
 import { snapshotCaller } from "./local-host-caller.js";

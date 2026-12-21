@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
-import { homeHostUrl, resolveWebLocale, hostLog, runLocalCli, runLocalPluginDevelopment, runLocalPluginInstall, LocalActionGatewayClient, restoreWorkAssets, readRestoredAssets, workAssetsForCli } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl, resolveWebLocale, runLocalCli, runLocalPluginDevelopment, runLocalPluginInstall, LocalActionGatewayClient, restoreWorkAssets, readRestoredAssets, workAssetsForCli } from "@molis-ai/molis-work-app-local-host";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { runServer } from "@molis-ai/molis-work-app-server";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";

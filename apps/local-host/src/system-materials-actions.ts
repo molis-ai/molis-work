@@ -18,7 +18,7 @@ import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/mol
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3, materials-ui-contract §1, §5): the reading, fixing and

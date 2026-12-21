@@ -8,9 +8,8 @@ import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { MaterialExtraction, MaterialExtractionOptions, MaterialLimits, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeUiIntlLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { hostLog } from "./host-log.js";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { isMaterialFailure, materialErrors, materialFailure } from "./material-text.js";
-import { readWorkbenchText } from "./ui-error-words.js";
 
 const run = promisify(execFile);
 

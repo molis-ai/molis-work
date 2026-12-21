@@ -7,7 +7,7 @@ import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, type ProjectDir
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIAL_ORIGIN_NOTES, MATERIAL_ORIGINS_COMPARE, type MaterialOrigin, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialPin } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { WorkspaceFileCheck } from "./workspace-files.js";
 
 /** How long one read of origins waits, all its comparisons and object reads together (spec §2): past it, what is not done says `unchecked`. */

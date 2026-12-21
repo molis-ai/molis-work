@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,

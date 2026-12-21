@@ -5,7 +5,7 @@ import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
 import { closeInstallationMcpSessions } from "./connectors/mcp-transport.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { installedIn, pluginHeldElsewhereExcluding, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
 import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
 import { removePluginOwnerFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";

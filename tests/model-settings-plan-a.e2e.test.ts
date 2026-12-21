@@ -1,4 +1,4 @@
-import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";

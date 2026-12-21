@@ -8,7 +8,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 const resultNoticeKey = (parent: AgentRunRef, childId: string, attemptId: string) =>
   `sdk-subtask-result:${JSON.stringify([parent.session_id, parent.run_id, childId, attemptId])}`;

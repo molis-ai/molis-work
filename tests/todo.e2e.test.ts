@@ -523,7 +523,8 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   const last = String(await evaluate("[...document.querySelectorAll('[data-todo-batch-review]')].pop().dataset.todoBatchReview"));
   // The result named by the Assistant or by search: Todo reloads the review list and brings that batch to the top.
   await evaluate(`(() => { document.querySelector('[data-todo=workbench]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: 'batch:${last}' } })); })()`);
-  await waitFor(`document.querySelector('[data-todo-batch-review="${last}"]')?.classList.contains('is-arriving')`);
+  await waitFor(`document.querySelector('[data-todo=directory]').scrollTop > 0 &&
+    document.querySelector('[data-todo-batch-review="${last}"]').getBoundingClientRect().top < document.querySelector('[data-todo=directory]').getBoundingClientRect().bottom`);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const seen = await evaluate<{ scrolled: number; gap: number; below: number }>(`(() => { const list = document.querySelector('[data-todo=directory]'), box = list.getBoundingClientRect(),
     top = document.querySelector('[data-todo-batch-review="${last}"]').getBoundingClientRect().top; return { scrolled: list.scrollTop, gap: Math.round(top - box.top), below: Math.round(box.bottom - top) }; })()`);

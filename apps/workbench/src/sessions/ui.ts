@@ -41,9 +41,9 @@ export function renderSessionsStage(projectId?: string): string {
 export function renderSessionsOverlays(): string {
   return [
     `<dialog class="mw-sheet sessions-scope-sheet" data-sessions-scope-sheet aria-labelledby="sessions-scope-title"><div class="mw-sheet__shell">`,
-    `<header class="mw-sheet__header"><div><h2 id="sessions-scope-title">${uiText("workbench.sessions.read-scope")}</h2><p class="sessions-scope-hint">${uiText("workbench.sessions.scope-subtitle")}</p></div>`,
+    `<header class="mw-form__header"><div><h2 id="sessions-scope-title">${uiText("workbench.sessions.read-scope")}</h2><p class="sessions-scope-hint">${uiText("workbench.sessions.scope-subtitle")}</p></div>`,
     `<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-sessions-scope-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></header>`,
-    `<div class="mw-sheet__body">`,
+    `<div class="mw-form__body">`,
     `<div class="sessions-scope-tabs mw-toggle-group" role="tablist" aria-label="${uiText("workbench.sessions.read-scope")}">`,
     `<button class="mw-toggle is-current" id="sessions-scope-tab-tools" type="button" role="tab" aria-selected="true" aria-controls="sessions-scope-panel-tools" tabindex="0" data-sessions-scope-tab="tools">${uiText("workbench.sessions.scope-tab-tools")}</button>`,
     `<button class="mw-toggle" id="sessions-scope-tab-ai" type="button" role="tab" aria-selected="false" aria-controls="sessions-scope-panel-ai" tabindex="-1" data-sessions-scope-tab="project_ai_read">${uiText("workbench.sessions.scope-tab-ai")}</button>`,
@@ -51,7 +51,7 @@ export function renderSessionsOverlays(): string {
     `<div class="sessions-scope-panel" id="sessions-scope-panel-tools" role="tabpanel" aria-labelledby="sessions-scope-tab-tools" data-sessions-scope-panel="tools"></div>`,
     `<div class="sessions-scope-panel" id="sessions-scope-panel-ai" role="tabpanel" aria-labelledby="sessions-scope-tab-ai" data-sessions-scope-panel="project_ai_read" hidden></div>`,
     `<p class="sessions-scope-hint" data-sessions-scope-notice role="status" aria-live="polite"></p></div>`,
-    `<footer class="mw-sheet__footer">`,
+    `<footer class="mw-form__footer">`,
     `<button class="mw-btn mw-btn--secondary" type="button" data-sessions-scope-close>${uiText("common.control.close")}</button>`,
     `<button class="mw-btn mw-btn--secondary" type="button" data-sessions-scope-return hidden>${uiText("workbench.sessions.return-to-chat")}</button>`,
     `<button class="mw-btn mw-btn--primary" type="button" data-sessions-scope-save>${uiText("workbench.sessions.save-scope")}</button>`,

@@ -1,5 +1,5 @@
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { runningProjectPlatforms } from "./running-project-platforms.js";
 
 /**

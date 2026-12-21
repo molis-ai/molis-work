@@ -44,7 +44,8 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
-import { pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
 const shelfWords = pluginPackageText(shelfManifest);

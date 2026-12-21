@@ -6,7 +6,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { resolveConfiguredHome } from "../product-home.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { computerErrors, refused } from "./computer-errors.js";
 import type { DeskContext, Target } from "./computer-driver.js";

@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { charactersStore } from "./characters-store.js";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";

@@ -4,7 +4,7 @@ import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
 import { hostTextGeneration, type HostTextCommitResult, type HostTextRequestOptions } from "./host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 export const onboardingTextModelMissing = () => readWorkbenchText("workbench.context-onboarding.text-model-missing");
 

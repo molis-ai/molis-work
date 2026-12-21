@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderHomePluginPage, type WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage, readText, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -14,7 +14,7 @@ import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { pageContextReader, pluginRouteControl } from "./plugin-route-control.js";
 import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
-import { readText, htmlLang, runWithPluginText } from "./web-locale.js";
+import { htmlLang } from "./web-locale.js";
 import { randomUUID } from "node:crypto";
 import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";

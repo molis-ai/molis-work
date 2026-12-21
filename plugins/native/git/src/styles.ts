@@ -38,6 +38,14 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-lead > .mw-check { margin: 0; opacity: 0; }
 .git-row:is(:hover, :focus-visible):has(.mw-check) .git-lead > [data-change], [data-picking] .git-row:has(.mw-check) .git-lead > [data-change] { opacity: 0; }
 .git-row:is(:hover, :focus-visible) .git-lead > .mw-check, [data-picking] .git-lead > .mw-check { opacity: 1; }
+@media (pointer: coarse) {
+  body.immersive-workbench .git-list .git-row:has(.mw-check) { grid-template-columns: 60px minmax(0, 1fr); min-height: 44px; }
+  .git-lead:has(.mw-check) { width: 60px; height: 44px; grid-template-columns: 44px 16px; }
+  .git-foot textarea.mw-textarea { min-height: 44px; }
+  .git-list .git-row .git-lead:has(.mw-check) > [data-change] { grid-column: 2; opacity: 1; }
+  .git-lead > .mw-check { position: relative; opacity: 1; }
+  .git-lead > .mw-check::before { content: ""; position: absolute; inset: -15px; }
+}
 .git-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .git-name strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); }
 .git-name small { flex: 1 1 0; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
@@ -201,7 +209,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
   /* The page's own edge is a few pixels here: nothing reaches past it, or bringing a field into view would shift the page sideways. */
   body.immersive-workbench .git-list .git-row { min-height: 44px; margin-inline: 0; padding-inline: 4px; }
   .git-clean .git-log { margin-inline: 0; }
-  .git-branch { min-height: 44px; }
+  .git-branch { min-height: 44px; margin-inline-start: 0; padding-inline-start: 0; }
   .git-chrome .mw-btn--icon-only { width: 44px; min-height: 44px; }
   .git-group > h2 > .mw-btn { min-height: 36px; margin-right: 0; padding-inline: 4px; }
   .git-foot textarea { font-size: 16px; }

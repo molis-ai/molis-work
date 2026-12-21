@@ -7,8 +7,8 @@ import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckR
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from "./web-locale.js";
+import { defaultPlatformLocale, platformLanguage, platformLocales, platformText } from "./platform-text.js";
+import { activeLocale, pageLocale } from "./request-locale.js";
 
 // Centralized Host error localization edge (single source: `apps/workbench/resources/locales/*.json`).
 // Resolves owned `text_key` (or plugin dictionary words for a plugin's own refusal), sync/model reasons,
@@ -181,15 +181,15 @@ function syncRefusalWords(record: { code?: unknown; details?: unknown }, locale?
 const fallbackReaders = new Map<string, ReturnType<typeof createTextReader>>();
 
 function resolveWorkbenchLocale(locale: string | null | undefined): string {
-  return matchLocale(locale, WEB_LOCALES, workbenchPlatformText.default);
+  return matchLocale(locale, platformLocales(), platformText().words.default);
 }
 
 function fallbackReaderFor(locale: string) {
   let reader = fallbackReaders.get(locale);
   if (!reader) {
-    const fallback = workbenchPlatformText.default;
-    const packs = [...new Set([locale, fallback])].flatMap((tag) => workbenchPlatformText.pack(tag) ?? []);
-    reader = createTextReader({ locale, packs, intlLocale: (tag) => webLanguage(tag)?.intl });
+    const fallback = platformText().words.default;
+    const packs = [...new Set([locale, fallback])].flatMap((tag) => platformText().words.pack(tag) ?? []);
+    reader = createTextReader({ locale, packs, intlLocale: (tag) => platformLanguage(tag)?.intl });
     fallbackReaders.set(locale, reader);
   }
   return reader;
@@ -197,7 +197,7 @@ function fallbackReaderFor(locale: string) {
 
 /** Read any workbench locale key from its single source of truth (`apps/workbench/resources/locales/*.json`), with or without `installHostUiText()`. */
 export function readWorkbenchText(key: string, localeOverride?: string | null, args?: readonly TextArg[]): string {
-  return readWorkbenchRef({ owner: workbenchPlatformText.owner, key, ...(args?.length ? { args } : {}) }, localeOverride);
+  return readWorkbenchRef({ owner: platformText().words.owner, key, ...(args?.length ? { args } : {}) }, localeOverride);
 }
 
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
@@ -205,12 +205,12 @@ const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
 /** A saved Host message already binds its owner and arguments. Render it with the same locale selection and cached packs. */
 export function readWorkbenchRef(ref: Extract<OwnedTextRef, { key: string }>, localeOverride?: string | null): string {
-  const locale = resolveWorkbenchLocale(localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE);
+  const locale = resolveWorkbenchLocale(localeOverride ?? activeLocale() ?? pageLocale() ?? defaultPlatformLocale());
   // Resolve the model settings page name at exit time in the viewer's locale rather than baking it at raise time (Decision 97).
   if (ref.key === TEXT_MODEL_MISSING_FOR && !ref.args?.some(arg => arg.name === "page")) {
     ref = { ...ref, args: [...(ref.args ?? []), ...textArgs({ page: readWorkbenchText(MODEL_SETTINGS_PAGE, locale) })] };
   }
-  if (hasHostUiText()) return say.text(ref, { locale });
+  if (platformText().hostTextInstalled()) return say.text(ref, { locale });
   return fallbackReaderFor(locale).text(ref);
 }
 
@@ -365,7 +365,7 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
 
 
 function workbenchHasKey(key: string): boolean {
-  const messages = workbenchPlatformText.pack(workbenchPlatformText.default)?.messages;
+  const messages = platformText().words.pack(platformText().words.default)?.messages;
   return Boolean(messages && Object.hasOwn(messages, key));
 }
 
@@ -399,13 +399,13 @@ export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly
   const args = actionErrorTextArgs(body.text_args);
   if (isSharedRefusalTextKey(key)) return workbenchHasKey(key) ? readWorkbenchText(key, localeOverride, args) : null;
   if (!reader) return null;
-  const requested = (localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE).trim();
+  const requested = (localeOverride ?? activeLocale() ?? pageLocale() ?? defaultPlatformLocale()).trim();
   // Language tags compare without case (sweep-20): `firstLocaleMatch` hands each candidate in lower case, and a plugin's pack is keyed as
   // it declared it, so each candidate is also tried in its canonical spelling (`zh-cn` → `zh-CN`).
   const tag = firstLocaleMatch([requested], candidate => [candidate, canonicalLocale(candidate)].find(spelling => reader.pack(spelling)));
   const pack = tag ? reader.pack(tag) : null;
   if (!tag || !pack || !Object.hasOwn(pack.messages, key)) return null;
-  return createTextReader({ locale: tag, packs: [pack], intlLocale: (value) => webLanguage(value)?.intl })
+  return createTextReader({ locale: tag, packs: [pack], intlLocale: (value) => platformLanguage(value)?.intl })
     .text({ owner: reader.owner, key, ...(args?.length ? { args } : {}) });
 }
 

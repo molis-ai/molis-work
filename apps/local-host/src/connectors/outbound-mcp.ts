@@ -1,7 +1,7 @@
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, activeLocale, hostLog } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
-import { activeLocale, currentLocale } from "../web-locale.js";
+import { currentLocale } from "../web-locale.js";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -33,7 +33,6 @@ import {
   withHomeDatabase,
   withHomeTransaction,
 } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
 import { OUTBOUND_MCP_HOME_TABLES } from "../home-table-schemas.js";
 import { CONNECTOR_MCP_PROVIDER_PREFIX, connectorMcpProviderId } from "../local-provider-permissions.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "../project-host.js";

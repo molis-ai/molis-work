@@ -6,7 +6,7 @@ import { WebSocket } from "ws";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
-import { readErrorWord, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readErrorWord, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";

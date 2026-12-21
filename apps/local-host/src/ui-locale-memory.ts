@@ -1,7 +1,7 @@
 import { createAppearanceOwner, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
-import { hostLog, repeatingFailure } from "./host-log.js";
+import { hostLog, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { resolveConfiguredHome } from "./product-home.js";
-import { isWebLocale, runBackgroundWork, DEFAULT_WEB_LOCALE, type WebLocale } from "./web-locale.js";
+import { isWebLocale, DEFAULT_WEB_LOCALE, type WebLocale } from "./web-locale.js";
 import { dropHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 export { UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";

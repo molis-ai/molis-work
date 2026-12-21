@@ -4,7 +4,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { CloudImClient, cloudImFailure, cloudImStatus } from "./cloud-im-client.js";
 import type { Binding, CloudImCache, CloudMessage, CloudThread } from "./cloud-im-cache.js";
 import { readLocalWebBody, sendLocalWebJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 function message(c: CloudImCache, m: CloudMessage) {

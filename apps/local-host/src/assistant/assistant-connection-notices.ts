@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant-store.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { registerConnectorNoticeCallbacks } from "../connectors/store.js";

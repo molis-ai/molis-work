@@ -1,4 +1,4 @@
-import { bindWebSocketAuthority } from "./socket-authority.js";
+import { bindWebSocketAuthority, localizeWebErrorMessage, type CommonErrorKey } from "@molis-ai/molis-work-host-base";
 import type { IncomingMessage } from "node:http";
 import type { WebCoreAttachments } from "./web-types.js";
 import type { Duplex } from "node:stream";
@@ -9,7 +9,6 @@ import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/u
 import { MolisWorkPtyHost, type PtySpawnRequest } from "@molis-ai/molis-work-service-runtime-host";
 import { resolveConfiguredHome } from "./product-home.js";
 import { pageTerminalOwnership, type PageTerminalAccess } from "./pty-page-access.js";
-import { localizeWebErrorMessage, type CommonErrorKey } from "./ui-error-words.js";
 import { resolveWebLocale } from "./web-locale.js";
 
 type ClientMessage =

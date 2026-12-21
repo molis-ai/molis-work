@@ -3,9 +3,9 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { AssistantService } from "./assistant/assistant-service.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
-import { hostLog } from "./host-log.js";
+import { hostLog, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { onPartitionReminder } from "./partition-reminders.js";
-import { runBackgroundWork, type WebLocale } from "./web-locale.js";
+import { type WebLocale } from "./web-locale.js";
 
 /** Assistant background activity belongs to the serving Host, never to an open page or the request that started it. */
 export function attachWebAssistant(closed: AbortSignal, home: string, assistant: () => AssistantService,

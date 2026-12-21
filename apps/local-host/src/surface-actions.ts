@@ -1,4 +1,4 @@
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession, hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
@@ -14,7 +14,6 @@ import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-co
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "./attention-reader.js";
 import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import { hostLog } from "./host-log.js";
 import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "./local-provider-permissions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";

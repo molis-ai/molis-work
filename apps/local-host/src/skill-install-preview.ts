@@ -1,5 +1,5 @@
 import { matchLocale, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { activeLocale } from './web-locale.js';
+import { activeLocale } from '@molis-ai/molis-work-host-base';
 import { stripSkillFrontmatter } from '@molis-ai/molis-work-plugin-sdk';
 import { cutCharacters } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { skillDisplayWords } from './agent-definitions/skill-display-words.js';

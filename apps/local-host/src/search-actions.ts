@@ -11,7 +11,7 @@ import type { KnowledgeAccess } from "@molis-ai/molis-work-service-knowledge";
 import { createKnowledgeHost, type KnowledgeHost } from "./knowledge-actions.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
-import { outsideWebSessionRequest } from "./web-sessions.js";
+import { outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 
 /**

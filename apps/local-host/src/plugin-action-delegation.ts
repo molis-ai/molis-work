@@ -13,7 +13,7 @@ import { snapshotDraftInput } from "./plugin-model-output.js";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { checkedReference } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
-import { activeLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 
 type DelegatingScope = NonNullable<ReturnType<typeof currentPluginAction>>;
 

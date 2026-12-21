@@ -11,7 +11,7 @@ import { interactionNextSteps, type NextStep, type NextStepSay } from "../agent-
 import { assistantOutcomeSteps } from "./assistant-outcome.js";
 import { deliveryNote, deliveryNoteHtml, type DeliveryNote } from "./assistant-delivery.js";
 import { assistantReviewDisplay } from "./assistant-review-words.js";
-import { activeLocale } from "../web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 
 /**
  * A reply's text drawn as HTML, by language, the work's objects and the text itself (B-08): every read of a view drew every reply

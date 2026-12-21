@@ -11,7 +11,7 @@ import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host
 import { pluginCatalogFor } from "./home-side.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
 import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 import { homeBinding, homeListeners } from "./home-tables.js";

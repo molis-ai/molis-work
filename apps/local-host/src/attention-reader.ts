@@ -15,7 +15,7 @@ import {
 import { pageCursor, checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { assertOwnPartitionFile } from "./partition-plugin-scope.js";

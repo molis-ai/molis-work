@@ -2,7 +2,7 @@ import { copyPluginRefusalOrigin, isPluginRaised, refusingActivation, refusalFro
 import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantErrors } from "./assistant-errors.js";
-import { localizeActionErrorResponse, readWorkbenchText } from "../ui-error-words.js";
+import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** Keep the owner's refusal intact. Only the Assistant's own session and setup cases need a different code. */
 export function assistantFailure(error: unknown): ActionError {

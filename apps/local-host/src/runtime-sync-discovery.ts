@@ -1,6 +1,6 @@
 import { SHELF_PLUGIN_ID } from '@molis-ai/molis-work-module-shelf/surface';
 import { pluginTextReader } from '@molis-ai/molis-work-ui-host';
-import { hostLog } from './host-log.js';
+import { hostLog } from '@molis-ai/molis-work-host-base';
 import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";

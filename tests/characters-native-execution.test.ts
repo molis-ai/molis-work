@@ -12,7 +12,7 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
 import { CHARACTER_ACTION_PERMISSIONS, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { characterNativeExecution, characterNativeArgs } from "../apps/local-host/dist/character-native-execution.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 

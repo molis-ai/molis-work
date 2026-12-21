@@ -256,6 +256,8 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await side.waitFor("innerHeight > 0 && innerHeight < 300");
   for (const touch of [true, false]) {
     await command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, sessionId);
+    // The side panel is a plugin frame with a target of its own: touch emulation reaches it only through that target.
+    await side.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
     await side.waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
     const targets = ["[data-comment-mode=notes]", "[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", send];
     assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.filter(selector => {

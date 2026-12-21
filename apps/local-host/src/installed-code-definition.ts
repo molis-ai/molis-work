@@ -24,7 +24,7 @@ import {
 } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { dispatchChunkedJsonRoute, isCodedFailure } from '@molis-ai/molis-work-plugin-sdk';
-import { runWithPluginText } from './web-locale.js';
+import { runWithPluginText, hostLog } from '@molis-ai/molis-work-host-base';
 import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
@@ -34,7 +34,6 @@ import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { InstalledLocalAccess } from './installed-local-access.js';
-import { hostLog } from './host-log.js';
 import { awaitPluginStopHook } from './plugin-stop-hook.js';
 
 export interface CodeDefinitionPorts {

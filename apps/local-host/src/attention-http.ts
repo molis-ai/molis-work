@@ -9,10 +9,9 @@ import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contrac
 import { sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { matchingActions } from "./local-host-types.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { repeatingFailure } from "./host-log.js";
+import { repeatingFailure, captureWebSessionAuthority, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 
 import type { CheckSubjects, ShellEvents } from "./shell-events.js";
-import { captureWebSessionAuthority, webSurfaceSession } from "./web-sessions.js";
 
 const attentionPartFailures = repeatingFailure("attention", "part_failed");
 

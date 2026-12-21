@@ -1,4 +1,4 @@
-import { readErrorWord, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readErrorWord, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

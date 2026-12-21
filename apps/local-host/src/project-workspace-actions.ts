@@ -21,8 +21,7 @@ import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from 
 import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
-import { hostErrors } from "./host-errors.js";
-import { hostLog } from "./host-log.js";
+import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 
 export { PROJECT_WORKSPACE_PROVIDER_ID };
 

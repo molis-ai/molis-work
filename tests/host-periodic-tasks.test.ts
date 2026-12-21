@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createPeriodicTasks } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 

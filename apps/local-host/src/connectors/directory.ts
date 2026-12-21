@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -11,7 +11,6 @@ import { acceptsAccounts, PLATFORM_OWNER } from "../integration-declarations.js"
 import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry, integrationRegistryFor } from "../integration-registry.js";
 import { runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { installHostUiText } from "../ui-text-provider.js";
-import { activeLocale } from "../web-locale.js";
 import { listConnectorConnectionViews } from "./access.js";
 import { connectorCli } from "./cli.js";
 import type { StoredMcpConfiguration } from "./mcp-transport.js";

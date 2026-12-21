@@ -1,7 +1,7 @@
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { sendLocalWebRefusal } from "./web-http.js";
 
 /** The reference as the address carries it; an escape that does not decode is a reference that cannot be opened, not a failure of the Host. */

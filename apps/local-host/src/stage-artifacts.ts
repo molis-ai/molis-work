@@ -5,7 +5,7 @@ import { artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-wor
 import { safeExternalHref, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
+import { localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { lookingForArea } from "./web-view.js";
 
 function documentData(version: ArtifactVersionRecord) {

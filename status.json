@@ -1,6 +1,6 @@
 {
   "revision": "dd90946786ad13fda05dcc1ae389a9c1d16725f2",
-  "generatedAt": "2026-12-21T16:42:23Z",
+  "generatedAt": "2026-12-21T16:44:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10033,6 +10033,10 @@
     {
       "number": 3646,
       "title": "fix(workbench): 补全 WebKit 下底栏输入框与圆形按钮的轮廓"
+    },
+    {
+      "number": 3647,
+      "title": "62-4B-2e · 浏览器搬成独立包（2e 第三步）"
     }
   ]
 }

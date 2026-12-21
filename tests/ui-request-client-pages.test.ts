@@ -9,7 +9,8 @@ import ts from "typescript";
 import { transformSync } from "esbuild";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 

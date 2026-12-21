@@ -17,7 +17,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, readInstalledManifest, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { raisePluginWithdrawnNotices } from "./assistant/assistant-plugin-notices.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginChanged } from "./plugin-manifest-changes.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";

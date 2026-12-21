@@ -17,7 +17,8 @@ import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type Pl
 import { workbenchPlatformText } from '@molis-ai/molis-work-app-workbench';
 import { createTextReader, matchLocale } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from './web-locale.js';
+import { DEFAULT_WEB_LOCALE, WEB_LOCALES, webLanguage } from './web-locale.js';
+import { activeLocale, pageLocale } from '@molis-ai/molis-work-host-base';
 
 // Keep code-package free of ui-text-provider/preinstalled-packages: build-builtin-plugins.mjs loads it before preinstalled.json exists.
 const codePackageReaders = new Map<string, ReturnType<typeof createTextReader>>();

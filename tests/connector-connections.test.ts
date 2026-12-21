@@ -6,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";

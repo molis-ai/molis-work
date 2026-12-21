@@ -10,7 +10,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
 import { platformChanged } from "./platform-changes.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { sendLocalWebRefusal } from "./web-http.js";
 
 const imErrors = defineErrorCodes("im", { stopping: "unavailable" });

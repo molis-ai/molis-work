@@ -398,7 +398,43 @@ function importedName(source: ts.SourceFile, name: string, readModule: ReadModul
     const binding = bindings.elements.find(item => item.name.text === name);
     if (!binding) continue;
     const target = readModule(source.fileName, node.moduleSpecifier.text);
-    if (target) return { source: target, specifier: node.moduleSpecifier.text, name: binding.propertyName?.text ?? name };
+    if (!target) continue;
+    const exported = binding.propertyName?.text ?? name;
+    const found = exportingModule(target, exported, readModule) ?? { source: target, name: exported };
+    return { source: found.source, specifier: node.moduleSpecifier.text, name: found.name };
+  }
+}
+
+const exportedHere = (source: ts.SourceFile, name: string) => source.statements.some(statement =>
+  ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)
+    && statement.exportClause.elements.some(item => item.name.text === name)
+  || ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)
+    && (ts.isVariableStatement(statement) ? statement.declarationList.declarations.some(item => nameOf(item.name) === name)
+      : (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
+        || ts.isInterfaceDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name?.text === name));
+
+/**
+ * The module that exports `name` itself, followed through `export { a as name } from` and `export * from`: a package's entry
+ * re-exports what its files define, and a word read through it is the defining file's.
+ */
+function exportingModule(source: ts.SourceFile, name: string, readModule: ReadModule, seen = new Set<string>()): { source: ts.SourceFile; name: string } | undefined {
+  const key = source.fileName + ":" + name;
+  if (seen.has(key)) return;
+  seen.add(key);
+  if (exportedHere(source, name)) return { source, name };
+  const stars: string[] = [];
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    if (!statement.exportClause) { stars.push(statement.moduleSpecifier.text); continue; }
+    if (!ts.isNamedExports(statement.exportClause)) continue;
+    const item = statement.exportClause.elements.find(item => item.name.text === name);
+    const from = item && readModule(source.fileName, statement.moduleSpecifier.text);
+    if (from) return exportingModule(from, item.propertyName?.text ?? name, readModule, seen);
+  }
+  for (const specifier of stars) {
+    const from = readModule(source.fileName, specifier);
+    const found = from && exportingModule(from, name, readModule, seen);
+    if (found) return found;
   }
 }
 
@@ -604,6 +640,7 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, rescan: (file: st
 
 export const sourceOf = (file: string, text: string, js = false) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, js ? ts.ScriptKind.JS : undefined);
 const SDK = "@molis-ai/molis-work-plugin-sdk";
+const PLATFORM_SCOPE = "@molis-ai/molis-work-";
 const SDK_UI = SDK + "/ui";
 // A CommonJS import must target the SDK itself and use the module loader, never a local function called require.
 function requiresUi(node: ts.Expression | undefined, reference: Reference) {
@@ -689,7 +726,9 @@ function translatorAlias(name: string, source: ts.SourceFile, readModule: ReadMo
     const binding = bindings.elements.find(item => item.name.text === name);
     if (!binding) continue;
     const definition = readModule?.(source.fileName, node.moduleSpecifier.text);
-    if (definition && translatorAlias(binding.propertyName?.text ?? name, definition, readModule, seen)) return true;
+    const exported = binding.propertyName?.text ?? name;
+    const found = definition && readModule && (exportingModule(definition, exported, readModule) ?? { source: definition, name: exported });
+    if (found && translatorAlias(found.name, found.source, readModule, seen)) return true;
   }
   return false;
 }
@@ -754,7 +793,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
       for (const statement of tree.statements) {
         if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier) && !statement.importClause?.isTypeOnly) {
           const bindings = statement.importClause?.namedBindings;
-          if (bindings && ts.isNamedImports(bindings) && (statement.moduleSpecifier.text.startsWith(".") || statement.moduleSpecifier.text === SDK)) {
+          if (bindings && ts.isNamedImports(bindings) && (statement.moduleSpecifier.text.startsWith(".") || statement.moduleSpecifier.text.startsWith(PLATFORM_SCOPE))) {
             for (const item of bindings.elements) if (!item.isTypeOnly) {
               links.bindings.push({ from: statement.moduleSpecifier.text, name: item.propertyName?.text ?? item.name.text, local: item.name.text });
             }
@@ -821,6 +860,23 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   return result;
 }
 
+/**
+ * The source entry of each of the platform's own workspace packages, by package name, so a word read through a package import is
+ * checked like one read through a relative import. The Plugin SDK keeps its own reading (`SDK`, `SDK_UI`); contracts subpaths
+ * resolve above; plugins are not platform packages.
+ */
+function platformPackageEntries(snapshot: TranslationSnapshot, known: Set<string>) {
+  const entries = new Map<string, string>();
+  for (const file of snapshot.files) {
+    const root = /^((?:apps|packages|modules|horizontal|tooling)\/[^/]+)\/package\.json$/u.exec(file)?.[1];
+    if (!root || !known.has(`${root}/src/index.ts`)) continue;
+    let name: unknown;
+    try { name = (JSON.parse(snapshot.read(file) ?? "{}") as { name?: unknown }).name; } catch { continue; }
+    if (typeof name === "string" && name.startsWith(PLATFORM_SCOPE) && name !== SDK) entries.set(name, `${root}/src/index.ts`);
+  }
+  return entries;
+}
+
 export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean, readDeclaration?: ReadDeclaration) {
   const scans = new Map<string, TranslationFileScan>(), known = new Set(snapshot.files), definitions = new Map<string, ts.SourceFile>();
   const raisers = raiserNames(snapshot.files.filter(isSource).map(file => snapshot.read(file) ?? ""));
@@ -828,10 +884,11 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
     if (!definitions.has(file)) definitions.set(file, sourceOf(file, snapshot.read(file) ?? ""));
     return definitions.get(file)!;
   };
+  const packages = platformPackageEntries(snapshot, known);
   const readModule: ReadModule = (from, specifier) => {
     const contracts = "@molis-ai/molis-work-contracts/";
     const file = specifier.startsWith(".") ? resolveModule(from, specifier, known)
-      : specifier.startsWith(contracts) ? "packages/contracts/src/" + specifier.slice(contracts.length) + ".ts" : null;
+      : specifier.startsWith(contracts) ? "packages/contracts/src/" + specifier.slice(contracts.length) + ".ts" : packages.get(specifier) ?? null;
     return file ? definitionOf(file) : null;
   };
   const modules = new Map<string, ModuleLinks>();
@@ -871,9 +928,11 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
         let grew = false;
         for (const { from, name, local } of links.bindings) {
           if (from === SDK) continue;
-          const target = resolveModule(file, from, known);
-          if (!target || ownerOf(target) !== ownerOf(file)) continue;
-          const indexes = modules.get(target)?.exports.get(name);
+          const relative = from.startsWith(".");
+          const entry = relative ? resolveModule(file, from, known) : packages.get(from);
+          if (!entry || relative && ownerOf(entry) !== ownerOf(file)) continue;
+          const found = relative ? { source: definitionOf(entry), name } : exportingModule(definitionOf(entry), name, readModule);
+          const indexes = found && modules.get(found.source.fileName)?.exports.get(found.name);
           if (indexes) grew = mergeInto(links.imports, new Map([[local, indexes]])) || grew;
         }
         if (grew) { scans.set(file, rescan(file)); changed = true; }

@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { existingPartitionPluginHost, openHomePluginStore, PluginHostExecutor, PREINSTALLED_LIST, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, openHomePluginStore, PluginHostExecutor, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { installTestRelease } from "./fixtures/plugin-installations.js";
 

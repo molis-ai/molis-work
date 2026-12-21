@@ -11,16 +11,19 @@ import { hasPackage } from "./installed-release.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { installCatalogTextScope, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { providePlatformText, hostLog, activeLocale, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
-import { hostLog } from "./host-log.js";
-import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
+import { webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PREINSTALLED_PACKAGES, preinstalledRow } from "./preinstalled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
 export { workbenchPlatformText };
+
+// What sits below the Host's services (error wording, the request's language) reads the Workbench's words and languages through this.
+providePlatformText({ languages: WORKBENCH_LANGUAGES, words: workbenchPlatformText, hostTextInstalled: hasHostUiText });
 export type AgentDisplayModel = NonNullable<MolisWorkSettingsView["agent_display_model"]>;
 
 // The text context of this process (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): what `t`, `say` and `format` find on the global. The

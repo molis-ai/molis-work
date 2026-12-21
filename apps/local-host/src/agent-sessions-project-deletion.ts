@@ -1,7 +1,7 @@
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deleted-owners.js";
 

@@ -28,7 +28,7 @@ import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 import { syncActivation } from "./sync-activation.js";
-import { inLanguagePreview, languagePreviewUnavailable, runWithPluginText } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable, runWithPluginText } from "@molis-ai/molis-work-host-base";
 
 /** Shelf's installation generation: a fixed identity, since nothing installs, upgrades or reinstalls it. */
 export const SHELF_INSTALLATION_GENERATION = "platform-part";

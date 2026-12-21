@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ActionError, actionErrorFromAvailability, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionAvailability, type ActionCallContext, type ActionClient,
   type ActionReference, type ActionView, type FragmentOffersInput, type SubjectActionOffer, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";

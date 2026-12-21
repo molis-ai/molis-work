@@ -8,9 +8,7 @@ import { SkillSettingsStore } from "./skill-settings.js";
 import { SkillCaseStore } from "./skill-cases.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostLog } from "../host-log.js";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { activeLocale } from "../web-locale.js";
+import { hostLog, readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
 import { cloneAgentRegistration, promptWords, agentDisplayModel } from "./display-words.js";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import type {

@@ -1,7 +1,7 @@
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * Deletions other processes left pending (the CLI, MCP, an earlier Host) wait for owners only a Host has: the Agent

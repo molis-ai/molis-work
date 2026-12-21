@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { publicAddress } from "../public-https.js";
+import { publicAddress, readWorkbenchText, sendPublicHttps, type PublicHttpsTestServer, type PublicLookup } from "@molis-ai/molis-work-host-base";
 import type { ConnectorRequestCredential, ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectionChanged } from "../connection-change-events.js";
@@ -17,7 +17,6 @@ import { type ConnectorCallControl, type ConnectorMethodOption, type ConnectorRe
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDeclarableHeader, oauthFillPlaceholders, oauthPathPlaceholders, oauthPathSegment, oauthPlaceholder, oauthPointerTokens, oauthPublicHostName, oauthSettingValueFault, oauthTenantOriginUnder, oauthUrlTemplate, oauthValueTemplate } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { NO_FAVICON_LINK, escapeHtml, textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
@@ -25,7 +24,6 @@ import { HomeServices } from "./service-records.js";
 import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, homeIntegrationRegistry, integrationRegistryFor, syncIntegrationRegistry } from "../integration-registry.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { platformChanged } from "../platform-changes.js";
-import { type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import { currentLocale, htmlLang } from "../web-locale.js";
 import {

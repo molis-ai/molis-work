@@ -220,6 +220,27 @@ test("same-owner named imports carry only exported translation parameters across
   assert.deepEqual(result.dynamicCalls.map(call => [call.file, call.line]), [[UI, 4]]);
 });
 
+test("62-4B-2e a word read through a platform package's entry is checked like one read through a relative import", () => {
+  const kit = "packages/alpha-kit", file = "apps/demo/src/use.ts";
+  const files: Record<string, string> = {
+    [file]: [
+      'import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";',
+      'import { label, type AlphaKey } from "@molis-ai/molis-work-alpha-kit";',
+      'label("workbench.alpha.typo");',
+      'export function refuse({ key }: { key: AlphaKey | "" }) { return new ActionError("x", "y", { text_key: key }); }',
+    ].join("\n"),
+    [kit + "/package.json"]: JSON.stringify({ name: "@molis-ai/molis-work-alpha-kit" }),
+    [kit + "/src/index.ts"]: 'export * from "./words.js";\nexport { ALPHA_KEYS as KEYS, type AlphaKey } from "./keys.js";',
+    [kit + "/src/words.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = key => t.text(key);',
+    [kit + "/src/keys.ts"]: 'export const ALPHA_KEYS = ["workbench.alpha.open", "workbench.alpha.close"] as const; export type AlphaKey = (typeof ALPHA_KEYS)[number];',
+  };
+  const result = read(files);
+  // The wrapper is found through `export *`, the key type through a renamed re-export; neither reads as a key built at runtime.
+  assert.deepEqual(result.calls.filter(call => call.file === file).map(call => call.key).sort(),
+    ["workbench.alpha.close", "workbench.alpha.open", "workbench.alpha.typo"]);
+  assert.deepEqual(result.dynamicCalls, []);
+});
+
 test("Manifest TextRefs and declared methods and roles count only their display fields", () => {
   const files = core();
   const words = {

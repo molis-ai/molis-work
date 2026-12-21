@@ -30,7 +30,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, readNativePluginBytes, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import { readText, pageLocale, type WebLocale } from "../web-locale.js";
+import { type WebLocale } from "../web-locale.js";
+import { readText, pageLocale, hostLog, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
@@ -82,10 +83,8 @@ import { cancelConnectorAuthorizationsForSession } from "../connectors/oauth.js"
 import { assistantSetupMaterial } from "./assistant-setup-material.js";
 import { assistantTurnContext } from "./assistant-turn-context.js";
 import { pageChoices } from "./assistant-pages.js";
-import { hostLog } from "../host-log.js";
 import { assistantConnectionCard } from "./assistant-connection-card.js";
 import { authorizationSettingsControl, webEffectControl } from "../authorization-settings-control.js";
-import { captureWebSessionAuthority } from "../web-sessions.js";
 import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
 import { workPermissionHttp } from "./assistant-work-permission-http.js";
 import { handleAssistantSurfaceHttp } from "./assistant-surface-http.js";

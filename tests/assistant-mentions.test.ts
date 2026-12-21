@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { roundMaterialText } from "./fixtures/round-parts.js";
 import { pickEnvelope } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";

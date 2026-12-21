@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { captureHostLog, homePrompts, replyLanguage, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { REPLY_LANGUAGE, composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";

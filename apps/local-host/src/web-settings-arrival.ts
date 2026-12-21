@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { markProjectOpened, pruneProjectArrival } from "./project-arrival.js";
 import { isTopLevelNavigation } from "./web-http.js";
-import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
+import { UI_LANGUAGE_PREVIEW_HEADER } from "@molis-ai/molis-work-host-base";
 
 /**
  * Settings are part of the workbench (specs/artifact-positioning S6, S6b). A settings address opened

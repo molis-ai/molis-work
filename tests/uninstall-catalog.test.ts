@@ -8,7 +8,7 @@ import { assertCurrentCatalog, initializeCatalog, MolisWorkWebServiceManager, Ru
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 // The preview's conflicts are dictionary words chosen by key: the Home's own reader gives the words the person should see.
 const foreignCatalogWords = (databasePath: string) => readWorkbenchText("workbench.local.error.foreign-catalog", undefined, textArgs({ path: databasePath }));

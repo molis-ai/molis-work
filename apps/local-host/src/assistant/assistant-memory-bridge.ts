@@ -9,7 +9,7 @@ import type { MemoryChange, MemoryItem } from "@molis-ai/molis-work-contracts/se
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots } from "../memory/memory-source-identity.js";
 import { assistantMemoryTrail } from "./assistant-memory-trail.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";

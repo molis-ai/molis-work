@@ -15,7 +15,7 @@ import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream, ownedRouteRefusal } from "./plugin-route-stream.js";
 import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { runningPluginText } from "./running-plugin-text.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, resolveActionErrorText } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);

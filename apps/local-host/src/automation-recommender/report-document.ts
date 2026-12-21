@@ -1,5 +1,5 @@
 import type { AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 const plain = (value: string) => value.replace(/[\r\n]/g, " ").replace(/[\\*_<>\x60\[\]#!]/g, "\\$&");
 

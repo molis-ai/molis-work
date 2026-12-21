@@ -1,4 +1,5 @@
-import { installHostUiText, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAssistantNoticeText, renderAssistantSavedText } from "@molis-ai/molis-work-app-workbench";
 import { DIRECTORY_NOTICE_KEYS, type AssistantNotice, type AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";

@@ -3,7 +3,7 @@ import { handleMcpMessage, MCP_SERVER_INFO, type McpToolList, type McpToolCallCo
 import { newCallId, recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { responseWords } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError, withCallIdMeta } from "./mcp-call-id.js";
-import { localizeWebErrorMessage, resolveActionErrorText } from "./ui-error-words.js";
+import { localizeWebErrorMessage, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 
 const requests = new AsyncLocalStorage<{ signal?: AbortSignal; resident?: { key: string; promise: Promise<void> } }>();

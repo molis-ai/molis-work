@@ -1,7 +1,7 @@
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { homeKey, SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText, hostLog } from "@molis-ai/molis-work-host-base";
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -13,7 +13,6 @@ import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotent
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { HOST_CORE_CONNECTION_SERVICES } from "../integration-declarations.js";
-import { hostLog } from "../host-log.js";
 import { setOffByPluginPage } from "../plugin-page-commands.js";
 import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "../home-tables.js";
 export {

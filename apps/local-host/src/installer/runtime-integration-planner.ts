@@ -1,5 +1,5 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { INTEGRATION_OWNER } from "./runtime-integration-contract.js";
 import type { RuntimeAdapter, SupportedRuntimeId, RuntimeSnapshot, IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeIntegrationChange, RuntimeIntegrationAction } from "./runtime-integration-contract.js";

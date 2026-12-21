@@ -1,4 +1,4 @@
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { presentComputerRecord } from "../apps/local-host/dist/computer/computer-records.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";

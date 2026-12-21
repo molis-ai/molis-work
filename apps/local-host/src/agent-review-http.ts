@@ -13,17 +13,15 @@ import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-s
 import { ActionError, requireSynchronous, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
 import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse, webManagementAuthenticated, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { entryUserAction } from "./entry-user-action.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEffectControl } from "./authorization-settings-control.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
 import { commandSandbox, commandTierCall, storedCommandTier } from "./command-tier-entry.js";
 import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
-import { runWithRegisteredText } from "./web-locale.js";
 
 /**
  * The Host's review queue over HTTP.

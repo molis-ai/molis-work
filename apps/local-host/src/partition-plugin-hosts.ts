@@ -1,6 +1,6 @@
 import { homeBinding, homeTablesKey } from "./home-tables.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 // Which Homes have a partition plugin host running now. A leaf: whoever only asks for the running host reads it here, and nothing here can
 // start one (`partitionPluginHostFor` does).

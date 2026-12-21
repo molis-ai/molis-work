@@ -9,7 +9,7 @@ import { lookingForArea, type MolisWorkWebView } from "./web-view.js";
 import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { hasPackage } from "./installed-release.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugin-state.js";

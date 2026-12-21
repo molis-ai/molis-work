@@ -16,7 +16,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { MolisWorkWebViewCache } from "./web-view.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { ComputerShelf } from "./computer/computer-http.js";

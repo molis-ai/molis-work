@@ -1,5 +1,5 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings } from "@molis-ai/molis-work-service-code-intelligence";

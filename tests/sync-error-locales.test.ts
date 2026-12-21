@@ -10,7 +10,8 @@ import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
-import { LocalPersonalSync, runWithLocale, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
+import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
+import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 

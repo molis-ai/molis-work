@@ -1,10 +1,11 @@
+import "./fixtures/host-text-tools-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compactionActivityWords, presentActivity, roundDiagnostics, spokenTurns } from "../apps/local-host/src/assistant/assistant-present.js";
-import { runDevelopmentText, runWithLocale, textScope } from "../apps/local-host/src/web-locale.js";
+import { runDevelopmentText, runWithLocale, textScope } from "@molis-ai/molis-work-host-base";
 import { createCodingTimeline, type TimelineElement } from "../plugins/native/coding/src/page/timeline.js";
 import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
 import { createCodingExecutionReport } from "../plugins/native/coding/src/report.js";

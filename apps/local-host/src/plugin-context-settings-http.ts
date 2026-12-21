@@ -9,7 +9,7 @@ import { readPartitionReachesSync } from "./partition-plugin-reach.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
+import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
 const HOME = { kind: "home" } as const;

@@ -7,7 +7,7 @@ import { pluginPagesFor, type ReadShownProjectPlugins } from "./plugin-page-auth
 import { isWebLocale, webLanguage } from "./web-locale.js";
 import { refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
-import { shellPageRead } from "./web-sessions.js";
+import { shellPageRead } from "@molis-ai/molis-work-host-base";
 import { projectTextPacks } from "./ui-text-provider.js";
 
 /** The common web guard has already checked the page proof against its bound cookie and transport. */

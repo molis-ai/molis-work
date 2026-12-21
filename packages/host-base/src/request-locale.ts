@@ -1,13 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createWorkbenchLocale, DEFAULT_WEB_LOCALE, WORKBENCH_LANGUAGES, webLanguage, type WebLocale } from "@molis-ai/molis-work-app-workbench";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { currentPluginTextCall, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-export { DEFAULT_WEB_LOCALE, LOCALE_COOKIE, WEB_LOCALES, LOCALE_SWITCH_STYLES, type WebLocale, type WebLocalePreference } from "@molis-ai/molis-work-app-workbench";
-export { WORKBENCH_LANGUAGES, webLanguage };
-type WebLocaleChoice = ReturnType<ReturnType<typeof createWorkbenchLocale>["resolveWebLocaleChoice"]>;
-const localeStore = new AsyncLocalStorage<WebLocaleChoice>();
+import { defaultPlatformLocale, isPlatformLocale } from "./platform-text.js";
+
+/** The language a request was read in, and where it came from: the person's choice, the system's, or the platform default. */
+export interface RequestLocale { readonly tag: UiLanguageTag; readonly source: "explicit" | "system" | "default" }
+const localeStore = new AsyncLocalStorage<RequestLocale>();
 
 /**
  * One language scope, ended when the function that opened it is done (`activeLocale`, `textScope`). `noContext` is how the text tools answer a sentence
@@ -35,7 +36,7 @@ function inLocaleScope<T>(locale: string | null, fn: () => T, options?: Partial<
   return result;
 }
 
-export function runWithLocale<T>(locale: WebLocale, fn: () => T, source: WebLocaleChoice["source"] = "explicit", preview?: boolean): T {
+export function runWithLocale<T>(locale: UiLanguageTag, fn: () => T, source: RequestLocale["source"] = "explicit", preview?: boolean): T {
   return localeStore.run({ tag: locale, source }, () => inLocaleScope(locale, fn, { preview }));
 }
 
@@ -47,7 +48,7 @@ export const languagePreviewUnavailable = () => new ActionError("actions.unavail
  * Work no page started (a timed round, a continuation, a periodic look) in a language scope of its own. The caller reads the language
  * when this run starts (`lastUsedLocale`), so a change reaches the next run. `pageLocale` and `readText` do not see it.
  */
-export function runBackgroundWork<T>(locale: WebLocale, fn: () => T): T {
+export function runBackgroundWork<T>(locale: UiLanguageTag, fn: () => T): T {
   return inLocaleScope(locale, fn, { preview: false });
 }
 
@@ -72,9 +73,9 @@ export function runWithRegisteredText<T>(registered: PluginTextReader, fn: () =>
 }
 
 /** The language of the scope still under way here: `null` once it ended, so a timer started in a request does not keep that page's language. */
-export function activeLocale(): WebLocale | null {
+export function activeLocale(): UiLanguageTag | null {
   const { locale } = textScope();
-  return isWebLocale(locale) ? locale : null;
+  return isPlatformLocale(locale) ? locale : null;
 }
 
 /** What the text tools read (`ui-text-provider.ts`): the language of the scope under way, `null` once it ended; and how a missing one is answered. */
@@ -95,11 +96,8 @@ export function textScope(): Pick<LocaleScope, "locale" | "noContext" | "activat
  * The language of the page whose request began this async chain. A timer or a lazily opened object started there inherits it and keeps
  * it after the request ended, so it says which page began the chain, not that a page is still asking.
  */
-export const pageLocale = (): WebLocale | undefined => localeStore.getStore()?.tag;
-export const appearanceLocale = (): WebLocaleChoice => localeStore.getStore() ?? { tag: DEFAULT_WEB_LOCALE, source: "default" };
-const workbenchLocale = createWorkbenchLocale(() => pageLocale() ?? DEFAULT_WEB_LOCALE);
-export const isWebLocale: (value: unknown) => value is WebLocale = workbenchLocale.isWebLocale;
-export const { currentLocale, htmlLang, dateTimeLocale, resolveWebLocale, resolveWebLocaleChoice, safeNextPath, localePreference, localeSetCookie, localeSwitchHref, renderLocaleSwitch } = workbenchLocale;
+export const pageLocale = (): UiLanguageTag | undefined => localeStore.getStore()?.tag;
+export const appearanceLocale = (): RequestLocale => localeStore.getStore() ?? { tag: defaultPlatformLocale(), source: "default" };
 
 /** A plain word for platform renderers that escape it at the HTML boundary. */
 export const readText = t.text;

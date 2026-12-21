@@ -3,7 +3,7 @@ import type { SettingsPageContext, TextRef, UiSettingsOverview } from "@molis-ai
 import type { ManifestSettingsViewDescriptor, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { manifestWordResolver } from "./ui-text-provider.js";
-import { readText } from "./web-locale.js";
+import { readText } from "@molis-ai/molis-work-host-base";
 
 type Project = Pick<WebSettingsProject, "project_id" | "display_name">;
 

@@ -3,7 +3,8 @@ import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-s
 import { withGoalLocale } from "./goals-page-mount.js";
 import { goalStagePresentation } from "@molis-ai/molis-work-plugin-goals";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, pluginPackageText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
 import { renderFeedWorkbench, renderPersistedFeedItemDetail as drawItem } from "../plugins/native/feed/dist/browser/workbench.js";

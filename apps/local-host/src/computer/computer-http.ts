@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { writeLocalJson } from "../web-http.js";
 import type { ComputerDesk } from "./computer-desk.js";
 import { computerErrors } from "./computer-errors.js";

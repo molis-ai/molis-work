@@ -1,6 +1,6 @@
 {
   "revision": "342f2a45e663219cef509ef8f3aa1c06a19be906",
-  "generatedAt": "2026-12-21T15:55:10Z",
+  "generatedAt": "2026-12-21T15:59:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10038,6 +10038,10 @@
     {
       "number": 3641,
       "title": "fix(assistant): 旧窗口恢复发送失败的原文时保留另一窗口的新草稿"
+    },
+    {
+      "number": 3645,
+      "title": "docs(whole-product): 原型外壳跟上 #3628 与 #3570（目录同色、窄处毛玻璃、目录图标缩进）"
     }
   ]
 }

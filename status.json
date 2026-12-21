@@ -1,6 +1,6 @@
 {
   "revision": "d1d7bf12ac64dab4054236a934064b3d7d8df30f",
-  "generatedAt": "2026-12-21T18:25:20Z",
+  "generatedAt": "2026-12-21T18:36:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10185,6 +10185,10 @@
     {
       "number": 3633,
       "title": "build(sdk): 接入 Prologue #264 的子任务执行与恢复能力"
+    },
+    {
+      "number": 3637,
+      "title": "feat(agents): 全局后台委派排队、Agent 补答和原对话主动汇报"
     },
     {
       "number": 3656,

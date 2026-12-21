@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ActionDefinition, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -14,7 +15,6 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handlePersonActionRoutes, invokePersonPageAction } from "./person-action-http.js";
 import { handleMainlineViewHttp } from "./mainline-view-http.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
@@ -61,7 +61,7 @@ function workbenchLineWindow(now = Date.now()) {
  */
 export function mainlineAttention(
   request: IncomingMessage,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   presentReviews = false,
 ): {
@@ -99,7 +99,7 @@ const SUBJECT_PART = /^[A-Za-z0-9._:-]{1,200}$/u;
  * project declares, as the person's directory shows them) and putting it there as the person. A plugin's station receives through the
  * placement service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
  */
-async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
   // As the person's other doors (`person-action-http.ts`): a page that goes away cancels the placement it asked for.
   const controller = new AbortController();
@@ -151,7 +151,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
 }
 
 /** The workbench's own doors to the mainline service in one project (`person-action-http.ts`): a plugin reads its own tasks, and stops them, through its own actions. */
-export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
   return handlePersonActionRoutes(request, response, url, host, project, { prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person" });

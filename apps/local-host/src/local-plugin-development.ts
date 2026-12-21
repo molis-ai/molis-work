@@ -1,8 +1,9 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import { watchPluginManifests } from "./effective-plugin-manifests.js";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
+import { createMolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,10 +23,10 @@ import { installHostUiText } from "./ui-text-provider.js";
  * The Hosts made for the developer door (BL-588, S-75 ⑥) have no Home, or only the validated development state's own Home; each is closed when its run ends. The door runs
  * the developer's own source in the Host's process, so it takes only a Host made for that, never an ordinary Host or the Host of a person's Home.
  */
-const developmentHosts = new WeakMap<MolisWorkLocalHost, string | null>();
+const developmentHosts = new WeakMap<object, string | null>();
 
 /** A Host for `developInPrivateHost` alone: no Home, nothing of the person's, the caller closes it. */
-export function createPrivateDevelopmentHost(): MolisWorkLocalHost {
+export function createPrivateDevelopmentHost(): HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects {
   const host = createMolisWorkLocalHost();
   developmentHosts.set(host, null);
   return host;
@@ -83,7 +84,7 @@ export async function runLocalPluginDevelopment(input: {
   // An existing state directory is opened before the language check too: a Home that already holds unadopted files is refused
   // (memory.unavailable) before the plugin directory is read. A new or empty directory is still made only after that check, so a wrong
   // --locale leaves no marker behind.
-  let host: MolisWorkLocalHost;
+  let host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects;
   const homeDirectory = join(directory, "home");
   if (existingNames?.includes(markerName)) {
     host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });
@@ -107,7 +108,7 @@ export async function runLocalPluginDevelopment(input: {
 
 
 /** Host function for the isolated developer door; it is never a plugin capability. */
-export async function developInPrivateHost(host: MolisWorkLocalHost, reference: LocalHostProjectReference, input: PluginDevelopmentInput): Promise<PluginDevelopmentResult> {
+export async function developInPrivateHost(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, reference: LocalHostProjectReference, input: PluginDevelopmentInput): Promise<PluginDevelopmentResult> {
   if (!developmentHosts.has(host)) throw new ActionError("actions.forbidden", "Plugin development requires an isolated development host", { text_key: "workbench.local.error.development-isolated" });
   // The plugin's `t` reads the process's text context; this door has no web server to have installed it.
   installHostUiText();

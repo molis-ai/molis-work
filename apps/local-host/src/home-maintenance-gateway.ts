@@ -8,7 +8,6 @@ import { createHomeSnapshot, createOnlineHomeSnapshot, type HomeSnapshotResult }
 import { readHostEndpoint } from "./host-endpoint.js";
 import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-health.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { cliText } from "@molis-ai/molis-work-app-cli";
 import { requestAbortSignal, sendLocalWebRefusal, sendLocalGatewayJson as sendJson } from "./web-http.js";
@@ -25,7 +24,7 @@ export async function serveHomeSnapshot(
   response: ServerResponse,
   readBody: () => Promise<Record<string, unknown>>,
   home: string,
-  host: MolisWorkLocalHost | null,
+  host: object | null,
 ): Promise<void> {
   // S-07 defense-in-depth: maintenance gateway accepts only local CLI/Host control-token callers, never browser page sessions.
   if (

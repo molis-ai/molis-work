@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindLocalWebAction, bindLocalWebActions, bindLocalWebProjectAiActions } from "./local-web-actions.js";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -6,7 +7,6 @@ import { onboardingTakers, type OnboardingMaterialKind } from "./onboarding-take
 import { createContextOnboardingHttp } from "./web-context-onboarding.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { assertOnboardingWritable, molisWorkOnboardingStatus, dismissMolisWorkOnboarding, completeMolisWorkOnboarding } from "./onboarding.js";
 import { projectNavigation } from "./web-project-presentation.js";
@@ -32,7 +32,7 @@ function refusedBeforeMaking(response: ServerResponse, homeDirectory: string | u
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */
-function takePorts(ports: OnboardingHttpPorts, localHost: MolisWorkLocalHost, home: string) {
+function takePorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, home: string) {
   return {
     takers: <K extends OnboardingMaterialKind>(kind: K) => onboardingTakers(kind, { home }),
     take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => {
@@ -46,7 +46,7 @@ function takePorts(ports: OnboardingHttpPorts, localHost: MolisWorkLocalHost, ho
 }
 
 export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
-  return async function handleOnboarding(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, localHost: MolisWorkLocalHost, controlToken: string, accountCurrent?: () => void): Promise<boolean> {
+  return async function handleOnboarding(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, localHost: HostPersonEntry, controlToken: string, accountCurrent?: () => void): Promise<boolean> {
     if (await createContextOnboardingHttp({ ...ports, actions: async (home, projectId, original_file) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });

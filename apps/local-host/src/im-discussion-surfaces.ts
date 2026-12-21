@@ -1,8 +1,8 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContinuityService, Identity, ImRequest, ImSession, createImDomain } from "@molis-ai/molis-work-module-local-collab";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaceRequest } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
@@ -39,7 +39,7 @@ function inputOf(body: Record<string, unknown>): Intent {
   return { views: selected, click: { owner_plugin_id: click.owner_plugin_id, target: click.target } };
 }
 
-export function discussionSurfaces(host: MolisWorkLocalHost, projectFor: DiscussionProjectLookup, identity: Identity, continuity: ContinuityService, im: Domain,
+export function discussionSurfaces(host: HostHomeParts, projectFor: DiscussionProjectLookup, identity: Identity, continuity: ContinuityService, im: Domain,
   authenticated: () => boolean, input: ImRequest) {
   const { request, response, url } = input;
   const workbenchCurrent = captureWebSessionAuthority();

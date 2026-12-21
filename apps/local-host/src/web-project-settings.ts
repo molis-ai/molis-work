@@ -1,10 +1,10 @@
+import type { HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import { webEffectControl } from "./authorization-settings-control.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { decodeLocalWebPathPart, sendLocalWebJson as sendJson, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { settingsProject, projectNavigation, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -41,7 +41,7 @@ async function renameProjectFromHttp(
   homeDirectory: string | undefined,
   withCatalog: LocalWebCatalogRunner,
   assertAccountCurrent?: () => void,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
 ): Promise<void> {
   const control = webEffectControl(request, response, host, assertAccountCurrent);
   try {
@@ -89,7 +89,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: Pick<MolisWorkLocalHost, "lifecycle">): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void, host?: Pick<HostProjects, "lifecycle">): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (url.pathname === "/api/settings/navigation-pins") {
       if (request.method === "GET") {

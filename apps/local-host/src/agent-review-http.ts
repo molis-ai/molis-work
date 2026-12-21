@@ -16,7 +16,7 @@ import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.j
 import { localizeActionErrorResponse, webManagementAuthenticated, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { entryUserAction } from "./entry-user-action.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { commandSandbox, commandTierCall, storedCommandTier } from "./command-tier-entry.js";
 import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
@@ -33,7 +33,7 @@ import { runningHomePluginText, type RunningPluginText, type RunningRelease } fr
 
 export interface AgentReviewHttpPorts {
   /** The Host whose action service carries the person's decision. */
-  host: MolisWorkLocalHost;
+  host: HostActionClients & HostAuthorizationAccess & HostHomeParts & HostProjects;
   projectId: string;
   agentHost: AgentHost;
   /** Who the decision is recorded against. */

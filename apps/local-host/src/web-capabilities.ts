@@ -1,3 +1,4 @@
+import type { HostProjects } from "./project-host-ports.js";
 import { currentLocale, WEB_LOCALES } from "./web-locale.js";
 import { activeLocale, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,7 +19,7 @@ import { callRowsForPage } from "./web-call-diagnostics.js";
 
 /** Collect locale readers for installed project packages so sandboxed/pinned actions render in the active language alongside built-ins. */
 export async function projectActionLocaleReaders(
-  host: Partial<Pick<MolisWorkLocalHost, "withProject">>,
+  host: Partial<Pick<HostProjects, "withProject">>,
   reference?: LocalHostProjectReference,
 ): Promise<ReadonlyMap<string, PluginTextReader | null> & ActionLocaleReaders> {
   const scenes: PluginManifest[] = [];

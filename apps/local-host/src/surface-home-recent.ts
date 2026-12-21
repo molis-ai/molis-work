@@ -4,7 +4,7 @@ import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { createHomeEventReader, homeEventWindow } from "./home-event-actions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 
 type Recent = NonNullable<SurfaceHomeDisplay["recent"]>;

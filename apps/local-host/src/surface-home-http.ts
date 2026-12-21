@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { homeEventActions, type HomeEventOpenInput } from "./home-event-actions.js";
 import { readSurfaceRecent } from "./surface-home-recent.js";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
@@ -19,7 +20,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { grantSurfaceHomeText } from "./surface-home-text.js";
 import { pluginRouteControl } from "./plugin-route-control.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { homeReference as reference, ownerReader, projectHomeDisplay, projectHomePeek, type HomeReadSample } from "./surface-home-display.js";
 import { assertHomeDisplayReader, homeObjectClick, openHomeObject, openProvedHomeObject, stageNavigation } from "./surface-home-open.js";
@@ -42,7 +43,7 @@ const unknown = (cause: unknown) => new ActionError("actions.outcome_unknown", "
 
 /** One home card click: who clicked in which project and runtime, the request's transport fence, and where the answer goes. */
 interface HomeClick {
-  owner: MolisWorkLocalHost; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; homeDirectory: string; caller: ActionCallContext;
+  owner: HostPersonEntry; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; homeDirectory: string; caller: ActionCallContext;
   client: ActionClient; prefix: string; transport: ReturnType<typeof pluginRouteControl>; deliver(value: unknown): void;
 }
 function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
@@ -220,7 +221,7 @@ async function clickHomeCard(intent: Extract<Intent, { kind: "click" }>, sample:
 }
 
 /** Use the inner client only while the project is already open; even metadata must not prepare its plugins. */
-export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, owner: MolisWorkLocalHost, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
+export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, owner: HostPersonEntry, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
   const project = projectSurfaceContext(host, owner, homeDirectory, readCatalog);
   return (reference: LocalHostProjectReference, intent: Intent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) => {
     return project(reference, signal, undefined, async context => {

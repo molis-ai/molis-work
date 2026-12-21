@@ -3,7 +3,7 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PROLOGUE_RUNTIME_ID, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { spaceSubjectKey, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostActionClients } from "./project-host-ports.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
 export type CommandTier = "cautious" | "workspace-auto";
@@ -139,7 +139,7 @@ export async function commandSandboxConsent(agentHost: Pick<AgentHost, "adapter"
 
 /** One request's call through the door: a read, the person's choice of tier, or their consent to run commands without a sandbox (`change`). */
 export function commandTierCall(input: {
-  readonly host: MolisWorkLocalHost; readonly request: Pick<IncomingMessage, "headers">; readonly entry: Entry; readonly signal?: AbortSignal; assertCurrent(): void;
+  readonly host: Pick<HostActionClients, "actionClient" | "homeActionClient">; readonly request: Pick<IncomingMessage, "headers">; readonly entry: Entry; readonly signal?: AbortSignal; assertCurrent(): void;
 }, change?: { readonly tier: CommandTier } | { readonly unsandboxed: boolean }): Promise<CommandTierState> {
   const call = { host: input.host, request: input.request, entry: input.entry, assertCurrent: input.assertCurrent, ...(input.signal ? { signal: input.signal } : {}) };
   if (change === undefined) return door.invoke(call, commandTierActions.read.definition, {});

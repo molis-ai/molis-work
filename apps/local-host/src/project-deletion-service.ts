@@ -1,3 +1,4 @@
+import type { HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {readStorageSpace} from '@molis-ai/molis-work-storage';
 import {admitProjectSync} from './project-sync-admission.js';
@@ -5,7 +6,6 @@ import { withPassiveProjectChange } from './passive-sync-execution.js';
 import type { DeleteProjectInput, ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { requireDeletionConfirmed, requiredDeletionIdempotencyKey, requiredOutputFiles } from "./managed-project-deletion.js";
 import { catalogErrors } from "./project-catalog-contract.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { readUnpublishedCopyProjectIds } from "./project-copy-journal.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { ProjectRecycleInput } from '@molis-ai/molis-work-module-projects';
@@ -221,7 +221,7 @@ export class ProjectDeletionService {
 export function webProjectDeletionPorts(web: {
   isPanelAlive(panelId: string): boolean;
   webViewCache: Map<string, unknown>;
-  localHost: Pick<MolisWorkLocalHost, "closeProject" | "synchronization">;
+  localHost: Pick<HostHomeParts & HostProjects, "closeProject" | "synchronization">;
 }): ProjectDeletionPorts {
   return {
     isPanelAlive: panelId => web.isPanelAlive(panelId),

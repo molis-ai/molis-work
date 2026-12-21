@@ -4,8 +4,16 @@ export const TODO_STYLES = `
   /* The header is in the flow (several rows), so the space the shell keeps for its single-row chrome is not needed. */
   body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-top: 16px; }
   .todo-chrome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
-  .todo-views { display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto; }
-  .todo-views .mw-toggle { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .todo-chrome .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
+  .todo-chrome .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @container plugin-stage (max-width: 520px) {
+    .todo-chrome .todo-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+    .todo-chrome .todo-views .mw-toggle { min-height: 36px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
+    .todo-review-toggle { grid-column: 1 / -1; }
+  }
+  @media (pointer: coarse) {
+    .todo-chrome .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
+  }
   .todo-chrome-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .todo-search { width: 200px; max-width: 100%; }
   [data-todo-scope].is-current { background: var(--nav-active); color: var(--ink); }
@@ -65,7 +73,6 @@ export const TODO_STYLES = `
   .todo-done.is-done { color: var(--tone-done, var(--ink)); }
   .todo-done:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   /* The tick answers the press once; a redrawn done row does not play it again. */
-  .todo-done.is-ticking > svg { animation: craft-done var(--dur-moment) var(--ease-spring); }
   body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title trail" "meta trail"; align-items: center; gap: 2px 10px; width: auto; min-width: 0; height: auto; min-height: 44px; padding: 7px 8px; text-align: left; }
   .todo-title { grid-area: title; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; color: var(--ink); }
   .todo-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--muted); }
@@ -159,7 +166,6 @@ export const TODO_STYLES = `
   .todo-state:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .todo-state > svg:last-child { width: 12px; height: 12px; opacity: .7; }
   .todo-state > .mw-state-ring { margin: 0; }
-  .todo-state.is-arriving > .mw-state-ring { animation: craft-done var(--dur-moment) var(--ease-spring); }
   .todo-fact { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   .todo-fact > svg { color: var(--muted); }
   .todo-fact--quiet { color: var(--muted); }
@@ -353,12 +359,15 @@ export const TODO_STYLES = `
   }
   /* A touch screen: the pick box always shows and the done button is a 44px target (DESIGN.md「Touch windows」). */
   @media (pointer: coarse) {
-    .todo-row { grid-template-columns: 32px 44px minmax(0, 1fr); }
-    .todo-pick { opacity: 1; }
+    .todo-row { grid-template-columns: 44px 44px minmax(0, 1fr); }
+    .todo-pick { position: relative; opacity: 1; }
+    .todo-pick::before { content: ""; position: absolute; inset: -15px; }
+    .todo-chip { height: auto; min-height: 44px; }
+    .todo-chip-remove { width: 44px; height: 44px; flex: none; }
     .todo-done { width: 44px; height: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .todo-pick, .todo-name, .todo-notes, .todo-state, .todo-prop, .todo-unlink, .todo-hist > summary > svg { transition: none; }
-    .todo-pop, .todo-more-menu, .todo-now, .todo-pop-scrim, .todo-more[open]::before, .todo-state.is-arriving > .mw-state-ring, .todo-done.is-ticking > svg { animation: none; }
+    .todo-pop, .todo-more-menu, .todo-now, .todo-pop-scrim, .todo-more[open]::before { animation: none; }
   }
 `;

@@ -319,7 +319,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-filter-trigger > svg { width: 16px; height: 16px; }
 .feed-filter-trigger > span { min-width: 14px; height: 14px; padding: 0 4px; border-radius: 7px; color: var(--action-ink); background: var(--action); display: grid; place-items: center; position: absolute; top: -4px; right: -4px; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1; box-shadow: var(--lift-1); }
 .feed-filter-trigger > span[hidden] { display: none; }
-.feed-filter-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: min(320px, calc(100dvh - 120px)); margin: 0; padding: 12px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--lift-3); overflow: auto; overscroll-behavior: contain; }
+.feed-filter-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: min(360px, calc(100vw - 48px)); max-height: min(320px, calc(100dvh - var(--feed-filter-top, 120px) - 8px)); margin: 0; padding: 12px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--lift-3); overflow: auto; overscroll-behavior: contain; }
 .feed-filter-panel[hidden] { display: none; }
 .feed-filter-panel > header { min-height: 28px; display: flex; align-items: center; gap: 8px; }
 .feed-filter-panel > header strong { font-size: 12px; font-weight: var(--weight-control, 500); }

@@ -76,6 +76,9 @@ export default function feedClient(host: FeedHost): void {
     },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
+  const viewport = root.ownerDocument.defaultView;
+  viewport?.addEventListener("resize", stage.fitFilter);
+  scope.own(() => viewport?.removeEventListener("resize", stage.fitFilter));
   page.input = () => host.mount?.surface === "workbench" ? stage.queryInput() : {};
   type RefreshSubject = NonNullable<NonNullable<RefreshEvent["target"]>["subjects"]>[number];
   type QueuedRefresh = {
@@ -174,9 +177,8 @@ export default function feedClient(host: FeedHost): void {
         const control = page.q<FeedField>("[" + saved.attr + "]");
         if (control) { control.value = saved.value; if (saved.field === focus) nextFocus = control; }
       }
-      const filterPanel = page.q("[data-feed-filter-panel]"); if (filterPanel) filterPanel.hidden = !filterOpen;
-      page.q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(filterOpen));
       page.select(page.selection, "restore", page.panel);
+      stage.setFilterOpen(filterOpen);
       if (rootTop) root.scrollTop = rootTop;
       check();
       if (more) stage.keepDepth();

@@ -1,5 +1,5 @@
-import type { WorkflowUpdate } from "./action-schema.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   type Workflow,
   type WorkflowChain,
@@ -8,6 +8,7 @@ import {
   type WorkflowInstanceSummary,
   type WorkflowStepItem,
   type WorkflowStep,
+  type WorkflowUpdate,
   advanceInstance,
   holdInstance,
   carryStepMarks,
@@ -15,12 +16,116 @@ import {
   onlyStepMarksMoved,
   startInstanceSteps,
   stoppedOf,
+  workflowsErrors,
 } from "./model.js";
-import { workflowsErrors } from "./error.js";
-import { WORKFLOWS_DATABASE } from "./database.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cursorKey, finishPage, pageSize } from "./pagination.js";
-export { WORKFLOWS_DATABASE };
+
+/**
+ * The workflow store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing
+ * ones must already be at its version.
+ */
+const WORKFLOWS_SCHEMA = `
+CREATE TABLE workflow_editor_versions(workflow_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE workflow_imported_instances(instance_id TEXT PRIMARY KEY);
+  CREATE TABLE workflows (
+    workflow_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    chain_json TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX workflows_listed ON workflows (deleted, updated_at);
+  CREATE TABLE instances (
+    instance_id TEXT PRIMARY KEY,
+    workflow_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    current INTEGER NOT NULL,
+    chain_json TEXT NOT NULL,
+    steps_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX instances_workflow ON instances (workflow_id, created_at);
+
+`;
+/**
+ * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row
+ * names its project; deleting a project takes its whole library with every instance that ran there.
+ */
+export const WORKFLOWS_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "workflows.project-deletion.data" }, order: 50 }, version: 1,
+  read_permission: "workflows:read", write_permission: "workflows:write", schema: WORKFLOWS_SCHEMA };
+
+/** The paging fields of a list action's input, and the page it answers with. */
+export const pageFields = {
+  cursor: { type: ["string", "null"] },
+  page_size: { type: "integer", minimum: 1 },
+} as const;
+export const pageOutput = (item: object) => ({ items: { type: "array", items: item }, next_cursor: pageFields.cursor });
+
+/** Rows to read for one page. Fifty is Workflows' default, not a limit on the collection. */
+function pageSize(request: PageRequest): number {
+  const size = request.page_size ?? 50;
+  if (!Number.isInteger(size) || size < 1) throw workflowsErrors.invalid("Page size must be a positive integer", { key: "common.error.invalid" });
+  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
+}
+
+function parseCursor<T>(raw: PageRequest["cursor"], message: string, validate: (value: unknown) => value is T): T | null {
+  if (raw == null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (validate(parsed)) return parsed;
+  } catch { /* Reported below, through the action's own error. */ }
+  throw workflowsErrors.invalid(message, { key: "common.error.invalid" });
+}
+
+/** The sort key of the last row a previous page ended on, or null for the first page. */
+const cursorKey = (request: PageRequest): readonly [string, string] | null =>
+  parseCursor(request.cursor, "Invalid workflow page cursor",
+    (key): key is readonly [string, string] => Array.isArray(key) && key.length === 2 && typeof key[0] === "string" && typeof key[1] === "string");
+
+/** `rows` holds one row past the page when there is more; the cursor is the sort key of the page's last row. */
+function finishPage<R, T>(rows: readonly R[], size: number, key: (row: R) => readonly [string, string], item: (row: R) => T): Page<T> {
+  const more = rows.length > size;
+  return { items: (more ? rows.slice(0, size) : rows).map(item), next_cursor: more ? JSON.stringify(key(rows[size - 1]!)) : null };
+}
+
+function compareTuple(left: readonly (string | number)[], right: readonly (string | number)[]): number {
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const a = left[index]!, b = right[index]!;
+    if (typeof a !== typeof b) return typeof a < typeof b ? -1 : 1;
+    if (a < b) return -1;
+    if (a > b) return 1;
+  }
+  return left.length - right.length;
+}
+
+/**
+ * Cursor-pages a list of choices (station start items, action steps, judgment rules) by a deterministic tuple key.
+ * Validates `page_size` and `cursor` the same way SQL-backed pages do, and continues cleanly past a deleted boundary item.
+ */
+export function choicePage<T>(
+  values: readonly T[],
+  request: PageRequest,
+  keyOf: (value: T) => readonly (string | number)[],
+  keyTypes?: readonly ("string" | "number")[],
+): Page<T> {
+  const size = pageSize(request);
+  const after = parseCursor(request.cursor, "Invalid choice page cursor",
+    (parsed): parsed is readonly (string | number)[] => Array.isArray(parsed) && parsed.length > 0
+      && (keyTypes ? parsed.length === keyTypes.length && parsed.every((part, index) => typeof part === keyTypes[index])
+        : parsed.every(part => typeof part === "string" || typeof part === "number")));
+  const entries = values.map(value => ({ value, key: keyOf(value) }))
+    .filter(entry => after === null || compareTuple(entry.key, after) > 0)
+    .sort((left, right) => compareTuple(left.key, right.key));
+  const more = entries.length > size;
+  return {
+    items: (more ? entries.slice(0, size) : entries).map(entry => entry.value),
+    next_cursor: more ? JSON.stringify(entries[size - 1]!.key) : null,
+  };
+}
 
 interface WorkflowRow {
   workflow_id: string;

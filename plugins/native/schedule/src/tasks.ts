@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRunRef, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { assertClockTime, formatClockTime } from "./calendar.js";
-import { scheduleErrors } from "./error.js";
+import { assertClockTime, formatClockTime, scheduleErrors } from "./shared.js";
 
 type Statement = {
   all(...params: unknown[]): unknown[];

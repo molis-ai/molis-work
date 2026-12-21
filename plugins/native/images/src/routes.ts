@@ -2,7 +2,7 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_ERROR_CODE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { imagesActions } from "./actions.js";
-import { imagesErrors } from "./error.js";
+import { imagesErrors } from "./providers.js";
 
 export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] {
   context = routeContext(context);

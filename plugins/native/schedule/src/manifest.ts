@@ -1,22 +1,17 @@
-import { schedulePrompts } from "./prompts.js";
-
 import { scheduleTracking } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-import { scheduleAgentManifest } from "./roles.js";
-import { SCHEDULE_UI_CONTRIBUTION_ID } from "./ui.js";
+import { ACTION_TEXT, scheduleAgentManifest, schedulePrompts, SCHEDULE_UI_CONTRIBUTION_ID } from "./manifest-metadata.js";
 import { SCHEDULE_ACTIONS, scheduleActions } from "./actions.js";
 import { SCHEDULE_DATABASE } from "./database.js";
-import { REMINDER_ACTIONS } from "./reminder-actions.js";
-import { SCHEDULE_OPERATION_ACTIONS } from "./operation-actions.js";
-import { SCHEDULE_RECONCILE_JOB, scheduleRoundReport, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
+import { REMINDER_ACTIONS, SCHEDULE_OPERATION_ACTIONS } from "./plugin-actions.js";
+import { SCHEDULE_RECONCILE_JOB, scheduleRoundReport, scheduleRunsActions, scheduleWakeupActions } from "./action-schema.js";
 
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
-export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
+export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./action-schema.js";
 
-export { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
-import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
+export { SCHEDULE_PLUGIN_ID } from "./shared.js";
+import { SCHEDULE_PLUGIN_ID } from "./shared.js";
 
 export const scheduleManifest: PluginManifest = {
   prompts: schedulePrompts,

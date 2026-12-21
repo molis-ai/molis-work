@@ -1,14 +1,42 @@
-import { ruleKey } from "./chain.js";
-import { required, settle, targetOf } from "./dom.js";
-import { linkView, checkReady, switchKind } from "./link.js";
-import { openRun, } from "./nav.js";
-import { goForModel } from "./returns.js";
-import type { WorkflowsPage } from "./page.js";
-import { markOpen, movePop } from "./popover.js";
-import { chainOf, debounce, insertAt, saveFlow } from "./save.js";
-import { checkStep, drawStep, saveStep, setMap, stepOf } from "./step.js";
-import type { PayloadFieldName } from "./types.js";
+import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
 import type { WorkflowLinkKind } from "../model.js";
+import { required, ruleKey, settleMotion, targetOf, type PayloadFieldName, type WorkflowsPage } from "./page.js";
+import { chainOf, debounce, insertAt, onModelReady, openRun, saveFlow, showFlow } from "./flow.js";
+import { checkReady, linkView, markOpen, movePop, showLink, switchKind } from "./link.js";
+import { checkStep, drawStep, saveStep, setMap, stepOf } from "./step.js";
+
+/**
+ * The way to the model settings from a link that needs a text model, and back to it (specs/draft-and-return §4): the flow is the
+ * trip's object and the link its step, so the platform brings the person back to this flow and the page opens that link again
+ * and reads again whether it can hand over. Nothing runs on the way back: the person goes on from the link.
+ */
+function goForModel(page: WorkflowsPage): void {
+  const flow = page.ui.workflow, index = page.ui.openLink;
+  if (!flow) return;
+  const carry = { object: { kind: "workflow", id: flow.workflow_id }, ...(index === null ? {} : { step: "link:" + index }) };
+  page.host.returns.go({ kind: "model" }, carry).then(outcome => back(page, outcome), (error: unknown) => page.failure(error));
+}
+
+/** A trip this page opened that ended after the page was rebuilt (a reload, the tab reopened): its link opens again. */
+export async function cameBack(page: WorkflowsPage): Promise<void> {
+  try {
+    const outcome = await page.host.returns.arrived();
+    if (outcome) await back(page, outcome);
+  } catch (error) { page.failure(error); }
+}
+
+async function back(page: WorkflowsPage, outcome: UiReturnOutcome): Promise<void> {
+  const id = outcome.carry.object?.kind === "workflow" ? outcome.carry.object.id : "";
+  const step = /^link:(\d{1,4})$/u.exec(outcome.carry.step ?? "");
+  if (!id) return;
+  if (page.listReady) await page.listReady;
+  if (page.ui.workflow?.workflow_id !== id || page.ui.instance) await showFlow(page, id);
+  if (page.ui.workflow?.workflow_id !== id) return;
+  await onModelReady(page);
+  if (page.ui.openLink !== null) checkReady(page, page.ui.openLink);
+  const index = step ? Number(step[1]) : -1;
+  if (index >= 0 && index < page.ui.workflow.links.length) showLink(page, index);
+}
 
 /** What happens inside the popover: picking, switching a link's kind, filling its fields, mapping an action's inputs. */
 export function wirePopover(page: WorkflowsPage) {
@@ -35,9 +63,9 @@ export function wirePopover(page: WorkflowsPage) {
     if (act === "kind") { switchKind(page, Number(tgt.dataset.link), tgt.dataset.kind as WorkflowLinkKind, { pointer: event.detail > 0 }); return; }
     if (act === "model-settings") { goForModel(page); return; }
     if (act === "return-to-run") {
-      const back = ui.returnTo; if (!back) return;
+      const backTo = ui.returnTo; if (!backTo) return;
       pop.hidePopover();
-      openRun(page, back.instance, back.step).catch((error) => page.failure(error));
+      openRun(page, backTo.instance, backTo.step).catch((error) => page.failure(error));
     }
   }, { signal });
 
@@ -67,7 +95,7 @@ export function wirePopover(page: WorkflowsPage) {
       if (picked) {
         const row = (ui.actionSteps || []).find((item) => ruleKey(item.ref) === picked.value);
         if (row) ui.stepDraft = { ref: row.ref, title: row.title, group: row.group, mapping: {} };
-        drawStep(page); settle(pop.querySelector("[data-wf-step-fields]"));
+        drawStep(page); settleMotion(pop.querySelector("[data-wf-step-fields]"));
         pop.querySelector<HTMLElement>("[data-wf-step-action]")?.focus({ preventScroll: true });
         return;
       }
@@ -96,7 +124,7 @@ export function wirePopover(page: WorkflowsPage) {
       const row = (ui.judgments || []).find((item) => ruleKey(item.ref) === select.value);
       if (!row) return;
       flow.links[index] = { ...flow.links[index]!, judgment: { ...row.ref, title: row.title }, pass: [] };
-      const fields = required(pop, "[data-wf-link-fields]"); fields.innerHTML = linkView(page, flow.links[index]!); settle(fields);
+      const fields = required(pop, "[data-wf-link-fields]"); fields.innerHTML = linkView(page, flow.links[index]!); settleMotion(fields);
       checkReady(page, index); saveFlow(page, { chain: chainOf(page) });
       return;
     }

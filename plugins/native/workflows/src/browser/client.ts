@@ -1,17 +1,8 @@
-import { wireClicks } from "./click.js";
-import { wireDrag } from "./drag.js";
-import { statusOf } from "./dom.js";
-import { drawList } from "./list.js";
-import { leaveUnreadable, loadList, onModelReady, openRun, recalled, remember, setMode, showFlow } from "./nav.js";
-import { wireRefresh } from "./refresh.js";
-import { cameBack } from "./returns.js";
-import { createPage } from "./page.js";
-import type { WorkflowsPage } from "./page.js";
-import { wirePopover } from "./pop-events.js";
-import { wireRoot } from "./root-events.js";
-import { restoreDrafts } from "./save.js";
-import { mountWorkflowsWorkbench } from "./workbench.js";
-import type { WorkflowsHost } from "./types.js";
+import { drawList, leaveUnreadable, loadList, onModelReady, openRun, recalled, remember, restoreDrafts, setMode, showFlow, wireRefresh } from "./flow.js";
+import { checkReady } from "./link.js";
+import { createPage, mountWorkflowsWorkbench, statusOf, type WorkflowsHost, type WorkflowsPage } from "./page.js";
+import { cameBack, wirePopover } from "./pop-events.js";
+import { wireClicks, wireDrag, wireRoot } from "./root-events.js";
 
 /** Opens what the shell asked for; a workflow the person cannot read leaves the list with a note saying so. */
 async function selectFlow(page: WorkflowsPage, id: string | null, revision: number) {
@@ -53,7 +44,11 @@ export function workflowsClient(host: WorkflowsHost) {
   mountWorkflowsWorkbench(root);
   const page = createPage(host, root);
   restoreDrafts(page);
-  document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => page.failure(error)); }, { signal });
+  document.addEventListener("molis-work:model-ready", () => {
+    onModelReady(page)
+      .then(() => { if (page.ui.openLink !== null) checkReady(page, page.ui.openLink); })
+      .catch((error) => page.failure(error));
+  }, { signal });
   wireClicks(page);
   wirePopover(page);
   wireRoot(page);

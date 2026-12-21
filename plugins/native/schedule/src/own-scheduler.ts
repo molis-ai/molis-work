@@ -7,9 +7,8 @@ import {
   type ScheduleRegisterInput,
   type ScheduleWakeupReply,
 } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { scheduleWakeupActions } from "./background-actions.js";
-import { scheduleErrors } from "./error.js";
-import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
+import { scheduleWakeupActions } from "./action-schema.js";
+import { SCHEDULE_PLUGIN_ID, scheduleErrors } from "./shared.js";
 import type { ScheduleTaskDatabase } from "./tasks.js";
 import type { ScheduleJobPort } from "./wakeup.js";
 

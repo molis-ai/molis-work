@@ -1,16 +1,286 @@
-import { createActionDefinition, defineDirectoryListAction } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineDirectoryListAction, objectSchema, nullableSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import type { ActionAudience, ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAudience, ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { object, id, text, integer, path, workspace, reference, nullable, boolean, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
-import type { GitListItem, GitStateView } from "./projection.js";
-import type { GitOperationRecord, GitReviewedResult, PreparedWriterDirectory, WorkspaceGitResult, WorkspaceGitSummary,
-  WriterIntegrationResult, WriterIntegrationView } from "./types.js";
-import { gitOperationRecord as operationRecord, gitReviewedResult as result, indexReviewIdentity, reviewIdentity, writerDirectory,
-  writerIntegrationResult, writerIntegrationView } from "./schemas.js";
-import { conflictInput, gitQueryInput, indexInput, integrationPrepareInput, integrationReadInput, integrationResultsInput, named,
-  operationInput, operationsInput, reconcileInput, resultsInput, saveResultInput, selectDiffInput, stateInput, writersListInput, writersPrepareInput, writersRemoveInput } from "./action-schema.js";
+import type { GitListItem, GitStateView } from "./porcelain.js";
+
+export type { GitFileMode };
+
+// --- Input schemas (literal definitions so InferActionInput derives exact handler input types) ---
+
+const sId = { type: "string", minLength: 1 } as const;
+/** The caller's own name for one reviewed operation, which makes asking twice the same review. */
+const sOperationId = { type: "string", pattern: "^[a-zA-Z0-9-]{8,80}$" } as const;
+const sPath = { type: "array", minItems: 1, maxItems: 64, items: { type: "string", minLength: 1, maxLength: 255 } } as const;
+const sText = { type: "string" } as const, sBool = { type: "boolean" } as const;
+const limited = <const N extends number>(max: N) => ({ type: "string", maxLength: max } as const);
+
+/** The project folder the page shows (page state); none names the project's output. */
+const named = objectSchema({ workspace_id: sId }, []);
+const paging = { workspace_id: sId, cursor: nullableSchema(sText), page_size: { type: "integer", minimum: 1 } } as const;
+const stateInput = objectSchema(paging, []);
+const resultsInput = objectSchema({ ...paging, review_id: sId }, []);
+export type GitResultsInput = InferActionInput<typeof resultsInput>;
+const operationsInput = objectSchema({ ...paging, operation_id: sId }, []);
+export type GitOperationsInput = InferActionInput<typeof operationsInput>;
+const selectDiffInput = objectSchema({ workspace_id: sId, path: sPath, side: { enum: ["index", "worktree"] } });
+/**
+ * Files to stage or unstage under one review, or every change on that side when none is named. A file the caller inspected carries that
+ * revision and is refused once it moved; the card shows every file either way.
+ */
+const indexInput = objectSchema({ workspace_id: sId, action: { enum: ["stage", "unstage"] }, operation_id: sId,
+  files: { type: "array", minItems: 1, items: objectSchema({ path: sPath, revision: sId }, ["path"]) } }, ["workspace_id", "action", "operation_id"]);
+export type GitIndexInput = InferActionInput<typeof indexInput>;
+const conflictInput = objectSchema({ path: { ...limited(1000), minLength: 1 }, workspace_id: sId }, ["path"]);
+const saveResultInput = objectSchema({ workspace_id: sId, review_id: sId });
+
+/** One Git operation a person asks for; each goes through a person's review and runs only as reviewed. */
+const operationSchema = { oneOf: [
+  objectSchema({ action: { const: "commit" }, message: sText }),
+  objectSchema({ action: { const: "branch-create" }, name: limited(200), checkout: sBool }),
+  objectSchema({ action: { const: "branch-switch" }, name: limited(200) }),
+  objectSchema({ action: { const: "push" }, remote: limited(200), set_upstream: sBool }),
+  objectSchema({ action: { const: "pr-create" }, base: limited(200), title: sText, body: sText, draft: sBool }),
+  // Merge a local branch into the current one; conflicts stop it for resolving, file by file.
+  objectSchema({ action: { const: "merge" }, branch: limited(200) }),
+  // Fetch and merge the current branch's upstream (never rebase); conflicts stop it the same way.
+  objectSchema({ action: { const: "pull" } }),
+  // Write one conflicted file as resolved (no markers left) and stage it.
+  objectSchema({ action: { const: "resolve" }, path: limited(1000), content: sText }),
+  objectSchema({ action: { const: "merge-abort" } }),
+] } as const;
+export type GitOperation = InferActionInput<typeof operationSchema>;
+const operationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: operationSchema });
+export type GitOperationInput = InferActionInput<typeof operationInput>;
+
+const sObj = { type: "object" } as const;
+/**
+ * A repository read, scoped by a folder of the project the call names, never by a path. `summary` is branch, upstream, remotes and what is
+ * staged; `pr-support` whether a pull request can be opened from here (GitHub CLI installed and signed in); `conflict` the current text of a
+ * file a merge or pull left conflicted, with its markers.
+ */
+const gitQueryInput = { type: "object", oneOf: [
+  { ...sObj, properties: { workspace_id: sId, kind: { enum: ["status", "summary", "pr-support"] } }, required: ["workspace_id", "kind"] },
+  { ...sObj, properties: { workspace_id: sId, kind: { const: "diff" }, path: sPath, side: { enum: ["index", "worktree"] } }, required: ["workspace_id", "kind", "path", "side"] },
+  { ...sObj, properties: { workspace_id: sId, kind: { const: "conflict" }, path: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["workspace_id", "kind", "path"] },
+] } as const;
+const reconcileInput = { ...sObj, properties: { review_id: sId, operation_id: sId, workspace_id: sId }, required: ["review_id", "operation_id", "workspace_id"] } as const;
+const writersListInput = { ...sObj, properties: { workspace_id: sId }, required: ["workspace_id"] } as const;
+const writersRemoveInput = { ...sObj, properties: { workspace_id: sId, worktree_id: sId, operation_id: sOperationId }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
+const writersPrepareInput = { ...sObj, properties: { workspace_id: sId, operation_id: sOperationId }, required: ["workspace_id", "operation_id"] } as const;
+/** Whose result, in which run of which session (`WriterIntegrationSource`); the child only for a parallel-writers round. */
+const sourceProperties = { session_id: sId, run_id: sId, subagent_id: sId } as const;
+const integrationReadInput = { ...sObj, properties: sourceProperties, required: ["session_id", "run_id"] } as const;
+/** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge. */
+const integrationChoiceInput = { ...sObj, properties: { path: sPath, revision: sId, resolution: { type: "string" } }, required: ["path", "revision"] } as const;
+const integrationPrepareInput = { ...sObj, properties: { ...sourceProperties, operation_id: sOperationId, files: { type: "array", minItems: 1, items: integrationChoiceInput } },
+  required: ["session_id", "run_id", "operation_id", "files"] } as const;
+const integrationResultsInput = { ...sObj, properties: { workspace_id: sId }, required: [] } as const;
+
+type Query = InferActionInput<typeof gitQueryInput>;
+export type WorkspaceGitQuery = { [K in Query["kind"]]: Query & { kind: K } }[Query["kind"]];
+export type WriterPrepareInput = InferActionInput<typeof writersPrepareInput>;
+export type WriterRemoveInput = InferActionInput<typeof writersRemoveInput>;
+/**
+ * Where the result to bring back is: a child of a parallel-writers round (`subagent_id`), or, without one, a round that ran in one of the
+ * writers' worktrees of the output. The platform resolves the run's frozen place and checks it belongs to the calling installation; the
+ * caller never names a directory, and Coding never names a worktree.
+ */
+export type WriterIntegrationSource = InferActionInput<typeof integrationReadInput>;
+export type IntegrationPrepareInput = InferActionInput<typeof integrationPrepareInput>;
+
+// --- Git domain types (moved from contracts with the workspace Git service, batch 109-2) ---
+
+export type WorkspaceGitResult =
+  | { outcome: "status"; porcelain: string; head_commit: string | null }
+  | WorkspaceGitSummary
+  | { outcome: "pr-support"; tool: "ready" | "missing" | "unauthenticated" | "unsupported"; host: string | null; message: string;
+      /** The exact remote already described in message, present only when it is a local path. */
+      local_remote?: { name: string; url: string } }
+  | { outcome: "conflict-file"; path: string; text: string; conflicts: number; ours: string; theirs: string; revision: string }
+  | { outcome: "diff"; path: readonly string[]; previous_path?: readonly string[]; side: "index" | "worktree";
+      before_exists: boolean; after_exists: boolean; before: string; after: string;
+      before_mode: GitFileMode | null; after_mode: GitFileMode | null; revision: string }
+  /** A folder that is not a repository, not made yet, or where the platform's executor does not run: a calm answer, never an error. */
+  | { outcome: "not-a-repository"; message: string; reason?: "directory_not_created" }
+  | { outcome: "denied" | "unavailable" | "changed" | "unsupported" | "binary" | "too-large" | "conflict" | "missing" | "error"; message: string };
+
+export interface WorkspaceGitSummary {
+  outcome: "summary";
+  /** Null on a detached HEAD. */
+  branch: string | null;
+  head_commit: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  branches: readonly string[];
+  remotes: readonly { name: string; url: string }[];
+  staged: readonly { path: string; status: string }[];
+  /** Files changed but not staged, untracked ones included. */
+  unstaged: number;
+  conflicted: readonly string[];
+  merging: boolean;
+  /** What a merge under way brings in, as Git names it. */
+  merging_from?: string;
+  /** HEAD, branch, upstream and staged content: an operation prepared against it is refused once it moves. */
+  revision: string;
+}
+
+/** What became of each Git operation in a folder, from its review and what it produced. */
+export interface GitOperationRecord {
+  operation_id: string;
+  review_id: string;
+  tool: string;
+  /** What the operation does, in Git's words (a key with its arguments), drawn in the viewer's language. */
+  summary_text: OwnedTextRef;
+  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
+  /** What the operation produced (a commit, a push, a PR address), in Git's words, when it succeeded and this was recorded. */
+  detail_text?: OwnedTextRef;
+  /** Why it failed, as the platform recorded it: a code and the words for a person. */
+  failure?: ReviewNotice;
+  requested_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  /** Staging and unstaging: the files it was asked for. */
+  paths?: readonly string[];
+  /** Staging and unstaging: the fixed version its result was kept as (`git.save-result`). */
+  saved_version?: number;
+}
+
+export type GitResultOutcome =
+  | "succeeded"
+  | "failed"
+  /** A required approval was refused. */
+  | "denied"
+  | "cancelled"
+  /** Git and the platform disagree about what happened and a person must settle it; folding it into `failed` would hide a partial write. */
+  | "reconcile"
+  | "conflict";
+
+export interface GitOperationResult {
+  workspace_id: string;
+  operation_id: string;
+  outcome: GitResultOutcome;
+  /** The key of Git's sentence for how it ended (`indexResultKey`), which the page draws in the viewer's language; never the sentence. */
+  summary: string;
+}
+
+export interface GitReviewedResult extends GitOperationResult {
+  review: {
+    review_id: string;
+    action: "stage" | "unstage";
+    paths: readonly string[];
+    requested_at: string;
+    decided_by: string | null;
+    decided_at: string | null;
+    failure?: ReviewNotice;
+    reconciliation?: { actor_id: string; at: string; reason: string };
+  };
+}
+
+/** A writer's own worktree under the output: its branch, the commit it started from, and where it is. */
+export interface WriterWorktree {
+  worktree_id: string;
+  branch: string;
+  base_commit: string;
+  /** The worktree's real path, as Git reports it. */
+  directory: string;
+}
+export type WriterFileTarget = "added" | "modified" | "deleted";
+
+export interface PreparedWriterDirectory {
+  worktree_id: string;
+  branch: string;
+  base_commit: string;
+  canonical_path: string;
+  /**
+   * Why this directory in the writers' folder can no longer serve as a writer (its branch was switched, its origin is missing). Such an
+   * entry is listed so the person sees it, and is never assigned or integrated.
+   */
+  problem?: string;
+}
+
+export interface WriterIntegrationFile {
+  path: readonly string[];
+  target: WriterFileTarget;
+  selectable: boolean;
+  reason?: string;
+  revision?: string;
+  before_text?: string | null;
+  after_text?: string | null;
+  before_mode?: GitFileMode | null;
+  after_mode?: GitFileMode | null;
+  /** The output file's fingerprint as read, so the reviewed write refuses a file that moved since. */
+  before_fingerprint?: string | null;
+  /** Both sides changed this path since the child started: the base and a three-way merge for a person to finish. */
+  conflict?: { base_text: string | null; merged_text: string; clean: boolean; markers: number };
+}
+
+export interface WriterIntegrationView {
+  /** The output the child's result comes back to. */
+  workspace_id: string;
+  /** The writer's worktree the child wrote in. */
+  worktree_id: string;
+  source_path: string;
+  target_path: string;
+  branch: string;
+  base_commit: string;
+  files: WriterIntegrationFile[];
+}
+
+/** What became of one integration a plugin asked for, from its review (`git.writers.integration.results@1`). */
+export interface WriterIntegrationResult {
+  operation_id: string;
+  review_id: string;
+  source: WriterIntegrationSource | null;
+  outcome: GitOperationRecord["outcome"];
+  /** Each file as the person approved it: its text in the main workspace before, and the text written (null: absent / deleted). */
+  files: readonly { path: string; before_text: string | null; after_text: string | null }[];
+  /** Why it failed, as the platform recorded it: a code and the words for a person. */
+  failure?: ReviewNotice;
+  requested_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+}
+
+// --- Output wire schemas ---
+
+const reviewIdentity = object({ review_id: id });
+/** A staging review, and which of the asked files it covers: the card names the ones it leaves out. */
+const indexReviewIdentity = object({ review_id: id, paths: { type: "array", items: text } });
+const outcomeSchema = { enum: ["pending", "running", "succeeded", "failed", "denied", "cancelled", "unknown"] };
+/** Why a review failed, as the platform recorded it (`ReviewNotice`). */
+const failureSchema = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
+/** What became of one Git operation (`GitOperationRecord`). */
+const operationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome: outcomeSchema, detail_text: OWNED_TEXT_REF_SCHEMA, failure: failureSchema,
+  requested_at: text, decided_by: nullable(text), decided_at: nullable(text), paths: { type: "array", items: text }, saved_version: integer }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
+/** A settled stage or unstage with its review (`GitReviewedResult`). */
+const result = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"] }, summary: text,
+  review: object({ review_id: id, action: { enum: ["stage", "unstage"] }, paths: { type: "array", items: text }, requested_at: text,
+    decided_by: nullable(text), decided_at: nullable(text), failure: failureSchema,
+    reconciliation: object({ actor_id: text, at: text, reason: text }) }, ["review_id", "action", "paths", "requested_at", "decided_by", "decided_at"]) });
+// Parallel writers' wire shapes: what Coding calls for a writer's own worktree and to bring a child's result back.
+const writerDirectory = object({ worktree_id: id, branch: text, base_commit: text, canonical_path: id, problem: text },
+  ["worktree_id", "branch", "base_commit", "canonical_path"]);
+const writerSource = { session_id: id, run_id: id, subagent_id: id };
+const writerSourceRequired = ["session_id", "run_id"] as const;
+const writerIntegrationFile = object({ path: { type: "array", items: text }, target: { enum: ["added", "modified", "deleted"] }, selectable: boolean, reason: text, revision: text,
+  before_text: nullable(text), after_text: nullable(text), before_mode: nullable(fileMode), after_mode: nullable(fileMode), before_fingerprint: nullable(text),
+  conflict: object({ base_text: nullable(text), merged_text: text, clean: boolean, markers: integer }) }, ["path", "target", "selectable"]);
+const writerIntegrationView = object({ workspace_id: id, worktree_id: id, source_path: id, target_path: id, branch: text, base_commit: text,
+  files: { type: "array", items: writerIntegrationFile } });
+const writerIntegrationResult = object({ operation_id: id, review_id: id, source: nullable(object(writerSource, [...writerSourceRequired])), outcome: outcomeSchema,
+  files: { type: "array", items: object({ path: text, before_text: nullable({ type: "string" }), after_text: nullable({ type: "string" }) }, ["path", "before_text", "after_text"]) },
+  failure: failureSchema, requested_at: text, decided_by: nullable(text), decided_at: nullable(text) },
+  ["operation_id", "review_id", "source", "outcome", "files", "requested_at", "decided_by", "decided_at"]);
+
+// --- Action definitions ---
 
 const ACTION_TEXT = {
   "git.state": ["git.cap.state.title", "git.cap.state.description"],
@@ -96,6 +366,7 @@ interface GitSaved { version: number; reference: ArtifactReference; result: GitR
 type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailable?: string };
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
 const pluginOnly: ActionAudience[] = ["plugin"];
+
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
@@ -109,7 +380,7 @@ const gitActionDefinitions = {
   operations: define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch, push and pull request review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)),
   prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支、推送或 PR 的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review.", "operation", read, operationInput, reviewIdentity),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),
-  // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect, 109-2).
+  // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect).
   inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, pull request support, a diff or a conflict file. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),
   // What an uncertain staging review left in the index now: the `git-index` kind's reconcile action, offered on the platform's recovery view.
   reconcileIndex: define<GitIndexObservation>()("git.reconcile-index", "核对暂存审查结果", "Read the current index for files in a staging or unstaging review. Report whether it matches the before or after state without running the operation again.", "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),

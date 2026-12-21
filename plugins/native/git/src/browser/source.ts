@@ -1,36 +1,124 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
-import { currentResult, placeOf, selectResult, type Place } from "./result-selection.js";
-import { rememberOperation, reconcileEdits, forgetUnsentOperation } from "./draft-operations.js";
-import { loadForm, rememberForm } from "./form-drafts.js";
+import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeId, readChangeId } from "../changes.js";
-import { openConflict, paintResolve } from "./conflicts.js";
-import { paintIndexAction } from "./diff.js";
-import { paintBranches } from "./branches.js";
+import { openConflict, paintIndexAction, paintResolve } from "./diff.js";
+import { forgetUnsentOperation, loadForm, reconcileEdits, rememberForm, rememberOperation } from "./form-drafts.js";
 import { drawHistory, recordTitle, recordWords } from "./history.js";
 import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf } from "./list.js";
-import { openPullRequest, paintPullRequest } from "./pull-request.js";
-import { active, begin, inFolder, inItem, note, noteFailure, readHistory, request, reviewAsked, sayRefusal, showReviews, wasRefused } from "./page.js";
-import type { GitPage, Prepared } from "./page.js";
-import type { OperationRecord, SummaryAnswer } from "./types.js";
+import { active, begin, bindPopover, currentResult, inFolder, inItem, linked, noteFailure, placeOf, readHistory, request, reviewAsked, sayFailure, sayRefusal, selectResult, showReviews, tell, unsettledOutcome, wasRefused, type GitPage, type Place, type Prepared } from "./page.js";
+import type { OperationRecord, PrSupportAnswer, SummaryAnswer } from "./types.js";
+import { setOptions } from "./workbench.js";
 
 const uiText = globalThis.t;
 
-/** The newest operations read with the list: what the clean page and the history start from. */
-const OPERATIONS_PAGE = 20;
-const unsettled = (record: OperationRecord) => ["pending", "running", "unknown"].includes(record.outcome);
+// --- Branches popover ---
 
-/**
- * Reads the folder's newest operations: settles the drafts they answer and says which one waits for the person. Answers the record of the
- * operation this page asked for, once it is settled. A notification is merely a hint to read.
- */
-export async function loadOperations(page: GitPage, epoch: number): Promise<OperationRecord | null> {
+const branchesOf = (page: GitPage): string[] => (page.summary?.branches ?? []).filter(branch => !branch.startsWith("molis-work/writer/"));
+
+function paintBranches(page: GitPage): void {
+  const box = page.q("[data-git-branches]"), summary = page.summary;
+  if (box.hidden || !summary) return;
+  const typed = page.q<HTMLInputElement>("[data-git-branch-name]").value.trim(), all = branchesOf(page), held = page.busy || page.waiting ? ` disabled title="${uiText("git.review.first")}"` : "";
+  const found = all.filter(branch => branch.toLowerCase().includes(typed.toLowerCase())).sort((a, b) => Number(b === summary.branch) - Number(a === summary.branch));
+  const rows = found.map(branch => {
+    const name = escapeHtml(branch), here = branch === summary.branch;
+    return `<div class="git-b${here ? " is-cur" : ""}"><button type="button" data-git-branch-switch="${name}"${here ? " disabled" : held}><i>${here ? icon("check") : ""}</i><span translate="no">${name}</span></button>${
+      here ? `<small>${uiText("git.branch.here")}</small>` : summary.branch ? `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-git-merge="${name}"${held}>${uiText("git.branch.merge")}</button>` : ""}</div>`;
+  });
+  if (typed && !all.includes(typed)) rows.push(`<div class="git-b is-new"><button type="button" data-git-branch-create${held}><i>${icon("plus")}</i><span>${uiText("git.branch.create", { name: typed })}</span></button>${
+    summary.branch ? `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-git-branch-only${held}>${uiText("git.branch.create-only")}</button>` : ""}</div>`);
+  page.q("[data-git-branch-list]").innerHTML = rows.join("");
+}
+
+export function installBranches(page: GitPage): void {
+  const { lifetime } = page, box = page.q("[data-git-branches]"), button = page.q("[data-git-branch-toggle]"), field = page.q<HTMLInputElement>("[data-git-branch-name]");
+  const popover = bindPopover(page, box, button, ".git-b > button:first-child:not(:disabled)", () => { field.value = ""; paintBranches(page); field.focus({ preventScroll: true }); });
+  lifetime.listen(field, "input", () => paintBranches(page));
+  lifetime.listen(box, "click", event => {
+    const at = (selector: string) => (event.target as Element).closest<HTMLButtonElement>(selector), name = field.value.trim();
+    const go = at("[data-git-branch-switch]"), merge = at("[data-git-merge]"), make = at("[data-git-branch-create]"), only = at("[data-git-branch-only]");
+    if (!go && !merge && !make && !only) return;
+    popover.toggle(false, false);
+    if (go) { const to = go.dataset.gitBranchSwitch!; void prepare(page, { action: "branch-switch", name: to }, uiText.text("git.op.switch-to", { name: to }), button); }
+    else if (merge) { const branch = merge.dataset.gitMerge!; void prepare(page, { action: "merge", branch }, uiText.text("git.op.merge-branch", { branch }), button); }
+    else void prepare(page, { action: "branch-create", name, checkout: !only }, uiText.text("git.op.create-branch", { name }), button);
+  });
+}
+
+// --- Pull request view ---
+
+const prSupport = new WeakMap<GitPage, "ready" | "blocked">();
+
+function prReason(answer: Extract<PrSupportAnswer, { outcome: "pr-support" }>): string {
+  switch (answer.tool) {
+    case "ready": return "";
+    case "missing": return uiText.text("git.pr.support-missing");
+    case "unauthenticated": return uiText.text("git.host.pr-signin", { host: answer.host ?? "" });
+    case "unsupported":
+      if (answer.host !== null) return uiText.text("git.host.remote-elsewhere", { host: answer.host });
+      if (answer.local_remote) return uiText.text("git.host.remote-local", { remote: answer.local_remote.name, url: answer.local_remote.url });
+      return uiText.text("git.pr.support-no-remote");
+  }
+}
+
+function paintPullRequest(page: GitPage): void {
+  if (page.resultSelection.kind !== "pr" || !page.summary) return;
+  const { summary, q } = page, others = branchesOf(page).filter(branch => branch !== summary.branch), picked = page.formDraft?.entry.value?.prBase;
+  q("[data-git-pr-from]").textContent = summary.branch ?? "";
+  setOptions(q("[data-git-pr-base]"), others, picked && others.includes(picked) ? picked : ["main", "master"].find(branch => others.includes(branch)));
+  q<HTMLButtonElement>("[data-git-pr-create]").disabled = prSupport.get(page) !== "ready" || page.busy || Boolean(page.waiting) || !others.length || !q<HTMLTextAreaElement>("[data-git-pr-title]").value.trim();
+}
+
+async function checkPrSupport(page: GitPage): Promise<void> {
+  const selection = page.resultSelection, said = page.q("[data-git-pr-support]"), line = page.q("[data-git-pr-note]"), again = page.q<HTMLButtonElement>("[data-git-pr-check]");
+  const show = (text: string) => { said.textContent = text; line.hidden = !text; };
+  prSupport.set(page, "blocked");
+  again.hidden = false; again.disabled = true;
+  const summary = page.summary;
+  if (summary && (!summary.upstream || summary.ahead > 0)) { again.hidden = true; show(uiText.text("git.error.pr-push-first")); paintPullRequest(page); return; }
+  try {
+    const answer = await request<PrSupportAnswer>(page, inFolder("/pr-support", page.workspace));
+    if (!currentResult(page, selection)) return;
+    if (answer.outcome === "pr-support") { prSupport.set(page, answer.tool === "ready" ? "ready" : "blocked"); show(prReason(answer)); }
+    else { line.hidden = false; molisWorkRequest.show(said, answer, uiText.text("git.error.read-failed")); }
+  } catch (error) {
+    if (currentResult(page, selection)) { line.hidden = false; molisWorkRequest.show(said, error, uiText.text("git.error.read-failed")); }
+  } finally { again.disabled = false; }
+  paintPullRequest(page);
+}
+
+export async function openPullRequest(page: GitPage, source?: HTMLElement | null): Promise<void> {
+  const { q } = page, title = q<HTMLTextAreaElement>("[data-git-pr-title]");
+  selectResult(page, { kind: "pr" }, { source });
+  q("[data-git-title]").textContent = uiText.text("git.op.pr-create");
+  if (!title.value) { title.value = page.summary?.branch ?? ""; rememberForm(page); }
+  for (const field of [title, q<HTMLTextAreaElement>("[data-git-pr-body]")]) window.molisFit?.(field);
+  paintSource(page);
+  await checkPrSupport(page);
+}
+
+export function installPullRequest(page: GitPage): void {
+  const { lifetime, q } = page, title = q<HTMLTextAreaElement>("[data-git-pr-title]"), body = q<HTMLTextAreaElement>("[data-git-pr-body]");
+  lifetime.listen(q("[data-git-pr-open]"), "click", event => void openPullRequest(page, event.currentTarget as HTMLElement));
+  lifetime.listen(q("[data-git-pr-check]"), "click", () => void checkPrSupport(page));
+  lifetime.listen(title, "input", () => paintPullRequest(page));
+  lifetime.listen(title, "keydown", event => { const key = event as KeyboardEvent; if (key.key === "Enter" && !key.isComposing) { key.preventDefault(); body.focus(); } });
+  lifetime.listen(q("[data-git-pr-create]"), "click", event => void prepare(page, {
+    action: "pr-create", base: q<HTMLSelectElement>("[data-git-pr-base]").value, title: title.value, body: body.value, draft: q<HTMLInputElement>("[data-git-pr-draft]").checked,
+  }, uiText.text("git.op.pr-create"), event.currentTarget as HTMLElement));
+}
+
+// --- Source state, reviews & operations ---
+
+const OPERATIONS_PAGE = 20;
+
+async function loadOperations(page: GitPage, epoch: number): Promise<OperationRecord | null> {
   const workspace = page.workspace, prepared = page.lastPrepared, ticket = ++page.operationsTicket;
   const current = () => active(page, epoch) && page.workspace === workspace && page.lastPrepared === prepared && ticket === page.operationsTicket && !page.busy;
   try {
     const value = await readHistory(page, { page_size: page.resultSelection.kind === "history" ? Math.max(OPERATIONS_PAGE, page.records.length) : OPERATIONS_PAGE });
     if (!current() || value.workspace.workspace_id !== workspace) return null;
-    // A draft's receipt can be older than the entire visible history. Look up just those outstanding operations.
     const records = [...value.items];
     const outstanding = new Set(page.formDraft?.entry.value?.prepared.map(edit => edit.operation_id));
     if (prepared) outstanding.add(prepared.operationId);
@@ -45,8 +133,8 @@ export async function loadOperations(page: GitPage, epoch: number): Promise<Oper
     page.records = [...value.items];
     page.operationsCursor = value.next_cursor;
     const own = prepared ? records.find(record => record.review_id === prepared.reviewId) : undefined;
-    const waits = prepared && (!own || unsettled(own)) ? { reviewId: prepared.reviewId, title: prepared.title, outcome: own?.outcome ?? "pending" } : null;
-    const other = waits ? undefined : page.records.find(unsettled);
+    const waits = prepared && (!own || unsettledOutcome(own.outcome)) ? { reviewId: prepared.reviewId, title: prepared.title, outcome: own?.outcome ?? "pending" } : null;
+    const other = waits ? undefined : page.records.find(record => unsettledOutcome(record.outcome));
     page.waiting = waits ?? (other ? { reviewId: other.review_id, title: recordTitle(other), outcome: other.outcome } : null);
     drawHistory(page);
     if (!own || own.outcome === "pending" || own.outcome === "running") return null;
@@ -58,7 +146,6 @@ export async function loadOperations(page: GitPage, epoch: number): Promise<Oper
   }
 }
 
-/** Where the branch stands and what waits, read with every list. False when a later read has taken over. */
 export async function loadSource(page: GitPage, epoch: number): Promise<boolean> {
   try {
     const value = await request<SummaryAnswer>(page, inFolder("/summary", page.workspace));
@@ -78,7 +165,6 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
   return true;
 }
 
-/** How this branch stands against its remote, in one phrase, and which way it has to go. */
 function standing(page: GitPage): { text: string; next?: "push" | "pull" } {
   const summary = page.summary;
   if (!summary) return { text: "" };
@@ -91,18 +177,15 @@ function standing(page: GitPage): { text: string; next?: "push" | "pull" } {
   return ahead ? { text: uiText.text("git.sync.ahead", { count: ahead }), next: "push" } : { text: uiText.text("git.sync.even") };
 }
 
-/** Everything that follows from the summary and from what waits: the head, the foot and the buttons of the open item. */
 export function paintSource(page: GitPage): void {
   const { summary } = page, held = page.busy || Boolean(page.waiting), because = page.waiting ? uiText.text("git.review.first") : "";
   const hold = (button: HTMLButtonElement) => { button.disabled = held; button.title = because; };
   page.q("[data-git-branch]").textContent = summary ? summary.branch || uiText.text("git.branch.detached", { commit: (summary.head_commit || "").slice(0, 8) }) : "";
   page.q<HTMLButtonElement>("[data-git-branch-toggle]").disabled = !summary || summary.merging;
   const { text, next } = standing(page), sync = page.q("[data-git-sync]");
-  // While a merge is under way it is the one thing to know here.
   sync.textContent = summary?.merging ? text : [page.workspaceName, text].filter(Boolean).join(" · ");
   sync.title = summary?.upstream ?? page.workspaceName;
   const push = page.q<HTMLButtonElement>("[data-git-push]"), pull = page.q<HTMLButtonElement>("[data-git-pull]"), menuPull = page.q<HTMLButtonElement>("[data-git-menu-pull]");
-  // The last commit offers the push right where the person is looking; the head does not say it twice.
   push.hidden = next !== "push" || page.nextStep === "push";
   push.querySelector("span")!.textContent = summary?.upstream && summary.ahead ? uiText.text("git.op.push-count", { count: summary.ahead }) : uiText.text("git.op.push");
   pull.hidden = next !== "pull";
@@ -117,7 +200,6 @@ export function paintSource(page: GitPage): void {
   paintResolve(page);
 }
 
-/** The foot shows one thing to do next: what waits for the person, the conflicts that stand in the way, or the commit. */
 export function paintFoot(page: GitPage): void {
   const { summary, waiting, message } = page;
   const conflicts = summary?.conflicted.length ?? 0, staged = summary?.staged.length ?? 0, merging = Boolean(summary?.merging), written = Boolean(message.value.trim());
@@ -141,19 +223,6 @@ export function paintFoot(page: GitPage): void {
   page.q("[data-git-composer]").querySelector<HTMLElement>("[data-git-merge-abort]")!.hidden = !merging;
 }
 
-/** Said at the foot of the list and, where an item is open instead, above it. `heard` is for what the page already shows: only a screen reader is told. */
-export function tell(page: GitPage, text: string, heard = false): void {
-  page.heard.textContent = heard ? text : "";
-  page.scStatus.textContent = heard ? "" : text;
-  if (text && !heard && inItem(page)) note(page, text);
-}
-/** The same for a read that failed, whose words and next step the platform draws. */
-export function sayFailure(page: GitPage, fill: (target: HTMLElement) => void): void {
-  page.heard.textContent = "";
-  fill(page.scStatus);
-  if (inItem(page)) noteFailure(page, fill);
-}
-/** An operation that did not happen: what it was, and why. It stays at the foot until the person closes it or asks for the next one. */
 function fail(page: GitPage, title: string, why: (target: HTMLElement) => void): void {
   page.q("[data-git-failed]").hidden = false;
   page.q("[data-git-failed-title]").textContent = title;
@@ -165,11 +234,11 @@ function fail(page: GitPage, title: string, why: (target: HTMLElement) => void):
     target.replaceChildren(name, " ", said);
   });
 }
-/** A refusal that has no better place: the person has gone on from where they asked. */
+
 export function refusedElsewhere(page: GitPage, title: string, error: unknown): void {
   fail(page, uiText.text("git.op.failed", { op: title }), target => molisWorkRequest.show(target, error, uiText.text("git.error.command-failed")));
 }
-/** How the last operation went is read once the next one is asked for. */
+
 export function clearOutcome(page: GitPage): void {
   tell(page, "");
   page.q("[data-git-failed]").hidden = true;
@@ -177,7 +246,6 @@ export function clearOutcome(page: GitPage): void {
   page.nextStep = null;
 }
 
-/** The review the person was just asked for. Remembered before anything else can read the folder again. */
 export function remember(page: GitPage, prepared: Prepared, workspace: string): boolean {
   if (page.workspace !== workspace || !page.lifetime.alive) return false;
   page.lastPrepared = prepared;
@@ -186,7 +254,6 @@ export function remember(page: GitPage, prepared: Prepared, workspace: string): 
   return true;
 }
 
-/** Shows the Host's card for what waits. Only the Host draws it, and only a person decides it. */
 export async function openReview(page: GitPage, source?: HTMLElement | null, back: Place = placeOf(page)): Promise<void> {
   const selection = selectResult(page, { kind: "review", back }, { source });
   page.q("[data-git-title]").textContent = page.waiting?.title ?? uiText.text("git.result.reviews");
@@ -194,14 +261,12 @@ export async function openReview(page: GitPage, source?: HTMLElement | null, bac
   paint(page);
   try {
     await showReviews(page);
-    // The decision can have been made before the card was here.
     if (currentResult(page, selection) && page.lastPrepared) await refreshPrepared(page);
   } catch (error) {
     if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed"), { retry: () => void openReview(page, source, back) }));
   }
 }
 
-/** Asks the Host to review one operation against the repository as shown, and opens the review. */
 export async function prepare(page: GitPage, operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision = page.summary?.revision): Promise<void> {
   if (!page.summary || page.busy || page.waiting || !page.lifetime.visible) return;
   const workspace = page.workspace, operationId = crypto.randomUUID(), form = page.formDraft, signal = page.viewSignal, back = placeOf(page);
@@ -236,7 +301,6 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
   if (shown) { await openReview(page, source, back); return; }
   if (!refused) return;
   if (!stillShowing()) { if (page.workspace === workspace && page.lifetime.alive && !isAbort(refused.error)) refusedElsewhere(page, title, refused.error); return; }
-  // The refusal can come from a repository that moved: read where it stands, then say it. A conflict is read again before it is sent again.
   await loadSource(page, page.generation);
   if (!stillShowing()) return;
   if (operation.action === "resolve" && typeof operation.path === "string") selection = await openConflict(page, operation.path, { quiet: true });
@@ -251,7 +315,6 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
   else sayRefusal(page, page.scStatus, error, workspace, again);
 }
 
-/** Only the recorded outcome of this page's operation can release its pending review. */
 export async function refreshPrepared(page: GitPage): Promise<void> {
   const prepared = page.lastPrepared, epoch = page.generation;
   if (!prepared) return refresh(page);
@@ -271,21 +334,17 @@ const otherSide = (key: string): string => {
   return row ? changeId(row.path, row.side === "index" ? "worktree" : "index") : key;
 };
 
-/** A review of this workspace was decided: say how it ended, read the repository again, and go on from there. */
 export async function afterDecision(page: GitPage, workspaceId: string): Promise<void> {
   if (page.busy || !page.lifetime.visible || !workspaceId || workspaceId !== page.workspace) return;
   if (page.lastPrepared) return refreshPrepared(page);
-  // One that was asked for elsewhere (an assistant, another window) was decided here.
   const selection = page.resultSelection;
   await refresh(page, selection.kind === "review" ? () => { if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
 }
 
-/** Where the person goes once their operation is settled. `here`: they are still looking at its review; anywhere else they are left alone. */
 function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here: boolean): void {
   const { action, title, back } = prepared, words = recordWords(record), staging = action === "stage" || action === "unstage";
   if (record.outcome === "unknown") { tell(page, uiText.text("git.decision.uncertain", { op: title })); return; }
   if (record.outcome !== "succeeded") {
-    // Said where they end up: the file or form it was asked from comes back first.
     void (here ? openPlace(page, back) : Promise.resolve()).then(() => {
       if (record.outcome === "failed") fail(page, uiText.text("git.op.failed", { op: title }), target => { target.textContent = words; });
       else tell(page, uiText.text("git.op.rejected", { op: title }), true);
@@ -294,11 +353,9 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
     return;
   }
   const finishes = action === "commit" || action === "push" || action === "pr-create";
-  // The page shows the rest itself: what was staged stands in its new group, and the conflicts a merge stopped on are listed and counted.
   if (finishes) finish(page, action, words);
   if (here && (staging || action === "resolve")) goOn(page, prepared);
   else if (here) {
-    // A merge or a pull that stopped goes on at the first conflict.
     const conflict = action === "merge" || action === "pull" ? page.changeRows.find(row => row.kind === "conflicts") : undefined;
     if (conflict) void openRowItem(page, conflict, { quiet: true }); else home(page);
   }
@@ -307,24 +364,22 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
   if (here && !inItem(page)) settleFocus(page);
 }
 
-/** Asked from a file, the next one of its kind opens; with none left, or asked from the list, the list does. */
 function goOn(page: GitPage, { action, rows, back, following }: Prepared): void {
   const moved = action === "unstage" && back.kind === "diff" ? rows?.map(otherSide).map(key => rowOf(page, key)).find(row => row !== undefined) : undefined;
   if (moved) { void openRowItem(page, moved, { quiet: true }); return; }
   if (action !== "unstage" && following && openNext(page, following)) return;
   home(page);
   const left = page.changeRows.some(row => row.kind === (action === "resolve" ? "conflicts" : "changes"));
-  // Everything to commit is staged: the next thing is the message. A merge starts from words the person can change.
   if (action !== "unstage" && !left && page.summary?.merging && !page.message.value.trim() && page.draft) useDraft(page);
 }
 
-/** The keyboard goes on from the next thing to do, where what it was on has left the page. */
 export function settleFocus(page: GitPage): void {
   const held = document.activeElement;
   if (!document.hasFocus() || held && held !== document.body && page.host.root.contains(held) && held.checkVisibility()) return;
   const next = ["[data-git-good-next] button", '[data-git-all="stage"]', "[data-git-commit-message]", "[data-git-branch-toggle]"].map(selector => page.host.root.querySelector<HTMLElement>(selector));
   next.find(target => target?.checkVisibility() && !(target as HTMLButtonElement).disabled)?.focus({ preventScroll: true });
 }
+
 function useDraft(page: GitPage): void {
   page.message.value = page.draft;
   rememberForm(page);
@@ -332,7 +387,6 @@ function useDraft(page: GitPage): void {
   paintFoot(page);
 }
 
-/** A commit, a push or a pull request is done: what came of it stands at the foot of the list, with the step that usually follows. */
 function finish(page: GitPage, action: "commit" | "push" | "pr-create", words: string): void {
   const { summary } = page, next = page.q("[data-git-good-next]"), main = summary?.branch === "main" || summary?.branch === "master";
   page.q("[data-git-good-title]").textContent = action === "commit" ? uiText.text("git.done.commit") : action === "push" ? uiText.text("git.done.push") : uiText.text("git.done.pr");
@@ -350,28 +404,12 @@ function finish(page: GitPage, action: "commit" | "push" | "pr-create", words: s
   paintSource(page);
 }
 
-/** Git's own words with an address in them (the pull request that was opened) made a link. */
-export function linked(page: GitPage, words: string): (string | HTMLElement)[] {
-  return words.split(/(https:\/\/[^\s，。）)]+)/).map((part, index) => {
-    if (index % 2 === 0) return part;
-    const link = document.createElement("a");
-    link.href = part; link.textContent = part; link.target = "_blank"; link.rel = "noopener noreferrer";
-    page.lifetime.listen(link, "click", event => {
-      if (!globalThis.molisWorkOpenExternalUrl) return;
-      event.preventDefault();
-      void globalThis.molisWorkOpenExternalUrl(part);
-    });
-    return link;
-  });
-}
-
-export function push(page: GitPage, source: HTMLElement): Promise<void> {
+function push(page: GitPage, source: HTMLElement): Promise<void> {
   const summary = page.summary;
   const remote = summary?.upstream?.split("/")[0] || summary?.remotes.find((item) => item.name === "origin")?.name || summary?.remotes[0]?.name;
   return prepare(page, { action: "push", remote, set_upstream: !summary?.upstream }, uiText.text("git.op.push-branch", { branch: summary?.branch ?? "" }), source);
 }
 
-/** Commit, push, pull and giving up a merge: each is prepared for Host review and runs only if approved and the repository has not moved. */
 export function installSource(page: GitPage): void {
   const { q, message, lifetime, host } = page;
   const asButton = (event: Event) => event.currentTarget as HTMLElement;
@@ -395,7 +433,6 @@ export function installSource(page: GitPage): void {
   host.root.querySelectorAll<HTMLElement>("[data-git-merge-abort]").forEach(button => lifetime.listen(button, "click", () => void prepare(page, { action: "merge-abort" }, uiText.text("git.op.merge-abort"), button)));
   lifetime.listen(q("[data-git-waiting]"), "click", event => void openReview(page, asButton(event)));
   for (const selector of ["[data-git-failed-close]", "[data-git-good-close]"]) lifetime.listen(q(selector), "click", () => { clearOutcome(page); paintSource(page); message.focus({ preventScroll: true }); });
-  // A choice in the menu closes it.
   const menu = host.root.querySelector<HTMLDetailsElement>(".git-more");
   if (menu) lifetime.listen(host.root, "click", event => { if (menu.open && !(event.target as Element).closest("summary")) menu.open = false; });
 }

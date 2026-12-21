@@ -1391,7 +1391,7 @@ How to write work delegation declarations, and the first boundaries for Pages, a
 - [Coding turns](../../plugins/native/coding/src/interaction-data.ts)
 - [Pages grouped by folder](../../plugins/native/pages/src/actions.ts)
 - [Feed grouped by source](../../plugins/native/feed/src/content-actions.ts)
-- [Git grouped by conflicts, staged and changed](../../plugins/native/git/src/projection.ts)
+- [Git grouped by conflicts, staged and changed](../../plugins/native/git/src/porcelain.ts)
 - [Workflows steps](../../plugins/native/workflows/src/browser/run.ts)
 - [Goals](../../plugins/native/goals/src/browser/factory.ts)
 - [platform vocabulary](../../packages/contracts/src/platform/state-vocabulary.ts)

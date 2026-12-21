@@ -1,10 +1,9 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { IMAGES_PAGE_SIZE } from "../limits.js";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { IMAGES_PAGE_SIZE } from "../constants.js";
 import { syncParameters } from "./connections.js";
-import { statusOf } from "./dom.js";
-import { listFailure, paintList, showCompose } from "./list.js";
-import { paintResult } from "./result.js";
-import type { ImageJob, ImagesPage } from "./types.js";
+import { listFailure, paintList, paintResult, showCompose } from "./history.js";
+import type { ImageJob, ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
 

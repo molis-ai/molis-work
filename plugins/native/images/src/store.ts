@@ -1,17 +1,96 @@
-import type { PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE, type OverviewBackgroundTaskRow, type PluginDatabaseTransaction, type PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { portableColumns, type PortableImage } from "./portable-record.js";
-import { imageJobFailure, type ImageJob, type ImageJobFailure, type ImageJobStatus, type GeneratedImage } from "./contract.js";
-import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { imagesErrors } from "./error.js";
-import { IMAGES_DATABASE } from "./database.js";
-import { removeImagesOverview, writeImagesOverview } from "./overview.js";
-import { IMAGES_PAGE_SIZE } from "./limits.js";
+import { defineBackgroundTasksAction, overviewRows, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { IMAGES_PAGE_SIZE } from "./constants.js";
+import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageJobStatus } from "./contract.js";
+import { IMAGES_DATABASE } from "./declarations.js";
+import { imagesErrors } from "./providers.js";
+import { portableColumns, type PortableImage } from "./replication.js";
+
 export { IMAGES_DATABASE };
 
-export type { StoredConnection } from "./connections.js";
 export const INTERRUPTED: ImageJobFailure = "interrupted";
 type Row = Record<string, unknown>;
+
+const FAILURE_KEYS = {
+  interrupted: "images.failure.interrupted",
+  timeout: "images.failure.timeout",
+  no_image: "images.failure.no_image",
+  invalid_image: "images.failure.invalid_image",
+  invalid_url: "images.failure.invalid_url",
+  connection_changed: "images.failure.connection_changed",
+  provider_failed: "images.failure.provider_failed",
+  runtime_unavailable: "images.failure.runtime_unavailable",
+  failed: "images.failure.failed",
+} as const satisfies Record<ImageJobFailure, string>;
+
+/**
+ * Images' part of the table of background tasks (specs/work-line §6, WLN-39): a generation still waiting on the vendor is a task the
+ * person can see and stop from the panel. The rows come from the job records the page reads; stopping is the page's own
+ * 「停止本机等待」, as Images' own action. A generation runs on its own once started, so every row reports to the Assistant
+ * (`reports_to`, PWA-155): one that ended stays in the table for `ENDED_SHOWN_MS`, long enough for the Assistant to tell the person
+ * once; a job a conversation started and follows is that conversation's, and the Assistant does not tell it again. A job the
+ * person stopped is not news. After that a finished job is a record on the page, not a task.
+ */
+export const imagesBackgroundTasks = defineBackgroundTasksAction("images.background.tasks", ["image_job"], "图片生成任务", ["images:read"]);
+
+/** How long a generation that ended is still a row of the table. */
+export const ENDED_SHOWN_MS = 10 * 60_000;
+
+export function imagesBackgroundTasksOf(jobs: readonly ImageJob[], now = Date.now()): BackgroundTaskCollection {
+  const title = uiText.text("images.page.title");
+  const open = { kind: "surface", surface: IMAGES_PLUGIN_ID, id: null, title, label: uiText.text("images.background.open") } as const;
+  const row = (job: ImageJob, rest: Pick<BackgroundTask, "state" | "step" | "details" | "commands" | "updated_at">): BackgroundTask => ({
+    subject: { kind: "image_job", id: job.id }, title: job.prompt, waiting: false, started_at: job.created_at, executor: { kind: "plugin", label: title },
+    serves: [], scope: "project", decisions: [], open, reports_to: "assistant", ...rest,
+  });
+  const ended = (job: ImageJob) => job.finished_at !== null && now - Date.parse(job.finished_at) <= ENDED_SHOWN_MS;
+  return {
+    source: { surface: IMAGES_PLUGIN_ID, title, icon: "image" },
+    tasks: jobs.flatMap((job): BackgroundTask[] => {
+      if (job.status === "running") {
+        return [row(job, {
+          state: "generating", updated_at: job.created_at, step: { text: uiText.text("images.background.generating", { model: job.model }) }, details: [],
+          commands: [{ role: "stop", action: { capability_id: "images.jobs.cancel" }, input: { id: job.id }, summary: uiText.text("images.background.stop-summary") }],
+        })];
+      }
+      if (job.status === "succeeded" && ended(job)) {
+        return [row(job, { state: "done", updated_at: job.finished_at!, step: { text: uiText.text("images.background.done", { count: job.images.length }) }, details: [], commands: [] })];
+      }
+      if ((job.status === "failed" || job.status === "interrupted") && ended(job)) {
+        return [row(job, { state: "failed", updated_at: job.finished_at!, step: { text: uiText.text("images.background.failed") }, details: job.error ? [{ text: uiText.text(FAILURE_KEYS[job.error]) }] : [], commands: [] })];
+      }
+      return [];
+    }),
+  };
+}
+
+/**
+ * Images' rows in the platform's overview table (specs/unified-partition-plugins §6.1, V17, batch 108): one `background_task` row per
+ * generation the Home's list of background work shows, written in the same transaction as the job. A running generation is under way; one
+ * that ended stays a row for {@link ENDED_SHOWN_MS}, long enough for the personal assistant to tell the person once (`reports_to`), then
+ * goes the next time Images writes a row. A stopped one is not news and has no row. The step words and the stop command are read on the page.
+ */
+export function imagesOverviewRow(job: ImageJob, now = Date.now()): OverviewBackgroundTaskRow | null {
+  const open = { surface: IMAGES_PLUGIN_ID, id: job.id }, title = job.prompt.trim() || job.model;
+  if (job.status === "running") return { row_id: job.id, title, state: "generating", waiting: false, started_at: job.created_at, updated_at: job.created_at, reports_to: "assistant", open };
+  if (job.finished_at === null || now - Date.parse(job.finished_at) > ENDED_SHOWN_MS) return null;
+  if (job.status === "succeeded") return { row_id: job.id, title, state: "done", waiting: false, started_at: job.created_at, updated_at: job.finished_at, reports_to: "assistant", open };
+  if (job.status === "failed" || job.status === "interrupted") return { row_id: job.id, title, state: "failed", waiting: false, started_at: job.created_at, updated_at: job.finished_at, reports_to: "assistant", open };
+  return null;
+}
+
+/** Writes (or removes) the row of `job` in the transaction `db` belongs to, and drops the rows of generations that ended too long ago. */
+function writeImagesOverview(db: OverviewRowsWriter, job: ImageJob, now = Date.now()): void {
+  db.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' AND state IN ('done', 'failed') AND updated_at < ?`, [new Date(now - ENDED_SHOWN_MS).toISOString()]);
+  const row = imagesOverviewRow(job, now), rows = overviewRows(db);
+  if (!row) {
+    rows.remove("background_task", job.id);
+    return;
+  }
+  rows.upsert("background_task", row);
+}
 
 export function pagePosition(cursor: string): [string, string] {
   let position: unknown;
@@ -31,8 +110,12 @@ export function pageCursor(row: { created_at: string; id: string }): string {
  * is that partition's, so no query filters by project, and a job's `project_id` is the partition it is read in.
  */
 export class ImagesStore {
-  constructor(private readonly db: PluginDatabaseTransaction, private readonly partition: string, private readonly sync?: PluginSyncClient,
-    private readonly changedJobs?: string[]) {}
+  constructor(
+    private readonly db: PluginDatabaseTransaction,
+    private readonly partition: string,
+    private readonly sync?: PluginSyncClient,
+    private readonly changedJobs?: string[],
+  ) {}
 
   recoverInterrupted(): void {
     const running = (this.db.all("SELECT id FROM jobs WHERE status = 'running'") as Row[]).map(row => String(row.id));
@@ -78,18 +161,20 @@ export class ImagesStore {
     return job;
   }
 
-  deleteJob(id: string, retained?:{spaceId:string;job:ImageJob;images:PortableImage[];authorize():void}): ImageJob {
+  deleteJob(id: string, retained?: { spaceId: string; job: ImageJob; images: PortableImage[]; authorize(): void }): ImageJob {
     const job = this.getJob(id);
     if (job.status === "running") throw imagesErrors.running("Cannot delete a running image job", { key: "images.error.running" });
-    if(retained){
-      if(JSON.stringify(job)!==JSON.stringify(retained.job))throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
-
+    if (retained) {
+      if (JSON.stringify(job) !== JSON.stringify(retained.job)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
       if (!this.sync) throw imagesErrors.invalid("Image retention requires personal sync", { key: "common.error.invalid" });
-      this.sync.retain("saved_images",this.db,JSON.stringify([job.project_id,'image',job.id]),{format:1,spaceId:retained.spaceId,project:{id:job.project_id,title:job.project_id},record:Object.fromEntries(portableColumns.map(key=>[key,job[key]])),images:retained.images});
+      this.sync.retain("saved_images", this.db, JSON.stringify([job.project_id, "image", job.id]), {
+        format: 1, spaceId: retained.spaceId, project: { id: job.project_id, title: job.project_id },
+        record: Object.fromEntries(portableColumns.map(key => [key, job[key]])), images: retained.images,
+      });
     }
     const result = this.db.run("DELETE FROM jobs WHERE id = ? AND status != 'running'", [id]);
     if (Number(result.changes) !== 1) throw imagesErrors.running("Conditional image job deletion did not remove one row", { key: "images.error.running" });
-    removeImagesOverview(this.db, id);
+    overviewRows(this.db).remove("background_task", id);
     return job;
   }
 
@@ -113,9 +198,11 @@ export class ImagesStore {
   saveCopy(id: string, content: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, picture?: () => GeneratedImage): ImageJob {
     const prior = this.findJob(id);
     if (prior) return prior;
-    const job: ImageJob = { id, project_id: this.partition, request_id: "saved:" + id, connection_id: "", connection_name: "",
+    const job: ImageJob = {
+      id, project_id: this.partition, request_id: `saved:${id}`, connection_id: "", connection_name: "",
       api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
-      status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null };
+      status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
+    };
     this.insert(job, "");
     return job;
   }
@@ -133,8 +220,8 @@ export class ImagesStore {
     this.db.run(`INSERT INTO jobs
       (id,request_id,input_hash,connection_id,connection_name,api_format,model,prompt,size,aspect_ratio,status,images_json,error,created_at,finished_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [job.id, job.request_id, inputHash, job.connection_id, job.connection_name,
-        job.api_format, job.model, job.prompt, job.size, job.aspect_ratio, job.status, JSON.stringify(job.images), job.error, job.created_at, job.finished_at]);
+    [job.id, job.request_id, inputHash, job.connection_id, job.connection_name,
+      job.api_format, job.model, job.prompt, job.size, job.aspect_ratio, job.status, JSON.stringify(job.images), job.error, job.created_at, job.finished_at]);
     this.recordJobChange(job);
   }
 
@@ -161,4 +248,3 @@ export class ImagesStore {
     };
   }
 }
-

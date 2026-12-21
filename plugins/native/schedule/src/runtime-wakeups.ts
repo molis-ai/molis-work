@@ -3,29 +3,19 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentClient, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleWakeupControl, ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { scheduleInstallations } from "./runtime-installations.js";
-import type { ScheduleRuntime } from "./runtime-actions.js";
-import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport } from "./background-actions.js";
+import { scheduleInstallations, type ScheduleRuntime } from "./runtime-actions.js";
+import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport } from "./action-schema.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
-import { SCHEDULE_READER_ROLE } from "./roles.js";
+import { SCHEDULE_PLUGIN_ID, truncateUnits } from "./shared.js";
+import { SCHEDULE_READER_ROLE } from "./manifest-metadata.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
-import { composeScheduledTaskPrompt } from "./reply.js";
+import { composeScheduledTaskPrompt, handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
 import { deliverScheduleReminder } from "./reminders.js";
 import { prepareScheduledOperation, runScheduledOperation } from "./operations.js";
 import { noteMissedWakeup } from "./missed-runs.js";
 
 /** The notification service takes a title of at most 200 UTF-16 units; a longer one is cut at a whole character and ends with 「…」. */
-function notificationTitle(title: string): string {
-  if (title.length <= 200) return title;
-  let cut = "";
-  for (const character of title) {
-    if (cut.length + character.length > 199) break;
-    cut += character;
-  }
-  return cut + "…";
-}
+const notificationTitle = (title: string): string => truncateUnits(title, 200);
 
 /**
  * Tells Schedule's open pages, and the other surfaces in `target`, that a wakeup the Host will not report changed what they show (it
@@ -75,7 +65,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
       // The round's answer, or the sentence that it did not run and why, is written; the open pages are told once this wakeup
       // ends, after the round is reported (by the Host on success, createSchedulePlugin on failure, 96-2).
       await services.actions?.invoke(observationActions.report, { facts: [{
-        fact: "4bf2ba62-9fbf-4992-afb8-a439d8224336.task_turn", stage: delivered ? "completed" : "executed", outcome: delivered ? "succeeded" : "failed",
+        fact: `${SCHEDULE_PLUGIN_ID}.task_turn`, stage: delivered ? "completed" : "executed", outcome: delivered ? "succeeded" : "failed",
         occurred_at: turn.created_at, work: { work_ref: turn.turn_id }, subjects: [{ kind: "schedule_task", id: turn.task_id }],
         conditions: { plugin: { id: SCHEDULE_PLUGIN_ID } },
       }] });

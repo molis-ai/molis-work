@@ -4,12 +4,11 @@ import { ActionError, type ActionAvailability, type ActionDefinition, type Actio
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workflowsManifest } from "./manifest.js";
 import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
-import { createWorkflowContentPorts } from "./content-client.js";
+import { createWorkflowContentPorts, type WorkflowStepReport } from "./continuation.js";
 import { WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowsUiContribution } from "./ui.js";
 import { promptBodies } from "./native-markdown.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import type { WorkflowStepReport } from "./observation.js";
 
 /**
  * Workflows as a Plugin Runtime plugin, one instance per project. Its library is the

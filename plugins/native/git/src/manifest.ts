@@ -1,11 +1,9 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-
+import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
-import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT } from "./events.js";
-import { GIT_UI_CONTRIBUTION_ID } from "./ui.js";
+import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 
 export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 /** Named, not imported: subscribing to a Plugin is not depending on its code. */
@@ -18,6 +16,20 @@ export const GIT_WORKSPACE_INPUT_PORT = "workspace";
 export const GIT_RUN_CHANGESET_INPUT_PORT = "run-changeset";
 export const GIT_CHANGESET_OUTPUT_PORT = "changeset";
 export const GIT_RESULT_OUTPUT_PORT = "result";
+
+export const GIT_UI_CONTRIBUTION_ID = "io.molis.work.native.git.ui.v1";
+
+export const gitUiDescriptor: UiContributionDeclaration = {
+  contribution_id: GIT_UI_CONTRIBUTION_ID,
+  kind: "primary-page",
+  label: "Git",
+  surfaces: [
+    { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+  ],
+  slots: [],
+};
+
+export const gitUiContribution: UiPageContribution = { descriptor: gitUiDescriptor };
 
 /**
  * Git: what is in the working tree, and what a Run wants put there.
@@ -157,4 +169,3 @@ export const gitManifest: PluginManifest = {
     ],
   },
 };
-

@@ -1,9 +1,15 @@
-import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { splitFields, definePluginSyncErrors } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID, parseChain } from "./model.js";
+
+const syncError = definePluginSyncErrors("workflows", {
+  "workflows.error.sync_definition_pending": "workflows.error.sync-definition-pending",
+  "workflows.error.sync_instance_running": "workflows.error.sync-instance-running",
+  "workflows.error.sync_key_scope": "workflows.error.sync-key-scope",
+  "workflows.error.sync_record_invalid": "workflows.error.sync-record-invalid",
+} as const);
 
 
 
@@ -12,12 +18,12 @@ type Row = Record<string, string | number | null>;
 const workflowColumns = ["workflow_id", "title", "chain_json", "revision", "created_at", "updated_at", "deleted"] as const;
 const instanceColumns = ["instance_id", "workflow_id", "title", "status", "current", "chain_json", "steps_json", "created_at", "updated_at"] as const;
 
-export function isImportedWorkflowInstance(db: PluginSyncBusinessDatabase, id: string): boolean {
+function isImportedWorkflowInstance(db: PluginSyncBusinessDatabase, id: string): boolean {
   return !!db.prepare("SELECT 1 FROM workflow_imported_instances WHERE instance_id=?").get(id);
 }
 
 /** A workflow or a run is keyed by the partition its library belongs to (bound by the Host, never a column), its kind and its id. */
-export const workflowsTracking: PluginSyncCollectionDefinition["tracking"] = [
+const workflowsTracking: PluginSyncCollectionDefinition["tracking"] = [
   {table:"workflows",key:[{scope:"projectId"},{literal:"workflow"},{column:"workflow_id"}],revision:{table:"workflow_editor_versions",key:[{column:"workflow_id",rowColumn:"workflow_id"}],column:"revision",rowColumn:"revision"}},
   {table:"instances",key:[{scope:"projectId"},{literal:"instance"},{column:"instance_id"}]},
 ];

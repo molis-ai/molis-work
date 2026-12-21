@@ -9,6 +9,7 @@ import { stopBoard } from "./board.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status, roundActive, sessionSending, shut, counts, openMaterials, openMethods, openRoundSettings, roundSettingsHint } from "./helpers.js";
 import { select } from "./select.js";
+import { promptCommands } from "./prompt-commands.js";
 import type { Overlap, RoundSelection } from "./shapes.js";
 
 /** The palette and the page's shortcuts; the suggestions on the welcome wait while the composer holds words. */
@@ -142,7 +143,7 @@ function choiceCommands(page: Page): CommandItem[] {
 /** The same commands in the composer's `/` (and ＋), the palette and the shortcuts; each says when it is not available. */
 export function codingCommands(page: Page): CommandItem[] {
   // Built-in first, then the prompt commands the project and the person wrote (A2), whose slashes never take a built-in's.
-  const own = (page.refs.prompts ??= page.refs.hooks.promptCommands(page)), builtIn = builtInCommands(page, own.init()), group = page.readText("coding.commands.builtin");
+  const own = (page.refs.prompts ??= promptCommands(page)), builtIn = builtInCommands(page, own.init()), group = page.readText("coding.commands.builtin");
   const prompts = own.commands(new Set(builtIn.map(command => command.slash)));
   return [...builtIn.map(command => ({ ...command, group })), ...prompts];
 }

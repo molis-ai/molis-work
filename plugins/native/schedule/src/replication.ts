@@ -1,7 +1,11 @@
-import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+
+const syncError = definePluginSyncErrors("schedule", {
+  "schedule.error.sync_record_invalid": "schedule.error.sync-record-invalid",
+  "schedule.error.sync_task_active": "schedule.error.sync-task-active",
+} as const);
 
 const TASK_COLUMNS = [
   "task_id", "title", "instructions", "hour", "minute", "notify_important",

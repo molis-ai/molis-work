@@ -1,10 +1,8 @@
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-import { nextDailyLocalDue } from "./calendar.js";
-import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
-import type { ScheduleRoundReport } from "./action-schema.js";
+import { isScheduleJobNotFound, nextDailyLocalDue, SCHEDULE_PLUGIN_ID, scheduleErrors } from "./shared.js";
+import { SCHEDULE_TASK_WAKEUP_CAPABILITY, type ScheduleRoundReport } from "./action-schema.js";
 import {
   appendScheduleConversationTurn,
   bindScheduleConversationJob,
@@ -160,6 +158,26 @@ export function registerConversationJob(
     due_at: due.toISOString(),
     recurrence: { kind: "once" },
   }, options);
+}
+
+export function composeScheduledTaskPrompt(input: {
+  title: string;
+  instructions: string;
+  history: readonly { kind: string; text: string }[];
+  /** The object the task is about, named in the round's words; the round reads it like any other project data. */
+  subject?: { kind: string; id: string } | null;
+}): string {
+  const history = input.history.length === 0
+    ? "（还没有历史回合）"
+    : input.history.map((turn) => `${turn.kind}: ${turn.text}`).join("\n\n");
+  return [
+    `任务标题：${input.title}`,
+    "任务说明：",
+    input.instructions,
+    ...(input.subject ? [`任务关心的对象：${input.subject.kind} ${input.subject.id}`] : []),
+    "历史对话：",
+    history,
+  ].join("\n");
 }
 
 export function pauseOrResumeConversationTask(

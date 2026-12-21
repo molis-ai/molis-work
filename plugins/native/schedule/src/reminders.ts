@@ -1,13 +1,12 @@
-import type { CancelReminderInput, ReminderInput } from "./action-schema.js";
+import type { CancelReminderInput, DeleteReminderInput, ReminderInput, RescheduleScheduleReminderInput } from "./action-schema.js";
+import { SCHEDULE_REMINDER_WAKEUP } from "./action-schema.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { ScheduleTaskDatabase } from "./tasks.js";
-import { missingTimeZone, isScheduleJobNotFound, scheduleErrors } from "./error.js";
-import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
+import { cancelJobIgnoringMissing, DAY_MS, parseDueAt, SCHEDULE_PLUGIN_ID, scheduleErrors } from "./shared.js";
 
-export const SCHEDULE_REMINDER_WAKEUP = "schedule.reminder.wakeup";
-const DAY = 86_400_000;
+export { SCHEDULE_REMINDER_WAKEUP };
 export const REMINDERS_PER_INSTALLATION = 200;
 export type ReminderRepeat = "none" | "daily" | "weekly";
 export interface ReminderIdentity { projectId: string; pluginId: string; installationId: string }
@@ -36,13 +35,7 @@ export function markScheduleReminderSkipped(db: ScheduleTaskDatabase, record: Sc
 
 /** A reminder's time as given: an instant with its time zone, not past, within a year. */
 export function reminderDueAt(value: string, now: number): string {
-  const at = Date.parse(value);
-  if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) {
-    throw missingTimeZone("job_invalid");
-  }
-  if (at < now - 60_000) throw scheduleErrors.job_invalid("Reminder is past due", { key: "schedule.error.reschedule-past" });
-  if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("Reminder is more than a year away", { key: "schedule.error.reschedule-far" });
-  return new Date(at).toISOString();
+  return parseDueAt(value, now, "job_invalid", "Reminder").toISOString();
 }
 
 function saveNewScheduleReminder(db: ScheduleTaskDatabase, reminder: ScheduleReminder): void {
@@ -52,9 +45,8 @@ function saveNewScheduleReminder(db: ScheduleTaskDatabase, reminder: ScheduleRem
 
 /** Ends a reminder: its alarm is cancelled and its record removed. The one way a reminder is deleted. */
 export function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, record: ScheduleReminder): void {
-    try { schedule.cancel(record.jobId, record.jobOwner); }
-    catch (error) { if (!isScheduleJobNotFound(error)) throw error; }
-    db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(record.id);
+  cancelJobIgnoringMissing(schedule, record.jobId, record.jobOwner);
+  db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(record.id);
 }
 
 /**
@@ -72,23 +64,19 @@ export function makeRoomForReminder(db: ScheduleTaskDatabase, schedule: Pick<Rem
   cancelReminderRecord(db, schedule, JSON.parse(oldest.record_json) as ScheduleReminder);
 }
 
-export function cancelInstallationReminders(db: ScheduleTaskDatabase, schedule: ReminderScheduler, pluginId: string, installationId: string): number {
+function cancelMatchingReminders(db: ScheduleTaskDatabase, schedule: ReminderScheduler, sql: string, params: readonly unknown[]): number {
   return db.transaction(() => {
-    const rows = db.prepare("SELECT record_json FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ?")
-      .all(pluginId, installationId) as Array<{ record_json: string }>;
+    const rows = db.prepare(sql).all(...params) as Array<{ record_json: string }>;
     for (const row of rows) cancelReminderRecord(db, schedule, JSON.parse(row.record_json) as ScheduleReminder);
     return rows.length;
   }).immediate();
 }
 
-export function cancelPluginReminders(db: ScheduleTaskDatabase, schedule: ReminderScheduler, pluginId: string): number {
-  return db.transaction(() => {
-    const rows = db.prepare("SELECT record_json FROM schedule_plugin_reminders WHERE plugin_id = ?")
-      .all(pluginId) as Array<{ record_json: string }>;
-    for (const row of rows) cancelReminderRecord(db, schedule, JSON.parse(row.record_json) as ScheduleReminder);
-    return rows.length;
-  }).immediate();
-}
+export const cancelInstallationReminders = (db: ScheduleTaskDatabase, schedule: ReminderScheduler, pluginId: string, installationId: string): number =>
+  cancelMatchingReminders(db, schedule, "SELECT record_json FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ?", [pluginId, installationId]);
+
+export const cancelPluginReminders = (db: ScheduleTaskDatabase, schedule: ReminderScheduler, pluginId: string): number =>
+  cancelMatchingReminders(db, schedule, "SELECT record_json FROM schedule_plugin_reminders WHERE plugin_id = ?", [pluginId]);
 
 /** Product rules and persistence; the Host supplies installation metadata and same-database Scheduler. */
 export function createScheduleReminders(options: {
@@ -111,7 +99,7 @@ export function createScheduleReminders(options: {
         makeRoomForReminder(db, schedule, identity.pluginId);
         const id = randomUUID();
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_REMINDER_WAKEUP, object_ref: id,
-          title: input.text, due_at: due, recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });
+          title: input.text, due_at: due, recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY_MS : 7 * DAY_MS } });
         saveNewScheduleReminder(db, { id, projectId: options.projectId, pluginId: identity.pluginId, installationId: identity.installationId,
           pluginTitle: descriptor.title, link: descriptor.link, text: input.text, jobId: job.job_id, jobOwner: SCHEDULE_PLUGIN_ID, repeat, at: due });
         return { reminderId: id };
@@ -146,3 +134,73 @@ export function deliverScheduleReminder(db: ScheduleTaskDatabase, input: Schedul
     return { detail: "delivered_to_inbox" };
   }).immediate();
 }
+
+/** Resolved by the Host from Runtime, never from a request's claimed installation. */
+export interface ReminderRecoveryInstallation {
+  installation_id: string; title: string; publisher: string;
+}
+export interface ScheduleReminderView {
+  text: string; plugin_id: string; plugin_title: string;
+  /** A one-time reminder that was missed and skipped: it stays on the list and can be set for a new time. */
+  skipped: boolean;
+  installation: ReminderRecoveryInstallation | null;
+}
+export interface ScheduleJobView extends ScheduleJobRecord { reminder?: ScheduleReminderView }
+/** Schedule owns reminder views, rescheduling and deletion; Runtime identity and the same-db wakeup port come from the Host. */
+export function createScheduleReminderManagement(options: {
+  db: ScheduleTaskDatabase; projectId: string;
+  schedule: { get(jobId: string): ScheduleJobRecord | null; setEnabled(jobId: string, enabled: boolean, owner?: string): ScheduleJobRecord; register(input: ScheduleRegisterInput): ScheduleJobRecord;
+    cancel(jobId: string, pluginId?: string): { cancelled: boolean } };
+  currentInstallation(pluginId: string): ReminderRecoveryInstallation | null;
+  now?(): number;
+}) {
+  const { db, schedule } = options;
+  const recordFor = (job: ScheduleJobRecord): ScheduleReminder | null => {
+    const row = db.prepare("SELECT id FROM schedule_plugin_reminders WHERE json_extract(record_json, '$.jobId') = ?")
+      .get(job.job_id) as { id: string } | undefined;
+    const record = row ? getScheduleReminder(db, row.id) : null;
+    return record?.jobOwner === job.plugin_id ? record : null;
+  };
+  const mustSkipped = (jobId: string) => {
+    const job = schedule.get(jobId), record = job && recordFor(job);
+    if (!job || !record) throw scheduleErrors.job_not_found("Reminder not found", { key: "schedule.error.reminder-missing" });
+    return { job, record };
+  };
+  const view = (job: ScheduleJobRecord): ScheduleJobView => {
+    const record = recordFor(job);
+    if (!record) return job;
+    const installation = options.currentInstallation(record.pluginId);
+    return { ...job, reminder: { text: record.text, plugin_id: record.pluginId, plugin_title: record.pluginTitle,
+      skipped: Boolean(record.skippedAt), installation } };
+  };
+  return {
+    view,
+    assertCanEnable(job: ScheduleJobRecord): void {
+      const record = recordFor(job);
+      // Its time is over: turned back on it would sit on a past time and never ring. A new time comes only through `reschedule`.
+      if (record?.skippedAt) throw scheduleErrors.job_invalid("Skipped reminder needs a new time", { key: "schedule.error.reminder-skipped" });
+    },
+    /** Sets a skipped one-time reminder for a new time: it is on again, and no longer marked skipped. */
+    reschedule(input: RescheduleScheduleReminderInput): ScheduleJobView {
+      return db.transaction(() => {
+        const { job, record } = mustSkipped(input.job_id);
+        if (!record.skippedAt) throw scheduleErrors.job_invalid("Only skipped reminders can be rescheduled", { key: "schedule.error.reminder-not-skipped" });
+        const due = reminderDueAt(input.at, options.now?.() ?? Date.now());
+        const { skippedAt: _skipped, ...kept } = record;
+        db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...kept, at: due }), record.id);
+        return view(schedule.register({ plugin_id: job.plugin_id, capability_id: job.capability_id, object_ref: job.object_ref,
+          title: job.title, due_at: due, recurrence: { kind: "once" } }));
+      }).immediate();
+    },
+    /** Deletes a skipped reminder from Schedule's list, on the same path as its plugin's own cancel. Only a skipped one: it will not ring again. */
+    remove(input: DeleteReminderInput): { deleted: true } {
+      return db.transaction(() => {
+        const { record } = mustSkipped(input.job_id);
+        if (!record.skippedAt) throw scheduleErrors.job_invalid("Only skipped reminders can be deleted here", { key: "schedule.error.reminder-still-scheduled" });
+        cancelReminderRecord(db, schedule, record);
+        return { deleted: true as const };
+      }).immediate();
+    },
+  };
+}
+export type ScheduleReminderManagement = ReturnType<typeof createScheduleReminderManagement>;

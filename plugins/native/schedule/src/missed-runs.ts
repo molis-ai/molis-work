@@ -2,17 +2,16 @@ import { bindDirectoryListHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { isScheduleConversationJob } from "./wakeup.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  ActionError, assertRunsWindow, bindActionHandler, runIsMissed, withinRunsWindow,
-  type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
+  assertRunsWindow, bindActionHandler, runIsMissed, withinRunsWindow,
+  type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
-import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
+import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./action-schema.js";
+import { assertProjectScope, nextDailyLocalDue, SCHEDULE_PLUGIN_ID } from "./shared.js";
 import { getScheduledOperation, listScheduledOperationOccurrences, saveScheduledOperation, saveScheduledOperationOccurrence, scheduledOperationForJob } from "./operations.js";
 import { getScheduleReminder, markScheduleReminderSkipped } from "./reminders.js";
 import { getScheduleConversationTask, setScheduleConversationTaskEnabled, type ScheduleTaskDatabase } from "./tasks.js";
-import { nextDailyLocalDue } from "./calendar.js";
 import type { OwnScheduleJobs } from "./own-scheduler.js";
 
 /**
@@ -82,23 +81,26 @@ function settleMissedOperationOccurrence(db: ScheduleTaskDatabase, kind: MissedK
  * `next_due_at` back), any one-time item behind it is ended immediately, and the wakeup answers without running so the Scheduler moves
  * a repeating job on to its next time.
  */
+function recordMissedRun(db: ScheduleTaskDatabase, kind: MissedKind, current: { ref: string; title: string }, dueAt: string, nowMs: number): void {
+  const atIso = new Date(nowMs).toISOString();
+  const cutoff = new Date(nowMs - ENDED_KEPT_MS).toISOString();
+  db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
+  db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
+    ON CONFLICT(run_id) DO NOTHING`).run(missedRunId(kind, current.ref, dueAt), kind, current.ref, current.title, dueAt, atIso, atIso);
+  settleMissedOperationOccurrence(db, kind, current.ref, dueAt, atIso);
+  endOnce(db, kind, current.ref, dueAt, nowMs);
+}
+
 export async function noteMissedWakeup(db: ScheduleTaskDatabase, input: ScheduleWakeupInput, now: number,
   write: (operation: () => void) => Promise<void>): Promise<ScheduleWakeupReply | null> {
   const kind = KIND_BY_CAPABILITY[input.capability_id];
   if (!kind || !runIsMissed(input.due_at, now)) return null;
   const current = target(db, kind, input.job_id, input.object_ref);
   if (!current || isRetryChosenOperation(db, kind, current.ref, input.due_at)) return null;
-  const runId = missedRunId(kind, current.ref, input.due_at);
   let exempted = false;
   await write(() => {
     if (isRetryChosenOperation(db, kind, current.ref, input.due_at)) { exempted = true; return; }
-    const at = new Date(now).toISOString();
-    const cutoff = new Date(now - ENDED_KEPT_MS).toISOString();
-    db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
-    db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
-      ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, input.due_at, at, at);
-    settleMissedOperationOccurrence(db, kind, current.ref, input.due_at, at);
-    endOnce(db, kind, current.ref, input.due_at, now);
+    recordMissedRun(db, kind, current, input.due_at, now);
   });
   return exempted ? null : { detail: "missed" };
 }
@@ -145,8 +147,6 @@ function endOnce(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt:
 export function settleMissedScheduleJobs(db: ScheduleTaskDatabase, schedule: Pick<OwnScheduleJobs, "list" | "isExecuting" | "advanceAfterWake">, nowMs: number): boolean {
   let changed = false;
   const at = new Date(nowMs);
-  const atIso = at.toISOString();
-  const cutoff = new Date(nowMs - ENDED_KEPT_MS).toISOString();
   for (const job of schedule.list()) {
     if (!job.enabled || job.plugin_id !== SCHEDULE_PLUGIN_ID || schedule.isExecuting(job.job_id)) continue;
     const kind = KIND_BY_CAPABILITY[job.capability_id];
@@ -154,12 +154,7 @@ export function settleMissedScheduleJobs(db: ScheduleTaskDatabase, schedule: Pic
     const current = target(db, kind, job.job_id, job.object_ref);
     if (current) {
       if (isRetryChosenOperation(db, kind, current.ref, job.next_due_at)) continue;
-      const runId = missedRunId(kind, current.ref, job.next_due_at);
-      db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
-      db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
-        ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, job.next_due_at, atIso, atIso);
-      settleMissedOperationOccurrence(db, kind, current.ref, job.next_due_at, atIso);
-      endOnce(db, kind, current.ref, job.next_due_at, nowMs);
+      recordMissedRun(db, kind, current, job.next_due_at, nowMs);
     }
     schedule.advanceAfterWake(job.job_id, job.next_due_at, at);
     changed = true;
@@ -202,9 +197,8 @@ export function createScheduleRunsHandlers(projectId: string, ports: {
   db: ScheduleTaskDatabase; schedule: DecisionScheduler & { list(): readonly ScheduleJobRecord[] };
   write<T>(caller: ActionExecutionContext, operation: () => T): Promise<T>; now?(): Date;
 }): ActionHandlerBinding[] {
-  const here = (caller: ActionCallContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Scheduled run belongs to a different project", { text_key: "common.error.forbidden" });
-  };
+  const here = (caller: Parameters<typeof assertProjectScope>[0]) =>
+    assertProjectScope(caller, projectId, "Scheduled run belongs to a different project");
   return [
     bindDirectoryListHandler(scheduleRunsActions.directoryList, caller => {
       here(caller);

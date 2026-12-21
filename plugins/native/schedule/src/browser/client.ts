@@ -1,15 +1,28 @@
-import { onWorkbenchClick } from "./actions.js";
-import { wireClocks } from "./clock.js";
-import { wireForm } from "./form.js";
-import { wireMore } from "./more.js";
-import { wireOperation } from "./operation.js";
-import { createPage } from "./page.js";
-import { detailOf } from "./dom.js";
-import { wireReschedule } from "./reschedule.js";
-import { openNow, refreshStage, select } from "./stage.js";
-import type { ScheduleHost } from "./types.js";
+import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { onWorkbenchClick, wireForm, wireOperation } from "./controllers.js";
+import { wireClocks, wireReschedule } from "./pickers.js";
+import { detailOf, required, type ScheduleHost, type SchedulePage } from "./shared.js";
+import { openNow, refreshStage, select, wireMore } from "./stage.js";
+import { mountScheduleWorkbench } from "./workbench.js";
 
 const OPEN_KEY = "mw-schedule-open";
+
+/** Claim the frame before drawing the initial list and connecting its controls. */
+function createPage(host: ScheduleHost): SchedulePage | null {
+  const workbench = host.root, scope = host.mountPluginClient(workbench);
+  if (!scope) return null;
+  mountScheduleWorkbench(host);
+  const list = required<HTMLElement>(workbench, "[data-schedule-list]");
+  return {
+    host, scope, workbench, list, failure: createFailureToast(workbench, scope),
+    pane: required(workbench, "[data-schedule-create-pane]"),
+    form: required<HTMLFormElement>(workbench, "[data-schedule-create-form]"),
+    errorEl: required(workbench, "[data-schedule-create-error]"),
+    operationDialog: required<HTMLDialogElement>(workbench, "[data-schedule-operation-dialog]"),
+    operationForm: required<HTMLFormElement>(workbench, "[data-schedule-operation-form]"),
+    editingTaskId: "", creating: false, operationReview: null, operationBusy: false, changing: 0, hinting: 0, refreshing: 0, extended: false, latestRefresh: null,
+  };
+}
 
 /**
  * The Schedule page: create, edit, pause or delete a conversation task, and review an alarm another plugin registered. The frame

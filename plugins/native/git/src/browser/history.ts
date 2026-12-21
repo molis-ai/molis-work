@@ -1,10 +1,6 @@
 import { readReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { icon, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { currentResult, selectResult } from "./result-selection.js";
-import { active, noteFailure, readHistory, request } from "./page.js";
-import type { GitPage } from "./page.js";
-import { linked, openReview, tell } from "./source.js";
+import { icon, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { active, currentResult, indexTitle, linked, noteFailure, readHistory, request, selectResult, tell, unsettledOutcome, type GitPage } from "./page.js";
 import type { OperationRecord } from "./types.js";
 
 const uiText = globalThis.t;
@@ -27,12 +23,6 @@ function outcomeLabel(outcome: string): string {
   }
 }
 
-/** A staging, by the file it is about or by how many there are. */
-export function indexTitle(action: "stage" | "unstage", paths: readonly string[]): string {
-  const path = paths.length === 1 ? paths[0]!.slice(paths[0]!.lastIndexOf("/") + 1) : "", count = paths.length;
-  if (action === "stage") return path ? uiText.text("git.op.stage-file", { path }) : uiText.text("git.op.stage-files", { count });
-  return path ? uiText.text("git.op.unstage-file", { path }) : uiText.text("git.op.unstage-files", { count });
-}
 /** What was asked for: staging by its files, everything else in Git's own words. */
 export function recordTitle(record: OperationRecord): string {
   if (record.tool === "git-stage" || record.tool === "git-unstage") return indexTitle(record.tool === "git-stage" ? "stage" : "unstage", record.paths ?? []);
@@ -59,7 +49,7 @@ function drawRecord(page: GitPage, record: OperationRecord): HTMLElement {
     item.append(button);
     return button;
   };
-  if (["pending", "running", "unknown"].includes(record.outcome)) action(uiText.text("git.history.open"), button => void openReview(page, button));
+  if (unsettledOutcome(record.outcome)) action(uiText.text("git.history.open"), button => void page.hooks.openReview(button));
   else if (record.saved_version !== undefined) {
     const kept = document.createElement("span");
     kept.className = "git-kept-as"; kept.innerHTML = icon("check"); kept.append(uiText.text("git.history.kept", { version: record.saved_version }));
@@ -88,14 +78,12 @@ async function keep(page: GitPage, record: OperationRecord, button: HTMLButtonEl
   }
 }
 
-/** The records in the open history, newest first. */
 export function drawHistory(page: GitPage): void {
   if (page.resultSelection.kind !== "history") return;
   page.operations.replaceChildren(...page.records.map(record => drawRecord(page, record)));
   page.q("[data-git-operations-more]").hidden = page.operationsCursor === null;
 }
 
-/** With nothing changed, the page shows what was done last. */
 export function drawRecent(page: GitPage): void {
   page.q("[data-git-recent-title]").hidden = !page.records.length;
   page.q("[data-git-recent]").replaceChildren(...page.records.slice(0, 8).map(record => drawRecord(page, record)));

@@ -14,7 +14,7 @@ import { normalizeMetricsWindow } from "../horizontal/evaluation/dist/store.js";
 import { parseQueryTimestamp } from "../horizontal/observation/dist/queries.js";
 import { describeBrowserAction, describeDesktopAction } from "../horizontal/agent-host/dist/adapters/prologue-surface-review-words.js";
 import { roundInstructions } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
-import { projectGuidancePrompt } from "../horizontal/prompts/dist/project-guidance.js";
+import { projectGuidancePrompt } from "../horizontal/prompts/dist/text.js";
 import { quotedFrom } from "../horizontal/memory/dist/spoken.js";
 import { formationPending } from "../horizontal/memory/dist/formation.js";
 import { pathPattern } from "../horizontal/knowledge/dist/glob.js";

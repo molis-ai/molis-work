@@ -30,11 +30,9 @@ The person accepts or returns each item in the requirements column (a reason may
 
 | File | Purpose |
 | --- | --- |
-| [src/schema.ts](src/schema.ts) | The five platform acceptance tables in the project database: object, requirement version, delivery, report, decision (business tables are append-only) |
-| [src/store.ts](src/store.ts) | The append and read implementation (not exported); records are deleted together with the project database |
-| [src/state.ts](src/state.ts) | `acceptanceView`: computes the state of each requirement, the report facts of each turn and the progress from the records (a pure function) |
-| [src/service.ts](src/service.ts) | Operation rules and evidence fact records. The caller identity is injected by the Host (`AcceptanceCaller`); `openAcceptance` is the public entry |
-| [src/replica.ts](src/replica.ts) | Cross-device sync: syncs by object key; requirements and deliveries only move forward (a fork is a conflict the person resolves); reports and decisions take the union |
+| [src/index.ts](src/index.ts) | Public entry, operation rules, evidence fact records, and `openAcceptance` (`AcceptanceCaller` is injected by the Host) |
+| [src/store.ts](src/store.ts) | Append and read implementation (not exported) and `acceptanceView`, which computes each requirement's state, turn facts and progress (a pure function) |
+| [src/replica.ts](src/replica.ts) | The five append-only platform acceptance tables in the project database and cross-device sync (requirements and deliveries move forward; reports and decisions take the union) |
 
 The contract is in `@molis-ai/molis-work-contracts/modules/acceptance`; the Host assembly is in `apps/local-host/src/acceptance-actions.ts`. In the same transaction of the project database, the Host writes the per-item decisions first and then the `ProjectTrustedDecision` (`apps/local-host/src/acceptance-library.ts`). The view counts only a decision that has a trusted decision record in this database as the person's acceptance.
 

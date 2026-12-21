@@ -79,9 +79,7 @@ export class AttentionDispositions {
   get(projectId: string, owner: string, entryId: string): AttentionDisposition | null {
     const row = this.db.prepare(`SELECT status, seen_revision, seen_incarnation, content_digest, by_actor, at FROM attention_dispositions
       WHERE project_id = ? AND owner_plugin_uuid = ? AND entry_id = ?`).get(projectId, owner, entryId) as Row | undefined;
-    return row ? { status: text(row.status) as AttentionStatus, seen_revision: Number(row.seen_revision), seen_incarnation: text(row.seen_incarnation),
-      content_digest: text(row.content_digest),
-      by: text(row.by_actor), at: text(row.at) } : null;
+    return row ? mapDisposition(row) : null;
   }
 
   list(projectId: string): Array<AttentionDisposition & { readonly owner_plugin_uuid: string; readonly entry_id: string }> {
@@ -90,12 +88,7 @@ export class AttentionDispositions {
     return rows.map(row => ({
       owner_plugin_uuid: text(row.owner_plugin_uuid),
       entry_id: text(row.entry_id),
-      status: text(row.status) as AttentionStatus,
-      seen_revision: Number(row.seen_revision),
-      seen_incarnation: text(row.seen_incarnation),
-      content_digest: text(row.content_digest),
-      by: text(row.by_actor),
-      at: text(row.at),
+      ...mapDisposition(row),
     }));
   }
 
@@ -144,6 +137,17 @@ export function effectiveAttention(projectId: string, owner: string, entry: Atte
 const handlingOf = ({ status, seen_revision, by, at }: AttentionDisposition): AttentionHandling => ({ status, seen_revision, by, at });
 
 export { assertAttentionEntryShape, attentionContentReplicationDefinition } from "./replication.js";
+
+function mapDisposition(row: Row): AttentionDisposition {
+  return {
+    status: text(row.status) as AttentionStatus,
+    seen_revision: Number(row.seen_revision),
+    seen_incarnation: text(row.seen_incarnation),
+    content_digest: text(row.content_digest),
+    by: text(row.by_actor),
+    at: text(row.at),
+  };
+}
 
 function text(value: unknown): string {
   return value == null ? "" : String(value);

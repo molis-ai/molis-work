@@ -16,12 +16,11 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 
 | File | Purpose |
 | --- | --- |
-| [src/runtime-context-module.ts](src/runtime-context-module.ts) | Assembly of the project binding, create and cleanup services |
-| [src/project-binding-commands.ts](src/project-binding-commands.ts) | The project binding commands |
-| [src/runtime-binding-records.ts](src/runtime-binding-records.ts) | Reads and writes around the binding commands: the binding and event lists, catalog membership, create request replay |
-| [src/project-resolution.ts](src/project-resolution.ts) | Resolves a Runtime work entry to an already bound project |
-| [src/context-binding-references.ts](src/context-binding-references.ts) | The Ledger relation between a binding and a project |
-| [src/context-bindings.ts](src/context-bindings.ts) | The tables of binding, suggestion and refusal records |
+| [src/index.ts](src/index.ts) | Public entry, project setup replay, and assembly of the binding, create and cleanup services |
+| [src/project-binding-commands.ts](src/project-binding-commands.ts) | The project binding commands and surrounding reads/writes (binding and event lists, catalog membership, create request replay) |
+| [src/project-binding-validation.ts](src/project-binding-validation.ts) | Binding error codes and input validation/normalization helpers |
+| [src/project-resolution.ts](src/project-resolution.ts) | Resolves a Runtime work entry to an already bound project and collects linked-folder suggestions |
+| [src/context-bindings.ts](src/context-bindings.ts) | The tables of binding, suggestion and refusal records and their Ledger project-relation helpers |
 
 ## Integration and boundaries
 

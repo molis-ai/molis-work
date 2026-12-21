@@ -16,13 +16,9 @@ An Agent turn goes through `inForce`. A role is made of several `kind: "agent"` 
 
 | File | Purpose |
 | --- | --- |
-| [src/register.ts](src/register.ts) | `PromptRegister`: registration, what the settings page reads, save and restore the default, getting the effective body, the two text paths of a direct call, usage |
-| [src/project-guidance.ts](src/project-guidance.ts) | The project guidance shell `PROJECT_GUIDANCE` and the only render function `projectGuidancePrompt`: the project layer of every turn and the `runtime_prompt_prefix` for external MCP both use it; the entries themselves belong to the project |
-| [src/text.ts](src/text.ts) | The body hash, `composePrompt` (joins several pieces whole), `fillPrompt` (fills values the program computed), and the one reply-language sentence |
-| [src/own-texts.ts](src/own-texts.ts) | `openOwnPromptTexts`: bodies the person wrote (role instructions). The Host hands it to the Module that owns the record, and it reads and writes in the same transaction as the record |
-| [src/schema.ts](src/schema.ts) | The tables in `home/home.db`: `prompt_edits`, `prompt_edit_history`, `prompt_calls`, `prompt_own_texts` |
-| [src/replication.ts](src/replication.ts) | The person's overrides sync between their own devices |
-| [src/portable.ts](src/portable.ts) | What the sync copy of an override looks like and whether it may leave this machine (anything with a path, anything that looks like a secret, or anything over 384 KB stays on this machine); the settings page and sync ask the same place |
+| [src/index.ts](src/index.ts) | `PromptRegister` (registration, settings views, save/reset/bringIn, effective body, direct-call `prepare`, usage) and `promptEditsReplica` (syncing the person's overrides between their own devices) |
+| [src/text.ts](src/text.ts) | The body hash, `composePrompt`, `fillPrompt`, `REPLY_LANGUAGE` / `replyLanguageLine`, `instructionBudgetText`, the project guidance frame `PROJECT_GUIDANCE` / `projectGuidancePrompt`, and `PromptSelection` |
+| [src/storage.ts](src/storage.ts) | The `home/home.db` schema (`prompt_edits`, `prompt_edit_history`, `prompt_calls`, `prompt_own_texts`), `openOwnPromptTexts`, `isPromptEditBody`, `readPromptEdit`/`writePromptEdit`, and portable sync record encoding (`PROMPT_RECORD_BYTES`, `promptRecord`, `promptSyncBlock`) |
 
 The contracts are in `@molis-ai/molis-work-contracts/platform/model-prompts` (declaration, call and validation) and `@molis-ai/molis-work-contracts/services/prompts` (settings page view, override file and error codes).
 

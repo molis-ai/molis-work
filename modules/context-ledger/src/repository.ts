@@ -1,4 +1,27 @@
 import type { ContextEdge, ContextEdgeQuery, ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+
+// ── errors.ts ──
+
+// Keep the ledger's current caller-error classification at the common transport.
+export const ledgerErrors = defineErrorCodes("context_ledger", {
+  access_denied: "invalid",
+  invalid_reference: "invalid",
+  scope_mismatch: "invalid",
+  key_conflict: "invalid",
+  replica_invalid: "invalid",
+});
+
+export function sameScope(a: ContextScope, b: ContextScope): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
+
+export function sameRef(a: ObjectRef, b: ObjectRef): boolean {
+  return a.module === b.module && a.id === b.id && a.version === b.version && (a.revision ?? null) === (b.revision ?? null) && sameScope(a.scope, b.scope)
+    && (a.project_id ?? null) === (b.project_id ?? null) && a.object_type === b.object_type && (a.plugin_id ?? null) === (b.plugin_id ?? null);
+}
+
+// ── repository.ts ──
 
 interface Statement {
   all(...params: unknown[]): unknown[];

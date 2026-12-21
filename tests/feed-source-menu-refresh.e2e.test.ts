@@ -290,6 +290,30 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
     assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].every(row => row.closest('[data-feed-rows]') && !row.closest('[data-feed-source-menu]'))"), true);
     assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-entry-id]')].filter(row => row.checkVisibility()).map(row => row.dataset.feedItemId)`), [item]);
   };
+  // A short pane must keep the chosen sort option visible across the list redraw.
+  await b.setViewport(1680, 420, false);
+  await left.click('[data-feed-filter-trigger]');
+  const byTitle = '[data-feed-filter-option=sort][data-feed-filter-value=title]';
+  await left.evaluate(`document.querySelector('${byTitle}').scrollIntoView({ block: 'nearest' })`);
+  const readsBeforeSort = await left.evaluate<number>("t403Reads.total");
+  await left.click(byTitle);
+  await left.waitFor(`t403Reads.total > ${readsBeforeSort} && document.querySelector('${byTitle}')?.ariaChecked === 'true' && t403Reads.pending === 0`);
+  assert.equal(await left.evaluate(`(() => {
+    const option = document.querySelector('${byTitle}'), r = option.getBoundingClientRect();
+    return option === document.activeElement && option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })()`), true);
+  await b.setViewport(1680, 960, false);
+  // Reset disables itself. After the asynchronous redraw the open panel must still handle Escape.
+  await left.click('[data-feed-filter-value=github]');
+  await left.waitFor("document.querySelector('[data-feed-filter-value=github]')?.ariaChecked === 'true' && t403Reads.pending === 0");
+  const readsBeforeReset = await left.evaluate<number>("t403Reads.total");
+  await left.click('[data-feed-filter-reset]');
+  await left.waitFor(`t403Reads.total > ${readsBeforeReset} && t403Reads.pending === 0 && document.querySelector('[data-feed-filter-reset]').disabled`);
+  for (const type of ['rawKeyDown', 'keyUp']) await b.command('Input.dispatchKeyEvent', {
+    type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+  }, b.sessionId);
+  await left.waitFor("document.querySelector('[data-feed-filter-panel]').hidden && document.activeElement.matches('[data-feed-filter-trigger]')");
+  assert.equal(await left.evaluate("document.activeElement.getAttribute('aria-expanded')"), 'false');
   await search(left, 'oranges');
   await expectList(left, 'oranges', orange!, 'all');
   const original = await left.evaluate<string>('t403Reads.host.placeKey');

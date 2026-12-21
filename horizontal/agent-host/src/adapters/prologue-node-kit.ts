@@ -89,6 +89,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   app: { readonly appId: string; readonly appVersion: string };
   /** Where the Node host keeps its own storage. A Host fact, never surfaced to Plugins. */
   storageRoot: string;
+  /** The person's stored consent to run commands without a working system sandbox when the Runtime starts (D-28); changed later through `setCommandSandboxConsent`. */
+  commandSandboxConsent?: boolean;
   /** A genuine live parent for this exact storage root; only the Host composition can pass it. */
   storageOwner?: import("@molis-ai/molis-work-storage").StorageOwner;
   /**

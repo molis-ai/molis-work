@@ -130,6 +130,14 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       "tier-preview": new StubNode("p"),
       "tier-sandbox-hint": new StubNode("span"),
       "tier-set": Object.assign(new StubNode("span"), { hidden: true }),
+      "tier-consent": Object.assign(new StubNode("div"), { hidden: true }),
+      "tier-consent-title": new StubNode("h3"),
+      "tier-consent-check": new StubNode("input"),
+      "tier-consent-status": Object.assign(new StubNode("p"), { hidden: true }),
+      "tier-consent-mark": new StubNode("span"),
+      "tier-consent-status-text": new StubNode("span"),
+      "tier-consent-undo": new StubNode("button"),
+      "tier-consent-set": Object.assign(new StubNode("p"), { hidden: true }),
       context: Object.assign(new StubNode("div"), { hidden: true }),
       "context-all": new StubNode("input"),
       "context-hint": new StubNode("span"),
@@ -151,7 +159,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       if (url === "/api/host/directory-grants") return responses.dir();
       if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
       if (url.startsWith("/api/settings/authorizations/command-tier")) {
-        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true };
+        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null, offered: false } };
       }
       if (url === "/api/settings/plugin-context") return responses.context ? responses.context() : { enabled: true, plugins: [] };
       return responses.auth();

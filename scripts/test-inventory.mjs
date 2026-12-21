@@ -8,7 +8,7 @@ import { readmeTests } from "./affected-tests/select.mjs";
 import { isMacOnlyTest, selectTests } from "./ci-linux-probe/select.mjs";
 import { parseList } from "./ci-product-subset/plan.mjs";
 import { securityList } from "./ci-test-selection.mjs";
-import { isGateMetaTest, isLiveOptInTest, isVisualAuditTest } from "./run-tests/strata.mjs";
+import { isGateMetaTest, isLiveModelTest, isLiveOptInTest, isVisualAuditTest } from "./run-tests/strata.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = file => readFileSync(path.join(root, file), "utf8");
@@ -29,8 +29,9 @@ for (const { file, marks } of roots) {
   if (contractGlobs.some(glob => path.matchesGlob(file, glob))) suites.push("contracts");
   if (isGateMetaTest(file)) suites.push("gate");
   if (isVisualAuditTest(file)) suites.push("visual");
-  if (isLiveOptInTest(file)) suites.push("live");
-  const platform = isLiveOptInTest(file) ? "Live (opt-in)" : isMacOnlyTest(root, file) ? "macOS" : "Linux Full";
+  const live = isLiveOptInTest(file) || isLiveModelTest(file);
+  if (live) suites.push("live");
+  const platform = live ? "Live (opt-in)" : isMacOnlyTest(root, file) ? "macOS" : "Linux Full";
   rows.push([file, platform, suites.join(","), marks.join(",")]);
 }
 

@@ -500,6 +500,8 @@ function mountDeclaredHelp(side: boolean, root: HTMLElement, scope: FrameScope):
     const label = document.createElement("span");
     label.dataset.slot = "button-label";
     label.textContent = uiText.text("common.help.title");
+    btn.title = label.textContent;
+    btn.setAttribute("aria-label", label.textContent);
     btn.append(svg, label);
     return btn;
   };

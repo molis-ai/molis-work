@@ -33,6 +33,7 @@ import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { storedSandboxConsent } from "./command-tier-entry.js";
 import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -176,6 +177,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // The runtime is the Host's, not the first caller's: it starts in the context the Host was composed in, so the timers and
   // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
   const inHostContext = AsyncLocalStorage.snapshot();
+  const consentToRunUnsandboxed = () => {
+    const service = options.localHost.permissions?.service;
+    return service ? storedSandboxConsent(service).allowed : false;
+  };
   const initialize = (): Promise<void> => {
     if (disposed) return Promise.reject(new ActionError("actions.host_closed", "Agent Host closed", { text_key: "common.error.unavailable" }));
     return ready ??= inHostContext(async () => {
@@ -186,6 +191,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       if (disposed) return;
       initialization = createPrologueNodeAdapter({
         ...options.prologue,
+        // D-28: the person's stored consent to run commands while this computer has no working system sandbox.
+        commandSandboxConsent: consentToRunUnsandboxed(),
         budgets: options.prologue.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
         permissions: options.prologue.permissions ?? permissions,
         // File, owner and background-job waits each recheck the authority of their own source.
@@ -200,7 +207,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       });
       const adapter = await initialization;
       if (disposed) return;
-      prologue = adapter; agentHost.register(adapter); agentContinuationStarts(agentHost); markStarted();
+      prologue = adapter; agentHost.register(adapter);
+      // A decision made while the Runtime was starting reaches it now: a withdrawal then had no Runtime to stop. From here on every
+      // hand-over reads the store, so the last one leaves the Runtime as the store says.
+      await adapter.setCommandSandboxConsent(consentToRunUnsandboxed()); agentContinuationStarts(agentHost); markStarted();
     })
       .catch(error => { ready = undefined; throw error; });
   };
@@ -269,6 +279,14 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // A block also withdraws any standing approval there; the driver refuses the site from now on.
     prologue?.surfaces?.decide(decision.decision === "block" ? { scope: decision.scope, decision: "forget" } : decision);
   };
+  // C-09 (D-28): withdrawing the consent to run commands without a sandbox, from 「命令执行」 or the permissions list, stops the commands
+  // still running without one before the withdrawal answers.
+  const offUnsandboxedRevoked = options.localHost.permissions?.service.onRevoked((event, waitUntil) => {
+    if (event.scopeKey !== "home" || event.subjectKey !== "human" || event.capability !== capability.commandsWithoutSandbox || !prologue) return;
+    // Told at once, whether or not this withdrawal waits for it.
+    const told = prologue.setCommandSandboxConsent(consentToRunUnsandboxed());
+    waitUntil?.(told);
+  });
   // C-09: revoking a browser site allow in Settings Authorizations withdraws Prologue's remembered surface rules immediately.
   const offSiteRevoked = options.localHost.permissions?.service.onRevoked(event => {
     if (event.scopeKey === "home" && event.subjectKey.startsWith("browser:") && event.capability === "operate:surface") {
@@ -284,6 +302,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
+    offUnsandboxedRevoked?.();
     unregister();
     unregisterDraft();
     externalMcp.close();

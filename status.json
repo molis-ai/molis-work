@@ -1,6 +1,6 @@
 {
   "revision": "d1d7bf12ac64dab4054236a934064b3d7d8df30f",
-  "generatedAt": "2026-12-21T18:24:32Z",
+  "generatedAt": "2026-12-21T18:25:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10193,6 +10193,10 @@
     {
       "number": 3657,
       "title": "docs(121) · 将「在办」圆钮统一入口与第一层智能 UI 纳入 121-2c"
+    },
+    {
+      "number": 3658,
+      "title": "62-4B-2e · 电脑操作搬成独立包（2e 第四步）"
     }
   ]
 }

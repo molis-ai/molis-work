@@ -92,10 +92,12 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = typedActionClient(browser.localHost!.actionClient(ref));
-  // One-off tasks due shortly: their rounds run for real (this Home has no model, so each fails and says why).
+  // One-off tasks due shortly: their rounds run for real (this Home has no model, so each fails and says why). The first is due well
+  // after the page is open and its detail read: on a slow runner opening the page took longer than 12 seconds, and the real round
+  // landed before the test looked at the detail as it was before. The second keeps the same distance behind the first.
   const soon = async (title: string, seconds: number) => (await actions.invoke(caller, scheduleActions.createTask,
     { title, instructions: "Read the project", repeat: "none", at: new Date(Date.now() + seconds * 1000).toISOString() })).task;
-  const first = await soon("First round", 12), second = await soon("Second round", 30);
+  const first = await soon("First round", 30), second = await soon("Second round", 50);
   const other = (await actions.invoke(caller, scheduleActions.createTask, { title: "Other task", instructions: "Read", time: "06:00" })).task;
   // The project's own clock is told the time has come once it has: the wakeup it starts is the real one.
   const round = async (task: { next_due_at: string | null }) => {

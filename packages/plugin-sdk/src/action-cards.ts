@@ -4,10 +4,10 @@ import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/a
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorBody, actionErrorKind, type ActionErrorBody } from "./errors.js";
-import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-owner.js";
-import { textArgs, tryOwnedTextRef } from "./ui/text-ref.js";
+import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
+import { textArgs, tryOwnedTextRef } from "./ui/text-lookup.js";
 import { tryUiText } from "./ui/text.js";
-import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
+import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 
 /**
  * Action cards (specs/ai-interaction-experience H2, D26): a suggestion the person runs with one click, exactly as shown,

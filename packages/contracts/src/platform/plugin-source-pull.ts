@@ -1,5 +1,5 @@
 import type { ConnectionServiceCategory } from "./plugin-integrations.js";
-import type { OwnedTextRef } from "./ui-text.js";
+import type { OwnedTextRef } from "./ui-surface-types.js";
 import type { ConnectorPollResult, ConnectorRawEvent } from "../services/connector-host.js";
 
 /** What a plugin holds to read a declared HTTPS source or an address a person chose. */

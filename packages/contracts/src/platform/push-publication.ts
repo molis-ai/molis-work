@@ -1,4 +1,4 @@
-import type { ActionSubject } from "./action-subjects.js";
+import type { ActionSubject } from "./action-presentation.js";
 import type { AssetRef, AssetUuid } from "./asset-ref.js";
 import type { PartitionId } from "./partition-scope.js";
 import type { PluginUuid } from "./plugin-identity.js";

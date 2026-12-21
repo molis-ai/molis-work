@@ -1,4 +1,4 @@
-import { overflowSides } from "../overflow-sides.js";
+import { overflowSides } from "../micro-rules.js";
 
 /**
  * The overflow fade's one sensor per document (specs/visual-ui-experience §overflow-fade, VUX-27). A strip marked

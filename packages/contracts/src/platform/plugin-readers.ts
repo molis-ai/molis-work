@@ -2,7 +2,7 @@ import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { ConnectorCallControl } from "../services/connector-host.js";
 import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
 import type { WebSearchResult } from "../services/web-search.js";
-import type { TextArg } from "./ui-text.js";
+import type { TextArg } from "./ui-surface-types.js";
 
 export interface SiteResponse {
   readonly final_url: string;

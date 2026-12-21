@@ -1,3 +1,5 @@
+import { renderPluginTintBindings } from "../palette.js";
+
 /**
  * Styles for the AI interaction parts (`../interaction.ts`). Kept out of PRIMITIVE_STYLES on purpose: a byte there
  * is paid six times in the frozen page assets. The component board inlines this sheet; a product page takes it when
@@ -271,3 +273,329 @@ export const INTERACTION_TRACE_STYLES = `
 `;
 /** Every segment: the component board, and a page that draws all of them. */
 export const INTERACTION_STYLES = `${INTERACTION_QUESTION_STYLES}${INTERACTION_DATE_STYLES}${INTERACTION_NUMBER_STYLES}${INTERACTION_CALENDAR_STYLES}${INTERACTION_REFERENCE_STYLES}${INTERACTION_OPERATION_STYLES}${INTERACTION_STEP_STYLES}${INTERACTION_TRACE_STYLES}`;
+
+/**
+ * The receipt under a supplement (`createInputReceipts`). Tokens only, so both themes come from the palette. Each kind of content
+ * has its own container and colour: the fact is a solid chip in its state's colour, the run record a green ground, the model's
+ * claim a dashed chip and a dashed accent ground with a 「AI 说」 tag, never a dot or a check, so a claim cannot read as a
+ * fact. The fact and the claim share one line when they fit.
+ */
+export const INPUT_RECEIPTS_STYLES = `
+.mw-receipt{display:block;margin:6px 0 0;max-width:100%;color:var(--muted);font-size:12px;line-height:1.5;text-align:left}
+.mw-receipt>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;list-style:none;cursor:pointer;border-radius:var(--r-tag)}
+.mw-receipt>summary::-webkit-details-marker{display:none}
+.mw-receipt>summary:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+.mw-receipt__fact{display:inline-flex;align-items:center;gap:6px;min-height:22px;padding:0 8px;border-radius:999px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.mw-receipt__fact::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
+.mw-receipt__fact::after{content:"";flex:none;width:5px;height:5px;margin:-3px 0 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.6;transition:transform var(--dur-hover,130ms) var(--ease-quint)}
+.mw-receipt[open] .mw-receipt__fact::after{margin-top:3px;transform:rotate(-135deg)}
+.mw-receipt[data-state=read] .mw-receipt__fact{color:var(--green)}
+.mw-receipt:is([data-state=unread],[data-state=waiting]) .mw-receipt__fact,.mw-receipt__ask{color:var(--amber)}
+.mw-receipt[data-state=withdrawn] .mw-receipt__fact::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
+.mw-receipt__ask,.mw-receipt__link{flex-basis:100%;padding-left:8px}
+.mw-receipt__link{min-width:0;overflow-wrap:anywhere}
+.mw-receipt:not([open]) .mw-receipt__link{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-receipt__body{display:grid;gap:8px;margin-top:8px}
+.mw-receipt__body :where(dl,dd,p,ul){margin:0}
+.mw-receipt__body dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px}
+.mw-receipt__body dd{color:var(--ink-soft);overflow-wrap:anywhere}
+.mw-receipt__facts,.mw-receipt__claimed{padding:8px 10px;border-radius:var(--r-row)}
+.mw-receipt__facts{background:var(--green-soft)}
+.mw-receipt__claimed{border:1px dashed color-mix(in srgb,var(--accent) 40%,transparent);background:var(--accent-soft)}
+.mw-receipt__who{margin-bottom:-4px;font-weight:var(--weight-control)}
+.mw-receipt__who:has(+.mw-receipt__facts){color:var(--green)}
+.mw-receipt__claimed>.mw-receipt__who{margin-bottom:6px;color:var(--accent)}
+.mw-receipt__note{color:var(--faint);font-size:11px}
+.mw-receipt__body dt{color:var(--muted)}
+.mw-receipt__acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.mw-tray__list{display:grid;gap:4px;padding:0;list-style:none}
+.mw-receipt__problem{color:var(--danger)}
+.mw-receipt--host{font-style:normal}
+@media (prefers-reduced-motion:reduce){.mw-receipt__fact::after{transition:none}}
+`;
+
+/**
+ * Keeping someone's edits when what they were editing changed elsewhere (docs/design/rule-stale-reload/README.md「组件板新增」, plan A
+ * decided 2026-11-06): buttons inside an alert, the row that keeps what you wrote under its field, the dot on a step and a field's
+ * arrival wash. The parts are `renderAlert`'s `actions`, `renderKept` and `renderStepDot` of the SDK's /ui; their specimens are on
+ * the board (#alert-actions, #kept, #step-dot, #field-wash). Served in the Workbench and settings sheets, where the rule editor and
+ * Feed's rule page draw them; every control is an existing one, these rules only place them.
+ */
+export const KEEP_EDITS_STYLES = `
+  /* 1 · Buttons inside an alert: under its words, so the next step reads as the answer to what the alert says. One shape for
+     every alert with a next step; a page never writes its own row. The column is the alert's own width, so a long button wraps
+     instead of widening the alert and its words. */
+  .mw-alert { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .mw-alert > :is(strong, p) { min-width: 0; overflow-wrap: anywhere; }
+  .mw-alert__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  /* An action's words are never cut (DESIGN): only a label that cannot fit the row wraps, and only that button grows. */
+  .mw-alert__actions > .mw-btn { max-width: 100%; height: auto; white-space: normal; text-align: start; padding-block: 4px; line-height: 1.35; }
+  .mw-alert__title { display: flex; align-items: flex-start; gap: 6px; }
+  .mw-alert__mark { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; }
+  .mw-alert[tabindex="-1"]:focus { outline: none; }
+  /* It rises in when it first appears; on success its mark settles (the one bounce here, kept for a finished moment); it hops once
+     when a blocked press sends someone back to it. A repaint leaves these off, so nothing moves twice. */
+  .mw-alert--rise { animation: craft-rise var(--dur-move) var(--ease-quint); }
+  .mw-alert--success.mw-alert--rise .mw-alert__mark { animation: mw-alert-land var(--dur-move) var(--ease-spring); }
+  .mw-alert.is-nudged { animation: mw-alert-nudge var(--dur-move) var(--ease-quint); }
+  @keyframes mw-alert-land { from { transform: scale(.6); } to { transform: none; } }
+  @keyframes mw-alert-nudge { 0% { transform: none; } 40% { transform: translateY(-3px); } 100% { transform: none; } }
+
+  /* 2 · What you wrote, kept under the field it came from: the amber of "waits on the person" (DESIGN「Reading load」). Once put back
+     the same slot holds the other version, neutral, with the way back. */
+  .mw-kept { display: grid; gap: 4px; min-width: 0; padding: 8px 8px 8px 12px; border-radius: var(--r-control); background: var(--amber-soft); }
+  .mw-kept.is-swapped { background: var(--surface-soft); }
+  .mw-kept__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mw-kept__who { flex: 1; min-width: 0; color: var(--ink); font-size: 12px; font-weight: var(--weight-control); overflow-wrap: anywhere; }
+  /* The clamp gives the third line its ellipsis; the shared check reads the same cut. */
+  .mw-kept__text { margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .mw-kept__text.is-open { display: block; -webkit-line-clamp: unset; }
+  .mw-kept__text.is-blank { color: var(--muted); }
+  /* The padding reaches a finger without taking line room, as the link beside a status mark does. */
+  .mw-btn.mw-kept__more { --reach: 4px; justify-self: start; min-height: 0; padding: var(--reach) 0; margin-block: calc(-1 * var(--reach)); font-size: 13px; line-height: 20px; text-decoration: underline; text-underline-offset: 3px; }
+  .mw-btn.mw-kept__more[hidden] { display: none; }
+  /* A group arrives one after another, half a hover apart. */
+  .mw-kept--rise { animation: craft-rise var(--dur-move) var(--ease-quint) backwards; animation-delay: calc(var(--i, 0) * var(--dur-hover) / 2); }
+  @media (max-width: 760px), (pointer: coarse) { .mw-btn.mw-kept__more { --reach: 12px; } }
+  /* Forced colours drop the wash: a border the system paints keeps the row's edge. */
+  @media (forced-colors: active) { .mw-kept { border: 1px solid transparent; } }
+
+  /* 3 · A dot on a step that holds something to look at: in the corner of the step's number. The number is a centred grid, so the
+     dot's place starts from its middle. Amber like the row it points to; its ring keeps it apart from the number's edge. */
+  .mw-step-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--paper); transform: translate(9px, -9px); }
+  [aria-current] .mw-step-dot { display: none; }
+  @media (forced-colors: active) { .mw-step-dot { forced-color-adjust: none; background: Highlight; } }
+
+  /* 4 · A field whose content just changed: the same [data-craft-new] moment on the same clock (molisCraft.land(node, "field")), but
+     the row's opaque wash would hide the words in a field. A tenth of the accent shows as much and leaves the words readable; it
+     reaches a little past the field's edge. The attribute is named twice so the variant outweighs the one rule wherever the sheets
+     put it. */
+  [data-craft-new][data-craft-new="field"]::after { inset: -4px -8px; border-radius: var(--r-control); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+
+  @media (prefers-reduced-motion: reduce) { .mw-alert--rise, .mw-alert--success.mw-alert--rise .mw-alert__mark, .mw-alert.is-nudged, .mw-kept--rise { animation: none; } }
+  html[data-craft-still] :is(.mw-alert--rise, .mw-alert--rise .mw-alert__mark, .mw-alert.is-nudged, .mw-kept--rise) { animation: none !important; }
+`;
+
+/** The bell, the list it opens and one notice in it. */
+export const NOTICE_STYLES = `
+  .mw-notice-bell { position: relative; display: inline-grid; }
+  .mw-notice-bell__count, .mw-notice-bell__dot { position: absolute; pointer-events: none; box-shadow: 0 0 0 2px var(--paper); }
+  .mw-notice-bell__count {
+    inset-block-start: -2px; inset-inline-start: calc(100% - 14px); min-inline-size: 16px; block-size: 16px; padding: 0 4px;
+    border-radius: 8px; background: var(--action); color: var(--action-ink);
+    font-size: 11px; line-height: 16px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap;
+  }
+  .mw-notice-bell__dot { inset-block-start: 4px; inset-inline-end: 4px; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--accent); }
+  .mw-notices {
+    display: flex; flex-direction: column; inline-size: min(100%, 380px); max-block-size: 480px; overflow: hidden;
+    border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--popover, var(--paper)); box-shadow: var(--lift-2); color: var(--ink);
+  }
+  .mw-notices > header { display: flex; align-items: center; gap: 4px; flex: none; min-block-size: 44px; padding: 6px 8px 6px 16px; border-block-end: 1px solid var(--line); }
+  .mw-notices > header h3 { flex: 1; min-inline-size: 0; margin: 0; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-notices > ul { display: grid; gap: 2px; margin: 0; padding: 4px; list-style: none; overflow: hidden auto; }
+  .mw-notice {
+    position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; align-items: start;
+    padding: 10px 12px 10px 18px; border-radius: var(--r-row, 10px);
+    &:hover, &:focus-within { background: var(--nav-hover); }
+    &[data-unread]::before { content: ""; position: absolute; inset-inline-start: 6px; inset-block-start: 21px; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--accent); }
+    &[data-unread] strong { font-weight: var(--weight-title, 600); }
+  }
+  .mw-notice__mark { display: grid; place-items: center; inline-size: 28px; block-size: 28px; border-radius: 8px; background: var(--rail); color: var(--ink-soft); svg { inline-size: 16px; block-size: 16px; } }
+  .mw-notice__copy {
+    display: grid; gap: 2px; min-inline-size: 0;
+    strong { color: var(--ink); font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+    small { color: var(--muted); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  .mw-notice:focus-within .mw-notice__copy > * { display: block; overflow: visible; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: unset; line-clamp: unset; }
+  .mw-notice__actions { grid-column: 2; display: flex; flex-wrap: nowrap; gap: 8px; margin-block-start: 8px; min-inline-size: 0; }
+`;
+
+/** No scrollbar is drawn anywhere: every region still scrolls by wheel, touch, keys and focus, and the shared
+ * edge fade (`data-overflow-fade`) says where more is. Under forced colours the system's own scrollbars come back,
+ * because there the fade is dropped and the bar is the only cue. This is the only place a page sets
+ * `scrollbar-width` or styles `::-webkit-scrollbar`; `tests/scrollbars-hidden.test.ts` keeps it that way. */
+export const HIDDEN_SCROLLBAR_STYLES = "@media not (forced-colors:active){*{scrollbar-width:none}*::-webkit-scrollbar{display:none;width:0;height:0}}";
+
+/** Linear × Coss interaction texture. Loaded after every page stylesheet so it owns the
+ * final colour ramp, elevation, motion and icon calibration without moving any layout.
+ * Structure, density and component ownership stay with the existing layers. */
+
+/** Menus, popovers and compact dialogs that share one raised-surface recipe. */
+// `.tree-filter.tree-filter` matches what `.tree-filter` does; it keeps the list's weight at two classes, as it was while Feed's two-class filter row
+// selector was in it, so the rules that use it still win where they did (BL-b44-feed-home-dir-and-styles).
+const RAISED_SURFACE = ":is(.tree-filter.tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
+
+/** Modals that dim the app behind them. */
+const SCRIMMED = ":is(.global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
+
+export const INTERACTION_TEXTURE_STYLES = `
+  /* Text texture: macOS-grade smoothing and fixed-width digits wherever counts are scanned. */
+  body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body :is(small, time, kbd, .mw-object-status, .tab-item, .tree-entry, .directory-row-state) {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection { background: color-mix(in srgb, var(--focus) 26%, transparent); color: var(--ink); }
+  body :is(h1, h2, h3) { text-wrap: balance; }
+  body :is(p, blockquote, li, figcaption) { text-wrap: pretty; }
+  body a:not([class]) { text-underline-offset: 2.5px; text-decoration-thickness: from-font; }
+
+  /* One shared interaction curve. Rest → hover → press is a tone step, never a lift. */
+  :where(button, a, summary, [role="button"], .tree-entry, .tab-item) {
+    transition:
+      background-color var(--dur-hover) var(--ease-quint),
+      color var(--dur-hover) var(--ease-quint),
+      border-color var(--dur-hover) var(--ease-quint),
+      box-shadow var(--dur-hover) var(--ease-quint),
+      opacity var(--dur-hover) var(--ease-quint);
+  }
+  body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) {
+    filter: brightness(.96);
+  }
+  html[data-resolved-theme="dark"] body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) {
+    filter: brightness(1.06);
+  }
+  body.immersive-workbench :is(.tab-item-close, .tab-add-button):active:not(:disabled) {
+    background: var(--nav-press);
+  }
+
+  /* Icons sit one step quieter than their label and resolve on interaction.
+   * Lucide draws on a 24 grid, so 2 keeps a 16px glyph at a Linear-weight 1.33px stroke. */
+  body:is(.immersive-workbench, .settings-page, .project-preferences-page) svg { stroke-width: 2; }
+  body.immersive-workbench .tab-item-close svg {
+    transition: color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
+  }
+  body.immersive-workbench .tab-add-button svg {
+    width: var(--icon-md); height: var(--icon-md);
+  }
+  ${renderPluginTintBindings()}
+
+  /* Ownership wash follows the current plugin onto its list and empty mark, not onto the paper. */
+  body.immersive-workbench .plugin-stage-list :is(.mw-dir-row.is-selected, .mw-dir-row[aria-current="page"], .directory-list-row.is-selected, .mw-stage-entry:is(.is-selected, .is-open, [aria-selected="true"])) {
+    background: var(--nav-active);
+  }
+  body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has(.is-selected),
+  body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has([aria-current="page"]){
+    background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 10%, transparent);
+  }
+  body.immersive-workbench .mw-empty > svg { color: var(--plugin-tint, var(--muted)); }
+  body.immersive-workbench .plugin-stage-chrome .tree-create svg { color: var(--plugin-tint, var(--muted)); }
+
+  /* Floating surfaces have no outline: the one floating lift separates them in Light, and in Dark that lift is a
+   * light edge (see --shadow) with a top highlight, so they read as the third layer.
+   * Repeated at workbench and Dark specificity because several surfaces pin their own shadow there. */
+  body ${RAISED_SURFACE},
+  body.immersive-workbench ${RAISED_SURFACE},
+  html[data-resolved-theme="dark"] body.immersive-workbench ${RAISED_SURFACE} {
+    border: 0;
+    box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight);
+  }
+  /* One scrim for every transient surface, so Dark never washes the app with a light veil. */
+  body ${SCRIMMED}::backdrop,
+  body.immersive-workbench ${SCRIMMED}::backdrop,
+  html[data-resolved-theme="dark"] body.immersive-workbench ${SCRIMMED}::backdrop,
+  body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker])::backdrop {
+    background: var(--scrim);
+    backdrop-filter: none;
+  }
+  body.immersive-workbench .tab-item.is-active {
+    box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline), inset 0 1px 0 var(--edge-highlight);
+  }
+  body.immersive-workbench .tab-item:active:not(.is-active) { background: var(--nav-press); }
+
+  /* No scrollbar is drawn; the edge fade says where more is. */
+  ${HIDDEN_SCROLLBAR_STYLES}
+
+  /* Fields answer focus with a 1px --ink stroke inside the control, never an outer halo. */
+  body :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, [data-plain-field]):focus-visible {
+    outline: var(--focus-stroke);
+    outline-offset: var(--focus-stroke-inset);
+    border-color: var(--ink);
+    box-shadow: none;
+  }
+  body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.mw-slider):not(.mw-input), select:not(.mw-select), textarea:not(.mw-textarea)) {
+    transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
+  }
+  body :is(input, textarea)::placeholder { color: var(--faint); }
+
+  /* Status marks read as tone, not as a second bordered container.
+   * Keep the default token on .mw-object-status only. Putting it on
+   * body[data-desktop-shell=true] .mw-object-status would beat every
+   * .mw-object-status--* family rule and collapse all statuses to idle. */
+  .mw-object-status { --mw-object-status-tone: var(--tone-idle); }
+  .mw-object-status,
+  body[data-desktop-shell="true"] .mw-object-status {
+    border-color: transparent;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent);
+    color: var(--mw-object-status-tone);
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .mw-object-status svg {  flex: none; }
+  .mw-object-status--in_progress { --mw-object-status-tone: var(--tone-progress); }
+  .mw-object-status--waiting_user { --mw-object-status-tone: var(--tone-attention); }
+  .mw-object-status--waiting { --mw-object-status-tone: var(--tone-hold); }
+  .mw-object-status--blocked { --mw-object-status-tone: var(--tone-blocked); }
+  .mw-object-status--completed { --mw-object-status-tone: var(--tone-done); }
+  .mw-object-status--archived { --mw-object-status-tone: var(--tone-quiet); }
+
+  .mw-dir-row[data-settings-section="appearance"] { --plugin-tint: var(--tone-attention); }
+  .mw-dir-row[data-settings-section="runtimes"] { --plugin-tint: var(--tone-progress); }
+  .mw-dir-row[data-settings-section="planning"] { --plugin-tint: var(--tone-hold); }
+  .mw-dir-row[data-settings-section="diagnostics"] { --plugin-tint: var(--tone-blocked); }
+  .mw-dir-row[data-settings-section="general"] { --plugin-tint: var(--tone-idle); }
+  .mw-dir-row[data-settings-section="guidance"] { --plugin-tint: var(--tone-progress); }
+  .mw-dir-row[data-settings-section="rules"] { --plugin-tint: var(--tone-done); }
+
+  /* Kickers are the same quiet tags, never stadium pills. */
+  body[data-desktop-shell="true"] .mw-detail-kicker span,
+  body[data-desktop-shell="true"] .mw-detail-kicker span:first-child,
+  .mw-detail-kicker > :is(span, .mw-status) {
+    padding: 4px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 400;
+    background: color-mix(in srgb, var(--status-tone, var(--ink)) 11%, transparent);
+    color: var(--status-tone, var(--ink-soft));
+  }
+
+  /* One segmented control everywhere: a recessed track with a raised chip on the current choice. */
+  body :is(.settings-segmented, .locale-switch, .mw-toggle-group) {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--control-fill);
+    box-shadow: none;
+  }
+  body :is(.settings-segmented, .locale-switch, .mw-toggle-group) > :is(button, a) {
+    min-height: 26px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: var(--weight-control, 500);
+    box-shadow: none;
+    transition: color var(--dur-move, 250ms) var(--ease-quint), background-color var(--dur-hover, 130ms) var(--ease-quint), box-shadow var(--dur-move, 250ms) var(--ease-quint);
+  }
+  body :is(.settings-segmented, .locale-switch, .mw-toggle-group) > :is(button, a):hover { color: var(--ink); background: transparent; }
+  body :is(.settings-segmented, .locale-switch, .mw-toggle-group) > :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], .is-current, .is-active) {
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow: var(--shadow-soft), inset 0 1px 0 var(--edge-highlight);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(button, a, summary, [role="button"], .tree-entry, .tab-item) { transition: none; }
+    body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) { filter: none; }
+    body :is(input, select, textarea) { transition: none; }
+  }
+`;

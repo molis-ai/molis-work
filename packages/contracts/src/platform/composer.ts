@@ -1,8 +1,7 @@
-import { defineErrorCodes } from "./action-errors.js";
-import { inputSchemaFor } from "./action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
+import { objectSchema as closed } from "./shared-helpers.js";
+import { defineErrorCodes } from "./action-errors-and-client.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
 import type { ActionSchema } from "./actions.js";
-import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
 
 /**

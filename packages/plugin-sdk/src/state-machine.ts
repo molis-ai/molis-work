@@ -3,9 +3,9 @@ import { type StateMachineDeclaration } from "@molis-ai/molis-work-contracts/pla
 import type { StateRingFamily } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { isId } from "./action-declarations.js";
-import { stateMachineDeclaration, stateMachineErrors, stateMachineLocalId } from "./state-machine-declaration.js";
+import { stateMachineDeclaration, stateMachineErrors, stateMachineLocalId } from "./service-declarations.js";
 
-export { inspectStateMachineDeclarations, stateMachineErrors } from "./state-machine-declaration.js";
+export { inspectStateMachineDeclarations, stateMachineErrors } from "./service-declarations.js";
 export type { StateMachineDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 export interface StateMachineTransition<TState extends string> {

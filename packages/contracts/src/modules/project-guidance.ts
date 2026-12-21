@@ -1,6 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { objectSchema as object } from "../platform/shared-helpers.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { defineErrorCodes, type ActionDefinition } from "../platform/actions.js";
-import { objectSchema as object } from "../platform/object-schema.js";
 
 /*
  * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9, batch 44 item 2): what the person told this project

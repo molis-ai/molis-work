@@ -19,15 +19,13 @@ Two public entries: root [src/index.ts](src/index.ts) and contextual ranking [sr
 | File | Purpose |
 | --- | --- |
 | [src/index.ts](src/index.ts) | Root entry exporting `ActionService`, `CapabilityRegistry` and core types |
-| [src/capability-registry.ts](src/capability-registry.ts) | Registration, withdrawal, lookup, availability and dispatch |
-| [src/call-scope.ts](src/call-scope.ts) | `call_id` scoping and `expectingRefusal` tracking |
-| [src/action-settlement.ts](src/action-settlement.ts) | Single settlement hook (`settled`) per call |
+| [src/capability-registry.ts](src/capability-registry.ts) | Registration, withdrawal, lookup, availability, dispatch, and declaration metadata |
+| [src/call-scope.ts](src/call-scope.ts) | `call_id` scoping, `expectingRefusal`, invocation scope, and non-blocking call tracking |
+| [src/action-settlement.ts](src/action-settlement.ts) | Single settlement hook (`settled`) per call and `authorship: "session"` / `user_action` provenance checks |
 | [src/action-service.ts](src/action-service.ts) | `ActionService` (`register`, `discover`, `authorize`, `invoke`, `beforeEffect`, scenes) |
-| [src/action-registered-execution.ts](src/action-registered-execution.ts) | Execution context, wait timeout vs. cancellation signals, tail checks |
-| [src/action-scene-execution.ts](src/action-scene-execution.ts) | Read-only scene queries and gated binding/consumption writes |
+| [src/action-execution-context.ts](src/action-execution-context.ts) | Execution context, wait timeout vs. cancellation signals, tail checks, scene execution, and trusted decisions |
 | [src/action-schema.ts](src/action-schema.ts) | Schema compilation and validation |
 | [src/subject-offer-choices.ts](src/subject-offer-choices.ts) | Deriving work-item action options from the catalog |
-| [src/action-authorship.ts](src/action-authorship.ts) | Single checkpoint for `authorship: "session"` |
 | [src/contextual.ts](src/contextual.ts) | Pure contextual-ranking service (`@molis-ai/molis-work-kernel/contextual`) |
 
 Assembly reference: [apps/local-host/src/local-host.ts](../../apps/local-host/src/local-host.ts).
@@ -69,7 +67,7 @@ node scripts/run-tests.mjs tests/local-host.test.ts
   - Every call requires a Host-issued `principal`; `bindCall` throws `TypeError` when missing.
   - Only `ActionService` invokes `registry.invoke` / `capabilities.invoke`; `execute` enters handlers via `startHandler` (clearing `expectingRefusal` for nested calls).
   - `retainBackgroundAuthority(additionalPermissions?)` captures authority inside an active handler and can only narrow permissions; `admit` runs on async calls only.
-  - `directory-pass.ts` caches provider state and settings once per listing pass (failures are not cached); `requireCapability` and `inCheckPass*` open fresh passes so revocations apply immediately.
+  - `action-resolution.ts` caches provider state and settings once per listing pass (failures are not cached); `requireCapability` and `inCheckPass*` open fresh passes so revocations apply immediately.
   - Scene read callbacks are strictly read-only (including nested calls and paid queries). Post-judgment consumption is refused only on deactivation, unbind, repoint, revocation, cancellation or reload.
   - `stage_scene_metadata` is strictly scoped to the Host-issued binding reference and stripped outside it.
   - `registeredActionMetadata` reads declarations only without invoking providers, handlers or availability policies.

@@ -1,4 +1,3 @@
-
 /** The provider every saved rule is registered under (D-16: a rule is live once saved), and the prefix of its capability id: the one place a rule's key is read from a reference. */
 export const FUNCTIONS_PROVIDER_ID = "system.functions";
 export const RULE_FUNCTION_PREFIX = "functions.rule.";
@@ -128,7 +127,7 @@ export interface JudgmentRuleAuthoringOption {
   readonly title: string;
   readonly hint?: string;
   /** The offered action's effect; absent when that action is not in the directory (the option is then unavailable). */
-  readonly effect?: import("../platform/effect-class.js").EffectClass;
+  readonly effect?: import("../platform/permissions.js").EffectClass;
   readonly source: "system" | "plugin" | "mcp";
   /** The owning plugin's id (`provider.plugin_id`, else the provider id of a Host-assembled provider), never an installation id. */
   readonly plugin_id: string;
@@ -302,4 +301,3 @@ export function mapJudgmentChoice(
   if (record.primitive !== "choice" || !result.choice) return null;
   return map[result.choice] ?? result.choice;
 }
-

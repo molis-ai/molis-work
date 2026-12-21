@@ -1,61 +1,54 @@
-import type { ActionSchema } from "./action-schema.js";
-import type { EffectClass } from "./effect-class.js";
-import type { CallPrincipal } from "./permissions.js";
-export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./effect-class.js";
-export * from "./action-scene-configuration.js";
-export * from "./action-result.js";
-export * from "./action-undo.js";
-export * from "./action-input.js";
-export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader } from "./action-field-presentation.js";
-export * from "./action-execution.js";
-export * from "./action-client.js";
-export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, type ActionErrorKind } from "./action-errors.js";
-export * from "./action-errors.js";
+import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
+import type { EffectClass, CallPrincipal } from "./permissions.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, type ActionErrorKind } from "./action-errors-and-client.js";
+import type { OwnedTextRef, TextArgs, TextRef, UiLanguageTag } from "./ui-surface-types.js";
+import type { HostCapabilityDescriptor } from "./app-host.js";
+import type { WorkflowContentStation, SearchSourceDeclaration } from "./search-workflow-types.js";
+import type { PlacementRelationDeclaration } from "./placement-review-types.js";
+import type { InvalidateTopic } from "./refresh.js";
+import type { FragmentOfferChoice } from "./action-presentation.js";
+import type { ActionAttach, ActionIntake, FileSourceDeclaration } from "./intake-file-types.js";
+import type { ComposerSourceDeclaration } from "./composer.js";
+
+export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
+export { ACTION_SCENE_TARGETS_SCHEMA, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
+export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
+export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
+export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
+export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader } from "./action-presentation.js";
+export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
+export { requireSynchronous, type ActionClient, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
+export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
+export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
+export { delegationPersonEntry } from "./action-types-meta.js";
+export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
+export { defineResumeSummaryAction, isResumeSummaryAction, RESUME_SUMMARY_INPUT_TYPE, RESUME_SUMMARY_OUTPUT_TYPE, RESUME_SUMMARY_SCHEMAS, type ResumeItem, type ResumeProgressItem, type ResumeSummary, type ResumeSummaryInput } from "./placement-review-types.js";
+export { assertWorkEventWindow, defineWorkEventsAction, OPEN_TARGET_SCHEMA, type OpenTarget, withinWorkEventWindow, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEvent, type WorkEventCollection, type WorkEventView, type WorkEventWindow } from "./work-schedule-types.js";
+export * from "./object-link.js";
+export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, type DueReminder, type DueReminderCollection, type DueReminderWindow, withinDueReminderWindow } from "./work-schedule-types.js";
+export { assertRunsWindow, defineRunDecisionAction, defineRunsOverviewAction, MISSED_RUN_SCHEMA, type MissedRun, RUN_DECIDED_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_MISSED_GRACE_MS, type RunDecided, type RunDecision, type RunDecisionChoice, runIsMissed, type RunNeed, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, type RunsOverview, type RunsOwnerScope, type RunsWindow, SCHEDULED_RUN_SCHEMA, type ScheduledRun, withinRunsWindow } from "./work-schedule-types.js";
+export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
+export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
+export { actionInputRevision, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
+export { bindWorkflowContentHandlers, defineWorkflowContentActions, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowContentActions, type WorkflowContentBinding, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
+export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
+export { defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, type FragmentActionOffer, type FragmentApply, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentOffersInput, type FragmentRole, type FragmentTarget } from "./action-presentation.js";
+export { type ActionAttach, type ActionIntake, DELIVERED_MATERIAL_KINDS, type DeliveredIntake, type DeliveredMaterial, type DeliveredMaterialKind, intakeAccepts, intakeMaterial, type IntakeStart, isDeliveredIntake, ITEM_ATTACH_POSITIONS, type ItemAttachPosition, type ItemMaterial, type PersonIntake, type PersonMaterial, takesSelectedText } from "./intake-file-types.js";
+export { ARTIFACT_PREVIEW_INPUT_TYPE, ARTIFACT_PREVIEW_OUTPUT_TYPE, type ArtifactPreviewInput, bindArtifactPreview, defineArtifactPreviewAction, defineFileContentAction, defineFileEntriesAction, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FILE_ENTRY_SCHEMA, FILE_SOURCE_AUDIENCES, type FileContent, type FileContentInput, fileContentOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type FileSourceDeclaration, type FileSourceKind, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource } from "./intake-file-types.js";
+export { ARTIFACT_COMPARE_INPUT_TYPE, ARTIFACT_COMPARE_OUTPUT_TYPE, ARTIFACT_CONTINUE_INPUT_TYPE, ARTIFACT_CONTINUE_OUTPUT_TYPE, ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE, ARTIFACT_PIN_INPUT_SCHEMA, ARTIFACT_PIN_INPUT_TYPE, ARTIFACT_PIN_OUTPUT_SCHEMA, ARTIFACT_PIN_OUTPUT_TYPE, ARTIFACT_REFERRERS_INPUT_TYPE, ARTIFACT_REFERRERS_OUTPUT_TYPE, type ArtifactCompareInput, type ArtifactCompareResult, type ArtifactCompareState, artifactContentOf, type ArtifactContinueFrom, type ArtifactContinueInput, type ArtifactContinueResult, type ArtifactLinkSubject, type ArtifactLinkSubjectsInput, type ArtifactLinkSubjectsResult, type ArtifactPinInput, type ArtifactPinResult, type ArtifactReferrer, type ArtifactReferrersInput, type ArtifactReferrersResult, bindArtifactCompare, bindArtifactContinue, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactLinkSubjectsAction, defineArtifactPinAction, defineArtifactReferrersAction, isArtifactCompareAction, isArtifactContinueAction, isArtifactLinkSubjectsAction, isArtifactPinAction, isArtifactReferrersAction, isFixedArtifact, type KeptVersionReader, linkedArtifactVersion, linksToArtifactVersion, objectOrMissing, pinActionSubject, pinnableSubjectKinds, sameArtifactFields } from "./intake-file-types.js";
+export { LOCAL_PERSON_ACTOR_ID } from "./shared-helpers.js";
+export * from "./local-date.js";
+export { bindObjectCopyHandler, bindObjectMoveHandler, defineObjectCopyAction, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction, defineObjectRemoveAction, definePlacementRelationAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, PLACEMENT_COPY_INPUT_SCHEMA, PLACEMENT_COPY_INPUT_TYPE, PLACEMENT_COPY_OUTPUT_TYPE, PLACEMENT_EXPORT_INPUT_SCHEMA, PLACEMENT_EXPORT_INPUT_TYPE, PLACEMENT_EXPORT_OUTPUT_TYPE, PLACEMENT_EXPORT_SCHEMA, PLACEMENT_MOVE_INPUT_SCHEMA, PLACEMENT_MOVE_INPUT_TYPE, PLACEMENT_MOVE_OUTPUT_TYPE, PLACEMENT_PUT_INPUT_SCHEMA, PLACEMENT_PUT_INPUT_TYPE, PLACEMENT_PUT_OUTPUT_TYPE, PLACEMENT_RELATION_ROLES, PLACEMENT_RELATION_TYPE, PLACEMENT_REMOVE_INPUT_SCHEMA, PLACEMENT_REMOVE_INPUT_TYPE, PLACEMENT_REMOVE_OUTPUT_TYPE, PLACEMENT_REMOVED_SCHEMA, PLACEMENT_RESULT_SCHEMA, type PlacementCopyInput, type PlacementExport, type PlacementExportInput, type PlacementMoveInput, type PlacementPutInput, type PlacementRecord, type PlacementRelationBindInput, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationDeclaration, type PlacementRelationOptions, type PlacementRelationRead, type PlacementRelationResult, type PlacementRelationRole, type PlacementRelationSubjectInput, type PlacementRelationTarget, type PlacementRelationTargetInput, placementRelationType, type PlacementRemoved, type PlacementRemoveInput, type PlacementResult, placementSourceProject, sameCarriedRecord } from "./placement-review-types.js";
+export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
+export { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, isItemPartAction, parseItemPartReference, WORK_ITEM_CREATE_INPUT_SCHEMA, WORK_ITEM_CREATE_OUTPUT_SCHEMA, WORK_ITEM_NEXT_INPUT_SCHEMA, WORK_ITEM_NEXT_OUTPUT_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, WORK_ITEM_PARTS, WORK_ITEM_RELATED_INPUT_SCHEMA, WORK_ITEM_RELATED_OUTPUT_SCHEMA, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemNextInput, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedInput, type WorkItemRelatedResult } from "./work-schedule-types.js";
+export { protocolSchemaFits } from "./search-workflow-types.js";
+export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, type WorkExecutorActionOptions, type WorkExecutorCalls, type WorkExecutorMode, type WorkExecutorRole, type WorkExecutorRoleContract, workExecutorRoleOf, type WorkExecutorRunControl, type WorkExecutorRunControlResult, type WorkExecutorRunStart, type WorkExecutorRunStarted, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionReadInput, type WorkExecutorSessionRef, type WorkExecutorSessionUpdate, type WorkExecutorState, type WorkExecutorWorkspace } from "./work-schedule-types.js";
+export { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, DOCUMENT_GENERATION_ROLES, type DocumentGenerationMode, type DocumentGenerationRole, documentGenerationRoleOf, FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, IMAGE_GENERATION_PROTOCOL, IMAGE_GENERATION_ROLES, type ImageGenerationRole, isArtifactDocumentAction, isFileCopyIntakeAction, WORK_ITEM_PROMOTION_PROTOCOL, WORK_ITEM_PROMOTION_ROLES, WORK_PROGRESS_CONTINUITY_PROTOCOL, WORK_PROGRESS_CONTINUITY_ROLES, type WorkItemPromotionRole, workItemPromotionRoleOf, type WorkProgressContinuityRole } from "./plugin-role-state-specs.js";
+export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js";
+
 // Keep a named table here so callers' choices are visible to the translation checker.
 export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
-import type { ActionExecutionPolicy } from "./action-execution.js";
-import type { ActionDelegationDeclaration } from "./action-delegation.js";
-import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
-export { delegationPersonEntry } from "./action-source.js";
-import type { OwnedTextRef, TextArgs, TextRef, UiLanguageTag } from "./ui-text.js";
-import type { ActionResultView } from "./action-result.js";
-import type { SubjectOfferChoice } from "./action-offers.js";
-export * from "./background-tasks.js";
-export * from "./resume-summary.js";
-export * from "./work-events.js";
-export * from "./object-link.js";
-export * from "./due-reminders.js";
-export * from "./scheduled-runs.js";
-export * from "./action-offers.js";
-export * from "./action-usages.js";
-export * from "./action-subjects.js";
-import type { HostCapabilityDescriptor } from "./app-host.js";
-export * from "./action-named-skills.js";
-import type { WorkflowContentStation } from "./workflow-content.js";
-import type { PlacementRelationDeclaration } from "./placement.js";
-export * from "./workflow-content.js";
-import type { SearchSourceDeclaration } from "./search-sources.js";
-import type { InvalidateTopic } from "./refresh.js";
-export * from "./search-sources.js";
-import type { FragmentOfferChoice } from "./action-fragments.js";
-export * from "./action-fragments.js";
-import type { ActionAttach, ActionIntake } from "./item-intake.js";
-export * from "./item-intake.js";
-import type { FileSourceDeclaration } from "./file-sources.js";
-import type { ComposerSourceDeclaration } from "./composer.js";
-export * from "./file-sources.js";
-export * from "./artifact-pins.js";
-export * from "./local-person.js";
-export * from "./local-date.js";
-export * from "./placement.js";
-export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
-export * from "./work-items.js";
-export * from "./schema-fit.js";
-export * from "./work-executors.js";
-export * from "./plugin-role-protocols.js";
-
-export { actionSchemaForModel, type ActionSchema } from "./action-schema.js";
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -130,7 +123,7 @@ export interface StageSceneMetadataAuthority {
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
-  readonly subject_state_capture?: import("./action-subjects.js").SubjectStateCapture;
+  readonly subject_state_capture?: import("./action-presentation.js").SubjectStateCapture;
   readonly actor_id: string;
   /**
    * Who is calling, signed by the Host at the place it builds this context (C-05), never read from input or guessed from `audience`. A
@@ -148,7 +141,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Current live Run selection only; removed from plugin callbacks, never business input. */
   readonly memory_context_selection?: { assert_current(): void };
   /** Only a protected person's business entry supplies this; stripped from plugin callbacks and dependencies. */
-  readonly memory_session?: import("../services/memory-session.js").MemorySessionBinding & {
+  readonly memory_session?: import("../services/memory-parts.js").MemorySessionBinding & {
     beforeEffect(): void | Promise<void>; assertCurrent(): void;
   };
   /** Host-frozen original Run restrictions; never an Action input or plugin callback field. */
@@ -163,9 +156,9 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly locale?: ActionLocale;
   /** Host-only: Skills named by the routed naming envelope or the Host's `run.start` call, bound to that installation and action; not
    * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillSelection` in action input names nothing. */
-  readonly named_skills?: import("./action-named-skills.js").ActionNamedSkills;
+  readonly named_skills?: import("./action-types-meta.js").ActionNamedSkills;
   /** Host-only, on a round's own `system.skills` calls: the reads' `consumer`, the frozen `named` list, `engine: "local"` for `native_only`. */
-  readonly skill_round?: import("./action-named-skills.js").ActionSkillRound;
+  readonly skill_round?: import("./action-types-meta.js").ActionSkillRound;
   /** Optional historical author supplied by a trusted adapter; grants still belong to actor_id. Never business input. */
   readonly audit_actor_id?: string;
   /**
@@ -241,7 +234,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Only files explicitly attached to this turn by the person. Never populated from tool arguments. */
   readonly selected_files?: {
     readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
-    readonly refs: readonly import("./material-ref.js").MaterialRef[];
+    readonly refs: readonly import("./project-materials.js").MaterialRef[];
   };
   readonly account_visible?: (id: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
@@ -322,7 +315,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
-  readonly provideSubjectState?: (current: () => import("./action-subjects.js").ActionSubjectCurrentState) => void;
+  readonly provideSubjectState?: (current: () => import("./action-presentation.js").ActionSubjectCurrentState) => void;
   readonly beforeEffect: () => Promise<void>;
   /** The action this handler runs, with the provider the dispatcher resolved: a plugin finds "its own action" here rather than naming itself (PG-030). */
   readonly current_action?: ExactActionReference;

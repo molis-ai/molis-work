@@ -26,8 +26,7 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 | [src/adapters/file-secret-store.ts](src/adapters/file-secret-store.ts) | Local credential and ciphertext snapshot adapter |
 | [src/search-store.ts](src/search-store.ts) | `search/search.db` tokenization, query planning, opening and integrity checks |
 | [src/asset-blobs.ts](src/asset-blobs.ts) | Pinned assets written once by UUID, streamed reads and digest checks |
-| [src/fixed-versions.ts](src/fixed-versions.ts) | The platform-owned fixed-version table `molis_fixed_versions` in a plugin's partition database: table creation and reads and writes; the plugin's own SQL cannot touch it |
-| [src/library-commit.ts](src/library-commit.ts) | The single entry for plugin database write transactions (pre- and post-commit hooks, savepoints) |
+| [src/partition-library.ts](src/partition-library.ts) | Partition databases, connection pool, write transactions (`runLibraryTransaction`), and platform-owned fixed-version table (`molis_fixed_versions`) |
 | [src/derived-index.ts](src/derived-index.ts) | The single scheduler for derived indexes (mark dirty before commit, rebuild on first read, in-memory backoff) |
 
 For how it is assembled, read the caller [apps/local-host/src/project-database.ts](../../apps/local-host/src/project-database.ts) and the dependency manifest [package.json](package.json).

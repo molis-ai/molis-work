@@ -98,12 +98,12 @@ test("FSS-50: `/ui` bundled for a browser has no Node built-in module", async ()
 
 test("FSS-50: a plugin that only takes renderButton from `/ui` does not grow by one byte", async () => {
   const options = { minify: true } as const;
-  const button = fileURLToPath(new URL("../packages/plugin-sdk/dist/ui/button.js", import.meta.url));
+  const button = fileURLToPath(new URL("../packages/plugin-sdk/dist/ui/state-ring.js", import.meta.url));
   const direct = await bundle(`export { renderButton } from ${JSON.stringify(button)};`, options);
   const throughUi = await bundle(`export { renderButton } from ${JSON.stringify(SDK_UI)};`, options);
   assert.equal(throughUi.text.length, direct.text.length);
   for (const marker of ["molis.work.ui-text", "ui.json_syntax", "text_ref_invalid", "PluralRules"]) assert.ok(!throughUi.text.includes(marker), marker);
-  assert.ok(throughUi.bundled.some((input) => input.endsWith("dist/ui/button.js")), "the button itself is measured");
+  assert.ok(throughUi.bundled.some((input) => input.endsWith("dist/ui/state-ring.js")), "the button itself is measured");
   assert.ok(!throughUi.bundled.some((input) => /dist\/ui\/(?:text|locale-pack|message-format|file-reader|appearance|environment|strict-json|token-values)/u.test(input)), throughUi.bundled.join());
 });
 

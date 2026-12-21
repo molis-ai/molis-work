@@ -36,13 +36,13 @@ Public entry: [src/index.ts](src/index.ts) (plus subpath `@molis-ai/molis-work-d
 | [src/icons.ts](src/icons.ts) | Lucide library and icon sprite (`status-*` routes to shared state rings) |
 | [src/state-ring-client.ts](src/state-ring-client.ts) | Browser enhancer for ring ticks; static rendering and geometry live in SDK `/ui` |
 | [src/typeface.ts](src/typeface.ts), [fonts/](fonts) | `FONT_STACK`, `MONO_FONT_STACK`, weight-role vars, and font file path helpers for Local Host |
-| [src/visual-foundation.ts](src/visual-foundation.ts) | Theme, density, and layered stylesheet entry |
+| [src/page-clients.ts](src/page-clients.ts) | Theme, density, layered stylesheet entry, and page client wrappers |
 | [src/styles/](src/styles) | Surface layers (`craft-finish.ts` Pure Studio final layer, `workspace-frame.ts`, `capsule-composer.ts`, `task-board.ts`, `touch-targets.ts`, `scrollbars.ts`, `motion.ts`, `keep-edits.ts`, `look-parts.ts`, `interaction.ts`, `presentation.ts`, `on-demand-help.ts`) |
 | [src/browser/craft-finish.ts](src/browser/craft-finish.ts) | Client behavior (`CRAFT_FINISH_CLIENT_SCRIPT`, `window.molisCraft`), bundled to `dist/craft-finish-client.js` |
-| [src/monogram.ts](src/monogram.ts) | Project monogram helper (monochrome theme accent per Decision 107 / `3C #12`) |
-| [src/interaction.ts](src/interaction.ts), [src/interaction-client.ts](src/interaction-client.ts) | AI interaction parts and `createInteractionClient(root, host)` (with IME composition guard, 250ms reference debounce, `data-ix-*` hooks) |
+| [src/micro-rules.ts](src/micro-rules.ts) | Project monogram helper (monochrome theme accent per Decision 107 / `3C #12`) and small UI helper rules |
+| [src/primitives/index.ts](src/primitives/index.ts), [src/interaction-client.ts](src/interaction-client.ts) | AI interaction parts and `createInteractionClient(root, host)` (with IME composition guard, 250ms reference debounce, `data-ix-*` hooks) |
 | [src/unsaved-inputs.ts](src/unsaved-inputs.ts) | Language-switch unsaved-input detection leaf (`./unsaved-inputs`), shared by workbench, plugin frame, and `/im` |
-| [src/context-toolbar.ts](src/context-toolbar.ts), [src/context-tools.ts](src/context-tools.ts), [src/floating-source.ts](src/floating-source.ts) | Context toolbar script (via `compactScript`), styles, and owner tool sanitizer |
+| [src/context-toolbar.ts](src/context-toolbar.ts) | Context toolbar script (via `compactScript`), styles, and owner tool sanitizer |
 
 ## Hard rules
 
@@ -50,7 +50,7 @@ Public entry: [src/index.ts](src/index.ts) (plus subpath `@molis-ai/molis-work-d
 - **Tokens live only in `resources/` (`src/baseline.ts`).** Never hardcode hex colors, redeclare tokens with different values in later layers, or override with `!important`. Skins define four elevation levels (`--sheet-shadow`, `--lift-1`, `--lift-2`, `--lift-3`). Aliases bound in later layers stay in structural styles with `alias_of` in the spec.
 - **Frozen token names:** The 194 public names are locked in `tests/fixtures/baseline-token-names.json`; update spec, baseline skins, and this fixture together.
 - **Release registry:** Every file under `resources/` or `fonts/` (except `fonts/README.md` and `registry.json`) needs a row in `resources/registry.json`, matching `apps/local-host/src/web-assets.ts` routes; font changes update `sha256`.
-- **No drawn scrollbars:** `HIDDEN_SCROLLBAR_STYLES` (`src/styles/scrollbars.ts`) hides scrollbars everywhere except forced colors; never add `scrollbar-width`, `scrollbar-color`, or `::-webkit-scrollbar` elsewhere.
+- **No drawn scrollbars:** `HIDDEN_SCROLLBAR_STYLES` (`src/styles/interaction.ts`) hides scrollbars everywhere except forced colors; never add `scrollbar-width`, `scrollbar-color`, or `::-webkit-scrollbar` elsewhere.
 - **Escaping:** Server-side HTML uses `escapeHtml` (`&`, `'`, `"`).
 - **Focus & menus:** `roving-focus` observes only affected focus groups on DOM updates (VUX-28/36). `details` menus use shared opacity/transform transitions in `styles/motion.ts` (250ms enter, 130ms exit) without `:has()` on `::details-content`.
 - **Touch targets:** `styles/touch-targets.ts` enforces 44px targets under phone-width / `pointer: coarse`.

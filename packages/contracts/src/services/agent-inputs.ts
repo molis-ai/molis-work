@@ -1,5 +1,5 @@
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, type MaterialNotices } from "../platform/model-prompts.js";
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";

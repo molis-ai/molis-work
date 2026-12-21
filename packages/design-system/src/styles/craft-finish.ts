@@ -1,7 +1,4 @@
-import { TOUCH_TARGET_STYLES } from "./touch-targets.js";
-import { ASSISTANT_STAGE_STYLES } from "./assistant-stage.js";
-import { ASSISTANT_PROCESS_STYLES } from "./assistant-process.js";
-import { DROPDOWN, MOTION_STYLES, renderMenuMotion } from "./motion.js";
+import { ASSISTANT_PROCESS_STYLES, ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
 
 /** Pure Studio finish: the last layer of every Molis Work page (module name kept from the craft pass).

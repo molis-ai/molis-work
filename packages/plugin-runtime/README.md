@@ -20,18 +20,15 @@ Public entry: [src/index.ts](src/index.ts). Production callers use the package n
 | File | Purpose |
 | --- | --- |
 | [src/index.ts](src/index.ts) | `PluginRuntime`, executor/repository ports |
-| [src/repository.ts](src/repository.ts) | Install state persistence (`plugin_runtime_installs`) |
-| [src/private-storage.ts](src/private-storage.ts) | Per-install opaque KV and single-key conditional `compareAndSet` |
-| [src/package-verification.ts](src/package-verification.ts) | Package structure, path, resource and manifest checks |
-| [src/locale-packs.ts](src/locale-packs.ts) | `inspectPluginLocales` and lazy `pluginLocaleReader` (reusing SDK `/ui`) |
+| [src/repository.ts](src/repository.ts) | Install state persistence (`plugin_runtime_installs`), memory repository and project database helpers |
+| [src/private-storage.ts](src/private-storage.ts) | Per-install opaque KV, single-key conditional `compareAndSet` and `ownerFiles` |
+| [src/install-rules.ts](src/install-rules.ts) | Install identity/locks, package verification, `inspectPluginLocales` / `pluginLocaleReader` and development loader |
 | [src/runtime-rules.ts](src/runtime-rules.ts) | Stateless manifest, identity and required-grant checks |
-| [src/model-service.ts](src/model-service.ts), [src/action-scope.ts](src/action-scope.ts) | `services.model` gating, active action scope, `pluginCallSignal` and `inPluginInstance` |
-| [src/background-service.ts](src/background-service.ts), [src/activation-jobs.ts](src/activation-jobs.ts) | Bounded background runs and activation-scoped `keep(job, work)` jobs |
-| [src/projects.ts](src/projects.ts) | `createPluginProjectsClient` (`projects:exist`, batched checks) |
-| [src/plugin-refusal-door.ts](src/plugin-refusal-door.ts) | Plugin refusal text-key allowlist and activation attribution |
-| [src/lifecycle-machine.ts](src/lifecycle-machine.ts), [src/supervisor.ts](src/supervisor.ts) | `PLUGIN_LIFECYCLE_MACHINE` and dependency-layered `PluginSupervisor` |
-| [src/state-machine-registry.ts](src/state-machine-registry.ts) | Read-only `system.state-machines` projection |
-| [src/memory-repository.ts](src/memory-repository.ts), [src/native-executor.ts](src/native-executor.ts) | In-memory repository and direct executor for fixtures |
+| [src/model-service.ts](src/model-service.ts), [src/action-scope.ts](src/action-scope.ts) | `services.model` gating, active action scope, `pluginCallSignal`, `inPluginInstance` and `createPluginProjectsClient` |
+| [src/activation-jobs.ts](src/activation-jobs.ts) | Bounded background runs and activation-scoped `keep(job, work)` jobs |
+| [src/lifecycle.ts](src/lifecycle.ts), [src/supervisor.ts](src/supervisor.ts) | `PLUGIN_LIFECYCLE_MACHINE`, refusal door and dependency-layered `PluginSupervisor` |
+| [src/contribution.ts](src/contribution.ts) | Sync contribution, offered contributions and read-only `system.state-machines` projection |
+| [src/services.ts](src/services.ts) | Stopped service calls and direct `NativePluginExecutor` for fixtures |
 
 Assembly reference: [apps/local-host/src/plugin-development.ts](../../apps/local-host/src/plugin-development.ts).
 

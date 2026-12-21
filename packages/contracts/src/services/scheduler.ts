@@ -1,4 +1,4 @@
-import { defineErrorCodes } from "../platform/action-errors.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 
 /** Shortest interval the product clock accepts. Tests and owners share this floor. */
 export const MIN_SCHEDULE_INTERVAL_MS = 5_000;

@@ -1,18 +1,10 @@
-/**
- * Person-reviewed operations a plugin starts (batch 109-2, `specs/unified-partition-plugins/git-plugin-contract-design.md` §2(b)). A plugin
- * declares each kind it starts in its Manifest (`reviews.kinds`) together with the permission `review:<kind>`; the platform knows no kind by
- * name. It keeps the review queue, the person's decision, the card, and the execution fence; the plugin owns what the operation does, which
- * runs only inside `execute` after a recorded approval and only through the services handed to it there.
- *
- * Trusted identity comes from the call: the platform reads the calling plugin and installation from the running invocation, never from the
- * request.
- */
 import type { ActionReference } from "./actions.js";
-import type { OwnedTextRef } from "./ui-text.js";
-import type { ReviewNotice } from "./reviews.js";
-export type { ReviewNotice } from "./reviews.js";
-export { readReviewNotice } from "./reviews.js";
+import type { OwnedTextRef } from "./ui-surface-types.js";
+import type { ReviewNotice } from "./placement-review-types.js";
 import type { PluginVcsSourceRun, PluginVcsWriteClient } from "./plugin-vcs.js";
+
+export type { ReviewNotice } from "./placement-review-types.js";
+export { readReviewNotice } from "./placement-review-types.js";
 
 /** The Manifest permission for one declared kind: this prefix followed by the kind, e.g. `review:git-index`. */
 export const PLUGIN_REVIEW_PERMISSION_PREFIX = "review:";

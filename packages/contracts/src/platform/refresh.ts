@@ -1,5 +1,5 @@
-import { ActionError } from "./action-errors.js";
-import type { ActionSubject } from "./action-subject.js";
+import { ActionError } from "./action-errors-and-client.js";
+import type { ActionSubject } from "./action-types-meta.js";
 
 /**
  * The surfaces plugins opt into with a refresh policy (specs/slimming-and-unified-permissions S01..S22). Host bindings, Manifest

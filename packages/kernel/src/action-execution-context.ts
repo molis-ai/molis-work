@@ -1,9 +1,21 @@
-import { ActionError, actionErrorFromAvailability, actionReachesAudience, delegationPersonEntry, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
+import {
+  ActionError, READ_ONLY_EFFECTS, SUBJECT_STATE_TYPE, actionErrorFromAvailability, actionReachesAudience, delegationPersonEntry,
+  isReadOnlyEffects, narrowAllowedEffects, requireSynchronous,
+  type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
+  type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSceneBinding, type ActionSceneDefinition,
+  type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionSubjectCurrentState, type ActionSubjectState,
+  type ActionUserAction, type ExactActionReference, type RetainedActionAuthority, type RetainedSubjectState,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { CapabilityRegistry } from "./capability-registry.js";
-import { assertCurrentAuthority, effectGuard, runningHandlerContext } from "./action-settlement.js";
-import { rememberInDirectoryPass } from "./directory-pass.js";
+import { assertCallerProvenance, assertCurrentAuthority, effectGuard, noteOutputMismatch, runActionHandler, runningHandlerContext } from "./action-settlement.js";
+import { inCheckPass, inCheckPassAsync, outsideDirectoryPass, rememberInDirectoryPass } from "./action-resolution.js";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./call-scope.js";
+import { schemaMismatch, validateActionValue, type ActionValidator } from "./action-schema.js";
 
 /** The original exact registration, shared by retained replies and held Agent proposals. */
 export function captureActionRegistration(registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
@@ -22,7 +34,7 @@ export function captureActionRegistration(registry: CapabilityRegistry<ActionCal
 }
 
 /** A retained guard checks original registrations, without extending a finished handler's effect lifetime. */
-export function actionExecutionContext(context: ActionCallContext, reference: ExactActionReference, permissions: readonly string[],
+function actionExecutionContext(context: ActionCallContext, reference: ExactActionReference, permissions: readonly string[],
   assertCurrent: () => void, effect: ((context: ActionCallContext, reference: ActionReference) => void | Promise<void>) | undefined,
   registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
   assertEnvironment?: (context: ActionCallContext, reference: ActionReference) => void, delegatingPluginId?: string): ActionExecutionContext {
@@ -209,7 +221,7 @@ function prepareSubjectStateCapture(context: ActionExecutionContext, definition:
 }
 
 /** Complete this newly constructed execution context before entering its handler, then validate and hand out its result. */
-export function prepareSubjectStateResult(execution: ActionExecutionContext, definition: ActionDefinition, provider: ActionProvider, input: unknown,
+function prepareSubjectStateResult(execution: ActionExecutionContext, definition: ActionDefinition, provider: ActionProvider, input: unknown,
   registry: CapabilityRegistry<ActionCallContext>, active: () => boolean, validate: (value: unknown) => unknown, assertCurrent: () => void): (value: unknown) => unknown {
   const capture = prepareSubjectStateCapture(execution, definition, provider, input, ref => registry.descriptor(ref, execution.project_id, callerSees(execution)), active);
   Object.assign(execution, { subject_state_capture: undefined, provideSubjectState: capture.provideSubjectState });
@@ -221,4 +233,303 @@ export function prepareSubjectStateResult(execution: ActionExecutionContext, def
     capture.accept(result);
     return result;
   };
+}
+
+interface Authority {
+  readonly actor_id: string;
+  readonly project_id: string;
+  readonly entry: ActionUserAction;
+  readonly action: ExactActionReference;
+  readonly input: unknown;
+  attachExecution?(execution: ActionExecutionContext): void;
+  beforeEffect?(): Promise<void>;
+  assertCurrent(): void;
+}
+
+interface DecisionDispatch {
+  readonly authority: Authority;
+  readonly entryHandler: object | undefined;
+  used: boolean;
+  submitted: boolean;
+}
+const pending = new AsyncLocalStorage<DecisionDispatch>();
+const executing = new WeakMap<ActionExecutionContext, DecisionDispatch>();
+const refused = () => new ActionError("actions.forbidden", "Original request lacks a trusted decision", { text_key: "workbench.kernel.error.approval-required" });
+
+function freezeInput(value: unknown): unknown {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freezeInput(child);
+  }
+  return value;
+}
+
+/**
+ * The Host calls this only from the protected decision service around one exact dispatch. The ordinary call context carries audit data.
+ * The authority is held here, is consumed by the first matching dispatch, and is never passed to a handler or exposed to a plugin.
+ */
+export async function withTrustedDecision<T>(authority: Authority, dispatch: (submitted: () => boolean) => Promise<T>): Promise<T> {
+  if (pending.getStore()) throw refused();
+  const { entry, actor_id, project_id } = authority;
+  if (!actor_id || !project_id || (entry.source !== "web" && entry.source !== "management")) throw refused();
+  requireSynchronous(authority.assertCurrent(), "Decision authority check must be synchronous");
+  const claim = { authority: { ...authority, action: { ...authority.action }, input: structuredClone(authority.input) },
+    entryHandler: runningHandlerContext(), used: false, submitted: false };
+  try { return await pending.run(claim, dispatch, () => claim.submitted); }
+  finally { claim.used = true; }
+}
+
+function consumeTrustedDecision(context: ActionCallContext, originalAction: ExactActionReference, input: unknown) {
+  const held = pending.getStore();
+  const authority = held?.authority;
+  if (!held || held.used || !authority || runningHandlerContext() !== held.entryHandler || context.host_plugin || context.delegated_by
+    || context.principal.kind !== "human" || context.audience !== "user" || context.scene_binding
+    || context.actor_id !== authority.actor_id || context.project_id !== authority.project_id || context.user_action !== authority.entry
+    || originalAction.capability_id !== authority.action.capability_id
+    || originalAction.provider_id !== authority.action.provider_id || !isDeepStrictEqual(input, authority.input)) throw refused();
+  held.used = true;
+  const check = () => { requireSynchronous(authority.assertCurrent(), "Decision authority check must be synchronous"); };
+  check();
+  return { input: freezeInput(structuredClone(authority.input)), check, beforeEffect: authority.beforeEffect,
+    attach(execution: ActionExecutionContext) {
+      executing.set(execution, held);
+      requireSynchronous(authority.attachExecution?.(execution), "Decision attachment must be synchronous");
+    } };
+}
+
+export function markTrustedDecisionSubmitted(execution: ActionExecutionContext): void {
+  const current = executing.get(execution);
+  if (!current || current.submitted) throw refused();
+  current.submitted = true;
+}
+
+/** Only the original SQL writer's definitive refusal can clear a submission. */
+export function markTrustedDecisionRolledBack(execution: ActionExecutionContext): void {
+  const current = executing.get(execution);
+  if (current) current.submitted = false;
+}
+
+export interface ActionExecutionEffects {
+  /** Host-owned authorization over a schema-checked input, before execution and again before delivering its result. */
+  inputAuthority?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): ActionInputAuthority | undefined;
+  beforeEffect?(context: ActionCallContext, reference: ActionReference): void | Promise<void>;
+  /** The Host's live runtime check, without yielding after the final authority check. */
+  assertCurrent?(context: ActionCallContext, reference: ActionReference): void;
+}
+
+interface ExecutionRegistration {
+  readonly providerSignal: AbortSignal;
+  readonly registeredDefinition: ActionDefinition & { action_provider: ActionProvider };
+  readonly handler: ActionHandlerBinding;
+  readonly validateInput: ActionValidator;
+  readonly validateOutput?: ActionValidator;
+  readonly registry: CapabilityRegistry<ActionCallContext>;
+  readonly resolve: (caller: ActionCallContext, reference: ActionReference) => HostCapabilityDescriptor | undefined;
+  readonly availability: (caller: ActionCallContext) => ActionAvailability;
+  readonly effects: ActionExecutionEffects;
+}
+
+/** A registered handler owns its call windows. Each invocation holds its own lifetime and exact authority. */
+export function registerActionExecution({ registeredDefinition, providerSignal, handler, validateInput, validateOutput, registry, resolve,
+  availability, effects }: ExecutionRegistration) {
+  const definition = registeredDefinition;
+  const provider = registeredDefinition.action_provider;
+  const reference = { capability_id: definition.capability_id, provider_id: provider.provider_id };
+  let callWindows: Map<string, number[]> | undefined;
+  return (context: ActionCallContext, input: unknown) => {
+    assertAllowedEffects(context, definition);
+    context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
+    validateActionValue(validateInput, input, "input");
+    const checkInputAuthority = requireSynchronous(effects.inputAuthority?.(context, definition, provider, input), "Input authority lookup must be synchronous");
+    requireSynchronous(checkInputAuthority?.assertCurrent(), "Input authority check must be synchronous");
+    const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
+    const policy = definition.action.execution;
+    if (policy?.max_calls_per_minute) {
+      callWindows ??= new Map();
+      const now = Date.now();
+      for (const [key, calls] of callWindows) {
+        const recent = calls.filter(at => now - at < 60_000);
+        if (recent.length) callWindows.set(key, recent); else callWindows.delete(key);
+      }
+      const key = JSON.stringify([context.actor_id, context.project_id ?? null, context.plugin_install_id ?? null]);
+      const recent = callWindows.get(key) ?? [];
+      if (recent.length >= policy.max_calls_per_minute) throw new ActionError("actions.rate_limited", "Action exceeded its per-minute call limit", { text_key: "common.error.rate-limited" });
+      recent.push(now); callWindows.set(key, recent);
+    }
+    // The declared deadline ends only the caller's wait. The work goes on and what it commits after is kept: a result that arrives late is
+    // still the work's, maybe paid for (decision 70, D-34). Cancelling, revoking and stopping still end it and fence its writes (C-09).
+    const clock = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
+      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "Action wait timed out while execution continued", { text_key: "workbench.kernel.error.wait-timeout", recovery: "check_result" }) } });
+    // The work's own signal ends when the work settles or is cancelled, never on the clock.
+    const run = clock ? createExecutionLifetime({ ...(context.signal ? { signal: context.signal } : {}) }) : undefined;
+    const callerSignal = context.signal;
+    const executionSignal = callerSignal ? AbortSignal.any([callerSignal, providerSignal]) : providerSignal;
+    const registration = registry.registrationToken(registeredDefinition);
+    let executing = true;
+    const assertCurrent = () => outsideDirectoryPass(() => {
+      if (!executing) throw new ActionError("actions.expired", "Action execution has ended", { text_key: "common.error.conflict" });
+      context.signal?.throwIfAborted();
+      checkDecision?.check();
+      if (registry.registrationToken(registeredDefinition) !== registration) throw new ActionError("actions.provider_changed", "Action registration changed during execution", { text_key: "workbench.kernel.error.action-reloaded" });
+      const available = availability(context);
+      if (!available.available) throw actionErrorFromAvailability(available);
+      requireSynchronous(effects.assertCurrent?.(context, reference), "Execution environment check must be synchronous");
+      requireSynchronous(checkInputAuthority?.assertCurrent(), "Input authority check must be synchronous");
+    });
+    // Copy the context so a concurrent/nested invocation cannot replace this call's check.
+    try {
+      const execution: ActionExecutionContext = { ...actionExecutionContext(context, reference,
+        definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
+          await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
+        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
+      if (checkInputAuthority?.open) {
+        Object.assign(execution, { account: checkInputAuthority.open(execution) });
+      }
+      checkDecision?.attach(execution);
+      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
+        assertCurrent();
+        assertCurrentAuthority(context, reference, definition.action.permissions);
+      }));
+      // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
+      const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
+      if (handler.execution === "sync") {
+        try { return checked(requireSynchronous(result, "Synchronous action returned a promise")); }
+        finally { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); }
+      }
+      const pending = Promise.resolve(result);
+      const deliver = async (value: unknown) => {
+        if (definition.operation === "query" || definition.action.account) {
+          assertCurrent();
+          if (definition.action.scheduling === "concurrent" && !context.assert_authority_current) {
+            await context.validate_authority?.(reference);
+            await context.validate_permissions?.(definition.action.permissions);
+          }
+        }
+        return checked(value);
+      };
+      // The call stays current until its work settles, whether or not the caller is still waiting for it.
+      const settled = pending.then(deliver).finally(() => { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); });
+      if (clock) void settled.catch(() => {});
+      const answer = clock ? clock.wait(settled).finally(() => clock.dispose()) : settled;
+      return checkInputAuthority?.rethrow ? answer.catch(checkInputAuthority.rethrow) : answer;
+    } catch (error) { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); throw error; }
+  };
+}
+
+/**
+ * An answer that does not fit its `output_schema` is handed over as it is — whether command or query, the work is already done and may
+ * have paid for a model call (decision 70, D-34). Where it did not fit goes to the diagnostic call log (`output_mismatch`).
+ */
+function checkedActionResult(call: object, validateOutput: ActionValidator | undefined, value: unknown): unknown {
+  if (!validateOutput || validateOutput(value)) return value;
+  noteOutputMismatch(call, schemaMismatch(validateOutput));
+  return value;
+}
+
+export function assertSceneHandler(definition: ActionSceneDefinition, handler: ActionSceneHandlerBinding): void {
+  const key = `${definition.scene_id}@${definition.version}`;
+  if ([handler.bind, handler.bindings, handler.consume].some(value => typeof value !== "function")) {
+    throw new ActionError("actions.unredeemed", `Scene ${key} lacks a bindings, save or consume handler`, { text_key: "common.error.unavailable" });
+  }
+  if (handler.targets !== undefined && (!definition.configuration_permissions || typeof handler.targets !== "function")) throw new ActionError("actions.definition_invalid", `Scene ${key} has invalid configuration permissions or targets`, { text_key: "common.error.invalid" });
+  if (handler.prepare !== undefined && typeof handler.prepare !== "function") throw new ActionError("actions.unredeemed", `Scene ${key} has a non-callable prepare handler`, { text_key: "common.error.unavailable" });
+  if (handler.failed !== undefined && typeof handler.failed !== "function") throw new ActionError("actions.unredeemed", `Scene ${key} has a non-callable failed handler`, { text_key: "common.error.unavailable" });
+  if (handler.prepare && !definition.event_schema) throw new ActionError("actions.definition_invalid", `Scene ${key} has a prepare handler without an event schema`, { text_key: "common.error.invalid" });
+}
+
+/** The original registration is checked without re-entering the availability callback being inspected. */
+export function protectSceneReads(handler: ActionSceneHandlerBinding, registered: () => void): ActionSceneHandlerBinding {
+  const read = <T>(caller: ActionCallContext, handle: (context: ActionCallContext) => T | Promise<T>): T | Promise<T> => {
+    let active = true;
+    // Synchronous, so one directory pass: each installation record its parts read is read once for the check.
+    const check = (reference?: ActionReference, permissions?: readonly string[]) => inCheckPass(() => {
+      if (!active) throw new ActionError("actions.expired", "Scene callback has ended", { text_key: "common.error.conflict" });
+      caller.signal?.throwIfAborted(); registered();
+      assertCurrentAuthority(caller, reference, permissions);
+      caller.signal?.throwIfAborted(); registered();
+    });
+    const context: ActionCallContext = { ...caller, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS), retain_background_authority: undefined, assert_authority_current: check };
+    try {
+      check();
+      const result = handle(context);
+      if (result && typeof result === "object" && "then" in result) {
+        return Promise.resolve(result).finally(() => { active = false; });
+      }
+      active = false;
+      return result;
+    } catch (error) { active = false; throw error; }
+  };
+  const bindings: ActionSceneHandlerBinding["bindings"] = caller => read(caller, context => handler.bindings(context));
+  if (hasNonBlockingCall(handler.bindings)) {
+    attachNonBlockingCall(bindings, ([caller]) => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.bindings, [context]) ?? handler.bindings(context))));
+  }
+  const availability = handler.availability ? (() => {
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context)), "Scene availability must be synchronous"));
+    return hasNonBlockingCall(handler.availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.availability!, [context], options) ?? handler.availability!(context)))))
+      : sync;
+  })() : undefined;
+  const configuration_availability = handler.configuration_availability ? (() => {
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context)), "Configuration availability must be synchronous"));
+    return hasNonBlockingCall(handler.configuration_availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.configuration_availability!, [context], options) ?? handler.configuration_availability!(context)))))
+      : sync;
+  })() : undefined;
+  return { ...handler,
+    bindings,
+    ...(handler.targets ? { targets: (caller: ActionCallContext) => read(caller, context => handler.targets!(context)) } : {}),
+    ...(handler.prepare ? { prepare: (caller: ActionCallContext, event: unknown) => read(caller, context => handler.prepare!(context, event)) } : {}),
+    ...(availability ? { availability } : {}),
+    ...(configuration_availability ? { configuration_availability } : {}),
+  };
+}
+
+/** One callback's finite authority; the consumer retains its own atomic revision checks. */
+interface SceneEffect {
+  reference?: ActionReference; permissions: readonly string[]; assertCurrent(): void; recheck(): Promise<void>;
+}
+export async function runSceneEffect<T>(caller: ActionCallContext, options: SceneEffect,
+  handle: (context: ActionSceneExecutionContext) => T | Promise<T>): Promise<T> {
+  let active = true;
+  // Guards the consumer's effects, so it reads what is current (C-09), never a directory pass's answer.
+  const check = (reference?: ActionReference, permissions: readonly string[] = []) => outsideDirectoryPass(() => {
+    if (!active) throw new ActionError("actions.expired", "Scene callback has ended", { text_key: "common.error.conflict" });
+    if (caller.query_only || (caller.allowed_effects !== undefined && !caller.allowed_effects.includes("local_write"))) throw new ActionError("actions.forbidden", "Read-only call attempted to change a scene", { text_key: "common.error.forbidden" });
+    caller.signal?.throwIfAborted(); options.assertCurrent();
+    assertCurrentAuthority(caller, options.reference, options.permissions);
+    if (reference || permissions.length) assertCurrentAuthority(caller, reference, permissions);
+    caller.signal?.throwIfAborted(); options.assertCurrent();
+  });
+  const context: ActionSceneExecutionContext = { ...caller, retain_background_authority: undefined, assert_authority_current: check,
+    beforeEffect: async () => {
+      check();
+      await options.recheck();
+      check();
+    } };
+  try { check(); return await handle(context); }
+  finally { active = false; }
+}
+
+/** Success and failure consumers receive the same finite effect authority after the judgment settles. */
+export async function consumeScene(context: ActionCallContext, scene: {
+  handler: ActionSceneHandlerBinding; validateInput: ActionValidator; validateResult: ActionValidator;
+}, binding: ActionSceneBinding, prepared: { input: unknown; state?: unknown }, effect: SceneEffect,
+  invoke: () => Promise<unknown>): Promise<unknown> {
+  let result: unknown;
+  try {
+    validateActionValue(scene.validateInput, prepared.input, "input");
+    result = await invoke();
+  } catch (error) {
+    // With no failure consumer there is no effect to guard: the judgment's own error is what the caller is told.
+    if (!scene.handler.failed) throw error;
+    await effect.recheck();
+    assertCurrentAuthority(context, effect.reference, effect.permissions);
+    effect.assertCurrent();
+    return runSceneEffect(context, effect, caller => scene.handler.failed!(caller, prepared.input, error, { binding: structuredClone(binding), state: prepared.state }));
+  }
+  await effect.recheck();
+  validateActionValue(scene.validateResult, result, "output");
+  assertCurrentAuthority(context, effect.reference, effect.permissions);
+  effect.assertCurrent();
+  return runSceneEffect(context, effect, caller => scene.handler.consume(caller, prepared.input, result, { binding: structuredClone(binding), state: prepared.state }));
 }

@@ -3,7 +3,7 @@
 import type { AgentStepBoard, AgentStepOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputQuestion, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
-import { compactScript } from "./compact-script.js";
+import { compactScript } from "./micro-rules.js";
 import { compositionTail } from "./composer-rules.js";
 
 const FACT = {

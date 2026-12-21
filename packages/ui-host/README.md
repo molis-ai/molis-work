@@ -14,14 +14,10 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | UiHost registration, rendering and mounting |
-| [src/declared-mount-host.ts](src/declared-mount-host.ts) | The `mountDeclared` interface, where a platform part picks the target slot by the surface declaration |
-| [src/plugin-client.ts](src/plugin-client.ts) | The Plugin UI access boundary |
-| [src/view-registry.ts](src/view-registry.ts) | Workbench views sorted by declaration. The workbench uses `placements(slot)` to get the original manifest input and the placement result together, so the owner of different directory entries is kept. |
-| [src/text-sources.ts](src/text-sources.ts) | The Host registers and withdraws locale readers by the activation object actually in use. Platform word sources may be shared; a plugin's word source is for that instance only. |
-| [src/plugin-directory-words.ts](src/plugin-directory-words.ts) | Projects the plain directory text from the Manifest's original text and the exact word source. The workbench then trims the display fields. |
+| [src/index.ts](src/index.ts) | UiHost registration, rendering, mounting (`mountDeclared`), Plugin UI access boundary (`createPluginUiClient`), `shortCallId`, and small UI port types |
+| [src/view-registry.ts](src/view-registry.ts) | Workbench views sorted by declaration (`UiViewRegistry` and directory placement helpers). The workbench uses `placements(slot)` to get the original manifest input and the placement result together, so the owner of different directory entries is kept. |
+| [src/text-sources.ts](src/text-sources.ts) | Locale reader registration by live activation plus plain directory word projection (`pluginNameWords`, `projectDirectoryWords`). |
 | [src/client-lifecycle.ts](src/client-lifecycle.ts) | Browser mounting, cancelling and resource release, injected by the Host |
-| [src/call-id.ts](src/call-id.ts) | `shortCallId`, the short form of the diagnostic number (the call id) that people see: the first 8 characters, used by server-side rendering of the settings page. How a number is shown belongs to the UI, so it is not in the kernel |
 | [src/request-client.ts](src/request-client.ts) | The shared browser request helper: control headers, idempotency key, same-origin check, error shape and the diagnostic number button, injected by the Host |
 
 Read the existing caller [apps/local-host/src/plugin-executor.ts](../../apps/local-host/src/plugin-executor.ts) to see how it is assembled.

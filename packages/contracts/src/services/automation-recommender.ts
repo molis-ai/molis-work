@@ -1,6 +1,6 @@
+import { objectSchema as closed } from "../platform/shared-helpers.js";
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { objectSchema as closed } from "../platform/object-schema.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { PluginUuid } from "../platform/plugin-identity.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
 import type { SkillSelection } from "./agent-definitions.js";

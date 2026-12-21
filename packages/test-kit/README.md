@@ -23,14 +23,9 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 | [src/boundaries.ts](src/boundaries.ts) | Import boundary and dependency cycle rules (including the direction between layers: a Module does not depend upward on Horizontal, Plugin or App; a Plugin does not depend on App, Horizontal or Module implementation packages (contract packages do not count); Apps have only registered edges between them; the exception list is recorded by package path, only removals are allowed and no additions (checked in review), and `unusedLayerExceptions` finds the edges that no longer exist in the repository) |
 | [src/isolated-plugin-host.ts](src/isolated-plugin-host.ts) | The decision 85 zero-built-in-plugin in-memory fake Host `createIsolatedPluginHarness` and `IsolatedHostBoundaryError` (`ISOLATED_HOST_CROSS_PLUGIN_DENIED`). It loads no unrelated built-in plugin by default and supports explicit `stubs` to simulate cross-boundary calls |
 | [src/index.ts](src/index.ts) | Public check API and the `createIsolatedPluginHarness` / `fakeActionClient` / `loopbackModel` entry points |
-| [src/browser/locate.ts](src/browser/locate.ts) | `locateTestChrome`: the lookup order of the environment variable and the fixed locations |
-| [src/browser/launch.ts](src/browser/launch.ts) | `launchHeadlessChrome`: the standard launch arguments (all listed under "Development requirements" invariants below), reading the debugging address, and a shutdown that waits for `exit` (SIGKILL on timeout) |
 | [src/browser/cdp.ts](src/browser/cdp.ts) | `ChromeHarness`: commands, standing listeners and one-time events, timeout information |
-| [src/browser/page.ts](src/browser/page.ts) | `ChromePage`: in-page waiting, clicking, filling, viewport, screenshot |
-| [src/browser/press.ts](src/browser/press.ts) | In-page checks before and after a real press: `armPress` (the element did not move and is pressed down; a press that lands elsewhere is stopped completely) and `pressLanding` (who got the press) |
-| [src/local-host-http/client.ts](src/local-host-http/client.ts) | `LocalHostHttpClient` and `LocalHostHttpError` (a plain `Error` with `status` and `code`, built by `localHostHttpError` and recognized by `isLocalHostHttpError`): the request headers the gate asks for, and the refusal status and code |
-| [src/local-host-http/management.ts](src/local-host-http/management.ts) | Granting, revoking, reading access, creating a project, installing a plugin; each route string has its owner file written next to it |
-| [src/local-host-http/order.ts](src/local-host-http/order.ts) | `orderGrantViews`: the order of a set of grants. A view that appears several times is taken once, and a cycle throws before anything is sent |
+| [src/browser/page.ts](src/browser/page.ts) | `ChromePage` (in-page waiting, clicking, filling, viewport, screenshot), `locateTestChrome`, `launchHeadlessChrome`, and press guards (`armPress`, `pressLanding`) |
+| [src/local-host-http/index.ts](src/local-host-http/index.ts) | `LocalHostHttpClient`, `LocalHostHttpError`, management helpers (granting, revoking, reading access, creating a project, installing a plugin), and `orderGrantViews` |
 | [tests](tests) | Rule regressions |
 
 Read the existing caller [scripts/check-package-boundaries.mjs](../../scripts/check-package-boundaries.mjs) to see how it is assembled.

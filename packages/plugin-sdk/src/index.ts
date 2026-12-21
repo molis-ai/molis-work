@@ -1,6 +1,6 @@
 export * from "./realtime-room.js";
-export { rollbackPreservingError } from "./transaction-errors.js";
-export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./plugin-uuid.js";
+export { rollbackPreservingError } from "./errors.js";
+export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./declaration-problems.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";
 /** The page runtime installs this helper; its shape is owned by the UI contract. */
 declare global {
@@ -9,63 +9,63 @@ declare global {
 
 import { createHash } from "node:crypto";
 export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
-export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./in-flight-coalescer.js";
+export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
-export { parseConnectionSlots } from "./connection-declarations.js";
+export { parseConnectionSlots } from "./host-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
-export { pageCaller, pageCursor } from "./page-cursor.js";
+export { pageCaller, pageCursor } from "./pagination.js";
 export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
-export { inspectDeclarationsOnly } from "./declarations-only.js";
+export { inspectDeclarationsOnly } from "./declaration-problems.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
-export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
+export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-declarations.js";
 export { skillBodyPath } from "./skill-declarations.js";
-export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
+export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./declaration-problems.js";
 /** The one refusal of a declaration or package check (`plugin.declaration_invalid`): outside paths quoted and cut short, at most 30 problems listed. */
 export { refuseDeclarations } from "./declaration-problems.js";
-export { inspectCharacterTemplateAdoption, inspectRoleTemplate, type RoleTemplateInspectionOptions } from "./role-template.js";
+export { inspectCharacterTemplateAdoption, inspectRoleTemplate, type RoleTemplateInspectionOptions } from "./blueprints.js";
 export { inspectBlueprint, inspectBlueprintLocales } from "./blueprints.js";
-export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings-declaration.js";
+export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
-export { skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-frontmatter.js";
-export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./skill-folder.js";
+export { skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
+export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./content-package.js";
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
-export { transferSyncParts } from './sync-parts.js';
+export { transferSyncParts } from './sync-content.js';
 export { definePluginSyncErrors, syncFailureCode, syncReasonText } from "./sync-errors.js";
-export { parseSyncDocumentValue } from "./sync-document-state.js";
-export { openPrivateSyncDocument } from './private-sync-document.js';
+export { parseSyncDocumentValue } from "./sync-document.js";
+export { openPrivateSyncDocument } from './sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
-export { syncTupleLocation } from './sync-location.js';
-export { createSyncConflictState } from './sync-conflict.js';
-export { createSyncConflictIndex } from './sync-conflict-index.js';
+export { syncTupleLocation } from './sync-content.js';
+export { createSyncConflictState } from './sync-document.js';
+export { createSyncConflictIndex } from './sync-document.js';
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-export { codePackageFiles, parsePluginPackageManifest } from "./package-manifest.js";
+export { codePackageFiles, parsePluginPackageManifest } from "./content-package.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
-export { extractActionDelegation } from "./action-delegation.js";
+export { extractActionDelegation } from "./actions.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
-export { reviewTextChange, type ReviewTextChange } from "./review-text-change.js";
+export { reviewTextChange, type ReviewTextChange } from "./text-diff.js";
 export { DIFF_STEP_BUDGET, splitLines, joinLines, reconstructSides, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
 /** A message's `{name}` values filled in, with `{count|one|other}` for a word that agrees with a number. */
-export { fillMessage } from "./message-text.js";
+export { fillMessage } from "./json-value.js";
 /**
  * Copied credentials masked in external text before it goes to a model or back on screen. Code colouring and rich text are
  * subpaths (`/highlight`, `/rich-text`), so an entry that does not use them loads neither the tokenizer nor the Markdown parser.
  */
 export { redactSecrets, SECRET_TOKEN_PATTERNS, type SecretTokenPattern } from "./redact-secrets.js";
-export { questionAnswer } from "./question-answers.js";
-export { QUESTION_REASK, questionDraftMaterial } from "./question-drafts.js";
+export { questionAnswer } from "./question-rules.js";
+export { QUESTION_REASK, questionDraftMaterial } from "./question-rules.js";
 /** A whole-page save of a list (questions, slides, columns, rows) that keeps what the page had not seen, instead of refusing or overwriting it. */
 export { mergeUnseenItems, stampItems, type BothChanged, type ItemMergeInput, type ItemMergeResult, type StampedItem } from "./item-merge.js";
-export { mergeLines, mergeLine, liveMarks, type LineMergeInput, type LineMergeResult, type OtherEditMark } from "./line-merge.js";
+export { mergeLines, mergeLine, liveMarks, type LineMergeInput, type LineMergeResult, type OtherEditMark } from "./item-merge.js";
 export { actionCardView, actionCardStatus, actionCardRunInFlight, trackActionCardRun, cardSubject, draftActionCard, runActionCard, dismissActionCard, sweepActionCard, type ActionCard, type ActionCardStatus, type ActionCardPorts, type ActionCardRefusal, type CardStore, type CardAuthority } from "./action-cards.js";
 export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_FORMAT, zonedTimestamp, zonedParts } from "./card-values.js";
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
@@ -73,13 +73,13 @@ export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
-export { serviceAction, type ServiceCall } from "./service-action.js";
+export { serviceAction, type ServiceCall } from "./actions.js";
 export { callerProject, createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
-export { subjectContextAction, subjectContextInput, subjectContextProblems, subjectContextText } from "./subject-context.js";
-export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./page-routes.js";
+export { subjectContextAction, subjectContextInput, subjectContextProblems, subjectContextText } from "./subject-pages.js";
+export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
 export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
@@ -148,7 +148,7 @@ import type {
   PluginSource,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationAccountPresentation, IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-export { checkedSourcePresentation, checkedSourcePresentationInput } from "./source-presentation.js";
+export { checkedSourcePresentation, checkedSourcePresentationInput } from "./subject-pages.js";
 
 export function definePlugin(definition: PluginDefinition): PluginDefinition {
   assertManifest(definition.manifest);
@@ -311,7 +311,7 @@ export type { PlacementExportInput, PlacementExport, PlacementPutInput, Placemen
 
 /** Say what an action really does where its id would be misread (a `delete_preview` deletes nothing); `plugin: false` keeps it from generated plugins. */
 
-export { decodeMaterialUpload } from "./material-upload.js";
+export { decodeMaterialUpload } from "./content-package.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { MaterialSource, MaterialUpload, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 export { type SyncMutation, type SyncEvent, type SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -323,27 +323,27 @@ export type { PluginInstallationClient, PluginInstallationView } from "@molis-ai
 
 export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotificationDeliveryReceipt, PluginNotificationInput, PluginNotificationReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin";
-export { arraySchema, nullableSchema, objectSchema } from "./action-schemas.js";
+export { arraySchema, nullableSchema, objectSchema } from "./actions.js";
 export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, parseJson } from "./json-value.js";
-export { portableCell, readFields, readRow, splitFields } from "./portable-fields.js";
+export { portableCell, readFields, readRow, splitFields } from "./json-value.js";
 
-export { controlledConnectorFetch } from "./connector-call.js";
-export { parseRetryAfter } from "./retry-after.js";
+export { controlledConnectorFetch } from "./errors.js";
+export { parseRetryAfter } from "./errors.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
 export type { SyncTrackedTable, SyncKeyPart, PluginSyncCollectionDefinition, PluginSyncCollectionOwner, PluginSyncBusinessDatabase, PluginSyncOwnerContext } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
-export { syncAggregateDeclaration, parseSyncTracking, parseSyncAggregates } from './sync-schema.js';
-export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './sync-sections.js';
+export { syncAggregateDeclaration, parseSyncTracking, parseSyncAggregates } from './plugin-sync.js';
+export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './plugin-sync.js';
 
-export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./attention-entries.js";
+export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./overview-rows.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";
-export { bindDirectoryListHandler, directoryList } from "./directory-list.js";
-export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./source-pages.js";
-export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./file-handler-declarations.js";
+export { bindDirectoryListHandler, directoryList } from "./subject-pages.js";
+export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./subject-pages.js";
+export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./host-declarations.js";
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";
 export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
-export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./chunked-json-route.js";
-export { decodeMaterialHTMLEntities } from "./html-entities.js";
+export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./routes.js";
+export { decodeMaterialHTMLEntities } from "./json-value.js";

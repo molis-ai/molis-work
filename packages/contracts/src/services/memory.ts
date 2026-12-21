@@ -1,19 +1,22 @@
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import type { CallPrincipal } from "../platform/permissions.js";
 import { isPluginUuid } from "../platform/plugin-identity.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
-import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./memory-preferences.js";
-export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
-export { memoryLearningActions } from "./memory-learning.js";
-export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-learning.js";
+import { type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import { memoryPageAction } from "./memory-queries.js";
-import { isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas } from "./memory-session.js";
-import { isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-scene.js";
+
+export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-parts.js";
+export { memoryLearningActions } from "./memory-parts.js";
+export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-parts.js";
+export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-parts.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-parts.js";
+export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-parts.js";
+/** Memory scene classification and session-binding role protocol helpers (PEQ-09). */
+
+export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, MEMORY_SESSION_SCENE_SCHEMA, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
+export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
+
 export { isMemorySessionTarget };
-export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-session.js";
-export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-session.js";
-export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-queries.js";
 
 /** Platform memory (`specs/prologue-memory-strategy/spec.md`): Prologue Memory owns encrypted text, versions, deletion and isolation; Host Memory Service owns policy, write gate, recall orchestration and settings pages. */
 export const MEMORY_PROVIDER_ID = "system.memory";
@@ -55,8 +58,6 @@ export const MEMORY_KINDS: readonly MemoryKind[] = ["preference", "convention", 
 export const MEMORY_SOURCES: readonly MemorySource[] = ["said", "accepted", "auto", "imported", "manual", "plugin"];
 export const MEMORY_CONSUMERS: readonly MemoryConsumer[] = ["assistant", "agent", "ui", "plugin", "mcp"];
 export const MEMORY_LIFECYCLES = ["session", "short-term", "long-term"] as const;
-/** Memory scene classification and session-binding role protocol helpers (PEQ-09). */
-export * from "./memory-scene.js";
 /** Restrictions only: matching never grants access beyond existing permissions. */
 export interface MemoryClassRestriction {
   selector: { consumer: MemoryConsumer; current_scene: MemoryScene; scene?: MemoryScene; kind?: MemoryFormalKind; lifecycle?: typeof MEMORY_LIFECYCLES[number] };
@@ -448,7 +449,7 @@ interface MemoryScopedPendingOperation {
   batch?: MemoryBatchRequest;
   action?: "disable" | "remove";
 }
-export type MemoryPendingOperation = MemoryScopedPendingOperation | import("./memory-session.js").MemorySessionPendingOperation;
+export type MemoryPendingOperation = MemoryScopedPendingOperation | import("./memory-parts.js").MemorySessionPendingOperation;
 export interface MemoryOperationsQuery { scope?: MemoryScope; limit?: number; cursor?: string }
 export interface MemoryOperationsPage { items: MemoryPendingOperation[]; exhausted: boolean; cursor?: string }
 
@@ -805,9 +806,9 @@ export interface MemoryUseRecord {
 
 export interface MemoryLedgerPort {
   /** Independent terminal decisions; the SQL records below are only their projections. */
-  readonly forgetting: import("./memory-forgetting.js").MemoryForgettingPort;
+  readonly forgetting: import("./memory-parts.js").MemoryForgettingPort;
   /** Clear a deleted formal's own copies; only related mode also clears associated candidate projections. A move's source copy passes `moved_to`: its blanked changes say where the memory went. */
-  forget(memoryId: string, selection_mode: import("./memory-forgetting.js").MemoryForgettingSelection["selection_mode"], options?: { moved_to?: "personal" | "project" }): void;
+  forget(memoryId: string, selection_mode: import("./memory-parts.js").MemoryForgettingSelection["selection_mode"], options?: { moved_to?: "personal" | "project" }): void;
   /**
    * Scopes that no longer exist (a deleted project and its Characters): their changes go entirely, with the notes on their
    * held candidates, the pairs raised in them, the owner notes, and the named switches, interface counts and markers.
@@ -861,4 +862,3 @@ export interface MemoryLedgerPort {
   transaction<T>(work: () => T): T;
   close(): void;
 }
-export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-forgetting.js";

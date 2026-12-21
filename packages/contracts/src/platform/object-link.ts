@@ -1,4 +1,4 @@
-import type { ActionSubject } from "./action-subjects.js";
+import type { ActionSubject } from "./action-presentation.js";
 import { UUID_PATTERN } from "./uuid.js";
 
 /** A Manifest id or the key of a page owned by the workbench. */

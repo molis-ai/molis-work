@@ -2,7 +2,7 @@ import { defineErrorCodes } from "../platform/actions.js";
 import type { PromptClass, PromptDefinition, PromptKind, PromptReplyLanguage } from "../platform/model-prompts.js";
 import type { AgentPromptLayer } from "../platform/plugin-agent.js";
 import type { AgentDefinitionSource } from "./agent-definitions.js";
-import type { ReplicaDatabase } from "../platform/plugin-sync-registration.js";
+import type { ReplicaDatabase } from "../platform/plugin-data-specs.js";
 
 /** One owner's prompts, registered together: a platform module's, or one Plugin installation's. */
 export interface PromptOwnerRegistration {

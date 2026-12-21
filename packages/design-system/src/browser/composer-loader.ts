@@ -1,8 +1,8 @@
-import { composerComposition } from "../composer-composition.js";
+import { composerComposition } from "../composer-rules.js";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { composerMemory } from "./composer-storage.js";
+import { composerMemory } from "./composer-state.js";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { COMPOSER_ASSET, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
+import { COMPOSER_ASSET, composerFileEvents, replacesFile, type ComposerMount } from "./composer-state.js";
 
 /**
  * `window.molisComposer`, as every page has it (in `workbench.js` and in the plugin frame's own script): the composer's program is

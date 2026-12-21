@@ -1,52 +1,15 @@
+import { objectSchema } from "../platform/shared-helpers.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { objectSchema } from "../platform/object-schema.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
-import { EFFECT_CLASSES } from "../platform/effect-class.js";
-import { EVALUATION_JUDGE_OPTIONS_SCHEMA, EVALUATION_MODEL_CHOICE_SCHEMA, evaluationRoundActions } from "./evaluation-round-actions.js";
-import {
-  OBSERVATION_OUTCOMES,
-  OBSERVATION_QUERY_FIELDS,
-  OBSERVATION_SOURCE_CLASSES,
-} from "./observation-types.js";
-import {
-  EVALUATION_CHANGE_KINDS,
-  EVALUATION_EXECUTION_KINDS,
-  EVALUATION_EXPERIMENT_DECISIONS,
-  EVALUATION_OPPORTUNITY_POSTURES,
-  EVALUATION_SAMPLE_PURPOSES,
-  EVALUATION_SETS,
-  EVALUATION_STAGES,
-  EVALUATION_UNKNOWN_REASONS,
-  EVALUATION_VERDICTS,
-  EVALUATION_WORK_MODES,
-  type EvaluationExperimentDecideInput,
-  type EvaluationExperimentListInput,
-  type EvaluationExperimentListOutput,
-  type EvaluationExperimentRecordInput,
-  type EvaluationExperimentView,
-  type EvaluationMetricsSummarizeInput,
-  type EvaluationMetricsSummary,
-  type EvaluationReviewRecordInput,
-  type EvaluationReviewRecordOutput,
-  type EvaluationRunCompareInput,
-  type EvaluationRunComparison,
-  type EvaluationRunExecuteInput,
-  type EvaluationRunGetInput,
-  type EvaluationRunListInput,
-  type EvaluationRunListOutput,
-  type EvaluationRunView,
-  type EvaluationSampleInput,
-  type EvaluationSampleListInput,
-  type EvaluationSampleListOutput,
-  type EvaluationSamplePutOutput,
-  type EvaluationSampleRemoveInput,
-  type EvaluationSampleRemoveOutput,
-} from "./evaluation-types.js";
+import { EFFECT_CLASSES } from "../platform/permissions.js";
+import { EVALUATION_JUDGE_OPTIONS_SCHEMA, EVALUATION_MODEL_CHOICE_SCHEMA, evaluationRoundActions } from "./evaluation-tasks.js";
+import { OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_SOURCE_CLASSES } from "./observation-parts.js";
+import { EVALUATION_CHANGE_KINDS, EVALUATION_EXECUTION_KINDS, EVALUATION_EXPERIMENT_DECISIONS, EVALUATION_OPPORTUNITY_POSTURES, EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, EVALUATION_STAGES, EVALUATION_UNKNOWN_REASONS, EVALUATION_VERDICTS, EVALUATION_WORK_MODES, type EvaluationExperimentDecideInput, type EvaluationExperimentListInput, type EvaluationExperimentListOutput, type EvaluationExperimentRecordInput, type EvaluationExperimentView, type EvaluationMetricsSummarizeInput, type EvaluationMetricsSummary, type EvaluationReviewRecordInput, type EvaluationReviewRecordOutput, type EvaluationRunCompareInput, type EvaluationRunComparison, type EvaluationRunExecuteInput, type EvaluationRunGetInput, type EvaluationRunListInput, type EvaluationRunListOutput, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListInput, type EvaluationSampleListOutput, type EvaluationSamplePutOutput, type EvaluationSampleRemoveInput, type EvaluationSampleRemoveOutput } from "./evaluation-types.js";
 
 export * from "./evaluation-types.js";
-export { evaluationRoundActions, type EvaluationRoundListOutput } from "./evaluation-round-actions.js";
+export { evaluationRoundActions, type EvaluationRoundListOutput } from "./evaluation-tasks.js";
 
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
 

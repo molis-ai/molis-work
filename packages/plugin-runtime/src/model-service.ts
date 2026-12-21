@@ -1,4 +1,4 @@
-import { platformRefusal } from "./plugin-refusal-door.js";
+import { platformRefusal } from "./lifecycle.js";
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -187,10 +187,10 @@ test("对外接入: who, where and what are rows of one card; each capability is
   assert.doesNotMatch(gone.slice(0, gone.indexOf("</article>")), /data-mcp-grant/);
 });
 
-// specs/screen-polish/p5-settings.md「收齐的标准」: the same row is written one way. The SDK's settings-rows.ts is the only
+// specs/screen-polish/p5-settings.md「收齐的标准」: the same row is written one way. The SDK's field.ts is the only
 // place that writes a settings section, a setting row or an object row; the two older rows are gone with their styles.
 test("only the SDK writes a settings section, a setting row or an object row, and the older rows are gone (POLISH-29)", () => {
-  const sdk = "packages/plugin-sdk/src/ui/settings-rows.ts";
+  const sdk = "packages/plugin-sdk/src/ui/field.ts";
   const files = execFileSync("git", ["ls-files", "--", "apps", "plugins", "packages", "horizontal"], { encoding: "utf8" }).split("\n")
     .filter(file => /\/src\/.*\.(ts|tsx)$/.test(file) && file !== sdk && existsSync(file));
   assert.ok(files.length > 500, "the scan reads the product's sources");

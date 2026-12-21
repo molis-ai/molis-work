@@ -1,6 +1,8 @@
 import type { PluginDefinition, PluginManifest } from "./plugin.js";
 import type { UiPageContribution } from "./ui.js";
 
+export type {HostSyncDocument,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage} from './plugin-data-specs.js';
+
 /**
  * Browser assets owned by one plugin package. The build packs its client and style with its Manifest.
  * The platform's own surfaces also use this shape to register their renderers in the shell.
@@ -24,9 +26,6 @@ export interface PluginObservationCoverageDeclaration {
   readonly record_kind?: "flow" | "content";
 }
 
-
-export type {HostSyncDocument,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage} from './plugin-sync-registration.js';
-
 /**
  * Build input only. Each workspace plugin package exports its own registration or list from ./registration.
  * The packer builds each factory in isolation. The Host only sees the resulting package.
@@ -47,5 +46,5 @@ export interface HostSurfaceRegistration {
   readonly manifest: PluginManifest;
   readonly workbench: PluginWorkbenchRegistration & { readonly platformClient?: string };
   /** The platform's own owner bindings for the collections its Manifest's `sync` declares (Shelf's copies). */
-  readonly syncDocuments?: Readonly<Record<string, import('./plugin-sync-registration.js').HostSyncDocument>>;
+  readonly syncDocuments?: Readonly<Record<string, import('./plugin-data-specs.js').HostSyncDocument>>;
 }

@@ -1,12 +1,12 @@
-import type { ActionSubject } from "../platform/action-subjects.js";
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import type { ActionSubject } from "../platform/action-presentation.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import type { ActionReference, InferActionInput } from "../platform/actions.js";
-import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
-import type { TextRef } from "../platform/ui-text.js";
+import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/placement-review-types.js";
+import type { TextRef } from "../platform/ui-surface-types.js";
+
+// ── project-approvals.ts ──
 
 export type TrustedReviewReference = ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>;
-
-export type { TrustedReviewRow } from "./trusted-review-row.js";
 
 /** Exact saved request and option. A request body cannot supply the decision's actor, provenance, or target. */
 export interface TrustedReviewCommand {
@@ -178,4 +178,13 @@ export interface ProjectReviewCoverage {
   readonly target: ReviewTarget;
   readonly requirements: readonly (Pick<ReviewRequirement, "id" | "version" | "target" | "evidence"> &
     { readonly disposition: "accepted" | "returned" })[];
+}
+
+// ── trusted-review-row.ts ──
+
+/** The sandbox writer compares this declared owner row with the frozen review target at BEGIN IMMEDIATE. */
+export interface TrustedReviewRow {
+  readonly table: string;
+  readonly id_column: string;
+  readonly version_column: string;
 }

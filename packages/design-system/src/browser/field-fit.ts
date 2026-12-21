@@ -1,4 +1,4 @@
-import { fieldHeight } from "../field-fit.js";
+import { fieldHeight } from "../micro-rules.js";
 
 /**
  * Intrinsic sizing's one program per document (specs/visual-ui-experience §composer-mentions, VUX-16). A `data-fit` field

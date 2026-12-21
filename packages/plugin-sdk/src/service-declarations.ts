@@ -1,22 +1,29 @@
 import { isRecord } from "./json-value.js";
-import { textRefProblems } from "./ui/text-ref.js";
-// The shape of a Manifest's `image_generation` (PG-102), `local_tools` (PG-112), `runtime` (PG-011) and `limits` (R2):
-// the image connections a plugin uses, the command-line tools it looks for, where it runs and its default budgets. Only the shape is checked here. Whether the Home's store registry holds the directory or namespace as
-// this plugin's own is for the Host to check when it starts the plugin.
-// `parsePluginManifest` is the one caller.
-
-import { PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { textRefProblems } from "./ui/text-lookup.js";
+import { PLUGIN_LOCAL_TOOLS_PERMISSION, type StateMachineDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { defineErrorCodes, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { validVersion, isPluginUuid } from "./declaration-problems.js";
+import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { eventTypeKey, hostEventType, isReservedEventType, isValidEventTypeId, isValidEventTypeVersion, ownsEventType, type PluginEventsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-events";
+import { isValidPortName, type PluginPortsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 
 const LOCAL_TOOLS_FIELDS = new Set(["tools", "directories", "custom_executables"]);
+
 const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]*$/u;
+
 /** A bare file name: no separator, no leading dot, no spaces. */
 const LOCAL_BINARY = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*$/u;
+
 /** `~/…` or an absolute path; characters that are not part of a plain path are refused. */
 const LOCAL_DIRECTORY = /^(?:~\/|\/)[\p{L}\p{M}\p{N}._\/ -]+$/u;
+
 const RUNTIME_FIELDS = new Set(["scope"]);
+
 const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
+
 const IMAGE_FIELDS = new Set(["read_permission", "write_permission", "generate_permission"]);
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
@@ -113,6 +120,7 @@ export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<
 }
 
 const REVIEW_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+
 const REVIEW_KIND_FIELDS = new Set(["kind", "document", "title_text", "writes_workspace", "reconcile_action"]);
 
 /**
@@ -165,4 +173,262 @@ export function limitsDeclarationProblems(value: unknown): string[] {
     }
   }
   return problems;
+}
+
+export const stateMachineErrors = defineErrorCodes("state_machines", {
+  declaration_invalid: "invalid",
+  state_unknown: "invalid",
+  transition_invalid: "conflict",
+  state_changed: "conflict",
+});
+
+const PLATFORM_MACHINE_ID = /^platform\.[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/u;
+
+const LOCAL_ID = /^[a-z][a-z0-9_-]*$/u;
+
+const KEYS = new Set(["machine_id", "version", "states", "initial", "terminal"]);
+
+const FAMILIES = new Set<string>(STATE_RING_FAMILIES.map(({ key }) => key));
+
+export function stateMachineLocalId(value: unknown): value is string {
+  return typeof value === "string" && LOCAL_ID.test(value);
+}
+
+export function stateMachineDeclaration(value: unknown, at: string, pluginId?: string): StateMachineDeclaration {
+  const fail = (reason: string): never => { throw stateMachineErrors.declaration_invalid(`${at} ${reason}`, { key: "common.error.invalid" }); };
+  if (!isRecord(value)) return fail("must be an object");
+  if (Object.keys(value).some(key => !KEYS.has(key))) return fail("contains unknown fields");
+  const { machine_id, version, states, initial, terminal } = value;
+  if (typeof machine_id !== "string") return fail("has an invalid machine_id");
+  const split = machine_id.lastIndexOf("."), owner = machine_id.slice(0, split);
+  if (!stateMachineLocalId(machine_id.slice(split + 1)) || (!isPluginUuid(owner) && !(pluginId === undefined && PLATFORM_MACHINE_ID.test(machine_id))))
+    return fail("has an invalid machine_id");
+  if (pluginId !== undefined && owner !== pluginId) return fail("must prefix machine_id with its own plugin UUID");
+  if (!validVersion(version)) return fail("requires a positive integer version");
+  if (!isRecord(states)) return fail("requires a mapping of states to families");
+  const entries = Object.entries(states);
+  if (!entries.length) return fail("requires at least one state");
+  if (entries.some(([state, family]) => !stateMachineLocalId(state) || typeof family !== "string" || !FAMILIES.has(family))) return fail("has an invalid state or family");
+  const hasState = (state: unknown): state is string => typeof state === "string" && Object.hasOwn(states, state);
+  if (!hasState(initial)) return fail("requires a declared initial state");
+  if (!Array.isArray(terminal) || terminal.length > entries.length || !Array.from(terminal).every(hasState) || new Set(terminal).size !== terminal.length)
+    return fail("requires distinct declared terminal states");
+  return Object.freeze({ machine_id, version, states: Object.freeze({ ...states }) as StateMachineDeclaration["states"],
+    initial, terminal: Object.freeze([...terminal]) });
+}
+
+export function inspectStateMachineDeclarations(value: unknown, pluginId: string): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value))
+    throw stateMachineErrors.declaration_invalid("state_machines must be an array", { key: "common.error.invalid" });
+  const seen = new Set<string>();
+  for (const [index, item] of value.entries()) {
+    const { machine_id } = stateMachineDeclaration(item, `state_machines[${index}]`, pluginId);
+    if (seen.has(machine_id)) throw stateMachineErrors.declaration_invalid(`Duplicate state machine ${machine_id}`, { key: "common.error.invalid" });
+    seen.add(machine_id);
+  }
+}
+
+// The shape checks for a Manifest's `ports` and `events` blocks. `parsePluginManifest` is the one caller; they return every
+// problem so an author sees the whole contract at once. Moved here from the contracts package (W3-03): they run code, so
+// they live with the other Manifest rules in the SDK, and they are not part of the SDK's public exports.
+
+/** Validate one Plugin's port and group declarations. Returns every problem. */
+export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefined, pluginId: string): string[] {
+  if (!ports) return [];
+  const problems: string[] = [];
+  const inputs = new Set<string>();
+  for (const input of ports.inputs ?? []) {
+    if (!isValidPortName(input.port)) {
+      problems.push("输入端口名不合法");
+      continue;
+    }
+    if (inputs.has(input.port)) {
+      problems.push(`输入端口重复：${input.port}`);
+      continue;
+    }
+    if (typeof input.artifact_type_id !== "string" || input.artifact_type_id.trim() === "") {
+      problems.push(`输入端口 ${input.port} 缺少成果类型`);
+      continue;
+    }
+    if (!Number.isSafeInteger(input.schema_version) || input.schema_version < 1) {
+      problems.push(`输入端口 ${input.port} 的 schema_version 无效`);
+      continue;
+    }
+    const source = input.default_source;
+    // A platform producer (`system.materials`) is named by its own id, and only with a port it offers; any other id must be a plugin's.
+    const system = typeof source?.plugin_id === "string" ? systemOutputSource(source.plugin_id) : undefined;
+    if (source !== undefined && (typeof source !== "object" || source === null || typeof source.plugin_id !== "string"
+      || (system ? !system.outputs.some(output => output.port === source.port) : !isPluginUuid(source.plugin_id))
+      || source.plugin_id === pluginId || !isValidPortName(source.port))) {
+      problems.push(`输入端口 ${input.port} 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口`);
+    }
+    inputs.add(input.port);
+  }
+
+  const outputs = new Set<string>();
+  for (const output of ports.outputs ?? []) {
+    if (!isValidPortName(output.port)) {
+      problems.push("输出端口名不合法");
+      continue;
+    }
+    if (outputs.has(output.port)) {
+      problems.push(`输出端口重复：${output.port}`);
+      continue;
+    }
+    if (typeof output.artifact_type_id !== "string" || output.artifact_type_id.trim() === "") {
+      problems.push(`输出端口 ${output.port} 缺少成果类型`);
+      continue;
+    }
+    if (!Number.isSafeInteger(output.schema_version) || output.schema_version < 1) {
+      problems.push(`输出端口 ${output.port} 的 schema_version 无效`);
+      continue;
+    }
+    outputs.add(output.port);
+  }
+
+  const groups = new Set<string>();
+  for (const group of ports.input_groups ?? []) {
+    if (typeof group.group_id !== "string" || group.group_id.trim() === "") {
+      problems.push("输入组缺少 ID");
+      continue;
+    }
+    if (groups.has(group.group_id)) {
+      problems.push(`输入组重复：${group.group_id}`);
+      continue;
+    }
+    groups.add(group.group_id);
+    if (group.default !== undefined && typeof group.default !== "boolean") problems.push(`输入组 ${group.group_id} 的 default 必须是布尔值`);
+    if (!Array.isArray(group.ports) || group.ports.length === 0) {
+      problems.push(`输入组 ${group.group_id} 必须至少包含一个端口`);
+      continue;
+    }
+    for (const port of group.ports) {
+      if (!inputs.has(port)) {
+        problems.push(`输入组 ${group.group_id} 引用了未声明的输入端口 ${port}`);
+      }
+    }
+  }
+  if ((ports.input_groups ?? []).filter(group => group.default === true).length > 1) problems.push("最多一个输入组是默认组");
+  return problems;
+}
+
+/**
+ * Validate one Plugin's event declarations against its own identity. Returns
+ * every problem so an author sees the whole contract, not the first failure.
+ */
+export function inspectEventDeclarations(
+  pluginId: string,
+  events: PluginEventsDeclaration | undefined,
+  declaredPermissions: ReadonlySet<string>,
+): string[] {
+  if (!events) return [];
+  const problems: string[] = [];
+  const published = new Set<string>();
+  for (const item of events.publishes ?? []) {
+    if (!isValidEventTypeId(item.event_type_id)) {
+      problems.push("发布事件缺少合法类型 ID");
+      continue;
+    }
+    if (!isValidEventTypeVersion(item.type_version)) {
+      problems.push(`发布事件 ${item.event_type_id} 的版本无效`);
+      continue;
+    }
+    if (isReservedEventType(item.event_type_id)) {
+      problems.push(`不能发布宿主保留事件 ${item.event_type_id}`);
+      continue;
+    }
+    if (!ownsEventType(pluginId, item.event_type_id)) {
+      problems.push(`事件 ${item.event_type_id} 不属于 ${pluginId} 的命名空间`);
+      continue;
+    }
+    const key = eventTypeKey(item.event_type_id, item.type_version);
+    if (published.has(key)) problems.push(`发布事件重复：${key}`);
+    published.add(key);
+  }
+
+  const subscribed = new Set<string>();
+  for (const item of events.subscribes ?? []) {
+    if (!isValidEventTypeId(item.event_type_id)) {
+      problems.push("订阅事件缺少合法类型 ID");
+      continue;
+    }
+    if (!isValidEventTypeVersion(item.type_version)) {
+      problems.push(`订阅事件 ${item.event_type_id} 的版本无效`);
+      continue;
+    }
+    // A host event (X-6) has one source, the Host, so its subscription names none; a reserved type the Host does not publish
+    // is no subscription at all.
+    const host = isReservedEventType(item.event_type_id);
+    if (host && item.from_plugin_ids !== undefined) {
+      problems.push(`订阅宿主事件 ${item.event_type_id} 不写来源插件：它只由宿主发出`);
+      continue;
+    }
+    const hostType = host ? hostEventType(item.event_type_id, item.type_version) : undefined;
+    if (host && !hostType) {
+      problems.push(`宿主没有事件 ${eventTypeKey(item.event_type_id, item.type_version)}`);
+      continue;
+    }
+    // A broadcast goes to every subscriber that holds its permission (S-54), so the author declares it up front; the Host still
+    // checks the grant at delivery.
+    if (hostType?.permission && !declaredPermissions.has(hostType.permission)) {
+      problems.push(`订阅宿主事件 ${eventTypeKey(item.event_type_id, item.type_version)} 要声明权限 ${hostType.permission}`);
+      continue;
+    }
+    if (!host && (!Array.isArray(item.from_plugin_ids) || item.from_plugin_ids.length === 0)) {
+      problems.push(`订阅 ${item.event_type_id} 必须显式限定来源插件`);
+      continue;
+    }
+    const sources = new Set<string>();
+    let ok = true;
+    for (const source of item.from_plugin_ids ?? []) {
+      if (typeof source !== "string" || source.trim() === "" || source.includes("*")) {
+        problems.push(`订阅 ${item.event_type_id} 的来源声明无效`);
+        ok = false;
+        break;
+      }
+      if (sources.has(source)) {
+        problems.push(`订阅 ${item.event_type_id} 的来源重复：${source}`);
+        ok = false;
+        break;
+      }
+      sources.add(source);
+    }
+    if (!ok) continue;
+    const key = eventTypeKey(item.event_type_id, item.type_version);
+    if (subscribed.has(key)) problems.push(`订阅事件重复：${key}`);
+    subscribed.add(key);
+  }
+  return problems;
+}
+
+// The checks a work executor's actions get (PG-036): each role action as its role fixes it, and a group that takes on any role takes
+// on every role, once each. The protocol itself (roles, types, schemas, `defineWorkExecutorActions`) is in the contracts package, like
+// the four protocols `source-declarations.ts` checks; these checks are not part of the SDK's public exports.
+
+const TYPES: ReadonlySet<string> = new Set(WORK_EXECUTOR_ROLES.flatMap(name => [WORK_EXECUTOR_PROTOCOL[name].input_type, WORK_EXECUTOR_PROTOCOL[name].output_type]));
+
+const roleOf = (action: Record<string, unknown>) => workExecutorRoleOf(action as { input_type?: string; output_type?: string });
+
+/** One definition: a role action has both of its role's types and schemas, the role's operation and kind, project scope, and `user` among its audiences. */
+export function workExecutorDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: (actual: unknown, expected: Record<string, unknown>, input: boolean) => boolean): string[] {
+  if (!TYPES.has(String(action.input_type)) && !TYPES.has(String(action.output_type))) return [];
+  const name = roleOf(action), contract = name ? WORK_EXECUTOR_PROTOCOL[name] : null;
+  // The Assistant calls every role as the local person; a role closed to `user` could never be called.
+  const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
+  if (!contract || operation !== contract.operation || action.kind !== (contract.operation === "query" ? "query" : "operation") || action.scope !== "project" || !openToUser
+    || !fits(action.input_schema, contract.input_schema as Record<string, unknown>, true) || !fits(action.output_schema, contract.output_schema as Record<string, unknown>, false)) {
+    return [`能力 ${key} 没有兑现工作执行方协议 v1：需要同一角色的输入输出类型与规范 schema、与角色一致的查询或命令、项目范围，并对本机用户开放`];
+  }
+  return [];
+}
+
+/** One group (a Manifest's actions, one registration): taking on any role means publishing each role exactly once, so no directory shows half an executor. */
+export function workExecutorSetProblems(actions: readonly { readonly action: Record<string, unknown> }[]): string[] {
+  const roles = actions.map(entry => roleOf(entry.action)).filter((name): name is WorkExecutorRole => name !== null);
+  if (!roles.length) return [];
+  const missing = WORK_EXECUTOR_ROLES.filter(name => !roles.includes(name));
+  const twice = WORK_EXECUTOR_ROLES.filter(name => roles.filter(entry => entry === name).length > 1);
+  if (!missing.length && !twice.length) return [];
+  return [`工作执行方要一次发布全部角色，每个角色一个动作：${[...missing.map(name => `缺 ${name}`), ...twice.map(name => `${name} 重复`)].join("、")}`];
 }

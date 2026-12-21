@@ -1,12 +1,50 @@
-import { platformRefusal } from "./plugin-refusal-door.js";
-import { enclosingPluginsOf } from "./enclosing-plugins.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  assertCapturedPluginActionCurrent, assertPluginPermissionChecks, currentPluginInvocation, inPluginInstance, lastBegunPluginInvocation, onPluginActivationRevoked, outsidePluginAction, pluginActionChecked, pluginActivationOpen, pluginInvocationReadOnly, reservePluginInvocationPlace, runInPluginJob,
+  ActionError,
+  defineErrorCodes,
+  requireSynchronous,
+  type ActionCallContext,
+  type ActionExecutionContext,
+  type ActionLocale,
+  type RetainedActionAuthority,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type {
+  PluginBackgroundClient,
+  PluginDefinition,
+  PluginExecutionControl,
+  PluginExecutor,
+  PluginInstanceRecord,
+  PluginJobControl,
+  PluginJobDeclaration,
+  PluginKeptJob,
+  PluginRuntimeApi,
+  PluginStartContext,
+} from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  assertCapturedPluginActionCurrent,
+  assertPluginPermissionChecks,
+  beginPluginActivation,
+  currentPluginAction,
+  currentPluginInvocation,
+  endPluginActivation,
+  inPluginInstance,
+  lastBegunPluginInvocation,
+  onPluginActivationRevoked,
+  outsidePluginAction,
+  pluginActionBeforeEffect,
+  pluginActionChecked,
+  pluginActivationOpen,
+  pluginInvocationReadOnly,
+  requirePluginPermission,
+  reservePluginInvocationPlace,
+  runInPluginAction,
+  runInPluginJob,
   type PluginInstance,
 } from "./action-scope.js";
+import { enclosingPluginsOf } from "./install-rules.js";
+import { platformRefusal } from "./lifecycle.js";
 
 export const backgroundErrors = defineErrorCodes("plugin", {
   background_action_required: "forbidden", background_undeclared: "forbidden", background_job_origin: "forbidden", background_job_unchecked: "forbidden",
@@ -248,4 +286,235 @@ export function createActivationJobs(gate: ActivationJobGate) {
       dropSubscriptionIfIdle();
     },
   };
+}
+
+// ── Background execution client (formerly background-service.ts) ───────────
+
+/**
+ * No persistence, retries or job state. One installation owns every continuation and revokes it before its cleanup. Each execution
+ * keeps the project its action was called in, from the call, never from the work: deleting a project stops that project's executions
+ * before the platform clears what the plugin declared (`stopProject`, PG-038). The activation's jobs (`keep`, `createActivationJobs`)
+ * stop there too, and also when their project closes (`stopProjectJobs`).
+ */
+export function createPluginBackgroundClient(gate: PluginInstance & {
+  assertActive(): void; requireGrant(permission: string): void;
+  /** Declared installation grants; live action permissions additionally include the caller's selected dependency permissions. */
+  installationPermissions: readonly string[];
+  /** Committed changes to the grants read by requireGrant. */
+  subscribeGrantChanges?(check: () => void): () => void;
+  /** Supplies the Home's language when retained work begins. */
+  withLocale?<T>(run: (locale: ActionLocale) => T): T;
+  /** Present when the Manifest declares jobs (`background.jobs`). */
+  jobs?: Omit<ActivationJobGate, keyof PluginInstance | "assertActive" | "requireGrant">;
+}): { client: PluginBackgroundClient; starting<T>(run: () => T): T; stopProject(projectId: string): Promise<void> | undefined; stopProjectJobs(projectId: string): Promise<void> | undefined; hasProjectWork(projectId: string): boolean; activeWorkCount(): number; close(): void } {
+  let closed = false;
+  const active = new Map<AbortController, string | null>();
+  const jobs = gate.jobs?.declarations.length
+    ? createActivationJobs({ ...gate.jobs, install_id: gate.install_id, installation_generation: gate.installation_generation, assertActive: gate.assertActive, requireGrant: gate.requireGrant }) : undefined;
+  const assertActive = () => {
+    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
+    gate.assertActive();
+  };
+  return { client: Object.freeze({
+    async start<T>(work: (control: PluginExecutionControl) => Promise<T>, options: { signal?: AbortSignal } = {}) {
+      assertActive();
+      const scope = currentPluginAction();
+      if (!scope || !inPluginInstance(scope, gate) || !scope.caller.retainBackgroundAuthority) {
+        throw backgroundErrors.background_action_required("Background execution requires an active action of this plugin", { key: "common.error.forbidden" });
+      }
+      // The work shares the call's `checked` record, and with it the model answers the call holds (PG-047); a call without one
+      // passed its last check once its `beforeEffect` below returns.
+      const { definition, caller } = scope, checked = scope.checked ?? { passed: true };
+      if (definition.operation !== "command" || definition.action.scheduling !== "concurrent" || !definition.action.background_job) {
+        throw backgroundErrors.background_undeclared("Background execution requires a concurrent command and a background_job query", { key: "common.error.forbidden" });
+      }
+      const controller = new AbortController();
+      // Counted before the first wait: deleting the project also stops an execution still being accepted.
+      active.set(controller, caller.project_id);
+      let lifetime: ReturnType<typeof createExecutionLifetime>, control: ActionExecutionContext, check: () => void, running = true;
+      let authority: RetainedActionAuthority | undefined;
+      let unsubscribeGrants: (() => void) | undefined;
+      const permissions = definition.action.permissions.filter(permission => gate.installationPermissions.includes(permission));
+      const checkGrants = () => { for (const permission of permissions) gate.requireGrant(permission); };
+      try {
+        await caller.beforeEffect();
+        scope.caller.signal?.throwIfAborted(); assertActive(); scope.signal?.throwIfAborted(); controller.signal.throwIfAborted();
+        authority = caller.retainBackgroundAuthority!();
+        check = () => {
+          if (!running) throw new ActionError("actions.expired", "Background execution has ended", { text_key: "common.error.conflict" });
+          assertActive();
+          checkGrants();
+          requireSynchronous(authority!.assertCurrent(), "Final background authority check must be synchronous");
+        };
+        check(); options.signal?.throwIfAborted();
+        // A withdrawn installation grant ends this run even when the next grant arrives before its next effect or monitor tick.
+        if (permissions.length) unsubscribeGrants = gate.subscribeGrantChanges?.(() => {
+          try { outsidePluginAction(checkGrants); } catch (error) { controller.abort(error); }
+        });
+        const signals = [controller.signal, ...(options.signal ? [options.signal] : []), ...(authority.signal ? [authority.signal] : [])];
+        lifetime = createExecutionLifetime({ signal: signals.length === 1 ? signals[0]! : AbortSignal.any(signals),
+          // Events cover Home revocations; this interval covers a caller's own pull-only authority (`assert_authority_current`), which only asking can notice.
+          monitor: { intervalMs: 200, check } });
+        control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined,
+          retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
+          assert_authority_current: () => { lifetime.assertActive(); check(); },
+          beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority!(); lifetime.assertActive(); check(); }, checked, lifetime.signal) };
+      } catch (error) { unsubscribeGrants?.(); authority?.dispose?.(); active.delete(controller); throw error; }
+      const pending = Promise.resolve().then(() => {
+        control.assert_authority_current!();
+        const run = (locale?: ActionLocale) => runInPluginAction({ ...scope, source: undefined, caller: { ...control, locale }, signal: control.signal, checked }, () => work({ signal: control.signal, beforeEffect: control.beforeEffect,
+          assert_authority_current: control.assert_authority_current, page_context: control.page_context, locale, ...(control.project_id ? { project_id: control.project_id } : {}) }));
+        return gate.withLocale ? gate.withLocale(run) : run(control.locale);
+      }).then(value => { control.assert_authority_current!(); return value; });
+      const result = lifetime.wait(pending).finally(() => { running = false; unsubscribeGrants?.(); active.delete(controller); lifetime.dispose(); authority?.dispose?.(); });
+      // The handle may be stored before its owner attaches a handler; a late refusal must still be observed.
+      void result.catch(() => undefined);
+      return Object.freeze({ result, cancel: () => controller.abort(new ActionError("actions.cancelled", "Background execution cancelled", { text_key: "common.error.cancelled" })) });
+    },
+    keep(job: string, work: (control: PluginJobControl) => Promise<void>) {
+      if (!jobs) throw backgroundErrors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
+      return jobs.keep(job, work);
+    },
+  }), starting: run => jobs ? jobs.starting(run) : run(), stopProject(projectId) {
+    for (const [controller, project] of active) {
+      if (project === projectId) controller.abort(platformRefusal(new ActionError("actions.cancelled", "Project deletion stopped background execution", { text_key: "workbench.plugin-runtime.error.project-deleted" })));
+    }
+    jobs?.stopProject(projectId, "deleted");
+    return jobs?.drainProject(projectId);
+  }, hasProjectWork(projectId) {
+    for (const project of active.values()) if (project === projectId) return true;
+    return !!jobs?.hasProjectWork(projectId);
+  }, activeWorkCount() {
+    return active.size + (jobs?.activeWorkCount() ?? 0);
+  }, stopProjectJobs(projectId) {
+    jobs?.stopProject(projectId, "closed");
+    return jobs?.drainProject(projectId);
+  }, close() {
+    closed = true;
+    for (const controller of active.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
+    active.clear();
+    jobs?.close();
+  } };
+}
+
+// ── Activation context and control (formerly activation-context.ts) ────────
+
+/**
+ * The Host's one answer to whether a plugin may use a platform service (batch 113 P3): its permission service, asked with `service:<permission>`
+ * and the effect the Host's service table gives it. Read live on every use, so a disable or a revoke holds from the next call (C-09).
+ */
+export type PluginServicePermits = (record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "grants">, permission: string, use?: PluginServiceUse) => boolean;
+
+/**
+ * How a service is being used. `read`: a pure read of a service otherwise held for running or sending (whether an account is connected,
+ * the public-feed vocabulary), asked of the permission service as a read: the space's default serves an enabled plugin, the person's
+ * explicit refusal still refuses (总规范 §5.9 统筹口径二十四). What runs a program or sends out is never asked this way.
+ */
+export interface PluginServiceUse { readonly read?: true }
+
+export const missingGrant = (permission: string) => platformRefusal(
+  pluginErrors.grant_denied(`Plugin lacks the ${permission} grant`, { key: "workbench.plugin-runtime.error.permission-required" }),
+);
+
+/** Each activation's read-only check, for the platform's own gates (`requirePluginReadGrant`); a plugin's code is never handed it. */
+const readChecks = new WeakMap<PluginStartContext, (permission: string) => void>();
+/** Each activation's live answer to whether it holds a permission, for the platform's own callers (`pluginHoldsNow`). */
+const holdChecks = new WeakMap<PluginStartContext, (permission: string) => boolean>();
+
+/**
+ * Whether this activation holds `permission` now: the Host's permission service answers (its `servicePermits`, perm-11b), and an ended
+ * activation holds nothing. `context.grants` is only what the installation was installed with (its Manifest's declarations), never the
+ * answer. A context no Runtime made (a test's hand-built one) answers from its own list.
+ */
+export function pluginHoldsNow(context: PluginStartContext, permission: string): boolean {
+  const check = holdChecks.get(context);
+  return check ? check(permission) : context.grants.includes(permission);
+}
+
+/** A pure read of a held service by this activation, as `PluginServiceUse.read` says; refuses like `requireGrant`. */
+export function requirePluginReadGrant(context: PluginStartContext, permission: string): void {
+  const check = readChecks.get(context);
+  if (check) check(permission); else context.requireGrant(permission);
+}
+
+/**
+ * Every activation owns a fresh grant snapshot and revocation cell, including Home activations. Whether a service may be used is the Host's
+ * `permits`; a Runtime given none (a test's bare Runtime) answers from the grants the installation held when it started. Revoking it ends
+ * the calls it has under way (`endPluginActivation`), whatever stops it: switched off, uninstalled, its Home or project closing, or a failed
+ * start taken back.
+ */
+export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string, permits?: PluginServicePermits) {
+  let active = true;
+  const grants = Object.freeze([...record.grants]);
+  const holds = (permission: string, use?: PluginServiceUse) => permits ? permits(record, permission, use) : grants.includes(permission);
+  const context: PluginStartContext = Object.freeze({
+    install_id: record.install_id,
+    installation_generation: record.installation_generation,
+    provider_id: providerId,
+    plugin_id: record.plugin_id,
+    deployment: record.deployment,
+    ...(hostStartedAt ? { host_started_at: hostStartedAt } : {}),
+    grants,
+    requireGrant(permission: string) {
+      if (!active || !holds(permission)) {
+        throw missingGrant(permission);
+      }
+      requirePluginPermission(context, permission, () => undefined);
+    },
+  });
+  holdChecks.set(context, permission => active && holds(permission));
+  readChecks.set(context, permission => {
+    if (!active || !holds(permission, { read: true })) throw missingGrant(permission);
+  });
+  beginPluginActivation(context, record.plugin_id);
+  return { context, definition, capturePermission(permission: string) {
+    if (!active || !holds(permission)) throw missingGrant(permission);
+    return () => {
+      if (!active || !holds(permission)) throw missingGrant(permission);
+    };
+  }, revoke() { active = false; endPluginActivation(context); }, revoked() { return !active; } };
+}
+
+/** A refusal from `beforeEffect` or `assertCurrent` keeps its original reason through cleanup and cannot become a crash. */
+export function captureStartControl(control: Parameters<PluginRuntimeApi["start"]>[1]) {
+  const check = control?.beforeEffect;
+  const checkCurrent = control?.assertCurrent;
+  if (!check && !checkCurrent) return control;
+  let refused: { error: unknown } | undefined;
+  return {
+    ...(check ? {
+      async beforeEffect() {
+        if (refused) throw refused.error;
+        try { await check(); } catch (error) { refused = { error }; throw error; }
+      },
+    } : {}),
+    assertCurrent() {
+      if (refused) throw refused.error;
+      try { checkCurrent?.(); } catch (error) { refused = { error }; throw error; }
+    },
+  };
+}
+
+/** Lets an activation go with the definition and context it started with. Its own cleanup failing is not the caller's failure. */
+export async function stopActivation(activation: { context: PluginStartContext; definition: PluginDefinition } | undefined, executor: PluginExecutor): Promise<void> {
+  if (activation) await Promise.allSettled([(async () => outsidePluginAction(() => executor.stop(activation.definition, activation.context)))()]);
+}
+
+/** The activation's own cleanup cannot replace the refusal that ended it. */
+export async function releaseRejectedActivation(activation: { context: PluginStartContext; definition: PluginDefinition } | undefined,
+  executor: PluginExecutor, refusal: unknown): Promise<never> {
+  await stopActivation(activation, executor);
+  throw refusal;
+}
+
+/**
+ * A stop that finds no installation record (deleted under the Runtime) still lets go of the instance this process activated: authority
+ * withdrawn first, then the executor's stop with the definition and context it started with. Nothing can be recorded, so the missing
+ * record is the stop's failure, also when the stop hook throws (T-124).
+ */
+export async function releaseUnrecorded(activation: { context: PluginStartContext; definition: PluginDefinition } | undefined, executor: PluginExecutor, revoke: () => void): Promise<never> {
+  revoke();
+  // A failing stop hook has nothing left to mark crashed: the missing record is the failure reported either way.
+  // The contract only says the hook returns a promise; an executor may throw before it does, and that must not escape the letting-go step.
+  return await releaseRejectedActivation(activation, executor, pluginErrors.definition_missing("Plugin installation not found", { key: "workbench.plugin-runtime.error.not-installed" }));
 }

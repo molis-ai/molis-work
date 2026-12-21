@@ -2,63 +2,24 @@
  * Components return HTML using the page's styles and icon sprite. Browser helpers such as mountPluginStage
  * write to the root supplied by the frame, only when called.
  */
-export * from "./ui/html.js";
-export * from "./ui/icon.js";
 export * from "./ui/svg-sanitize.js";
-export * from "./ui/state-ring-states.js";
-export * from "./ui/state-ring-geometry.js";
-export * from "./ui/state-ring.js";
-export * from "./ui/plugin-stage-shell.js";
-export * from "./ui/page.js";
-export * from "./ui/artifact.js";
-export { safeExternalHref } from "./ui/external-href.js";
-export * from "./ui/button.js";
-export * from "./ui/feedback.js";
-export * from "./ui/source-ladder.js";
-export * from "./ui/source-preview.js";
-export * from "./ui/citations.js";
-export { renderMenu, renderMenuItem, renderPopover, renderPreviewCard, renderSheet } from "./ui/overlay.js";
-export { presentationOwnerHue, renderListColumns, renderPresentationForm, type PresentationFormValues } from "./ui/presentation-form.js";
-export * from "./ui/return-trip.js";
-export * from "./ui/resume-prompt.js";
-export * from "./ui/skill-line.js";
-export * from "./ui/field.js";
-export * from "./ui/interaction.js";
-export * from "./ui/settings-rows.js";
-export * from "./ui/first-page.js";
-export * from "./ui/calendar.js";
-export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
-export * from "./ui/directory.js";
-export * from "./ui/layout.js";
-export * from "./ui/list-stage.js";
-export { bindListboxSelection, type ListboxSelectionOptions } from "./ui/listbox-selection.js";
-export * from "./ui/notices.js";
-export * from "./ui/charts.js";
-export * from "./ui/composition.js";
-export * from "./ui/task-board.js";
-export * from "./ui/conversation-board.js";
-export * from "./ui/process-fold.js";
-export { activeUiIntlLocale, activeUiLocale, format, installTextForTest, installUiText, say, t, tryUiText, uiTextOrFallback, UI_TEXT_UNAVAILABLE, type TextForTest } from "./ui/text.js";
-export * from "./ui/text-ref.js";
-export { PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY, textPrefixProblem } from "./ui/text-keys.js";
-export * from "./ui/text-owner.js";
-export { formatDate, formatMessage, formatNumber, type MessageFormatOptions } from "./ui/message-format.js";
-export * from "./ui/locale-pack.js";
-export { directoryPackProblems } from "./ui/directory-words.js";
-export * from "./ui/language-catalog.js";
-export {
-  assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePath, pluginLocaleFilePaths,
-  pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader,
-} from "./ui/plugin-locales.js";
-export * from "./ui/text-reader.js";
-export * from "./ui/strict-json.js";
-export * from "./ui/appearance-files.js";
-export * from "./ui/appearance-resolve.js";
-export * from "./ui/environment.js";
-export * from "./ui/composer.js";
-export * from "./ui/composer-strip.js";
 export * from "./ui/recovery-parts.js";
-export * from "./ui/code-basics.js";
-
-export { renderSubtaskConversation, type MwSubtaskContent, type MwSubtaskLink, type MwSubtaskAction, type MwSubtaskMessage, type MwSubtaskDetail, type MwSubtaskConversationView, type MwSubtaskConversationLabels } from "./ui/subtask-conversation.js";
 export * from "./ui/on-demand-help.js";
+export { cx, escapeHtml, NO_FAVICON_LINK, renderAttrs, safeExternalHref, type AttrValue } from "./ui/html.js";
+export { icon, PLUGIN_ICON_NAMES, STATE_RING_FAMILIES, STATE_RING_ICON_STATES, STATE_RING_LABELS, stateRingFamily, ringSegmentPath, stateRingGeometry, renderStateRing, STATE_RING_CORES, renderButton, type PluginIconName, type StateRingFamily, type StateRingState, type StateRingOptions, type MwButtonOptions, type MwButtonVariant, type MwControlSize } from "./ui/state-ring.js";
+export { mountPluginStage, prefixLocalLinks, renderList, renderCard, renderCollapsible, renderFrame, renderGroup, renderScrollArea, renderSidebar, renderTable, renderAgentDot, renderPageHead, renderRails, renderWell, renderComposer, renderComposerStrip, type RailGroup, type RailRow, type MwComposerAiLabels, type MwComposerDeliveryWords, type MwComposerLabels, type MwComposerOptions, type MwComposerReceiver, type MwComposerStatus, type ComposerFill, type ComposerStripItem } from "./ui/composer.js";
+export { isProjectReference, renderArtifactReading, renderArtifactReference, renderArtifactSourceLink, renderSubjectArtifacts, citationAnchor, citationHeader, citationHtml, citationLines, citationOf, citationPrefix, citationSource, citedLineRange, type Citation, type CitationSource } from "./ui/citations.js";
+export { renderAlert, renderAvatar, renderBadge, renderEmpty, renderKbd, renderKept, renderNote, renderProgress, renderSeparator, renderSeverityGrid, renderSkeleton, renderSpinner, renderStatusMark, renderStepDot, renderToast, renderMenu, renderMenuItem, renderPopover, renderPreviewCard, renderSheet, renderReturnBar, renderResumePrompt, renderNotice, renderNoticeBell, renderNoticeList, disclosureHeight, processFold, type MwStatusTone, type MwTone, type ReturnBarState, type NoticeLevel } from "./ui/feedback.js";
+export { renderSourceLadder, renderSkillLine, renderSkillWhy, renderListDetailStage, renderSelectionBar, renderStageDetailBar, foldTaskLines, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs, renderTaskBoard, renderTaskGlance, renderTaskMark, taskIsLive, conversationTaskLines, conversationTaskProgress, followConversationBoard, renderSubtaskConversation, type MwSourceLayer, type MwSourceLayerState, type SkillLinePick, type SkillLineWords, type SkillWhyAction, type ListDetailStageOptions, type RecordTab, type TaskLine, type TaskLineState, type TaskWorker, type ConversationBoardState, type ConversationBoardWords, type MwSubtaskContent, type MwSubtaskLink, type MwSubtaskAction, type MwSubtaskMessage, type MwSubtaskDetail, type MwSubtaskConversationView, type MwSubtaskConversationLabels } from "./ui/boards.js";
+export { linkSource, sourceList, sourcePreviews, renderCheckLine, renderCommandChip, renderCommandPrompt, type ListedSource, type SourcePreview, type SourceReading, type MwCheckError, type MwCheckFact, type MwCommandChipOptions } from "./ui/source-preview.js";
+export { presentationOwnerHue, renderListColumns, renderPresentationForm, type PresentationFormValues } from "./ui/presentation-form.js";
+export { renderAutocomplete, renderCheckbox, renderCheckboxGroup, renderChoice, renderField, renderFieldset, renderForm, renderInput, renderInputGroup, renderLabel, renderMeter, renderNumberField, renderOtpField, renderRadio, renderRadioGroup, renderSelect, renderSlider, renderSwitch, renderTextarea, renderToggle, renderListToolbar, renderObjectRow, renderQuestionList, renderSettingRow, renderSettingsOverview, renderSettingsSection, bindListboxSelection, type ListboxSelectionOptions } from "./ui/field.js";
+export { renderInteractionAction, renderInteractionBadge, renderInteractionComposerTarget, renderInteractionField, renderInteractionNextSteps, renderInteractionOperation, renderInteractionOptions, renderInteractionQuestion, renderInteractionReferenceChip, calendarFirstDay, calendarTitle, calendarWeekdays, renderCalendar, renderDatePicker, renderColumnChart, renderFigure, renderHeatGrid, renderShareBar, renderSparkline, renderTrendChart, type InteractionAction, type InteractionBadge, type InteractionCalendar, type InteractionControl, type InteractionEvidence, type InteractionField, type InteractionNextStepsOptions, type InteractionOperationView, type InteractionOption, type InteractionQuestionView, type InteractionReference, type InteractionReferenceLabels, type InteractionTone, type ChartSeries } from "./ui/interaction.js";
+export { FIRST_PAGE_STYLES, renderFirstPageMargin, renderFirstPageNext, renderFirstPageSection, renderFirstPageSource, renderProgressSegments, formatDirectoryDate, renderDirectoryAdd, renderDirectoryHeading, renderDirectoryPanel, renderDirectoryRow, renderDirectoryTitle, type FirstPageTurn, type DirectoryAddOptions, type DirectoryPanelOptions, type DirectoryRow, type DirectoryRowDensity, type DirectoryStatusTone } from "./ui/directory.js";
+export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
+export { activeUiIntlLocale, activeUiLocale, format, installTextForTest, installUiText, say, t, tryUiText, uiTextOrFallback, UI_TEXT_UNAVAILABLE, type TextForTest } from "./ui/text.js";
+export { dateArg, listArg, numberArg, ownedTextRef, resolveManifestText, storedTextRefOf, textArgs, textRefProblems, tryOwnedTextRef, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY, textPrefixProblem, draftTextOwner, platformTextOwner, pluginTextOwner, projectedLocalePack, projectedTextOwner, providerTextOwner, sentTextOwner, textOwnerIndex, WORKBENCH_TEXT_OWNER, createTextReader, type ManifestTextResolver, type TextRefCheck, type TextOwner, type TextOwnerIndex, type TextOwnerManifest, type TextReaderInput } from "./ui/text-lookup.js";
+export { formatDate, formatMessage, formatNumber, type MessageFormatOptions } from "./ui/message-format.js";
+export { firstLocaleMatch, inspectLocaleSet, localeMessageArguments, matchLocale, parseLocalePack, preferredHttpLanguages, directoryPackProblems, frameUiLanguage, isFrameUiLanguage, parseUiLanguageCatalog, preferredUiLanguage, assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePath, pluginLocaleFilePaths, pluginLocaleReader, type LocalePackOptions, type LocaleSetOptions, type LocaleSetProblem, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./ui/plugin-locales.js";
+export { parseStrictJson, resolveUiEnvironment, UI_ENVIRONMENT_PROBLEM_LIMITS, withDevicePreferences, type StrictJsonOptions, type UiEnvironmentInput } from "./ui/file-reader.js";
+export { parseFontScheme, parseResourceRegistry, parseSkinFile, parseUiSpecFile, fontFaceRules, fontTokenDeclarations, resolveFontScheme, resolveSkin, skinTokenDeclarations, type UiFileOptions, type SkinTokenSelection, type UiResolvedFont, type UiResolvedRole, type UiResolvedSkin } from "./ui/appearance.js";

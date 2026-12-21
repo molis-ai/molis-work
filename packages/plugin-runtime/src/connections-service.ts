@@ -1,4 +1,4 @@
-import { platformRefusal } from "./plugin-refusal-door.js";
+import { platformRefusal } from "./lifecycle.js";
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";

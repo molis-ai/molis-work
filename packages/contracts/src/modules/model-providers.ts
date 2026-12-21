@@ -1,12 +1,4 @@
-
-/**
- * Model providers the user configured, and the shape each one speaks.
- *
- * A provider's key never appears in these records. It lives in the Host's
- * secret store and is named here by an opaque reference, so a provider list can
- * be read, rendered and logged without ever touching the credential.
- */
-import { defineErrorCodes, type ActionErrorKind, type ActionRecovery } from "../platform/action-errors.js";
+import { defineErrorCodes, type ActionErrorKind, type ActionRecovery } from "../platform/action-errors-and-client.js";
 
 /** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
 // R8: protocol catalog. These identifiers are shared by settings, plugins, persisted records and inference.

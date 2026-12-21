@@ -1,10 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertAllowedEffects, callerSees, captureActionRegistration, pluginPrincipalCall, visibleAction } from "./action-execution-context.js";
-import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
-import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
-import { inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
-import { discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
-import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
+import { assertAllowedEffects, assertSceneHandler, callerSees, captureActionRegistration, consumeScene, pluginPrincipalCall, protectSceneReads, registerActionExecution, runSceneEffect, visibleAction, type ActionExecutionEffects } from "./action-execution-context.js";
+import { actionCandidate, actionDirectoryLookup, actionKey, ambiguityError, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirectoryPass, providerReplaced, referenceError, rememberInDirectoryPass, requireResolvedAction, resolutionAvailability, resolveAction, sortedCandidates, type ActionCandidate, type ActionResolution } from "./action-resolution.js";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./call-scope.js";
 import {
   ActionError, actionAvailabilityForCaller, actionErrorFromAvailability, modelReadsAction, platformActionUnavailable as unavailable, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
@@ -12,12 +9,9 @@ import {
   type ActionSceneMismatch, type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor, HostSceneDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { CapabilityRegistry } from "./capability-registry.js";
-import { actionCandidate, ambiguityError, providerReplaced, referenceError, requireResolvedAction, resolutionAvailability, resolveAction, sortedCandidates, type ActionCandidate, type ActionResolution } from "./action-resolution.js";
-import { assertCallerProvenance } from "./action-authorship.js";
-import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
+import { CapabilityRegistry, discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./capability-registry.js";
+import { assertCallerProvenance, assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
 import { actionSchemaAccepts, isActionSnapshot, createActionSchemaCompiler, freezeActionDeclaration, snapshotActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
-import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { sceneMismatchUnavailable, subjectOfferMismatch } from "./subject-offer-choices.js";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";

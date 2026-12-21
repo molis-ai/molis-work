@@ -1,12 +1,5 @@
-import type {
-  ArtifactContentInput,
-  ArtifactMetadata,
-  ArtifactReference,
-  ArtifactVersionRecord,
-  ProcessItemRecord,
-  ProcessItemResult,
-} from "../modules/artifacts.js";
-import { ActionError, defineErrorCodes } from "./action-errors.js";
+import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
+import { ActionError, defineErrorCodes } from "./action-errors-and-client.js";
 
 /**
  * The wiring's refusals, one `ActionError` each (the platform's one error model). Each is the caller's mistake (400): a port or input group

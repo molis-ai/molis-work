@@ -1,11 +1,12 @@
-import { defineErrorCodes, type ActionError } from "../platform/action-errors.js";
-import type { PluginManifest } from "../platform/plugin-manifest.js";
+import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
 import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type MaterialType } from "./material-formats.js";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
 
 export { documentExtensions, materialFormats, type MaterialAttachmentClass, type MaterialFormat, type MaterialType } from "./material-formats.js";
 export { CONVERSATION_ATTACHMENT_LIMITS } from "./conversation-attachments.js";
+
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 
 /** Host extraction consumes already-authorized bytes, never an arbitrary filesystem path. */

@@ -118,7 +118,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The requirement column beside the work surface: whose requirements it shows, read from the platform's acceptance, and what the person is writing in it.",
   },
   "composer-draft": {
-    files: ["packages/design-system/src/browser/composer-drafts.ts"],
+    files: ["packages/design-system/src/browser/composer-state.ts"],
     state: "The draft that the mounted input has finished restoring from its owner.",
   },
   preferences: {

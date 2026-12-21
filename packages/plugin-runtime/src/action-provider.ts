@@ -1,13 +1,51 @@
-import { platformActionUnavailable, actionErrorFromAvailability, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ActionError,
+  READ_ONLY_EFFECTS,
+  actionErrorFromAvailability,
+  defineErrorCodes,
+  narrowAllowedEffects,
+  platformActionUnavailable,
+  requireSynchronous,
+  type ActionAvailability,
+  type ActionCallContext,
+  type ActionDefinition,
+  type ActionExecutionContext,
+  type ActionProviderRegistration,
+  type ActionRegistryPort,
+  type ActionSceneDefinition,
+  type ActionSceneExecutionContext,
+  type ActionSceneHandlerBinding,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
-import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginActionAvailability, pluginActionAvailabilityAsync, pluginReadOnlyCallback } from "./action-availability.js";
-import { currentPluginInvocation, currentReadCheckGeneration, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
-import { pluginSceneHandler } from "./scene-provider.js";
-import { pluginRefusalDoor } from "./plugin-refusal-door.js";
-import { pluginCallbackContext, withoutIssuedIdentity } from "./callback-context.js";
+import {
+  PLUGIN_LOCAL_TOOLS_PERMISSION,
+  type PluginContribution,
+  type PluginInstanceRecord,
+  type PluginLocalToolsClient,
+  type PluginLocalToolsDeclaration,
+  type PluginManifest,
+} from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import {
+  attachNonBlockingCall,
+  currentPluginInvocation,
+  currentReadCheckGeneration,
+  hasNonBlockingCall,
+  pluginActionBeforeEffect,
+  pluginCallCaller,
+  pluginSceneBeforeEffect,
+  reservePluginInvocationPlace,
+  runInPluginAction,
+  runInPluginScene,
+  tryNonBlockingCall,
+  type PluginInstance,
+} from "./action-scope.js";
+import {
+  platformRefusal,
+  pluginRefusalDoor,
+  refusalFromAvailability,
+  type PluginRefusalDoor,
+} from "./lifecycle.js";
 
 /** Host policy for fully redeemed actions; Runtime owns registration withdrawal on every lifecycle path. */
 export interface PluginRuntimeActions {
@@ -188,4 +226,254 @@ function entrySource(context: ActionExecutionContext, definition: ActionDefiniti
   if (!ran || ran.capability_id !== definition.capability_id || ran.provider_id !== providerId) return undefined;
   const person = isDirectHuman(context) && context.audience === "user" && currentPluginInvocation() === undefined;
   return Object.freeze({ capability_id: ran.capability_id, provider_id: ran.provider_id, ...(person ? { direct_person_entry: true as const } : {}) });
+}
+
+// ── Action availability callbacks (formerly action-availability.ts) ────────
+
+/** Availability reads the same owner's settings, but never acquires execution or background authority. */
+export function pluginActionAvailability(instance: PluginInstance, definition: ActionDefinition, caller: ActionCallContext,
+  read: (context: ActionCallContext) => ActionAvailability): ActionAvailability {
+  return pluginReadOnlyCallback(instance, definition, caller, read);
+}
+
+/** Non-blocking counterpart to `pluginActionAvailability`: runs the synchronous authority precheck before yielding, then invokes the worker stub without `Atomics.wait`. */
+export function pluginActionAvailabilityAsync(instance: PluginInstance, definition: ActionDefinition, caller: ActionCallContext,
+  read: (context: ActionCallContext) => ActionAvailability): Promise<ActionAvailability> {
+  return pluginReadOnlyCallbackAsync(instance, definition, caller, read);
+}
+
+/** One synchronous callback of the original owner; its services stay read-only and expire on return. */
+export function pluginReadOnlyCallback<T>(instance: PluginInstance, definition: ActionDefinition, caller: ActionCallContext, read: (context: ActionCallContext) => T): T {
+  let active = true;
+  const check = () => {
+    if (!active) throw new ActionError("actions.expired", "The action availability check has ended", { text_key: "common.error.conflict" });
+    caller.signal?.throwIfAborted();
+    requireSynchronous(caller.assert_authority_current?.(), "Availability authority check must be synchronous");
+  };
+  // A read-only callback never carries a round's report binding: only the report command itself may write (S-task-grant-subjects).
+  const context = { ...caller, plugin_round_report: undefined, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
+    retain_background_authority: undefined, assert_authority_current: check,
+    beforeEffect: async () => { throw new ActionError("actions.forbidden", "Availability checks cannot perform actions or writes", { text_key: "common.error.forbidden" }); } };
+  try {
+    check();
+    return runInPluginAction({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, definition, caller: context },
+      () => requireSynchronous(read(pluginCallbackContext(context)), "Availability check must be synchronous"));
+  } finally { active = false; }
+}
+
+/** Non-blocking counterpart to `pluginReadOnlyCallback` for ExtensionHost stubs during async directory passes. */
+export async function pluginReadOnlyCallbackAsync<T>(instance: PluginInstance, definition: ActionDefinition, caller: ActionCallContext, read: (context: ActionCallContext) => T): Promise<T> {
+  let active = true;
+  const check = () => {
+    if (!active) throw new ActionError("actions.expired", "The action availability check has ended", { text_key: "common.error.conflict" });
+    caller.signal?.throwIfAborted();
+    requireSynchronous(caller.assert_authority_current?.(), "Availability authority check must be synchronous");
+  };
+  // A read-only callback never carries a round's report binding: only the report command itself may write (S-task-grant-subjects).
+  const context = { ...caller, plugin_round_report: undefined, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
+    retain_background_authority: undefined, assert_authority_current: check,
+    beforeEffect: async () => { throw new ActionError("actions.forbidden", "Availability checks cannot perform actions or writes", { text_key: "common.error.forbidden" }); } };
+  try {
+    check();
+    const result = await runInPluginAction({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, definition, caller: context }, () => {
+      const view = pluginCallbackContext(context);
+      const pending = tryNonBlockingCall(read, [view], { requireSynchronous: true });
+      return pending ?? requireSynchronous(read(view), "Availability check must be synchronous");
+    });
+    caller.signal?.throwIfAborted();
+    return result;
+  } finally { active = false; }
+}
+
+// ── Scene handler wrapper (formerly scene-provider.ts) ─────────────────────
+
+/** Every plugin scene callback has its own declared purpose; only the Kernel supplies its execution control. */
+export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: ActionSceneHandlerBinding, instance: PluginInstance,
+  grantAvailability: (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) => (context: ActionCallContext) => ActionAvailability,
+  refusals: PluginRefusalDoor,
+): ActionSceneHandlerBinding {
+  const within = <C extends ActionCallContext, T>(called: C, read_only: boolean, handle: (copy: C) => T): T => {
+    // A callback that may write is handed a `beforeEffect` that notes it returned; the platform services a scene writes through ask for it.
+    const effect = read_only ? undefined : { passed: false };
+    // One that may write also follows the activation (C-09): stopped or a grant revoked, it ends. A read-only one (a directory pass runs
+    // one per scene) keeps only its caller's signal, and writes nothing either way. The scope keeps `called` itself; only the view is a copy.
+    const caller = read_only ? called : pluginCallCaller(instance, called);
+    return refusals.guard(() => runInPluginScene({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, scene: declaration, read_only, caller: called, signal: caller.signal, ...(effect ? { effect } : {}) },
+      () => {
+        const copy = pluginCallbackContext(caller, effect ? view => {
+          const before = (view as Partial<ActionSceneExecutionContext>).beforeEffect;
+          return before ? { ...view, beforeEffect: pluginSceneBeforeEffect(before, effect, caller.signal) } : view;
+        } : undefined);
+        return handle(copy);
+      }));
+  };
+  const configuration = grantAvailability(declaration.configuration_permissions ?? []);
+  const bindings: ActionSceneHandlerBinding["bindings"] = caller => within(caller, true, copy => handler.bindings(copy));
+  if (hasNonBlockingCall(handler.bindings)) {
+    attachNonBlockingCall(bindings, ([caller]) => Promise.resolve(within(caller, true, copy => tryNonBlockingCall(handler.bindings, [copy]) ?? handler.bindings(copy))));
+  }
+  const ownAvailability = handler.availability ? (() => {
+    const sync = (caller: ActionCallContext) => within(caller, true, copy => handler.availability!(copy));
+    return hasNonBlockingCall(handler.availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => Promise.resolve(within(caller, true, copy => tryNonBlockingCall(handler.availability!, [copy], options) ?? handler.availability!(copy))))
+      : sync;
+  })() : undefined;
+  const ownConfigAvailability = handler.configuration_availability ? (() => {
+    const sync = (caller: ActionCallContext) => within(caller, true, copy => handler.configuration_availability!(copy));
+    return hasNonBlockingCall(handler.configuration_availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => Promise.resolve(within(caller, true, copy => tryNonBlockingCall(handler.configuration_availability!, [copy], options) ?? handler.configuration_availability!(copy))))
+      : sync;
+  })() : undefined;
+  return { ...handler,
+    bindings,
+    availability: grantAvailability(declaration.permissions, ownAvailability ?? (caller => within(caller, true, () => ({ available: true })))),
+    configuration_availability: grantAvailability(declaration.configuration_permissions ?? [],
+      ownConfigAvailability ?? (caller => within(caller, true, () => ({ available: true })))),
+    ...(handler.targets ? { targets: (caller: ActionCallContext) => within(caller, true, async copy => {
+      const targets = await (tryNonBlockingCall(handler.targets!, [copy]) ?? handler.targets!(copy)), state = configuration(caller);
+      return targets.map(target => {
+        const activation = grantAvailability(target.activation_permissions ?? [])(caller);
+        const own = target.availability && refusals.availability(target.availability), activationOwn = target.activation_availability && refusals.availability(target.activation_availability);
+        return { ...target, ...(own ? { availability: own } : {}), ...(activationOwn ? { activation_availability: activationOwn } : {}),
+          ...(!state.available ? { availability: state } : {}), ...(!activation.available ? { activation_availability: activation } : {}) };
+      });
+    }) } : {}),
+    ...(handler.prepare ? { prepare: (caller: ActionCallContext, event: unknown) => within(caller, true, copy => handler.prepare!(copy, event)) } : {}),
+    bind: (caller, binding, options) => {
+      const state = grantAvailability(options?.required_permissions ?? declaration.configuration_permissions ?? [])(caller);
+      if (!state.available) throw refusalFromAvailability(state);
+      return within(caller, false, copy => handler.bind(copy, binding, options));
+    },
+    consume: (caller, input, result, execution) => within(caller, false, copy => handler.consume(copy, input, result, execution)),
+    ...(handler.failed ? { failed: (caller, input, error, execution) => within(caller, false, copy => handler.failed!(copy, input, error, execution)) } : {}),
+  };
+}
+
+// ── Isolated callback context view (formerly callback-context.ts) ──────────
+
+/** Plugin code receives no Host-issued identity and can edit its view without changing the Runtime's original controls. */
+export function pluginCallbackContext<C extends ActionCallContext>(caller: C, finish?: (view: C) => C): C {
+  // `principal` is copied like every other nested control: a plugin that writes into its view never reaches the Host's caller (W1-e).
+  const view = dropIssuedIdentity({ ...caller, permissions: [...caller.permissions],
+    ...(caller.principal ? { principal: { ...caller.principal } } : {}),
+    ...(caller.page_context ? { page_context: { ...caller.page_context } } : {}),
+    ...(caller.user_action ? { user_action: { ...caller.user_action } } : {}),
+    ...(caller.scene_binding ? { scene_binding: { ...caller.scene_binding } } : {}),
+    ...(caller.assistant_reply ? { assistant_reply: structuredClone(caller.assistant_reply) } : {}),
+    ...(caller.original_input ? { original_input: structuredClone(caller.original_input) } : {}),
+  });
+  Reflect.deleteProperty(view, "delegated_from_person");
+  const references = view.allowed_actions ?? caller.allowed_actions;
+  if (caller.signal) followSignal(view, caller.signal);
+  // Action and scene assembly may spread the view. Install the lazy property only on the object the plugin will see.
+  const callback = finish ? finish(view) : view;
+  if (references) {
+    let own: { readonly value: ActionCallContext["allowed_actions"] } | undefined;
+    Object.defineProperty(callback, "allowed_actions", { configurable: true, enumerable: true,
+      get: () => (own ??= { value: references.map(reference => ({ ...reference })) }).value,
+      set: (value: ActionCallContext["allowed_actions"]) => { own = { value }; } });
+  }
+  return callback;
+}
+
+/**
+ * The view's own signal, which follows the Runtime's: made the first time it is read, and the plugin may set it like any field.
+ * Each one stays a dependant of the long-lived signal it follows until it is collected, and Node walks all of them as each is
+ * (a directory pass hands one to every action's availability check), so a callback that never reads it costs nothing.
+ */
+function followSignal(view: ActionCallContext, source: AbortSignal): void {
+  let own: { readonly signal: AbortSignal | undefined } | undefined;
+  Object.defineProperty(view, "signal", { configurable: true, enumerable: true,
+    get: () => (own ??= { signal: AbortSignal.any([source]) }).signal, set: (signal?: AbortSignal) => { own = { signal }; } });
+}
+
+/**
+ * The caller an availability check runs its scope with: only what the Host issues is taken off. Plugin code never sees this one
+ * (`pluginActionAvailability` and a scene's own check hand it a `pluginCallbackContext` of its own), and every row of a directory
+ * passes here, so nothing else is copied.
+ */
+export function withoutIssuedIdentity<C extends ActionCallContext>(caller: C): C {
+  return dropIssuedIdentity({ ...caller });
+}
+
+function dropIssuedIdentity<C extends ActionCallContext>(view: C): C {
+  Reflect.deleteProperty(view, "host_plugin");
+  Reflect.deleteProperty(view, "account");
+  Reflect.deleteProperty(view, "reviewed_account");
+  Reflect.deleteProperty(view, "account_visible");
+  Reflect.deleteProperty(view, "selected_files");
+  Reflect.deleteProperty(view, "artifact_read_callers");
+  Reflect.deleteProperty(view, "subject_state_capture");
+  Reflect.deleteProperty(view, "assert_memory_sources_current");
+  Reflect.deleteProperty(view, "runtime_memory");
+  Reflect.deleteProperty(view, "memory_context_selection");
+  Reflect.deleteProperty(view, "memory_session");
+  Reflect.deleteProperty(view, "stage_scene_metadata");
+  // The calling plugin's name: `pluginActionProvider` sets it from the issued caller after this, never from what the call carried.
+  Reflect.deleteProperty(view, "calling_plugin_uuid");
+  Reflect.deleteProperty(view, "calling_install_id");
+  // Who a round's Skill reads are for is the Host's word on its own calls to `system.skills` only (S-skill-delegation); a plugin's code never sees it.
+  Reflect.deleteProperty(view, "skill_round");
+  Reflect.deleteProperty(view, "plugin_round_report");
+  // Whether the call entered as the person's own is the Runtime's word (`pluginActionProvider` sets it after this), never what a caller carried.
+  Reflect.deleteProperty(view, "direct_person_entry");
+  return view;
+}
+
+// ── Local tools service (formerly local-tools.ts) ──────────────────────────
+
+const errors = defineErrorCodes("plugin", {
+  local_tools_permission_undeclared: "forbidden", local_tools_custom_undeclared: "forbidden", local_tools_input_invalid: "invalid",
+});
+
+/** What the Host answers with: the declared tools' runnable files on this machine, and whether one path is a runnable file. It starts nothing. */
+export interface PluginLocalToolsPort {
+  find(declaration: PluginLocalToolsDeclaration, options: { readonly signal?: AbortSignal }): Promise<readonly { readonly tool_id: string; readonly executable: string | null }[]>;
+  isExecutable(path: string, options: { readonly signal?: AbortSignal }): Promise<boolean>;
+  refresh(): void;
+}
+export interface PluginLocalToolsGate {
+  assertActive(): void;
+  requireGrant(permission: string): void;
+}
+
+const PATH_LIMIT = 4096;
+
+/**
+ * Every call checks that the instance is still the one running, that the Manifest declared `local-tools:read` and that the person's grant
+ * stands, before it asks and again before it answers: a revoked, stopped or cancelled instance gets nothing back. `isExecutable` is only
+ * for a Manifest that declared `custom_executables`, and only for an absolute path.
+ */
+export function createPluginLocalToolsClient(manifest: PluginManifest, port: PluginLocalToolsPort, gate: PluginLocalToolsGate,
+  declaration: PluginLocalToolsDeclaration): PluginLocalToolsClient {
+  const declared = manifest.permissions.some(entry => entry.permission === PLUGIN_LOCAL_TOOLS_PERMISSION);
+  const permit = () => {
+    gate.assertActive();
+    if (!declared) throw errors.local_tools_permission_undeclared("Plugin does not declare local tool access", { key: "common.error.forbidden" });
+    gate.requireGrant(PLUGIN_LOCAL_TOOLS_PERMISSION);
+  };
+  const frozen = Object.freeze({ ...declaration });
+  return Object.freeze({
+    async find(options: { readonly signal?: AbortSignal } = {}) {
+      permit();
+      options.signal?.throwIfAborted();
+      const found = await port.find(frozen, options.signal ? { signal: options.signal } : {});
+      permit();
+      options.signal?.throwIfAborted();
+      return found.map(entry => Object.freeze({ tool_id: entry.tool_id, executable: entry.executable }));
+    },
+    async isExecutable(path: string, options: { readonly signal?: AbortSignal } = {}) {
+      permit();
+      if (declaration.custom_executables !== true) throw errors.local_tools_custom_undeclared("Plugin does not declare custom executables", { key: "common.error.forbidden" });
+      if (typeof path !== "string" || path.length === 0 || path.length > PATH_LIMIT || path.includes("\0") || !path.startsWith("/")) {
+        throw platformRefusal(errors.local_tools_input_invalid("Executable lookup requires an absolute path", { key: "workbench.plugin-runtime.error.absolute-path" }));
+      }
+      options.signal?.throwIfAborted();
+      const runnable = await port.isExecutable(path, options.signal ? { signal: options.signal } : {});
+      permit();
+      options.signal?.throwIfAborted();
+      return runnable === true;
+    },
+    refresh() { permit(); port.refresh(); },
+  });
 }

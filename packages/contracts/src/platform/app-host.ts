@@ -1,5 +1,122 @@
+import { externalTool, externalToolIdsWith } from "./external-tools.js";
+import type { ProjectRecord } from "../modules/projects.js";
+import type { RuntimeWorkContext, MolisWorkRuntimeContextResolution, BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult, RejectRuntimeContextSuggestionInput, MolisWorkRuntimeContextSuggestionRejectionResult, CreateAndBindRuntimeContextInput } from "../modules/private-work-context.js";
 import type { ActionCallOrigin } from "./actions.js";
-export * from "./runtime-project-host.js";
+
+// ── installation-detection.ts ──
+
+/** Read-only Local Host installation facts consumed by UI and entry adapters. */
+export const SUPPORTED_RUNTIME_IDS = externalToolIdsWith("mcp_integration");
+
+export type SupportedRuntimeId = (typeof SUPPORTED_RUNTIME_IDS)[number];
+
+/** What each supported Runtime is called wherever a person reads its name, read from the register. */
+export const RUNTIME_DISPLAY_NAMES = Object.fromEntries(SUPPORTED_RUNTIME_IDS.map(id => [id, externalTool(id).display_name])) as Readonly<Record<SupportedRuntimeId, string>>;
+
+export type RuntimeConnectionState =
+  | "not_detected"
+  | "molis_work_unavailable"
+  | "not_connected"
+  | "needs_repair"
+  | "connected"
+  | "conflict";
+
+export interface RuntimeIntegrationDetection {
+  runtime_id: SupportedRuntimeId;
+  display_name: string;
+  executable_path: string | null;
+  config_path: string;
+  connection_state: RuntimeConnectionState;
+  message: string;
+}
+
+export type MolisWorkWebServiceState =
+  | "unsupported"
+  | "unavailable"
+  | "absent"
+  | "stopped"
+  | "running"
+  | "unhealthy"
+  | "needs_repair"
+  | "conflict";
+
+export interface MolisWorkWebServiceDetection {
+  provider: "macos-launchagent" | "unsupported";
+  state: MolisWorkWebServiceState;
+  supported: boolean;
+  owned: boolean;
+  running: boolean;
+  label: string;
+  plist_path: string;
+  command: string[];
+  stdout_log: string;
+  stderr_log: string;
+  message: string;
+}
+
+// ── runtime-project-host.ts ──
+
+/** Host-only identity and configuration; never decoded from model tool arguments. */
+export interface MolisWorkRuntimeContextHost {
+  homeDirectory?: string;
+  runtimeContext: RuntimeWorkContext;
+  webBaseUrl?: string;
+  molisWorkSessionId?: string | null;
+  nativeRuntimeSessionId?: string | null;
+  /** The work entry the host declared (`MOLIS_WORK_WORK_CONTEXT_ID`: a desktop panel, an integration check); the Session is routed by it. */
+  hostWorkContextId?: string | null;
+  /** Desktop TUI panel that launched this MCP process, if any. */
+  panelId?: string | null;
+}
+
+export interface MolisWorkRuntimeConnection {
+  projectId: string;
+  databasePath: string;
+  webBaseUrl: string;
+}
+
+/** Existing project/context operations exposed for a bounded catalog lifetime. */
+export interface RuntimeProjectApplicationApi {
+  resolveRuntimeContext(context: RuntimeWorkContext): MolisWorkRuntimeContextResolution;
+  listProjects(): ProjectRecord[];
+  /** Every live partition, the personal space included. */
+  listPartitions(): ProjectRecord[];
+  bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution;
+  unbindRuntimeContext(input: UnbindRuntimeWorkContextInput): MolisWorkRuntimeContextUnbindResult;
+  rejectRuntimeContextSuggestion(input: RejectRuntimeContextSuggestionInput): MolisWorkRuntimeContextSuggestionRejectionResult;
+  createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput): Promise<MolisWorkRuntimeContextResolution>;
+}
+
+export interface RuntimeProjectCatalogProvider {
+  withCatalog<T>(homeDirectory: string | undefined, operation: (catalog: RuntimeProjectApplicationApi) => T | Promise<T>): Promise<T>;
+}
+
+/** The session a runtime reported in a terminal the platform started (S-103): the terminal resumes it when it starts again. */
+export interface RuntimeTerminalSessionAlias {
+  panel_id: string;
+  runtime_id: string;
+  host_session_id: string;
+}
+
+export interface RuntimePanelCatalogApi {
+  aliasTerminalSession(input: RuntimeTerminalSessionAlias): Promise<void>;
+}
+
+export interface RuntimePanelCatalogProvider {
+  withCatalog<T>(homeDirectory: string | undefined, operation: (catalog: RuntimePanelCatalogApi) => T | Promise<T>): Promise<T>;
+  isMissingPanel(error: unknown): boolean;
+}
+
+/** In-process connection cache only; this is not a persisted project binding. */
+export interface RuntimeProjectConnectionState {
+  connection: MolisWorkRuntimeConnection | null;
+  readonly explicit: boolean;
+  observe(context: RuntimeWorkContext): "current" | "refresh_required";
+  clear(clearRefresh?: boolean): void;
+  accept(connection: MolisWorkRuntimeConnection | null, context: RuntimeWorkContext): void;
+}
+
+// ── app-host.ts ──
 
 /** A read that may hold until something changes (following a live round) is a query declared `scheduling: "concurrent"`. */
 export type HostCapabilityOperation = "query" | "command";
@@ -80,5 +197,3 @@ export interface LocalHostProjectClient {
   /** Open before adapting the request and retain resources through response composition; exposes no Runtime. */
   withScope<Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>): Promise<Result>;
 }
-
-export { SUPPORTED_RUNTIME_IDS, RUNTIME_DISPLAY_NAMES, type SupportedRuntimeId, type RuntimeConnectionState, type RuntimeIntegrationDetection, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection } from "./installation-detection.js";

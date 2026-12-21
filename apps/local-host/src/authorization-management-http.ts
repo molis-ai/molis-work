@@ -48,7 +48,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
       // A space that is gone reads as gone rather than failing the page; only a space the catalog has can be changed.
       const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady),
-        consent: (approved: boolean) => commandSandboxConsent(context.agentHost, context.agentReady, approved) };
+        consent: () => commandSandboxConsent(context.agentHost, permissions) };
       const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
       const change = body === undefined ? undefined : typeof body.unsandboxed === "boolean" ? { unsandboxed: body.unsandboxed } : { tier: body.tier as CommandTier };
       const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, change);

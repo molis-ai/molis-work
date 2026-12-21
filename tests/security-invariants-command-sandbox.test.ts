@@ -20,13 +20,11 @@ async function boundary(t: test.TestContext) {
   t.after(async () => { await runtime.shutdown(); rmSync(scratch, { recursive: true, force: true }); });
   assert.equal(runtime.capabilities.sandbox, "present", "this platform's system sandbox must be working");
   const root = await runtime.workspace.authorize({ path: project });
+  // Every case must actually run: a Host refusal before dispatch would make a "nothing was reached" assertion pass for nothing.
   const run = async (executable: string, argv: readonly string[], extra: { grants?: { network: true } } = {}) => {
-    try {
-      const receipt = await host.runCommand({ rootRef: root.ref, cwd: ".", executable, argv: [...argv], envAllowlist: ["PATH", "HOME"], timeoutMs: 20_000, ...extra });
-      return { exitCode: receipt.exitCode, stdout: receipt.stdout };
-    } catch (error) {
-      return { refused: (error as { code?: string }).code ?? "unknown", exitCode: null, stdout: "" };
-    }
+    const receipt = await host.runCommand({ rootRef: root.ref, cwd: ".", executable, argv: [...argv], envAllowlist: ["PATH", "HOME"], timeoutMs: 20_000, ...extra });
+    assert.equal(typeof receipt.exitCode, "number", `${executable} ran to an exit code`);
+    return { exitCode: receipt.exitCode, stdout: receipt.stdout };
   };
   return { project, outside, store, run };
 }

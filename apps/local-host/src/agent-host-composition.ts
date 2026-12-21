@@ -207,9 +207,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       });
       const adapter = await initialization;
       if (disposed) return;
-      // A decision made while the Runtime was starting reaches it now: a withdrawal then had no Runtime to stop.
-      await adapter.setCommandSandboxConsent(consentToRunUnsandboxed());
-      prologue = adapter; agentHost.register(adapter); agentContinuationStarts(agentHost); markStarted();
+      prologue = adapter; agentHost.register(adapter);
+      // A decision made while the Runtime was starting reaches it now: a withdrawal then had no Runtime to stop. From here on every
+      // hand-over reads the store, so the last one leaves the Runtime as the store says.
+      await adapter.setCommandSandboxConsent(consentToRunUnsandboxed()); agentContinuationStarts(agentHost); markStarted();
     })
       .catch(error => { ready = undefined; throw error; });
   };
@@ -281,7 +282,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // C-09 (D-28): withdrawing the consent to run commands without a sandbox, from 「命令执行」 or the permissions list, stops the commands
   // still running without one before the withdrawal answers.
   const offUnsandboxedRevoked = options.localHost.permissions?.service.onRevoked((event, waitUntil) => {
-    if (event.scopeKey === "home" && event.capability === capability.commandsWithoutSandbox && prologue) waitUntil?.(prologue.setCommandSandboxConsent(false));
+    if (event.scopeKey !== "home" || event.subjectKey !== "human" || event.capability !== capability.commandsWithoutSandbox || !prologue) return;
+    // Told at once, whether or not this withdrawal waits for it.
+    const told = prologue.setCommandSandboxConsent(consentToRunUnsandboxed());
+    waitUntil?.(told);
   });
   // C-09: revoking a browser site allow in Settings Authorizations withdraws Prologue's remembered surface rules immediately.
   const offSiteRevoked = options.localHost.permissions?.service.onRevoked(event => {

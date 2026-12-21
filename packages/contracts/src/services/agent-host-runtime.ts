@@ -230,7 +230,7 @@ export interface AgentRuntimeAdapter {
   /**
    * The person's informed decision to let commands run while this computer has no working system sandbox (D-28, 65-0), handed to the
    * Runtime's Host as it changes: it applies to the commands that follow, and withdrawing it stops the commands still running without
-   * one. Where the sandbox works it changes nothing. Only the Host's composition calls it, with the person's stored decision.
+   * one. Where the sandbox works it changes nothing. The Host calls it only with the person's decision as stored at that moment.
    */
   setCommandSandboxConsent?(approved: boolean): Promise<void>;
   readonly sessionLifecycle?: AgentSessionLifecycleCapability;

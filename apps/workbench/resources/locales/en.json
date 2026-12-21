@@ -12863,6 +12863,7 @@
     "workbench.capability-library.system-characters--characters-source-file.title": "Preview a role’s source file",
     "workbench.capability-library.system-command-tier--settings-command_tier-read.title": "View command execution settings",
     "workbench.capability-library.system-command-tier--settings-command_tier-set.title": "Change how commands run",
+    "workbench.capability-library.system-command-tier--settings-command_tier-unsandboxed.title": "Choose whether commands run without a sandbox",
     "workbench.capability-library.system-connectors--connectors-connection-availability.title": "Check if a connection is available",
     "workbench.capability-library.system-connectors--connectors-plugin_slot-bind.title": "Set the account a plugin uses",
     "workbench.capability-library.system-connectors--connectors-plugin_slot-read.title": "View the account a plugin uses",

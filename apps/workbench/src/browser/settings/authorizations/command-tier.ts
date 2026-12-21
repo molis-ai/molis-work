@@ -6,8 +6,8 @@ export interface CommandTierState {
   readonly tier: "cautious" | "workspace-auto";
   readonly sandbox: boolean;
   readonly set_at: string | null;
-  /** The person's consent to run commands on this computer while it has no working sandbox (D-28); shown only then. */
-  readonly unsandboxed: { readonly allowed: boolean; readonly set_at: string | null };
+  /** The person's consent to run commands on this computer while it has no working sandbox (D-28); shown only where it is offered. */
+  readonly unsandboxed: { readonly allowed: boolean; readonly set_at: string | null; readonly offered: boolean };
 }
 type Tier = CommandTierState["tier"];
 export type CommandTierChange = { readonly tier: Tier } | { readonly unsandboxed: boolean };
@@ -70,12 +70,13 @@ export function commandTierView(
 
   /** Only while there is no working sandbox: the three facts, the person's tick, and what the last change did. */
   function paintConsent(allowed: boolean) {
-    consent.hidden = !state || state.sandbox;
+    consent.hidden = !state?.unsandboxed.offered;
     if (consent.hidden) return;
     consentTitle.textContent = ui(allowed ? "workbench.authorization.command-tier-consent-title-on" : "workbench.authorization.command-tier-consent-title");
+    // Kept enabled while saving so the keyboard stays on it; a press meanwhile is undone in the change handler.
     consentCheck.checked = consentSaving ? consentCheck.checked : allowed;
-    consentCheck.disabled = consentSaving;
     consentCheck.setAttribute("aria-busy", String(consentSaving));
+    consentCheck.setAttribute("aria-disabled", String(consentSaving));
     const outcome = consentSaving || consentUndoTo !== null;
     consentStatus.hidden = !outcome;
     consentMark.hidden = consentSaving;
@@ -140,7 +141,8 @@ export function commandTierView(
     if (undoTo) void save(undoTo, true);
   });
   consentCheck.addEventListener("change", () => {
-    if (!state || consentSaving) return;
+    if (consentSaving) { consentCheck.checked = !consentCheck.checked; return; }
+    if (!state) return;
     void saveConsent(consentCheck.checked, false);
   });
   consentUndo.addEventListener("click", () => {

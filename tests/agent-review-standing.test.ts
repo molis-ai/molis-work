@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { commandPermission, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
+import { commandPermission, createPendingPort, createRoundState, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -143,8 +143,6 @@ test("105-1a: the efficient workspace runs an in-boundary command in a working s
   assert.equal(queue.receipt("after")!.status, "pending", "a request already waiting for the person is not answered by the new grant");
 });
 
-// Spec §5.9 item 38 (user 2026-12-02, and 2026-12-15 for the AI's own edits): a write into the round's folder, read-write when the round
-// started, is answered by that folder while the person has not switched it to read-only; switching it takes the answer away before the write.
 // 65-0 (D-28): on a computer without a working sandbox a command runs unconfined, so even the person's lasting allow of exactly that
 // command answers nothing there; every command is asked, as the tier already is.
 test("65-0: without a working sandbox a lasting allow of the exact command answers nothing and the command is asked", async () => {
@@ -159,6 +157,20 @@ test("65-0: without a working sandbox a lasting allow of the exact command answe
   assert.deepEqual(unsandboxed.executed, []);
 });
 
+// 65-0 (D-28): the card itself offers no lasting choice for a command that would run without a working sandbox, even in a round
+// whose policy keeps rules; with the sandbox the same round's card keeps them.
+test("65-0: without a working sandbox a command card offers no lasting choice", () => {
+  const state = createRoundState();
+  state.activeRuns.set("run-rules", { stop: true, usePolicy: true, live: () => true } as never);
+  const card = (sandbox: "present" | "absent") => createPendingPort({ runtime: { capabilities: { sandbox } }, state } as never)
+    .finalPresentation({ origin: { run: "run-rules" } } as never, permissionDocument);
+  const permissionDocument: AgentReviewDocument = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false };
+  assert.equal((card("present") as { session_rule_blocked?: boolean }).session_rule_blocked, undefined, "with the sandbox the round may keep rules");
+  assert.equal((card("absent") as { session_rule_blocked?: boolean }).session_rule_blocked, true);
+});
+
+// Spec §5.9 item 38 (user 2026-12-02, and 2026-12-15 for the AI's own edits): a write into the round's folder, read-write when the round
+// started, is answered by that folder while the person has not switched it to read-only; switching it takes the answer away before the write.
 test("105-1a: a write into the round's read-write folder is answered by the folder until it is switched to read-only", async () => {
   const { queue, permissions } = harness();
   const owner = { project_id: BOARD, plugin_id: PLUGIN };

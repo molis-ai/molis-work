@@ -19,9 +19,10 @@ export interface CommandTierState {
   readonly sandbox: boolean;
   /**
    * The person's informed consent to run commands on this computer while it has no working system sandbox (D-28): one decision for
-   * the whole computer, kept in the Home. It means something only while `sandbox` is false; without it no command runs at all.
+   * the whole computer, kept in the Home. `offered` only when the Runtime reports no sandbox and running without one can work here
+   * (not on Windows, where the Job companion is not installed; not while the Runtime cannot report at all). Without it no command runs.
    */
-  readonly unsandboxed: { readonly allowed: boolean; readonly set_at: string | null };
+  readonly unsandboxed: { readonly allowed: boolean; readonly set_at: string | null; readonly offered: boolean };
 }
 
 /**
@@ -32,9 +33,10 @@ interface Entry {
   readonly partitionId: string;
   readonly exists: boolean;
   readonly permissions: LocalPermissionService;
-  sandbox(): Promise<boolean>;
-  /** Hands the person's consent to run commands without a sandbox to the running Agent Runtime; withdrawal reaches it through `onRevoked`. Settings only. */
-  consent?(approved: boolean): Promise<void>;
+  /** The Runtime's report: true with a working sandbox, false without one, null when no Runtime could report. */
+  sandbox(): Promise<boolean | null>;
+  /** Hands the person's stored decision to the Agent Runtime if it runs (it starts with it otherwise). Settings only. */
+  consent?(): Promise<void>;
   readonly page?: { assertCurrent(): void; beforeEffect(): Promise<void> };
 }
 
@@ -54,16 +56,20 @@ export function storedCommandTier(permissions: LocalPermissionService, partition
 const CONSENT_SUBJECT = subjectKeyOf({ kind: "human" });
 
 /** The person's consent to run commands without a working sandbox, as the permission service keeps it: an allow with no deny beside it. */
-export function storedSandboxConsent(permissions: Pick<LocalPermissionService, "listGrantsSync">): CommandTierState["unsandboxed"] {
+export function storedSandboxConsent(permissions: Pick<LocalPermissionService, "listGrantsSync">): { readonly allowed: boolean; readonly set_at: string | null } {
   const rows = permissions.listGrantsSync({ scopeKey: "home", subjectKey: CONSENT_SUBJECT, capabilityPrefix: capability.commandsWithoutSandbox })
     .filter(row => row.capability === capability.commandsWithoutSandbox);
   const allow = rows.find(row => row.effect === "allow");
   return allow && !rows.some(row => row.effect === "deny") ? { allowed: true, set_at: allow.createdAt } : { allowed: false, set_at: null };
 }
 
+/** Running without a sandbox can work here: the Runtime reports none, and this is not Windows (no Job companion is installed). */
+const consentOffered = (sandbox: boolean | null) => sandbox === false && process.platform !== "win32";
+
 async function readTier(entry: Entry): Promise<CommandTierState> {
-  return { partition_id: entry.partitionId, exists: entry.exists, ...storedCommandTier(entry.permissions, entry.partitionId), sandbox: await entry.sandbox(),
-    unsandboxed: storedSandboxConsent(entry.permissions) };
+  const sandbox = await entry.sandbox();
+  return { partition_id: entry.partitionId, exists: entry.exists, ...storedCommandTier(entry.permissions, entry.partitionId), sandbox: sandbox === true,
+    unsandboxed: { ...storedSandboxConsent(entry.permissions), offered: consentOffered(sandbox) } };
 }
 
 export const commandTierActions = {
@@ -94,10 +100,13 @@ export const commandTierActions = {
     input_schema: { type: "object", properties: { allowed: { type: "boolean" } }, required: ["allowed"] } },
   async (entry, input, caller) => {
     if (!entry.consent) throw new ActionError("actions.forbidden", "Not available here", { text_key: "common.error.forbidden" });
+    // Given only where it can mean something; withdrawing is always possible.
+    if (input.allowed && !consentOffered(await entry.sandbox())) throw new ActionError("actions.unavailable", "Consent not offered on this computer", { text_key: "common.error.unavailable" });
     await caller.beforeEffect(); await entry.page?.beforeEffect();
-    // The person's own call is the only caller the permission service lets change it (C-05); a revocation stops what it allowed (C-09).
+    // The person's own call is the only caller the permission service lets change it (C-05); a revocation stops what it allowed (C-09)
+    // through the Host composition's listener. Giving it then reaches a running Runtime as the stored decision.
     await entry.permissions.patchToggle(caller, { scope: { kind: "home" }, subjectKey: CONSENT_SUBJECT, capability: capability.commandsWithoutSandbox, enabled: input.allowed });
-    if (input.allowed) await entry.consent(true);
+    await entry.consent();
     return readTier(entry);
   }),
 };
@@ -109,17 +118,23 @@ export const commandTierProvider = () => webEntryProvider("system.command-tier",
  * Whether the Host's Agent Runtime reports a working system sandbox (`AgentRuntimeAdapter.commandSandbox`, the one its command reviews
  * read). A Home without that Runtime has nowhere a command could run by itself, which reads as unavailable.
  */
-export async function commandSandbox(agentHost: Pick<AgentHost, "adapter">, ready: () => Promise<void>): Promise<boolean> {
+export async function commandSandbox(agentHost: Pick<AgentHost, "adapter">, ready: () => Promise<void>): Promise<boolean | null> {
   try {
     await ready();
-    return agentHost.adapter(PROLOGUE_RUNTIME_ID).commandSandbox?.() === true;
-  } catch { return false; }
+    const report = agentHost.adapter(PROLOGUE_RUNTIME_ID).commandSandbox?.();
+    return typeof report === "boolean" ? report : null;
+  } catch { return null; }
 }
 
-/** Hands the person's stored consent to the started Agent Runtime (`AgentRuntimeAdapter.setCommandSandboxConsent`). */
-export async function commandSandboxConsent(agentHost: Pick<AgentHost, "adapter">, ready: () => Promise<void>, approved: boolean): Promise<void> {
-  await ready();
-  await agentHost.adapter(PROLOGUE_RUNTIME_ID).setCommandSandboxConsent?.(approved);
+/**
+ * Hands the person's decision, as stored at this moment, to the Agent Runtime when one is registered, without starting one: a Runtime
+ * that starts later reads the stored decision itself. Every hand-over reads the store, so whichever comes last leaves the Runtime as
+ * the store says (`AgentRuntimeAdapter.setCommandSandboxConsent`).
+ */
+export async function commandSandboxConsent(agentHost: Pick<AgentHost, "adapter">, permissions: Pick<LocalPermissionService, "listGrantsSync">): Promise<void> {
+  let runtime;
+  try { runtime = agentHost.adapter(PROLOGUE_RUNTIME_ID); } catch { return; }
+  await runtime.setCommandSandboxConsent?.(storedSandboxConsent(permissions).allowed);
 }
 
 /** One request's call through the door: a read, the person's choice of tier, or their consent to run commands without a sandbox (`change`). */

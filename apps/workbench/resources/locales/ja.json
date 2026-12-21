@@ -12242,6 +12242,7 @@
     "workbench.capability-library.system-characters--characters-source-file.title": "役割の元ファイルをプレビュー",
     "workbench.capability-library.system-command-tier--settings-command_tier-read.title": "コマンドの実行設定を確認",
     "workbench.capability-library.system-command-tier--settings-command_tier-set.title": "コマンドの実行方法を変更",
+    "workbench.capability-library.system-command-tier--settings-command_tier-unsandboxed.title": "サンドボックスなしでコマンドを実行するか設定",
     "workbench.capability-library.system-connectors--connectors-connection-availability.title": "接続が利用できるか確認",
     "workbench.capability-library.system-connectors--connectors-plugin_slot-bind.title": "プラグインで使うアカウントを設定",
     "workbench.capability-library.system-connectors--connectors-plugin_slot-read.title": "プラグインで使うアカウントを確認",

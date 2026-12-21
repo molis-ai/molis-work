@@ -158,7 +158,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       if (url === "/api/host/directory-grants") return responses.dir();
       if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
       if (url.startsWith("/api/settings/authorizations/command-tier")) {
-        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null } };
+        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null, offered: false } };
       }
       if (url === "/api/settings/plugin-context") return responses.context ? responses.context() : { enabled: true, plugins: [] };
       return responses.auth();

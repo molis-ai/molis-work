@@ -12392,6 +12392,7 @@
     "workbench.capability-library.system-characters--characters-source-file.title": "预览角色的来源文件",
     "workbench.capability-library.system-command-tier--settings-command_tier-read.title": "查看命令执行方式",
     "workbench.capability-library.system-command-tier--settings-command_tier-set.title": "更改命令执行方式",
+    "workbench.capability-library.system-command-tier--settings-command_tier-unsandboxed.title": "设定没有沙箱时是否运行命令",
     "workbench.capability-library.system-connectors--connectors-connection-availability.title": "查看连接是否可用",
     "workbench.capability-library.system-connectors--connectors-plugin_slot-bind.title": "设置插件使用的账号",
     "workbench.capability-library.system-connectors--connectors-plugin_slot-read.title": "查看插件使用的账号",

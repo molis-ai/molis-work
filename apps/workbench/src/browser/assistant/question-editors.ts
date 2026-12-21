@@ -18,10 +18,11 @@ interface Options {
   showError(error: unknown): void;
   adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
   poll(): void;
+  reload(): Promise<void>;
 }
 
 /** One editor per mounted question, with its own pending saves. */
-export function questionEditors({ session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll }: Options) {
+export function questionEditors({ session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, reload }: Options) {
   const questions = new Map<string, ReturnType<typeof mount>>();
   const submitDraft: Parameters<typeof questionDraft>[2] = (route, body) => api("", "POST", body, route);
   // Only writes not yet acknowledged live past the editor. Keep the same
@@ -45,11 +46,12 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
     }
   };
   function mount(card: RecordElement, work: AssistantWork, round: Round, question: Question, id: string, key: string) {
-    const path = workUrl(work, session, host.route, "");
+    const original = question.delegated_from;
+    const path = workUrl(original ? { ...work, work_id: original.work_id } : work, session, host.route, "");
     const prior = unsaved.get(id);
     const closed = question.answerable === false;
     const restored = prior?.work === work.work_id && (!closed || question.unavailable_code === "closed") ? prior : undefined;
-    const target = { run_id: round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
+    const target = { run_id: original?.run_id ?? round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
     const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
     const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
     let timer = 0, showingLocal = false;
@@ -74,7 +76,8 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
           if (write) await write;
           if (!current()) return;
           const next = await api("", "POST", { ...target, values }, path + "/answer");
-          if (adoptView(work.work_id, next, true)) poll();
+          if (original) { if (current()) { await reload(); poll(); } }
+          else if (adoptView(work.work_id, next, true)) poll();
         } catch (cause) {
           const error = cause as Problem;
           if (!current()) return;

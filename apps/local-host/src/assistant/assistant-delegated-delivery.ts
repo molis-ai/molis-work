@@ -26,7 +26,7 @@ export interface DeliveryPorts {
   actorId: string;
   host(): Promise<AgentHost>;
   latestRun(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
-  lastReply(work: StoredWork): Promise<string | undefined>;
+  lastReply(work: StoredWork): Promise<{ run_id: string; phase: string; text?: string } | undefined>;
   acceptance?(work: StoredWork, signal?: AbortSignal): Promise<WorkAcceptancePort | undefined>;
 }
 
@@ -85,11 +85,23 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
   } };
 }
 
+/** A successful empty answer and an unavailable run must never have the same receipt. */
+export async function delegatedReply(ports: Pick<DeliveryPorts, "lastReply">, child: StoredWork, attempt: string | undefined) {
+  if (!child.session_id || !attempt) return;
+  try {
+    const reply = await ports.lastReply(child);
+    return reply?.run_id === attempt ? reply : undefined;
+  }
+  catch { return undefined; }
+}
+
 /** Keep the delegate's unverified statement separate from the acceptance owner's findings. */
-export async function handback(ports: DeliveryPorts, child: StoredWork, state: string) {
-  const reply = await ports.lastReply(child).catch(() => undefined);
+export async function handback(ports: DeliveryPorts, child: StoredWork, state: string, attempt: string | undefined) {
+  const reply = await delegatedReply(ports, child, attempt);
   const objects = ports.store.relations.forWork(identity(child)).filter(row => row.relation === "result")
     .map(({ object: { kind, id } }) => ({ kind, id }));
-  return { title: child.title, state, acceptance: child.delegated_by!.acceptance, objects,
-    delegate_reply: reply, platform_record: await readStanding(ports, child) };
+  return { read: reply?.run_id, result: {
+    title: child.title, state: reply ? state : "needs-check", acceptance: child.delegated_by!.acceptance, objects,
+    delegate_reply: reply?.text, platform_record: await readStanding(ports, child),
+  } };
 }

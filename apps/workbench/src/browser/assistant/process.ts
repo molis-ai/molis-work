@@ -71,6 +71,7 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
     if (item.verb === "child" && item.state === "unknown") return [globalThis.t.text("workbench.assistant-process.child.unknown") + what, ""];
     if (item.state === "started") return [verb(item, started) + what, ""];
     if (item.state === "completed") {
+      if (item.answered_by_parent && item.answer) return [globalThis.t.text("workbench.assistant-process.parent-answer", { answer: item.answer }) + what, ""];
       const answer = item.verb === "ask" && item.answer ? " · " + globalThis.t.text("workbench.assistant-process.answer-named", { answer: item.answer }) : "";
       return [verb(item, completed) + what + answer, ""];
     }

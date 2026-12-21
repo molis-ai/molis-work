@@ -40,6 +40,7 @@ export interface AssistantActivity {
   error_code?: string;
   /** For a question to the person (`ask`) that was answered: what they answered — the options they picked or what they wrote, whole (a page may fold a long one, never cut it). */
   answer?: string;
+  answered_by_parent?: true;
   at?: string | null;
   sequence?: number;
 }

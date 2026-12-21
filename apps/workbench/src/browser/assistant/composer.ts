@@ -331,7 +331,15 @@ export function createComposer({
         }
         return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null;
       },
-      stop: () => control("stop"),
+      stop: () => {
+        const work = getWork(), view = session.view;
+        if (work?.executor.kind === "assistant" && !work.delegated_by) {
+          const reply_run_id = view?.work.work_id === work.work_id && view.rounds.at(-1)?.run_id;
+          if (!reply_run_id) { poll(); return Promise.resolve(); }
+          return control("stop", { reply_run_id });
+        }
+        return control("stop");
+      },
       submit: sendNow });
     const work = getWork(); composer!.setRunning(!display.discussionMode && Boolean(work && isLive(work.state)));
     paintItemPill();

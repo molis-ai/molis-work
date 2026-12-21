@@ -28,8 +28,6 @@ const DELEGATION_REFUSALS = {
     "This work did not delegate that task. Use a task belonging to this work."),
   delegateMaterials: internalPrompt("system:agent-host", "tool.feedback.delegate-materials",
     "No subtask started. Pass at most {{limit}} materials in one delegation. Select what this subtask needs or combine related passages without dropping information."),
-  delegateCapacity: internalPrompt("system:agent-host", "tool.feedback.delegate-capacity",
-    "The limit of {{limit}} concurrent delegated tasks has been reached. This one has not started. Tell the person it is waiting and delegate it after a slot opens."),
   delegateEvents: internalPrompt("system:agent-host", "tool.feedback.delegate-events",
     "The work line is unavailable. No subtask was attached to an event."),
   delegateEventMissing: internalPrompt("system:agent-host", "tool.feedback.delegate-event-missing",

@@ -78,7 +78,7 @@ export function createAssistant(host: Host) {
     pausing: "workbench.assistant-island.pausing", stopping: "workbench.assistant-island.stopping",
     // Only this turn ended. Tasks can still be running or waiting for a decision.
     completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.assistant-island.not-finished", stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
-    unreadable: "workbench.assistant-island.unreadable" };
+    queued: "workbench.assistant-line.state-queued", unreadable: "workbench.assistant-island.unreadable" };
   const store: Store = {
     get(key) { try { return localStorage.getItem(key); } catch { return null; } },
     set(key, value) { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* per-viewer convenience only */ } },
@@ -126,7 +126,7 @@ export function createAssistant(host: Host) {
   const getWork = () => session.view?.work.work_id === session.curId ? session.view.work
     : session.works.find((work) => work.work_id === session.curId) ?? null;
 
-  const isLive = (state: string) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
+  const isLive = (state: string) => state === "queued" || state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
   let seeWorksAgain: (() => void) | undefined;
   const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
@@ -659,8 +659,8 @@ export function createAssistant(host: Host) {
       return [...session.works.filter((work) => work.delegated_by && !work.delegated_by.taken_back_at && !work.archived).map((work) => ({ parent: { kind: WORK_KIND, id: work.delegated_by!.work_id }, subject: { kind: WORK_KIND, id: work.work_id },
         key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: workLabel(work) }))
         , ...sdk.map((child) => ({ parent: { kind: WORK_KIND, id: session.curId }, key: JSON.stringify([session.curId, child.parent_run.run_id, child.subagent_id]), title: child.role_name || child.role_id,
-          ring: SUB_RING[child.state] || child.state,
-          step: subtaskPhaseLabel(child.state) }))];
+          ring: child.queued ? ringState("queued") : SUB_RING[child.state] || child.state,
+          step: child.queued ? globalThis.t.text("workbench.assistant-line.state-queued") : subtaskPhaseLabel(child.state) }))];
     },
     openSubtask: (key: string) => { try { const [work, run, child] = JSON.parse(key); if (typeof work === "string") void subtasks.openSubtask(work, run, child); } catch { /* not a key of this page */ } },
     /** Back to now (Esc on the line): no conversation in front (the next words start one), the caret in the input. */

@@ -35,6 +35,12 @@ export function savedModelFallback(home: string, actor: string): ModelFallbackSe
 /** The active preferences, their revisions and accepted requests share the Assistant's original SQLite table. */
 export class AssistantSettingRecords {
   constructor(private readonly db: ReturnType<typeof openHomeSqliteDatabase>) {}
+  readonly #budgetChanges = new Set<(actor: string) => void>();
+
+  onBudgetsChanged(notify: (actor: string) => void) {
+    this.#budgetChanges.add(notify);
+    return () => this.#budgetChanges.delete(notify);
+  }
 
   private row(actorId: string, key: string) {
     return this.db.prepare("SELECT value, revision FROM assistant_settings WHERE actor_id=? AND key=?").get(actorId, key);
@@ -48,6 +54,8 @@ export class AssistantSettingRecords {
   set(actorId: string, key: string, value: string) {
     this.db.prepare(`INSERT INTO assistant_settings(actor_id,key,revision,value) VALUES (?, ?, 1, ?)
       ON CONFLICT(actor_id,key) DO UPDATE SET revision=assistant_settings.revision+1, value=excluded.value`).run(actorId, key, value);
+    // Readers run after the surrounding synchronous transaction and always read the committed value.
+    if (key === "budgets") queueMicrotask(() => { for (const notify of this.#budgetChanges) notify(actorId); });
   }
 
   private atomic<T>(write: boolean, run: () => T): T {

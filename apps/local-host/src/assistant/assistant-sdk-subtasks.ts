@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
+import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { unsupportedFact } from "./assistant-delegation-questions.js";
 import { assistantFailureWords } from "./assistant-error.js";
 import { assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
 import { requireSynchronous, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRuntimeAdapter, AgentRunRef, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
-import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
+import { deliverSubagentAnswer, factualQuestion, questionInformation, subagentExecution, verifiedAnswer } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { ownerOf } from "./assistant-round-start.js";
@@ -28,6 +32,7 @@ export async function checkAssistantOwner(adapter: AgentRuntimeAdapter, work: St
 export class AssistantSdkSubtasks {
   private noticing?: Promise<void>;
   constructor(private readonly store: AssistantStore, private readonly actorId: string, private readonly ports: Pick<AssistantServicePorts, "host" | "authority" | "onProgress">,
+    private readonly delegations: Pick<import("./assistant-delegation.js").AssistantDelegations, "capacity" | "childSlot">,
     private readonly result: (parent: StoredWork, title: string, key: string) => void,
     private readonly watchSubagent?: (parentRun: AgentRunRef, workId: string) => void) {}
   private async original(workId: string, parentRunId?: string) {
@@ -43,8 +48,12 @@ export class AssistantSdkSubtasks {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id) return [];
     const { session, port } = await this.original(workId);
-    if (port.listForRuns) return port.listForRuns(session.runs);
-    return (await Promise.all(session.runs.map(run => port.list(run)))).flat();
+    const children = port.listForRuns ? await port.listForRuns(session.runs)
+      : (await Promise.all(session.runs.map(run => port.list(run)))).flat();
+    return children.map(child => {
+      if (!child.child_run) return child;
+      return this.delegations.capacity.waiting("subagent:" + child.child_run.session_id) ? { ...child, queued: true } : child;
+    });
   }
   /** The existing notice sweep reads original results, even while the parent panel is closed. */
   noticeResults(): Promise<void> {
@@ -52,13 +61,193 @@ export class AssistantSdkSubtasks {
       .catch(error => { hostLog.warn("assistant", "subtask_result_unconfirmed", error); })
       .finally(() => { this.noticing = undefined; });
   }
-  private async scanResults(): Promise<void> {
-    // Old Work remains eligible. Only result candidates without an original notice require replay.
+  private async originalGrant(work: StoredWork, port: NonNullable<AgentRuntimeAdapter["subagents"]>, parent: AgentRunRef, child: AgentRunRef) {
+    if (parent.session_id !== work.session_id || !port.admission) return;
+    const proof = await this.delegations.childSlot(work, child.session_id, () => this.current(work));
+    if (proof.reservation !== await port.admission(parent, child)) return;
+    proof.assertCurrent();
+    return proof;
+  }
+
+  /** A result must still belong to its original grant at the start of the parent turn.
+   * Never let a still-running sibling or a replacement grant authorize an old wake. */
+  async returnGuard(work: StoredWork, returns: readonly AgentSubagentReturn[]) {
+    if (!returns.length || !work.session_id || work.archived || work.continuation_hold) return;
+    const adapter = (await this.ports.host()).adapter("prologue"), port = adapter.subagents;
+    if (!port?.assertCurrent) return;
+    await checkAssistantOwner(adapter, work);
+    const known = new Set(this.store.rounds(work.work_id).map(round => round.run_id));
+    const checks: Array<() => void> = [];
+    for (const { parent_run: parent, child_run: child, subagent_id: id } of returns) {
+      if (!known.has(parent.run_id)) continue;
+      const proof = await this.originalGrant(work, port, parent, child);
+      if (proof) checks.push(() => { proof.assertCurrent(); port.assertCurrent!(parent, id, child); });
+    }
+    if (!checks.length) return;
+    const current = () => {
+      try { for (const check of checks) check(); return true; }
+      catch { return false; }
+    };
+    return current() ? current : undefined;
+  }
+
+  /** Only the original direct parent's session may see a pending fact request. */
+  async questions(work: StoredWork) {
+    if (!work.session_id || work.archived || work.delegated_by || work.executor.kind !== "assistant" || work.continuation_hold) return [];
+    const adapter = (await this.ports.host()).adapter("prologue"), port = adapter.subagents;
+    const candidates = port?.questionCandidates?.(work.session_id);
+    if (!candidates?.length || !port?.conversation || !port.assertCurrent) return [];
+    await checkAssistantOwner(adapter, work);
+    const known = new Set(this.store.rounds(work.work_id).map(round => round.run_id));
+    return (await Promise.all(candidates.map(async ({ parent_run: run, subagent_id: id }) => {
+      if (!known.has(run.run_id)) return [];
+      const view = await port.conversation!(run, id);
+      const child = view.child.child_run;
+      if (!child || !view.questions.length) return [];
+      const proof = await this.originalGrant(work, port, run, child);
+      if (!proof) return [];
+      return view.questions.flatMap(pending => {
+        if (!pending.information || !factualQuestion(pending, run.session_id)) return [];
+        const check = () => { proof.assertCurrent(); port.assertCurrent!(run, id, child); };
+        check();
+        const checkMaterial = () => {
+          proof.assertCurrent();
+          const by = this.store.rounds(work.work_id, 1).at(-1)?.run_id;
+          port.assertCurrent!(run, id, child, pending.parked && pending.pending_revision && by
+            ? { pending_id: pending.pending_id, revision: pending.pending_revision, by } : undefined);
+        };
+        return [{ run, child, id, pending, check, checkMaterial, asked: pending.information.asked_at, brief: view.child.task,
+          result: { work_id: id, title: view.child.role_name ?? view.child.role_id, state: "waiting-input", information: questionInformation(pending) } }];
+      });
+    }))).flat();
+  }
+
+  /** A draft belongs to the same live child question even before the parent finishes considering it. */
+  async questionForDraft(workId: string, runId: string, id: string, revision: number) {
+    const work = this.store.get(this.actorId, workId);
+    const item = (await this.questions(work)).find(q => q.child.run_id === runId
+      && q.pending.pending_id === id && q.pending.pending_revision === revision);
+    if (!item) throw assistantErrors.stale("Original question changed", { key: "workbench.assistant-send.draft-closed" });
+    return item;
+  }
+
+  /** Re-open the exact Pending shown in the original chat. A child Run id alone conveys no authority. */
+  async questionForPerson(workId: string, runId: string, id: string, revision: number) {
+    const work = this.store.get(this.actorId, workId);
+    const latest = this.store.rounds(workId, 1).at(-1);
+    const item = await this.questionForDraft(workId, runId, id, revision);
+    const stale = () => assistantErrors.stale("Original question changed", { key: "workbench.assistant-send.draft-closed" });
+    if (!latest || !work.session_id || !work.taskboard_id) throw stale();
+    const parent = await (await this.ports.host()).adapter("prologue").read({ session_id: work.session_id, run_id: latest.run_id });
+    const checkParent = () => {
+      const current = this.store.get(this.actorId, workId);
+      if (current.step_gate || current.continuation_hold || this.store.rounds(workId, 1).at(-1)?.run_id !== latest.run_id
+        || parent.phase !== "completed" || item.asked > parent.started_at) throw stale();
+    };
+    const check = () => { checkParent(); item.check(); };
+    check();
+    return { ...item, check, checkParent };
+  }
+
+  async answerFromChat(workId: string, input: Omit<AgentAnswerControl, "kind"> & { run_id: string },
+    caller: { beforeEffect(): Promise<void>; assertCurrent(): void }) {
+    const { pending_id, pending_revision, text, answers } = input;
+    const item = await this.questionForPerson(workId, input.run_id, pending_id, Number(pending_revision));
+    const assertCurrent = () => { caller.assertCurrent(); item.checkParent(); };
+    await this.deliver(workId, item, { pending_id, pending_revision: Number(pending_revision), text, answers },
+      { assertCurrent, beforeEffect: async () => { await caller.beforeEffect(); assertCurrent(); } });
+  }
+
+  async inform(work: StoredWork, id: string, pendingId: string, facts: readonly string[], guard: () => void) {
+    const original = (await this.questions(work)).find(item => item.id === id && item.pending.pending_id === pendingId);
+    const rounds = this.store.rounds(work.work_id), latest = rounds.at(-1);
+    const stale = () => assistantErrors.stale("Original child question changed", { key: "workbench.assistant.error.question-changed" });
+    if (!original || !latest?.run_id || !work.session_id) throw stale();
+    const instruction = rounds.find(round => round.run_id === original.run.run_id && !round.written_by);
+    const { answer, basis } = verifiedAnswer(original.pending, facts, [
+      ...(instruction ? [{ key: "instruction/" + instruction.run_id, text: instruction.text }] : []),
+      { key: "brief/" + original.child.run_id, text: original.brief },
+    ], unsupportedFact);
+    const assertCurrent = () => {
+      guard();
+      if (this.store.rounds(work.work_id).at(-1)?.run_id !== latest.run_id) throw stale();
+    };
+    const caller = { assertCurrent, beforeEffect: async () => assertCurrent() };
+    const fromParent = { run: { session_id: work.session_id, run_id: latest.run_id }, basis: [...new Set(basis)].join(",") };
+    await this.deliver(work.work_id, original, answer, caller, fromParent);
+    return { basis };
+  }
+
+  private async deliver(workId: string, original: { run: AgentRunRef; child: AgentRunRef; id: string; check(): void },
+    answer: Omit<AgentAnswerControl, "kind"> & { pending_revision: number }, caller: { beforeEffect(): Promise<void>; assertCurrent(): void },
+    fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer) {
+    // The exact attempt must hold through acceptance. A parked answer then advances the
+    // attempt atomically in the SDK. Its successor has the same parent and grant, a new Run.
+    const accept = { ...caller, assertCurrent: () => { caller.assertCurrent(); original.check(); } };
+    const result = await deliverSubagentAnswer(original.child, answer, command =>
+      this.command(workId, original.run.run_id, original.id, command, command.kind === "answer" ? accept : caller,
+        command.kind === "answer" ? fromParent : undefined), fromParent ? undefined : randomUUID());
+    if (result.state === "not-applied" && result.problems) {
+      throw Object.assign(new Error("Invalid subtask answer"), { code: "agent.answer_invalid", problems: result.problems });
+    }
+    if (result.state === "not-applied") throw assistantErrors.stale("Original child question changed", { key: "workbench.assistant.error.question-changed" });
+    if (result.state === "unknown") throw assistantErrors.needs_check("Unconfirmed answer delivery", { key: "workbench.assistant.error.reply-check" });
+  }
+
+  private activeSessions() {
     const bySession = new Map<string, StoredWork>();
     for (const work of this.store.list(this.actorId, { limit: Number.MAX_SAFE_INTEGER })) {
       if (!work.session_id || work.archived || work.executor.kind !== "assistant" || work.delegated_by?.taken_back_at) continue;
       if (!bySession.has(work.session_id)) bySession.set(work.session_id, work);
     }
+    return bySession;
+  }
+
+  /** Recovery is a scan of the original SDK registrations, never a replay of a parent's send. */
+  async pending() {
+    const parents = this.activeSessions(), { subagents } = (await this.ports.host()).adapter("prologue");
+    const capacity = this.delegations.capacity;
+    return (subagents?.queueCandidates?.(new Set(parents.keys())) ?? []).flatMap(item => {
+      const work = parents.get(item.parent_run.session_id);
+      if (!work || work.continuation_hold) return [];
+      const key = "subagent:" + item.child_run.session_id;
+      const resume = async () => {
+        const { adapter, run, port } = await this.original(work.work_id, item.parent_run.run_id);
+        if (!port.resumeQueued || !port.assertCurrent) throw assistantErrors.unsupported("Subtask cannot resume", { key: "common.error.invalid" });
+        const check = () => {
+          this.current(work);
+          this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
+          if (!capacity.reserved(key) || capacity.closed) throw assistantErrors.stale("Slot withdrawn", { key: "workbench.assistant-board.stale" });
+        };
+        check();
+        port.assertCurrent(run!, item.subagent_id, item.child_run);
+        const slot = await this.delegations.childSlot(work, item.child_run.session_id, () => this.current(work));
+        if (slot.reservation !== item.reservation) throw assistantErrors.stale("Reservation expired", { key: "workbench.assistant-board.stale" });
+        const fence = await slot.enter();
+        const authority = await this.ports.authority(work), parent = await adapter.read(run!);
+        const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.actorId, project_id: ownerOf(work) });
+        await port.resumeQueued(run!, item.subagent_id, item.child_run, { actor_id: this.actorId, execution: { ...execution,
+          delegation: assistantWorkPermission(work), childSlot: async () => slot,
+          assertBeforeStart: () => { execution.assertBeforeStart?.(); fence(); check(); },
+        } });
+        this.watchSubagent?.(run!, work.work_id);
+        this.store.subtasksChanged(work.work_id);
+      };
+      return [{ accepted: item.accepted_at, recover: () => capacity.wait(key, { accepted: item.accepted_at, grant: () => {
+        void resume().catch(error => {
+          capacity.forget(key);
+          if (!capacity.closed) {
+            subagents?.queueUnconfirmed?.(item.parent_run, item.subagent_id, item.child_run);
+            this.store.subtasksChanged(work.work_id);
+            hostLog.warn("assistant", "subtask_start_unconfirmed", error);
+          }
+        });
+      } }) }];
+    });
+  }
+
+  private async scanResults(): Promise<void> {
+    const bySession = this.activeSessions();
     if (!bySession.size) return;
     const { subagents } = (await this.ports.host()).adapter("prologue");
     const candidates = subagents?.resultCandidates?.(new Set(bySession.keys()));
@@ -89,7 +278,11 @@ export class AssistantSdkSubtasks {
       const attempts = [...child.budget?.prior_attempts ?? [], ...(child.child_run ? [{ run_id: child.child_run.run_id, state: child.state }] : [])];
       for (const attempt of attempts) {
         const key = resultNoticeKey(parent, child.subagent_id, attempt.run_id);
-        if (keys.has(key) && ["completed", "failed", "cancelled"].includes(attempt.state)) this.result(work, child.role_name ?? child.role_id, key);
+        if (!keys.has(key) || !["completed", "failed", "cancelled"].includes(attempt.state) || !child.child_run) continue;
+        const proof = await this.originalGrant(work, port, parent, { ...child.child_run, run_id: attempt.run_id });
+        if (!proof) continue;
+        proof.assertCurrent();
+        this.result(work, child.role_name ?? child.role_id, key);
       }
     }
   }
@@ -158,7 +351,8 @@ export class AssistantSdkSubtasks {
   }
 
   async command(workId: string, parentRunId: string, childId: string, input: AgentSubagentCommand,
-    caller: { original?: Omit<HostOfferedOriginalInput, "action">; beforeEffect(): Promise<void>; assertCurrent(): void }) {
+    caller: { original?: Omit<HostOfferedOriginalInput, "action">; beforeEffect(): Promise<void>; assertCurrent(): void },
+    fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer) {
     input = structuredClone(input);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
     try {
@@ -172,10 +366,26 @@ export class AssistantSdkSubtasks {
       || caller.original.input_id !== input.request_id || caller.original.text !== text)) throw assistantErrors.scope("Personal input lacks proof of origin", { key: "common.error.forbidden" });
     const authority = await this.ports.authority(work), parent = await adapter.read(run!);
     const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.actorId, project_id: ownerOf(work) });
-    const outcome = await port.command(run!, childId, input, { actor_id: this.actorId, original_text: text, execution: { ...execution, delegation: assistantWorkPermission(work),
+    const proof = input.kind === "answer" || input.kind === "resume-answer"
+      ? await this.delegations.childSlot(work, input.child_run.session_id, () => this.current(work)) : undefined;
+    if (proof && proof.reservation !== await port.admission?.(run!, input.child_run)) {
+      throw assistantErrors.stale("Question authority changed", { key: "workbench.assistant.error.question-changed" });
+    }
+    const outcome = await port.command(run!, childId, input, { actor_id: this.actorId, original_text: text, ...(fromParent && { fromParent }), execution: { ...execution, delegation: assistantWorkPermission(work),
+      childSlot: session => this.delegations.childSlot(work, session, () => this.current(work)),
       beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
-      assertBeforeStart: () => { requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },
+      assertBeforeStart: () => { proof?.assertCurrent(); requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },
     } });
+    // Live runs release their own slot at settlement. Recovered reservations have no live observer.
+    // A replayed stop receipt for an earlier attempt must never remove a successor's waiting callback.
+    if (input.kind === "stop" && outcome.state === "applied" && port.assertCurrent) {
+      const key = "subagent:" + input.child_run.session_id;
+      if (this.delegations.capacity.waiting(key)) {
+        try { port.assertCurrent(run!, childId, input.child_run); }
+        catch { return outcome; }
+        this.delegations.capacity.forget(key);
+      }
+    }
     this.watchSubagent?.(run!, workId);
     this.ports.onProgress?.();
     return outcome;

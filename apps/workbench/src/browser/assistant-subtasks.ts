@@ -40,6 +40,7 @@ const SUBTASK_WORD: Record<string, string> = {
   "phase.paused": "workbench.subtask-conversation.phase.paused",
   "phase.pausing": "workbench.subtask-conversation.phase.pausing",
   "phase.reconcile-required": "workbench.subtask-conversation.phase.reconcile-required",
+  "phase.queued": "workbench.assistant-line.state-queued",
   "phase.running": "workbench.subtask-conversation.phase.running",
   "phase.starting": "workbench.subtask-conversation.phase.starting",
   "phase.stopped": "workbench.subtask-conversation.phase.stopped",
@@ -75,7 +76,8 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     const questions = createSubtaskQuestions({ drafts, text: subtaskText,
       render: (question: AgentPendingQuestion & { html?: string }) => question.html,
       refresh: target => { if (current === target) page.handle?.refresh(); },
-      draft: (target, binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, binding, question) : undefined,
+      draft: (target, binding, question: AgentPendingQuestion & { shared_draft?: true }) =>
+        kind(target) === "work" || question.shared_draft ? assistantWorkQuestionDraft(api, target, binding, question) : undefined,
       interaction: (root, options) => input.interaction(root, { references: async (source, query) => {
       const found = await molisWorkRequest<{ candidates: Array<{ kind: string; id: string; label: string; plugin_title: string }> }>(base.replace(/\/assistant$/, "/search/references"), { body: { kinds: source.split(","), query } });
       return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };

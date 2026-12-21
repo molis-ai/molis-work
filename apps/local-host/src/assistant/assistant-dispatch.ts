@@ -70,7 +70,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.reask) return { kind: "reask" };
 }
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced" | "capacity" | "starts" | "childSlot"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -323,6 +323,30 @@ export class AssistantDispatch {
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 
+  /** An accepted delegation needs a session for its board assignment even while all execution slots are busy. */
+  async prepareDelegation(work: StoredWork, current: () => void): Promise<StoredWork> {
+    const host = await this.ports.host(), authority = await this.ports.authority(work, { source: "host" });
+    current();
+    return this.openSession(host, work, authority, ASSISTANT_DELEGATED_ROLE_ID, latest => {
+      current();
+      return !latest.archived && latest.executor.kind === "assistant" && !latest.delegated_by?.taken_back_at && ownerOf(latest) === ownerOf(work);
+    });
+  }
+
+  private async openSession(host: AgentHost, work: StoredWork, authority: AgentStartAuthority, role: string, stillHeld: (current: StoredWork) => boolean) {
+    const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+        actor_id: this.actorId, title: work.title, role_id: role }, authority);
+    // The session exists once created (the runtime keeps no way to take one back): recording it on the work is a fact that already
+    // happened, so a send refused while it was being made leaves a session the next send uses, not one nobody holds. Only while the
+    // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
+    // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
+    // That rare case is refused below and leaves the empty session behind.
+    const current = this.store.get(this.actorId, work.work_id);
+    if (stillHeld(current) && !current.session_id) return this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+    if (!stillHeld(current)) throw assistantErrors.stale("Session owner changed", { key: "workbench.assistant.error.work-changed" });
+    return current;
+  }
+
   async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
     this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     let accepted = false;
@@ -357,7 +381,13 @@ export class AssistantDispatch {
 
     /** The work is still the Assistant's, live, in the same project or personal space as when this send began. */
     const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
-    const assertDispatchCurrent = () => {
+    // A parked or paused run keeps the authority of the assignment even after its sender's turn ended.
+    const assignment = work.delegated_by && !work.delegated_by.taken_back_at
+      ? await this.link.delegations.starts.executionGuard(host, work, intent?.subtask?.operation === "continue") : undefined;
+    let prepared: RoundMaterials | undefined;
+    const assertDispatchCurrent = (purpose?: "stop-record") => {
+      assignment?.check(purpose);
+      prepared?.assertResults?.();
       intent?.folder?.assertCurrent();
       requireSynchronous(base.assertBeforeDispatch?.(), "Final authority check must be synchronous");
       const current = this.store.get(this.actorId, work.work_id);
@@ -371,7 +401,14 @@ export class AssistantDispatch {
       requireSynchronous(base.assertBeforeStart?.(), "Final authority check must be synchronous");
       requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
     };
-    const startAuthority = () => ({ ...base, beforeStart: async () => {
+    const startAuthority = () => ({ ...base,
+      childSlot: (session: string) => this.link.delegations.childSlot(work, session, assertDispatchCurrent),
+      ...(work.delegated_by ? { beforeDispatch: async () => {
+        await this.link.delegations.capacity.enter(work.work_id);
+        assertDispatchCurrent();
+        return base.beforeDispatch?.();
+      } } : {}),
+      beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
     }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: assertDispatchCurrent, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
     let authority = startAuthority();
@@ -381,15 +418,7 @@ export class AssistantDispatch {
     };
     const role = work.reply_target ? "thread-reply" : intent?.report_only ? ASSISTANT_REPORT_ROLE_ID : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID;
     if (!work.session_id) {
-      const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
-        actor_id: this.actorId, title: work.title, role_id: role }, authority);
-      // The session exists once created (the runtime keeps no way to take one back): recording it on the work is a fact that already
-      // happened, so a send refused while it was being made leaves a session the next send uses, not one nobody holds. Only while the
-      // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
-      // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
-      // That rare case is refused below and leaves the empty session behind.
-      const current = this.store.get(this.actorId, work.work_id);
-      if (stillHeld(current) && !current.session_id) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      work = await this.openSession(host, work, authority, role, stillHeld);
       assertStartCurrent();
       // Action ownership includes the newly created session, also on the very first round.
       base = await roundAuthority(); authority = startAuthority();
@@ -425,7 +454,7 @@ export class AssistantDispatch {
     if (writtenBy) this.starting.delete(work.work_id); else this.starting.set(work.work_id, text);
     // The memories this round is given, chosen now so the round's materials can say how many did not fit.
     this.chosenMemory.delete(work.work_id); this.recalled.delete(work.work_id);
-    let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
+    let dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
     // The round starts as of the moment its materials are read: what ends after that reaches the next round.
     const startedAt = this.now().toISOString();
     try {
@@ -473,7 +502,8 @@ export class AssistantDispatch {
         const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
         const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
           ...(!autoSkills ? { auto_skills: false as const } : {}),
-          ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
+          ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
+            : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
           ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
@@ -493,9 +523,11 @@ export class AssistantDispatch {
       try { await adapter.control(handle.ref, { kind: "cancel" }); } catch (failure) { throw new AggregateError([error, failure], "Accepted stop still needs reconciliation"); }
       throw error;
     }
+    assignment?.accepted();
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
+      ...(prepared.deliveredDelegations?.length ? { delivered_delegations: prepared.deliveredDelegations } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

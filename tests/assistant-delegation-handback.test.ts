@@ -16,7 +16,7 @@ import { roundParts, roundEvent, roundMaterial } from "./fixtures/round-parts.js
 import { handbackFixture as fixture } from "./fixtures/assistant-handback.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { persistedTestPermissions, withTestPermissions } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -105,7 +105,8 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   await service.send({ work_id: parentId, text: "两段都交回了吧？我来接着核对", request_id: "req-together-person" }, {});
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 2, "the person's round");
   held.resolve();
-  await until(() => service.notices.notices(null).find(item => item.work_id === parentId && "original" in item.text && item.text.label?.key === "workbench.assistant-notice.handoff-blocked"), "the held hand-back refused");
+  await until(() => !service.delegations.isHandingBack(parentId), "the person's round superseded the held hand-back");
+  assert.equal(service.notices.notices(null).some(item => item.work_id === parentId && "original" in item.text && item.text.label?.key === "workbench.assistant-notice.handoff-blocked"), false, "results already delivered to the person's round do not need a refusal notice");
   assert.equal(await runs(), 2, "the parent Session gained one Run: the person's");
   assert.equal(rounds().length, 2);
   assert.equal(rounds()[1]!.written_by, undefined, "the person's round, not one the Host wrote");
@@ -248,7 +249,9 @@ test("W2-18-HANDBACK-STEP-END-01: a part's step end that could not be written sh
 
 // The Host stopped between a part's round ending and its step's end being written (the fixture Host is killed at that write).
 // After the restart the step ends as the round did, so what its work waited for is over, and the work goes on once.
-test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host stopped ends its step after the restart; its work goes on once", { timeout: 120_000 }, async t => {
+for (const replaced of [false, true]) test(replaced
+  ? "W2-18-HANDBACK-RESTART-01: a finished assignment cannot write or wake the parent under a replacement grant"
+  : "W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host stopped ends its step after the restart; its work goes on once", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-handback-restart-")), database = join(home, "assistant.db");
   t.after(() => rm(home, { recursive: true, force: true }));
   const killed = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./fixtures/assistant-handback-host.ts", import.meta.url)), home, database], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
@@ -260,19 +263,38 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   const later: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => { later.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return reply(undefined, "已核对子任务的结果，汇总好了。"); });
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const db = new DatabaseSync(database);
+  const queue = new AgentReviewQueue({ permissions: persistedTestPermissions(db) }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const db = new DatabaseSync(database), store = new AssistantStore(db);
+  const store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);
+  // Until the work owner attaches, the runtime has no current grant for this other session.
+  assert.equal((await graph()).find(node => node.parent === "work")?.ended_at, undefined);
+  assert.equal(store.rounds(parent.work_id).length, 1);
+  if (replaced) {
+    const owner = adapter.delegations, control = { beforeEffect() {}, assertCurrent() {} };
+    const original = (await owner.list()).find(row => row.subject.kind === "work" && row.subject.work.id === parent.work_id);
+    assert.ok(original);
+    const change = { mode: "confirm" as const, scopes: [], expires_at: null };
+    const grant = await owner.grant(original.subject, { ...change, expected_version: original.storage_version }, control);
+    const revoked = await owner.revoke(original.subject, { id: grant.selection_id!, expected_version: grant.storage_version }, control);
+    await owner.grant(original.subject, { ...change, expected_version: revoked.storage_version }, control);
+    const before = await graph();
+    assert.equal(await service.notices.attachSchedule(), true);
+    await attachedAgain(service, parent.work_id);
+    assert.deepEqual(await graph(), before);
+    assert.equal(store.rounds(parent.work_id).length, 1);
+    assert.deepEqual(later, []);
+    return;
+  }
+  assert.equal(await service.notices.attachSchedule(), true);
   const part = await until(async () => (await graph()).find(node => node.parent === "work" && node.state === "succeeded"), "the part's step ended after the restart");
   assert.ok(part.ended_at);
-  assert.equal(store.rounds(parent.work_id).length, 1);
-  assert.equal(await service.notices.attachSchedule(), true);
   await until(async () => (await service.read(parent.work_id)).work.state === "completed" && store.rounds(parent.work_id).length === 2, "the hand-back round after the restart");
   assert.equal(store.rounds(parent.work_id)[1]!.written_by, "host");
   assert.match(roundParts(later[0]!).data, /handed-back/);

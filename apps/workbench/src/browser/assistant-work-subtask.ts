@@ -46,7 +46,8 @@ const pathOf = (target: string) => "/works/" + encodeURIComponent(workIdOf(targe
 /** The server's original question renderer restores these values; saving uses the same owner as the main question card. */
 export function assistantWorkQuestionDraft(api: AssistantSubtaskRequest, target: string, binding: string,
   question: AgentPendingQuestion): ComposerDraftAdapter & { flush(): Promise<unknown> } {
-  const { run } = JSON.parse(binding) as AssistantSubtaskBinding;
+  const current = JSON.parse(binding) as AssistantSubtaskBinding | AssistantSubtaskBinding["run"];
+  const run = "run" in current ? current.run : current;
   const draft = questionDraft(pathOf(target), { run_id: run.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision }, api);
   return { read: async () => "", sent: async () => {}, flush: async () => draft.pending(),
     write: async text => { await draft.write(JSON.parse(text)); },

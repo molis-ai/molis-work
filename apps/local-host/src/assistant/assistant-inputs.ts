@@ -64,6 +64,7 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   connector_categories?: ReadonlySet<string>;
   bindings?: string;
   subtask?: AssistantSendInput["subtask"];
+  parent_answer?: boolean;
   resume_answer?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"];
   /**
    * Told when the input leaves this Host: a new round handed to the runtime (`AgentStartExecution.handing`, after the Host's own

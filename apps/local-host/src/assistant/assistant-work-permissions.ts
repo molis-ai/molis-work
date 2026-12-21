@@ -110,6 +110,7 @@ export async function stopOriginalRunWithSettlement(
     readonly timeoutMs?: number;
     readonly deferRunningSettlement?: boolean;
     readonly runningWaitMs?: number;
+    readonly replyOnly?: true;
     readonly onSending?: () => void;
     readonly onAccepted?: () => void;
     readonly onSettled?: () => void;
@@ -152,7 +153,7 @@ export async function stopOriginalRunWithSettlement(
     });
     await inAssistantWorkEffect(adapter, control, () => {
       options.onSending?.();
-      return adapter.control(run, { kind: "stop" });
+      return adapter.control(run, { kind: "stop", ...(options.replyOnly && { reply_only: true }) });
     });
     options.onAccepted?.();
     if (originalRunEnded(await adapter.read(run))) {

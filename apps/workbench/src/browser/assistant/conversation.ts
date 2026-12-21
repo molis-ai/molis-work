@@ -103,7 +103,7 @@ export function createConversation({
     return node.ix!;
   };
   const { flushQuestions, saveRound, releaseQuestions, renderQuestion, forgetQuestions } = questionEditors({
-    session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll,
+    session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, reload,
   });
 
   const removeReview = (card: Element) => {

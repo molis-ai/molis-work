@@ -5,6 +5,7 @@ import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
+import { DelegationCapacity } from "./assistant-delegation-capacity.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies } from "./assistant-action-policies.js";
 import { AssistantPermissionTransitions } from "./assistant-permission-transitions.js";
@@ -60,15 +61,18 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   title_kept?: "structure_invalid" | "truncated" | "cancelled";
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
   taskboard_id?: string;
+  /** Accepted payload for the board step's first attempt. Never part of the public work view. */
+  pending_delegation?: import("./assistant-delegation-capacity.js").PendingDelegation;
   /**
    * On a delegated work: the step it was handed out as on its delegating work's graph, that work's title when it asked,
    * what it was asked to deliver, and when the person took it back. Which work asked and its follow-ups are on the graph.
    */
   /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). */
-  delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; origin_character?: { character_id: string; title: string } };
+  delegated_by?: { taskboard_id: string; node_id: string; instruction_run?: string; parent_version?: string; child_version?: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; origin_character?: { character_id: string; title: string } };
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */
+  stopped_reply?: string;
   continuation_hold?: "input" | "paused" | "stopped";
   /**
    * 「每步先问我」 (PWA-156): the step the work would go on to by itself, held for the person's yes — the hand-back of its parts or
@@ -124,6 +128,8 @@ export interface StoredRound {
   folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
+  /** Settled child attempts actually included in this round's opening materials. */
+  delivered_delegations?: string[];
   run_id: string;
   /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;
@@ -247,6 +253,9 @@ export class AssistantStore {
   #closed = false;
   #ownedPermissions: { service: LocalPermissionService; close(): void } | undefined;
   readonly preferences: AssistantSettingRecords;
+  #capacity?: DelegationCapacity;
+  /** One pool for this Host, even if a plugin starts before the assistant is opened. */
+  delegationCapacity(person: string) { return this.#capacity ??= new DelegationCapacity(this, person); }
   readonly policies: AssistantActionPolicies;
   readonly permissionTransitions = new AssistantPermissionTransitions();
 
@@ -348,6 +357,12 @@ export class AssistantStore {
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
   }
 
+  pendingDelegations(actorId: string): StoredWork[] {
+    return this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0
+      AND json_type(body,'$.pending_delegation')='object' ORDER BY json_extract(body,'$.pending_delegation.accepted_at'), rowid`)
+      .all(actorId).map(row => readStoredWork(row.body));
+  }
+
   /** Newest works first, within one list. Tied timestamps have a stable order even if the anchor is archived. */
   workPage(actorId: string, request: PageRequest & { archived?: boolean }): Page<StoredWork> {
     // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
@@ -361,7 +376,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -586,6 +601,7 @@ export class AssistantStore {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#capacity?.close();
     this.#changes.clear();
     this.policies.close();
     this.#ownedPermissions?.close();

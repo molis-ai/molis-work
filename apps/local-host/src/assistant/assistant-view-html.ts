@@ -6,6 +6,7 @@ import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-cont
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { agentHostNoticeText, isAgentPeerNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, renderSkillLine, say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay } from "../agent-next-steps.js";
 import { assistantOutcomeSteps } from "./assistant-outcome.js";
@@ -103,12 +104,22 @@ const isView = (value: unknown): value is AssistantWorkView => Boolean(value) &&
  * Read by the Assistant's own page; the records themselves are unchanged.
  */
 export function drawAssistantReply(body: unknown, ports: { say: (text: string, values?: Record<string, string | number>) => string; drafts(workId: string): Record<string, InteractionValues>; card(card: AssistantCard): string }): void {
-  const child = (body as { conversation?: AgentSubagentConversation } | null)?.conversation;
-  if (child) for (const question of child.questions) Object.assign(question, { html: agentQuestionHtml(question, ports.say) });
+  const view = body as { conversation?: AgentSubagentConversation; work_id?: string } | null;
+  const child = view?.conversation;
+  if (child) for (const question of child.questions) {
+    const owner = view?.work_id && factualQuestion(question, child.child.parent_run.session_id) ? view.work_id : undefined;
+    Object.assign(question, { html: agentQuestionHtml(question, ports.say, owner ? ports.drafts(owner)[question.pending_id] : undefined),
+      ...(owner && { shared_draft: true }) });
+  }
   const drawCard = (card: AssistantCard) => Object.assign(card, { html: ports.card(card) });
   for (const candidate of [body, (body as { view?: unknown } | null)?.view]) {
     if (isView(candidate)) {
-      const drafts = ports.drafts(candidate.work.work_id);
+      const drafts = { ...ports.drafts(candidate.work.work_id) };
+      for (const round of candidate.rounds) for (const question of round.awaiting_input) {
+        if (!question.delegated_from) continue;
+        const draft = ports.drafts(question.delegated_from.work_id)[question.pending_id];
+        if (draft) drafts[question.pending_id] = draft;
+      }
       drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
       for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });
       candidate.cards.forEach(drawCard);

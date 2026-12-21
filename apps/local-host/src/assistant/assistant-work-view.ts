@@ -62,7 +62,7 @@ type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent">;
   continuations: Pick<AssistantContinuations, "state">;
-  delegations: Pick<AssistantDelegations, "parts">;
+  delegations: Pick<AssistantDelegations, "parts" | "questions">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
   followUps: Pick<AssistantFollowUps<StoredWork>, "list" | "claim">;
   jobs: Pick<AssistantJobs, "views">;
@@ -107,6 +107,12 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     // Its task board: the sub-tasks it handed out, each as its own work.
     const delegated = await link.delegations.parts(work);
     const sdk_subtasks = work.session_id ? await readChildList(link.sdkSubtasks, work.work_id) : undefined;
+    const mayAsk = sdk_subtasks && "children" in sdk_subtasks && sdk_subtasks.children.some(child =>
+      !child.queued && (child.state === "running" || child.state === "reconcile-required"));
+    if (latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))) {
+      const questions = await link.delegations.questions(work, latest.started_at);
+      if (questions.length) latest.awaiting_input = [...latest.awaiting_input, ...questions];
+    }
     if (sdk_subtasks && "children" in sdk_subtasks) {
       for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
     }

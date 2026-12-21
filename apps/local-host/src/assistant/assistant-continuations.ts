@@ -24,6 +24,10 @@ const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", 
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   start(work: StoredWork, wait: AgentCollaborationWait, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
+  sdkReturn?: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["returnGuard"];
+  delegation?: (work: StoredWork, run: string, phase: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPhase) => void;
+  unconfirmed?: (id: string) => boolean;
+  queued?: (id: string) => boolean;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
@@ -91,6 +95,7 @@ export class AssistantContinuations {
   async state(work: StoredWork, fallback: AssistantWorkState, inspectActual = false): Promise<AssistantWorkState> {
     // Handover ignores a hold, but still needs the receipt of an accepted stop.
     if (work.delegated_by && work.executor.kind === "assistant" && this.ports.store.requests.pendingStops(this.ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
+    if (work.pending_delegation && this.ports.unconfirmed?.(work.work_id)) return "needs-check";
     const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
     if (hold && pendingAssistantControl(work, fallback)) return fallback;
     if (fallback === "needs-check" || fallback === "failed") {
@@ -108,6 +113,7 @@ export class AssistantContinuations {
         return fallback;
       }
     }
+    if (work.delegated_by && (work.pending_delegation || this.ports.queued?.(work.work_id)) && hold !== "stopped") return "queued";
     // The hold blocks a stale continuation, but a failed first start has no turn to pause (ASC-34).
     if (hold === "input" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
     if (hold === "input") return "paused";
@@ -197,6 +203,7 @@ export class AssistantContinuations {
       };
       const progress = () => { if (!replaying && !ended) this.ports.onProgress?.(); };
       const offRun = adapter.observe(run, view => {
+        if (work.delegated_by) this.ports.delegation?.(work, run.run_id, view.phase);
         if (!isTerminalAgentPhase(view.phase)) { progress(); return; }
         // A parent ending does not end its background children. Keep the same
         // subscription used by a resumed child until their own receipts arrive.
@@ -323,6 +330,8 @@ export class AssistantContinuations {
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     const session = await adapter.readSession({ runtime_id: RUNTIME, session_id: request.session_id });
     if (session.recovery || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) return later("agent.session_busy");
+    const native = view.wait.background_subtasks && await this.ports.sdkReturn?.(work, view.wait.background_subtasks);
+    if (view.wait.background_subtasks && !native) return later("assistant.work_changed");
     // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
     const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
     const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
@@ -340,7 +349,7 @@ export class AssistantContinuations {
     }
     let entered = false;
     const current = () => {
-      if (this.stopped.signal.aborted || (this.busy.get(work.work_id) ?? 0) > (entered ? 1 : 0)) return false;
+      if (this.stopped.signal.aborted || (native && !native()) || (this.busy.get(work.work_id) ?? 0) > (entered ? 1 : 0)) return false;
       const now = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
       if (!now || now.archived || now.continuation_hold || now.executor.kind !== "assistant" || now.reply_target || now.delegated_by?.taken_back_at) return false;
       if (owner(now) !== request.project_id || now.session_id !== request.session_id) return false;

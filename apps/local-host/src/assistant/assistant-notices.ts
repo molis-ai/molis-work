@@ -22,7 +22,7 @@ export function holdingRule(rules: readonly AssistantRule[], kind: AssistantNoti
   return rules.find(rule => !rule.except.includes(kind) && (rule.kind === "pause" || !rule.surfaces.length || (surface !== null && rule.surfaces.includes(surface))));
 }
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
 
 /**
  * Notices and what raises them: a work's change of state, new material elsewhere (one look at a time), the person's
@@ -57,6 +57,13 @@ export class AssistantNotices {
       this.store.raiseNotice(this.actorId, { kind, work_id: work.work_id, work_title: work.title, text: assistantWords(key, { title: work.title }) }, `${work.work_id}:${round}:${kind}:${state}`);
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
+    if (work.delegated_by && state === "waiting-input") {
+      void this.link.delegations.asksParent(work).then(handled => {
+        if (!handled && !this.lifetime.aborted && this.store.observed.of(this.actorId, work.work_id) === state
+          && this.store.rounds(work.work_id).at(-1)?.run_id === round) raise("needs-decision", "workbench.assistant-notice.waiting-input");
+      }).catch(() => undefined);
+      return;
+    }
     if (state === "failed") raise("failed", "workbench.assistant-notice.failed");
     else if (state === "waiting-review") raise("needs-decision", "workbench.assistant-notice.waiting-review");
     else if (state === "waiting-input") raise("needs-decision", "workbench.assistant-notice.waiting-input");

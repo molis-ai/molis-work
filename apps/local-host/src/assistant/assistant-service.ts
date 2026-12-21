@@ -95,7 +95,7 @@ export class AssistantService {
   /** What this service does on its own after a call returned (a new work's automatic title): ended when the service closes. */
   private readonly background = new AbortController();
   /** Sub-tasks this person's works hand out, and what they hand back. */
-  private readonly delegations: AssistantDelegations;
+  readonly delegations: AssistantDelegations;
   readonly offers: AssistantOffers;
   readonly continuations: AssistantContinuations;
   /** Background work this person's works started, followed on their graphs. */
@@ -119,7 +119,15 @@ export class AssistantService {
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actorId: string,
     private readonly now = () => new Date()) {
     if (typeof ports.personalSpace !== "function") throw new Error("Assistant requires a personalSpace partition resolver");
-    this.continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(),
+    const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => this.sdkSubtasks.returnGuard(...args);
+    this.continuations = new AssistantContinuations({ store, actorId, sdkReturn,
+      delegation: (work, run, phase) => {
+        this.delegations.capacity.phase(work.work_id, run, phase);
+        if (phase === "awaiting-input") this.delegations.asked(work);
+      },
+      queued: id => this.delegations.capacity.waiting(id),
+      unconfirmed: id => !this.delegations.capacity.waiting(id) && !this.delegations.capacity.reserved(id),
+      host: () => ports.host(),
       ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       start: (work, wait, current, continued_from) => this.hostStarted(() => this.dispatcher.dispatch(work, wait.reason, [], null, undefined, "host", current, undefined, undefined,
@@ -144,9 +152,18 @@ export class AssistantService {
       host: () => ports.host(), state: (host, work) => this.reads.stateFor(host, work), executorGone: work => this.reads.executorGone(work), schedule: () => this.notices.schedule(),
       send: (work, { label, text }, request_id, stillCurrent) => this.hostStarted(() =>
         this.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
-    this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => this.subtaskReports.read(...args), kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
-      stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
-      lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
+    this.delegations = new AssistantDelegations({ store, actorId, authority: work => ports.authority(work), sdkReturn, sdkQueues: () => this.sdkSubtasks.pending(),
+      sdkQuestions: work => this.sdkSubtasks.questions(work), sdkInform: (...args) => this.sdkSubtasks.inform(...args),
+      prepare: (work, current) => this.dispatcher.prepareDelegation(work, current),
+      answer: (...args) => this.outcomes.answer(...args),
+      subtaskReports: { read: (...args) => this.subtaskReports.read(...args), kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
+      stateOf: (host, work, inspectActual) => this.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
+      lastReply: async work => {
+        const round = (await this.reads.assistantPart(work)).rounds.at(-1);
+        if (!round || round.phase === "unknown") return;
+        const text = [...round.turns].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text;
+        return { run_id: round.run_id, phase: round.phase, ...(text ? { text } : {}) };
+      },
       read: workId => this.read(workId),
       lineEvents: async work => lineEventsFor(await (await ports.authority(work)).actions?.(RUNTIME)),
       // As the work itself: its own authority (an action the person switched off for the Assistant is refused here too) and its session.
@@ -185,8 +202,9 @@ export class AssistantService {
     this.materials = new AssistantRoundMaterials(store, ports, actorId, now, this.starting, this.chosenMemory, { workObjects: (...a) => this.reads.workObjects(...a), related: (...a) => this.reads.related(...a), methods: (...a) => this.reads.methods(...a), readRole: (...a) => this.reads.readRole(...a), readSkills: (...a) => this.reads.readSkills(...a), memoryTools: (...a) => this.memory.memoryTools(...a), jobs: this.jobs, delegations: this.delegations });
     this.memory = new AssistantMemoryBridge(store, ports, actorId, this.recalled, this.chosenMemory, this.memorySourceWithdrawals, { assistantPart: (...a) => this.reads.assistantPart(...a), continuations: this.continuations });
     this.usage = new AssistantUsageStats(store, ports, actorId, now, this.delegations);
+    this.continuations.signal.addEventListener("abort", () => this.delegations.close(), { once: true });
     this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations }, this.background.signal);
-    this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => this.notices.subtaskResult(...args), (run, workId) => this.continuations.watchSubagent(run, workId));
+    this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, this.delegations, (...args) => this.notices.subtaskResult(...args), (run, workId) => this.continuations.watchSubagent(run, workId));
     this.subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: this.continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
       settled: (work, phase) => this.reads.publicWork(work, stateOf(phase, false)),
       parent: work => this.delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => this.dispatcher.executorOf(current, pluginId) }), watch: (work, run) => this.continuations.watch(work, run), result: (...args) => this.notices.subtaskResult(...args) });
@@ -290,6 +308,7 @@ export class AssistantService {
     try {
       const created = !input.work_id;
       const existing = input.work_id ? this.store.get(this.actorId, input.work_id) : undefined;
+      if (existing?.pending_delegation) throw assistantErrors.state("Assignment awaiting execution", { key: "workbench.assistant-line.state-queued" });
       if (existing) originalInput = this.store.permissionTransitions.holdWorkInput(existing.work_id);
       if (input.subtask) assignment = await this.workSubtasks.observe(input.subtask.binding);
       const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"

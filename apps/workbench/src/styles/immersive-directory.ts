@@ -18,6 +18,7 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
   body.immersive-workbench .mw-stage-list .mw-collection-fold > summary {
     display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px; padding: 0 8px;
     border-radius: 6px; color: var(--muted); list-style: none; cursor: pointer;
+    @media (pointer: coarse) { min-height: 44px; }
   }
   body.immersive-workbench .mw-stage-list .mw-collection-fold > summary:hover { color: var(--ink); background: var(--nav-hover); }
   body.immersive-workbench .mw-stage-list .mw-collection-fold > summary strong {

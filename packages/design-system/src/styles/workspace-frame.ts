@@ -79,6 +79,6 @@ export const WORKSPACE_FRAME_STYLES = `
     &:is([hidden], [data-tucked]) { display: none; }
   }
 
-  @media (pointer: coarse) { .mw-text-dir :is(.mw-text-dir__row, .mw-text-dir__group) { min-height: 44px; } .mw-text-dir .mw-text-dir__key { width: 44px; height: 44px; opacity: 1; } :is(.mw-bar-circle, .mw-bar-tool) { width: 44px; height: 44px; } }
+  @media (pointer: coarse) { .mw-side-block__title { min-width: 44px; min-height: 44px; } .mw-text-dir :is(.mw-text-dir__row, .mw-text-dir__group) { min-height: 44px; } .mw-text-dir .mw-text-dir__key { width: 44px; height: 44px; opacity: 1; } :is(.mw-bar-circle, .mw-bar-tool) { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { :is(.mw-bar-circle, .mw-bar-tool), .mw-text-dir button { transition: none; } }
 `;

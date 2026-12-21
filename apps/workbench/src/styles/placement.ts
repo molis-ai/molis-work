@@ -13,6 +13,7 @@ export const PLACEMENT_SLOT_STYLES = `
     background: transparent; border: 1px solid var(--line); border-radius: 13px; cursor: pointer;
     &:is(:hover, :focus-visible) { background: var(--nav-hover); border-color: var(--line-strong); color: var(--ink); }
     > span { display: inline-flex; align-items: center; padding: 0 6px; white-space: nowrap; & + span:not([hidden]) { border-left: 1px solid var(--line); } }
+    @media (pointer: coarse) { min-width: 44px; min-height: 44px; border-radius: var(--r-control); }
     > .placement-bar-where { display: block; color: var(--ink); }
     @media (max-width: 760px) {
       > :is(.placement-bar-access, .placement-bar-links) { display: none; }

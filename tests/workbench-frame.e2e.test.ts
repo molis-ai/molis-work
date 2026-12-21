@@ -84,9 +84,20 @@ test("the directory is closed until asked for, lists what is in front, and is re
   await b.click("[data-directory-toggle]");
   assert.equal(await standing(), "over");
   assert.equal(await b.evaluate("document.querySelector('[data-plugin-stage]').inert"), true);
+  await b.waitFor("document.querySelectorAll('[data-directory-list] [data-directory-row]').length >= 2");
   await b.key("Escape");
   await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
   assert.equal(await b.evaluate("document.activeElement?.hasAttribute('data-directory-toggle')"), true);
+
+  // Reopen with the rows loaded. Read their running animations before a later refresh can replace them.
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, b.sessionId);
+  const delays = await b.evaluate<number[]>(`(() => {
+    document.documentElement.removeAttribute("data-craft-still");
+    document.querySelector("[data-directory-toggle]").click();
+    return [...document.querySelectorAll("[data-directory-list] [data-directory-row]")].slice(0, 2).map(row =>
+      row.getAnimations().find(a => a.effect.getKeyframes().some(frame => frame.filter?.includes("blur(")))?.effect.getTiming().delay);
+  })()`);
+  assert.ok(delays.length === 2 && delays[0]! > 0 && delays[1]! > delays[0]!, `rows clear in order: ${delays}`);
 });
 
 test("Pages keeps the title, search and documents aligned with the input as the sheet changes", sandboxTimeout, async t => {
@@ -139,6 +150,9 @@ test("the floating directory softens the page beyond its rows and dismissing it 
   };
   const clear = await contrast();
   await b.click("[data-directory-toggle]");
+  const glass = await b.box("[data-directory-dismiss]");
+  assert.deepEqual([glass.left, glass.top, glass.right, glass.bottom], [0, 0, 700, 800]);
+  assert.equal(await b.evaluate("getComputedStyle(document.querySelector('[data-plugin-stage]')).filter"), "none");
   const frosted = await contrast();
   assert.ok(frosted > 0 && frosted < clear / 3, `control contrast before ${clear}, under glass ${frosted}`);
   await b.click("[data-directory-dismiss]");

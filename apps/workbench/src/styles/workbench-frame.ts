@@ -165,7 +165,7 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
 @media (prefers-reduced-motion:no-preference){
   ${PAGE} [data-directory="over"]>[data-directory-pane] [data-directory-list]:not([data-redrawn]) :is(button,p,a){
     animation:directory-line var(--dur-move) var(--ease-quint) backwards;
-    animation-delay:calc(var(--dur-reveal) + min(var(--n,0),12)*14ms)
+    animation-delay:calc(var(--dur-stagger) * (1 + min(var(--n,0),12) / 4))
   }
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }

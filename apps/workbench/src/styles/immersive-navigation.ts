@@ -20,7 +20,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
       -webkit-backdrop-filter:blur(16px) saturate(130%); backdrop-filter:blur(16px) saturate(130%);
       opacity:0; visibility:hidden; pointer-events:none;
       @media (prefers-reduced-motion:no-preference) {
-        transition:opacity var(--dur-move) ease-in-out,visibility var(--dur-move);
+        transition:opacity var(--dur-move) var(--ease-quint),visibility var(--dur-move);
       }
     }
     /* The maximized transcript lives inside the bar. Fade out just its foot under the glass. */
@@ -32,7 +32,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
       position:fixed; inset:var(--conversation-top,var(--desktop-titlebar-height)) auto env(safe-area-inset-bottom,0px) var(--frame-gap);
       z-index:52; width:min(280px,calc(100% - 24px)); margin:0;
       @media (prefers-reduced-motion:no-preference) {
-        transition:opacity var(--dur-move) var(--ease-quint) var(--dur-reveal),translate var(--dur-move) var(--ease-quint) var(--dur-reveal);
+        transition:opacity var(--dur-move) var(--ease-quint) var(--dur-stagger),translate var(--dur-move) var(--ease-quint) var(--dur-stagger);
         @starting-style { opacity:0; translate:0 6px }
       }
     }
@@ -53,7 +53,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     body:not(.is-tab-dragging) &:is([data-directory=over],[data-assistant-directory=over]) {
       & > :is([data-directory-dismiss],.assistant-directory-dismiss) {
         opacity:1; visibility:visible; pointer-events:auto;
-        @media (prefers-reduced-motion:no-preference) { transition-timing-function:var(--ease-quint) }
       }
       & > :is(.immersive-titlebar,.arrival-titlebar) {
         z-index:53; pointer-events:none;

@@ -35,7 +35,7 @@
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆 | 分类、卡片、一条条三层；一条只有一份，范围能多选；会过期的写日期，会变的写「用前先查」；归纳出来的挂着依据；整理过的都能还原 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-dream` `mem-past` `mem-used` `mem-said` `mem-inc` |
 | 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线；终端开在允许的文件夹里，只有你能打字 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` `terminal` `term-shelf` `term-nodir` |
-| 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
+| 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执 | 第一次用麦克风先说清用什么听写；每句话下面写用在哪、没用上为什么；新材料到了接着办，到次数就停下问 | `mic-first` `voice` `voice-fail` `receipt` `steer` `arrive` `arrive-limit` `receipt-else` |
 | 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
@@ -98,6 +98,7 @@
 | 6 补两句 | 写了一句话，或挑的那套有要问的 | 先说「看起来像什么」，可以换；最多两句，可以不答 |
 | 7 看一眼 | 一直有 | 助理用一段话说清：叫什么、放在哪、打开哪些插件、谁来帮、首页和第一件事、资料和示例；下划线的地方点了就能改。点「就这样，开始」后下面一样样打勾 |
 
+- **照原来 Onboarding 的质感**（用户 12-21）：启动时先有一屏「Molis Work_」开场，接着登录页的动效，它属于启动流程，不算引导的一步，没有跳过。引导每一步是一张带暖色微光的纸：上面左边是名字、右边是跳过；左边是助理那句话，用大字，下面是带图标的大选项，选中是深色块加勾；右边一张随选择变化的大图（问好、外观小样、备好的几套、文件夹、模型、看起来像什么、摆出来的小工作台）；下面左边一块底板放上一步和进度短线，右边是主按钮。摆好时右边那张小工作台一样样亮起来，最后打一个勾。
 - **像对话，不像填表**（用户 12-21 评论）：每一步左边是助理，说一句、问一句；你答过的以你的话留在上面；选项是一排圆角按钮。
 - **整理这个项目**（12-21 补，待用户确认）：项目圆的菜单里多一行「整理这个项目」。助理先说现状，再问想怎么整理，最后给一张改动单：加什么、收什么、不动什么写成一段话，下面现在和改完并排；收起来的不删，整次能撤销。平时对话里说要整理，助理不在对话里动手，只给一个按钮打开整理。
 - **跳过**一直在右上角同一个位置。第一次打开时，跳过就进个人空间，第一张卡留着，可以接着弄完；新建项目时，跳过就建一个空项目。

@@ -1,5 +1,5 @@
 import http from "node:http";
-import { trackHostListener } from "./host-endpoints.js";
+import { trackHostListener } from "@molis-ai/molis-work-host-base";
 import type { SpaceWebSurface } from "./space-web-server.js";
 import type { WebServerOptions } from "./web-types.js";
 

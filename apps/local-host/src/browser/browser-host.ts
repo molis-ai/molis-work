@@ -12,7 +12,7 @@ export { BrowserPage, browserAddress, loadFailureProblem, safeFilename, shortcut
 export type { BrowserListener } from "./browser-page.js";
 import { CdpConnection, type CdpParams } from "./cdp.js";
 import { locateBrowser, type LocatedBrowser } from "./locate.js";
-import { trackHostChildEndpoint } from "../host-endpoints.js";
+import { trackHostChildEndpoint } from "@molis-ai/molis-work-host-base";
 
 /**
  * The side panel's browser (specs/archive/side-panel D03/D04): one Chrome-family process per Home, started on first use with

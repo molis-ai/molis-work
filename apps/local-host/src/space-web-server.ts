@@ -33,7 +33,7 @@ import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {sendTeamReadOnly, serveSpaceSync} from './space-sync-http.js';
 import { resolveConfiguredHome } from "./product-home.js";
 import { acquireHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
-import { trackHostListener } from './host-endpoints.js';
+import { trackHostListener } from "@molis-ai/molis-work-host-base";
 import { serviceProcessId } from './web-runtime-settings.js';
 import { serveAccountFrameFile } from './project-plugin-http.js';
 import { installHostUiText } from './ui-text-provider.js';

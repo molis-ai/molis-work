@@ -1,6 +1,6 @@
 {
   "revision": "1262ebcc71b88767b374c5cd6c7521c1d1eac3d1",
-  "generatedAt": "2026-12-21T04:06:11Z",
+  "generatedAt": "2026-12-21T04:06:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10046,6 +10046,10 @@
     {
       "number": 2668,
       "title": "按 Billing 个人套餐权益统一 Work 同步额度与 D1 原子计量"
+    },
+    {
+      "number": 3606,
+      "title": "62-4B-2d · Home 全局表收进一个容器，内层 HTTP 改成三个入口"
     }
   ]
 }

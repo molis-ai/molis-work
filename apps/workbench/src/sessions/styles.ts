@@ -166,5 +166,6 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
   .sessions-surface .sessions-axis :is(button,summary,.sessions-first-modes label,.sessions-first-tool label,.sessions-filter-row select){min-height:44px;min-width:44px}
   .sessions-axis .sessions-filter-row input[type="search"]{min-height:44px}
   .sessions-scope-sheet .sessions-tool-main{min-height:44px;align-items:center}
+  .sessions-scope-sheet summary.sessions-scope-hint{min-height:44px;padding-block:12px}
 }
 `;

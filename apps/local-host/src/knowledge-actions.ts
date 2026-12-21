@@ -165,13 +165,13 @@ const allowedForPlugin = (view: ActionView) =>
 
 function pluginKnowledgeClient(client: HostActionClient): HostActionClient {
   return {
-    discover: async caller => (await client.discover(caller)).filter(allowedForPlugin),
-    discoverOne: async (caller, reference) => {
+    discover: async (caller: ActionCallContext) => (await client.discover(caller)).filter(allowedForPlugin),
+    discoverOne: async (caller: ActionCallContext, reference) => {
       const view = await client.discoverOne(caller, reference);
       return view && allowedForPlugin(view) ? view : undefined;
     },
-    discoverMatching: async (caller, select) => (await matchingActions(client, caller, select)).filter(allowedForPlugin),
-    invoke: async (caller, reference, input) => {
+    discoverMatching: async (caller: ActionCallContext, select) => (await matchingActions(client, caller, select)).filter(allowedForPlugin),
+    invoke: async (caller: ActionCallContext, reference, input) => {
       const target = await client.discoverOne(caller, reference);
       if (target && !allowedForPlugin(target)) throw new ActionError("actions.forbidden", "Plugins cannot read owner-only sources", { text_key: "workbench.knowledge.error.owner-only" });
       return client.invoke(caller, reference, input);

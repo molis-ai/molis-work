@@ -12,7 +12,7 @@ export const KEYBOARD_GROUP_ITEMS = {
   tablist: "[role=tab]", radiogroup: "[role=radio]", menu: "[role^=menuitem]", menubar: "[role^=menuitem]", listbox: "[role=option]",
   toolbar: "button, [role=button], [role=checkbox], [role=radio], [role=switch], a[href], select, input, [tabindex]",
 } as const;
-export const KEYBOARD_GROUP_SELECTOR = Object.keys(KEYBOARD_GROUP_ITEMS).map(role => `[role=${role}]`).join(",");
+export const KEYBOARD_GROUP_SELECTOR = /* @__PURE__ */ (() => Object.keys(KEYBOARD_GROUP_ITEMS).map(role => `[role=${role}]`).join(","))();
 
 /** Overflow fade (specs/visual-ui-experience §overflow-fade, VUX-27): the rule and the samples, shared by the stylesheet
  * (`styles/overflow-fade.ts`) and the sensor (`browser/overflow-fade.ts`).

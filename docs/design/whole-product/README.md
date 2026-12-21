@@ -2,7 +2,7 @@
 
 打开 [index.html](index.html)，点「按批次看」。每一批是一排屏，能前后翻；网址后面加 `#屏名` 直接到那一屏，例如 `index.html#mem-one`。
 
-**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
+**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
 
 **怎么接着用**：各批开工时从这里对应的一组接着细化，不另起一版。对照实码，补全状态、键盘和三语；要改这里的做法可以改，在该批写清改了什么、为什么。
 
@@ -33,7 +33,7 @@
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板见 91-2T。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
-| 116-1 记忆 | 分类、卡片、一条条三层；一条只有一份，范围能多选；会过期的写日期，会变的写「用前先查」；归纳出来的挂着依据；整理过的都能还原 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-dream` `mem-past` `mem-used` `mem-said` `mem-inc` |
+| 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
 | 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线；终端开在允许的文件夹里，只有你能打字 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` `terminal` `term-shelf` `term-nodir` |
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-model` `ob-preview` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
@@ -111,7 +111,7 @@
 
 **已确认（用户 2026-12-17，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）。**
 
-`b-publish.js` 里放进待发布、发布、换版、另存、撤回改的是同一份状态，在个人空间发出去，换到项目里就能看到。内容、时间和断线是模拟的，规则照已合入的 [111-1 引擎](../../../specs/unified-partition-plugins/publish-and-reference.md)。日文只有这一批的屏写全。
+`b-publish.js` 里放进待发布、发布、换版、另存、撤回改的是同一份状态，在个人空间发出去，换到项目里就能看到。内容、时间和断线是模拟的，规则照已合入的 [111-1 引擎](../../../specs/unified-partition-plugins/publish-and-reference.md)。日文写全的有这一批、116-1 和 117-1。
 
 **挑在哪，发在哪**（用户 2026-12-17 定，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）
 
@@ -200,7 +200,7 @@
 
 **别的**：
 
-- 日文界面：外观页里有选项，111-3a、117-1 和 118-1 的屏写了日文，其余各批只有中文和英文。
+- 日文界面：外观页里有选项，111-3a、116-1、117-1 和 118-1 的屏写了日文，其余各批只有中文和英文。
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。

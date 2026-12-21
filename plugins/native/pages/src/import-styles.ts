@@ -1,7 +1,7 @@
 /** The import dialog's styles; composed into the Pages stylesheet by the package entry. */
 export const PAGES_IMPORT_STYLES = `
   .pages-import-trigger { margin-left: auto; flex-shrink: 0; }
-  .mw-dialog.pages-import-dialog { width: min(660px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); }
+  .mw-dialog.pages-import-dialog { container: pages-import / inline-size; width: min(660px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); }
   .mw-dialog.pages-import-dialog > .mw-form { max-height: inherit; }
   .pages-import-fields { gap: 16px; }
   .pages-import-content h2 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
@@ -31,7 +31,7 @@ export const PAGES_IMPORT_STYLES = `
   .pages-import-warnings { margin: 8px 0; padding-left: 24px; color: var(--muted); font-size: 12px; line-height: 1.6; }
   .pages-import-content footer { flex-wrap: wrap; }
   .pages-import-content [hidden] { display: none !important; }
-  @media (max-width: 520px) {
+  @container pages-import (max-width: 488px) {
     .pages-import-content > :is(header, .mw-form__body, footer) { padding: 16px; }
     .pages-import-options { align-items: stretch; flex-direction: column; }
     .pages-import-options .pages-import-field { max-width: none; }

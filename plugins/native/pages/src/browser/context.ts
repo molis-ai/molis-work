@@ -1,3 +1,4 @@
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { docText } from "./dom.js";
 import { fillGoalSelect } from "./menus.js";
 import type { PagesPage } from "./page.js";
@@ -146,6 +147,9 @@ export function syncEditorChrome(page: PagesPage) {
   const diffDialog = page.el<HTMLDialogElement>("[data-pages-version-diff][open]");
   if (diffDialog && diffDialog.dataset.pageId !== sel?.id) diffDialog.close();
   if (!sel) return;
+  // A direct link can arrive with only an id. Name the tab from the loaded document, not an unsaved title.
+  const tabTitle = sel.title || uiText.text("pages.doc.untitled");
+  page.host.recordSelected?.(sel.id, tabTitle.length <= UI_ITEM_TITLE_LIMIT ? tabTitle : uiText.text("pages.doc.name"));
   if (starEditor) {
     starEditor.classList.toggle("is-on", Boolean(sel.starred));
     starEditor.setAttribute("aria-label", sel.starred ? uiText.text("pages.star.remove") : uiText.text("pages.star.add"));

@@ -117,7 +117,7 @@ SET.helper = () => {
 };
 
 /* ---- 终端：开在你允许的文件夹里；带上什么写在上面，发第一句之前都能去掉；只有你能打字 ---- */
-const TERM_TOOLS = () => [["claude", "Claude Code"], ["codex", "Codex"], ["sh", L("只开终端", "Plain terminal", "ターミナルだけ")]];
+const TERMTOOLS = () => [["claude", "Claude Code"], ["codex", "Codex"], ["sh", L("只开终端", "Plain terminal", "ターミナルだけ")]];
 REG.term = {
   meta: () => ({ t: L("终端", "Terminal", "ターミナル"), i: "term", }),
   render: id => {
@@ -125,7 +125,7 @@ REG.term = {
     const c = [["folder", L("河岸放映会", "Riverside screening", "川辺の上映会")], ["doc", L("周六入场指引", "Saturday entry guide", "土曜の入場案内")], ["note", L("2 条记忆", "2 memories", "記憶 2 件")], ...(F().tsh ? [["img", L("场地平面图.png · 置物架", "site-plan.png · Shelf", "会場図.png · シェルフ")]] : [])].map((x, i) => [...x, i]).filter(x => !F()["tc" + x[2]]);
     const t = F().tt || "claude";
     return `${hd(id)}<div class="sc"><div class="fx wrap" style="margin:8px 0 10px;min-height:27px;gap:6px"><span class="low sm">${c.length ? L("会带上", "Carries", "持っていく") : L("什么也不带", "Carries nothing", "何も持っていかない")}</span>${c.map(([i, n, k]) => `<span class="chip">${I(i)}<span class="el">${n}</span><button data-a="set" data-v="tc${k}=1" aria-label="${L("去掉", "Remove", "外す")} ${esc(n)}">${I("x")}</button></span>`).join("")}</div>
-      <div class="fx wrap" style="margin-bottom:12px;gap:8px"><span class="chip">${I("folder")}~/riverside/web<span class="low">${L("可读写", "can edit", "読み書き可")}</span></span><span class="sp"></span>${seg(t, TERM_TOOLS(), "tt")}</div>
+      <div class="fx wrap" style="margin-bottom:12px;gap:8px"><span class="chip">${I("folder")}~/riverside/web<span class="low">${L("可读写", "can edit", "読み書き可")}</span></span><span class="sp"></span>${seg(t, TERMTOOLS(), "tt")}</div>
       <div class="df" style="min-height:240px"><div class="o">~/riverside/web  main</div><div>$ ${t === "sh" ? "" : t}</div>${t === "sh" ? "" : `<div class="o">${c.length ? L("知道你在办什么了。想先看哪里？", "Knows what you are working on. Where to start?", "取り組んでいる内容はわかりました。どこから見ますか？") : ""}</div><div>&gt; ▏</div>`}</div>
       <p class="low xs" style="margin-top:10px">${L("只有你能在这里输入，助理不会往终端里打字。", "Only you type here. The assistant never types into this terminal.", "ここに入力できるのはあなただけです。アシスタントがこのターミナルに入力することはありません。")}</p></div>`;
   }

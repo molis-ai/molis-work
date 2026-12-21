@@ -8,6 +8,7 @@ import {
   subjectKeyOf,
   type PermissionCaller,
   type PermissionGrantRecord,
+  type PermissionRevokedEvent,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   type ExternalSessionDirectoryScope,
@@ -166,6 +167,7 @@ export function materializeSuggestion(
 export class SessionsDecisionStore {
   private readonly permissions: SessionPermissionsPort;
   private readonly revocations = new Map<string, number>();
+  private writingPermitScope?: string;
 
   constructor(private readonly db: DatabaseSync, permissions: SessionPermissionsPort) {
     if (!permissions) throw new ActionError("actions.unavailable", "Session decision store requires the permissions service", { kind: "unavailable", text_key: "common.error.unavailable" });
@@ -294,6 +296,10 @@ export class SessionsDecisionStore {
     return parseProjectAiReadGrant(deny ?? rows[0]!);
   }
 
+  isPermitWrite(event: PermissionRevokedEvent): boolean {
+    return event.scopeKey === this.writingPermitScope && event.subjectKey === ASSISTANT_SUBJECT;
+  }
+
   setProjectAiRead(
     projectId: string,
     allowed: boolean,
@@ -303,19 +309,27 @@ export class SessionsDecisionStore {
   ): StoredProjectAiReadRow {
     const existing = this.getProjectAiRead(projectId);
     const revision = (existing?.revision ?? 0) + 1;
-    this.permissions.applySync(caller, [{
-      kind: "store",
-      input: {
-        scope: { kind: "partition", partitionId: projectId },
-        subjectKey: ASSISTANT_SUBJECT,
-        capability: capability.sessionsRead,
-        origin: "explicit_grant",
-        source: "ui_toggle",
-        coverage: { revision, decided_by: actorId, decided_at: now },
-      },
-      effect: allowed ? "allow" : "deny",
-      liftsDeny: true,
-    }]);
+    const scope = { kind: "partition", partitionId: projectId } as const;
+    // applySync emits revocations before returning. Only this write persists a new permit revision.
+    const previous = this.writingPermitScope;
+    this.writingPermitScope = permissionScopeKey(scope);
+    try {
+      this.permissions.applySync(caller, [{
+        kind: "store",
+        input: {
+          scope,
+          subjectKey: ASSISTANT_SUBJECT,
+          capability: capability.sessionsRead,
+          origin: "explicit_grant",
+          source: "ui_toggle",
+          coverage: { revision, decided_by: actorId, decided_at: now },
+        },
+        effect: allowed ? "allow" : "deny",
+        liftsDeny: true,
+      }]);
+    } finally {
+      this.writingPermitScope = previous;
+    }
     return { project_id: projectId, allowed, revision, decided_by: actorId, decided_at: now };
   }
 

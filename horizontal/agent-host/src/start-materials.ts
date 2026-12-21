@@ -97,21 +97,21 @@ export interface AgentPickMaterialOptions extends Omit<AgentPickLimits, "inline"
  * The start request with the person's picks read now and placed among the caller's own materials at `materials_at` (materials-ui-contract
  * §2, `C12..C14`), with the platform's limits (`AGENT_PICK_LIMITS`) and the caller's changed policy (`materials_changed`, `refuse` when
  * absent). Any pick that cannot be read refuses the round, naming every such pick, so the person can drop or replace them and keep their
- * draft and the rest.
+ * draft and the rest. `picks`: the same picks as read, in order, before the model's envelope goes round them.
  */
-export async function withPickedMaterials(request: AgentStartRequest, readers: AgentMaterialReaders | undefined, signal?: AbortSignal): Promise<AgentStartRequest> {
+export async function withPickedMaterials(request: AgentStartRequest, readers: AgentMaterialReaders | undefined, signal?: AbortSignal): Promise<{ request: AgentStartRequest; picks: readonly AgentPickText[] }> {
   const { materials: picks = [], materials_at, materials_changed, materials_cite, ...rest } = request;
   const own = rest.text_materials ?? [];
   if (materials_at !== undefined && (!Number.isSafeInteger(materials_at) || materials_at < 0 || materials_at > own.length)) {
     throw agentErrors.capability_unavailable("Picked materials position is outside the text materials", { key: "common.error.invalid" });
   }
-  if (!picks.length) return rest;
+  if (!picks.length) return { request: rest, picks: [] };
   assertPicks(picks);
   const limits = AGENT_PICK_LIMITS;
   const { reads, failed } = await readPickedMaterials(picks, readers, { changed: materials_changed ?? "refuse", with_text: limits.inline, pick_chars: limits.pick_chars, signal });
   if (failed.length) throw unreadablePicks(failed);
   const read = pickedTextMaterials(reads, limits, materials_cite), at = materials_at ?? 0;
-  return { ...rest, text_materials: [...own.slice(0, at), ...read, ...own.slice(at)] };
+  return { request: { ...rest, text_materials: [...own.slice(0, at), ...read, ...own.slice(at)] }, picks: reads };
 }
 
 /**
@@ -256,6 +256,12 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
   })];
 }
 
+/** How much of a pick's own text a round takes: its first `pick_chars`, and whether that is only part of the piece. */
+export function deliveredPick({ text = "", partial }: AgentPickText, pick_chars?: number): { slice: string; dropped: number; clipped: boolean } {
+  const slice = pick_chars === undefined ? text : cutHead(text, pick_chars), dropped = text.length - slice.length;
+  return { slice, dropped, clipped: partial || dropped > 0 };
+}
+
 /**
  * One pick in a round, in the one envelope every caller's picks go in: one JSON line fenced as untrusted material (S-13), naming the
  * reader that read it, what it read and at which revision, its title, whether its text goes only part way and where to read on, and the
@@ -264,10 +270,10 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
  * whole through the round's reader.
  */
 export function pickedTextMaterial(read: AgentPickText, options: AgentPickMaterialOptions = {}): AgentTextMaterial {
-  const text = read.text ?? "", slice = options.pick_chars === undefined ? text : cutHead(text, options.pick_chars), dropped = text.length - slice.length;
+  const text = read.text ?? "", { slice, dropped, clipped } = deliveredPick(read, options.pick_chars);
   // A pick with no text has no line to cite.
   const lines = slice.split("\n"), source = options.cite && slice ? { anchor: options.cite, lines: lines.length } : undefined;
-  const clipped = read.partial || dropped > 0, cite = source ? { cite: citationHeader(source) } : {};
+  const cite = source ? { cite: citationHeader(source) } : {};
   const meta = { delivery: clipped ? "clipped" as const : "full" as const, delivered_chars: slice.length, ...(source ? { cite: source } : {}) };
   if (read.via === "materials.read") {
     // Where to read on: the same reference (whole lines of a file read in full, by their range), or the window after this one. A folder
@@ -325,7 +331,7 @@ function listedPick(read: AgentPickText): Listed {
 }
 
 /** A pick's id in the round: its subject at the revision read, or a digest of its whole reference where that would be ambiguous or too long. */
-function pickId(pick: AgentPickedMaterial, revision: string): string {
+export function pickId(pick: AgentPickedMaterial, revision: string): string {
   const { subject } = pick.ref, id = `${subject.kind}:${subject.id}@${revision}`;
   // A range or snapshot has its own identity, so distinct revisions stay distinct within the round reader's id limit.
   if (pick.ref.range || pick.ref.pin.mode === "snapshot" || revision.includes("@") || id.length > AGENT_TEXT_MATERIAL_ID_CHARS) {

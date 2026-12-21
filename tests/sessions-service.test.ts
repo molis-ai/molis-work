@@ -488,14 +488,14 @@ test("history authorization detects an earlier page losing its project while che
     }
     const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "p", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     const service = new SessionsService(home, buildTestPorts(home, user, { searchEvents: 0, nowIso: now, snapshot: {
-      projects: [{ project_id: "p", display_name: "Project" }], bindings: [],
+      projects: [{ project_id: "p", display_name: "Project" }, { project_id: "other", display_name: "Other" }], bindings: [],
       directories: [{ workspace_id: "ws", canonical_path: folder, realpath_verified: true, display_name: "project",
         project_ids: ["p"], person_project_ids: ["p"], created_at: now, updated_at: now }],
     } }));
     try {
       await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
       await service.waitForDiscoveryIdle();
-      await service.projectAiReadSet({ allowed: true }, personInProject("p"));
+      const permit = await service.projectAiReadSet({ allowed: true }, personInProject("p"));
       const page = await service.list({ view: "project", limit: EXTERNAL_SESSION_LIST_MAX }, agent);
       assert.equal(page.sessions.length, EXTERNAL_SESSION_LIST_MAX);
       assert.ok(page.next_cursor);
@@ -503,13 +503,27 @@ test("history authorization detects an earlier page losing its project while che
       assert.equal(last.sessions.length, 1);
       const first = { session_keys: page.sessions.map(row => row.session_key) };
       const rest = { session_keys: last.sessions.map(row => row.session_key) };
-      const checked = await service.historyAuthorize(first, agent);
+      const selection = await service.list({ view: "project", limit: EXTERNAL_SESSION_LIST_MAX }, personInProject("p"));
+      assert.deepEqual(selection.sessions.map(row => row.session_key), first.session_keys);
+      const expected = { scope_revision: selection.scope_revision, permit_revision: permit.revision,
+        attribution_revisions: selection.sessions.map(row => { assert.ok("attribution_revision" in row); return row.attribution_revision; }) };
+      const checked = await service.historyAuthorize({ ...first, expected }, agent);
+      for (const allowed of [true, false, true]) {
+        await service.projectAiReadSet({ allowed }, personInProject("other"));
+        assert.deepEqual(await service.historyAuthorize({ ...first, expected }, agent), checked);
+      }
       assert.equal((await service.historyAuthorize(rest, agent)).scope_revision, checked.scope_revision);
+      await service.projectAiReadSet({ allowed: false }, personInProject("p"));
+      await assert.rejects(service.historyAuthorize(first, agent), { code: "sessions.project_ai_read_off" });
+      await service.projectAiReadSet({ allowed: true }, personInProject("p"));
+      await assert.rejects(service.historyAuthorize({ ...first, expected }, agent), { code: "sessions.scope_changed" });
+      const renewed = await service.historyAuthorize(first, agent);
+      assert.notEqual(renewed.scope_revision, checked.scope_revision);
       const changed = await service.historyAuthorize(rest, { ...agent, beforeEffect: async () => {
         await service.attributionSet({ session_key: first.session_keys[0]!, decision: { kind: "leave_unfiled" } }, PERSON_CALLER);
       } });
       await assert.rejects(service.historyAuthorize(first, agent), { code: "sessions.not_found" });
-      assert.notEqual(changed.scope_revision, checked.scope_revision);
+      assert.notEqual(changed.scope_revision, renewed.scope_revision);
     } finally {
       service.close();
     }

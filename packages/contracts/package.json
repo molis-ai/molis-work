@@ -426,6 +426,14 @@
       "types": "./dist/platform/plugin-integrations.d.ts",
       "import": "./dist/platform/plugin-integrations.js"
     },
+    "./platform/plugin-context": {
+      "types": "./dist/platform/plugin-context.d.ts",
+      "import": "./dist/platform/plugin-context.js"
+    },
+    "./platform/action-call-fields": {
+      "types": "./dist/platform/action-call-fields.d.ts",
+      "import": "./dist/platform/action-call-fields.js"
+    },
     "./platform/project-materials": {
       "types": "./dist/platform/project-materials.d.ts",
       "import": "./dist/platform/project-materials.js"

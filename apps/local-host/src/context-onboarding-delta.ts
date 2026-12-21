@@ -211,7 +211,8 @@ export function deduplicateSelectedReferences(selectedSources: readonly ContextS
   const unique: ContextReference[] = [];
   for (const source of selectedSources) {
     for (const ref of source.references ?? []) {
-      const contentDigest = `${ref.text.sha256}:${ref.secret_mode ?? ""}`;
+      // Identical transcripts from distinct selected sessions still have different owners and message positions.
+      const contentDigest = `${ref.text.sha256}:${ref.secret_mode ?? ""}:${ref.session_positions ? ref.session_key : ""}`;
       const first = seenContent.get(contentDigest);
       if (first) {
         ref.duplicate_of = first.path;

@@ -60,6 +60,7 @@ import { automationRecommendationProvider, type RecommendationEntry } from "./au
 import { automationAdoptionProvider } from "./automation-adoption.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";
 import { assertAutomationProject, automationProjectSnapshot, projectDocumentTakers } from "./automation-project.js";
+import { pluginContextProvider } from "./plugin-context-provider.js";
 import { projectGuidanceActionProvider } from "./project-guidance-actions.js";
 import { automationCandidates } from "./automation-candidates.js";
 import { ActionCallLog } from "./action-call-log.js";
@@ -413,7 +414,7 @@ export class MolisWorkLocalHost {
     const taskReviews = mainlineHeldReviews(async () => (await readyAgentHost(this.plugins))?.reviews, () => computerHolderFor(this)?.() ?? null);
     const platform: ActionProviderRegistration[] = [
       accountActionProvider(() => accountSessionForHost(this)), ...(this.observation ? [this.observation.provider] : []), ...(this.sessions ? [this.sessions.provider] : []),
-      actionUsagesProvider(callerClient, options.homeDirectory ? () => this.permissions?.service : undefined), contextOnboardingProvider(), ...(options.homeDirectory && this.recommendations ? [adoptionProvider(this, options.homeDirectory, callerClient)] : []), agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), commandTierProvider(), // the pages' writes, behind their doors (B9)
+      actionUsagesProvider(callerClient, options.homeDirectory ? () => this.permissions?.service : undefined), contextOnboardingProvider(), ...(options.homeDirectory && this.recommendations ? [adoptionProvider(this, options.homeDirectory, callerClient)] : []), agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), // the pages' writes, behind their doors (B9)
       mainlineProvider(callerClient, options.homeDirectory ? mainlineHost(options.homeDirectory, this.plugins) : undefined, taskReviews), ...kitProviders({ clientFor: callerClient, library: async () => this.agents?.service.mcpLibrary(), plugins: this.plugins, home: options.homeDirectory, permissions: () => this.permissions?.service }),
       overviewReadProvider({ source: () => hostOverviewSource(this), partitions: () => this.partitions() }),
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,

@@ -15,7 +15,7 @@ const TOP = `${PAGE} .workbench-header.immersive-titlebar`;
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
 const SETTINGS = `${STAGE} .settings-stage>.settings-content`;
-const READING = `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
+const READING = `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
 const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
@@ -338,6 +338,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
   ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
+  ${READING}.sessions-axis{padding-inline:16px}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{
     margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px);
     & ${FOOT}{border-radius:18px;clip-path:none}

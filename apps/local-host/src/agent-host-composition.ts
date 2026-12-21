@@ -544,7 +544,7 @@ async function startAuthority(
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
     ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
-    actions: async (runtimeId, validate, session, skillRound, memory) => {
+    actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
       // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
@@ -563,6 +563,7 @@ async function startAuthority(
         ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
+        ...(context ? { context_reader: context } : {}),
       });
       const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
       const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {

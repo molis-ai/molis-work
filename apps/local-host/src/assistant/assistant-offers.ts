@@ -16,6 +16,7 @@ import type { AssistantJobs } from "./assistant-jobs.js";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
+import type { SentWithTurn } from "./assistant-turn-context.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const RUNTIME = "prologue";
@@ -43,7 +44,8 @@ interface OfferPorts {
   /** IANA zone the person works in, so a card's "today" is theirs. */
   readonly timeZone?: string;
   readSubject(work: StoredWork, subject: { kind: string; id: string }): Promise<ActionSubjectContext | "missing" | null>;
-  authority(work: StoredWork): Promise<AgentStartAuthority>;
+  /** `round`: the turn a pressed card was suggested in, whose page and materials its action may still read. */
+  authority(work: StoredWork, round?: SentWithTurn): Promise<AgentStartAuthority>;
   /** The background jobs works follow: a card that starts one shows it running until it ends. */
   readonly jobs: Pick<AssistantJobs, "follow" | "claimForCard" | "linkCard">;
   createWork(title: string, scope: PartitionId | undefined, context: AssistantContextSnapshot, caller: OfferCaller): Promise<StoredWork>;
@@ -318,10 +320,11 @@ export class AssistantOffers {
       store: storeFor(decision?.assertCurrent),
       authority: async () => {
         await validate?.();
-        const authority = await this.ports.authority(work);
+        const round = card.run_id ? this.ports.store.rounds(work.work_id).find(({ run_id }) => run_id === card.run_id) : undefined;
+        const authority = await this.ports.authority(work, round);
         await validate?.();
         if (!authority.actions) throw assistantErrors.unsupported("Assistant action client missing", { key: "common.error.invalid" });
-        const client = await authority.actions(RUNTIME, validate);
+        const client = await authority.actions(RUNTIME, { validate });
         await validate?.();
         return {
           discover: () => client.discover(),

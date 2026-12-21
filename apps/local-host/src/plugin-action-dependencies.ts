@@ -35,7 +35,7 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
       // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
       // plugin's holding, or what the person left on for it, to the plugin that called it.
       ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...artifactReadCallers(scope!.caller, options.pluginCaller),
-      host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id),
+      host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id), context_reader: scope!.caller.context_reader,
       signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,
       validate_authority: AsyncResource.bind(async (reference) => { check(reference); await control?.beforeEffect(); check(reference); }),

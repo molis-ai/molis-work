@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  ALL_PLUGINS_SUBJECT_KEY, ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -69,6 +69,8 @@ function inScope(request: PermissionCheckRequest): boolean {
 export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 
 const SERVICE_PREFIX = capabilities.service("");
+/** One item of what the person is working on, as a plugin reads it: an ordinary read, with two switches above its own (`pluginContext`). */
+const CONTEXT_ITEM_PREFIX = `${capabilities.pluginContext}:`;
 
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
@@ -294,7 +296,9 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")
       ? homeGrant
       : { deny: homeGrant.deny };
-  if (own.deny || held.deny) return deny("explicit_deny", "explicit");
+  const contextOff = capability.startsWith(CONTEXT_ITEM_PREFIX)
+    && [subjectKey, ALL_PLUGINS_SUBJECT_KEY].some(key => grants.find(HOME_SCOPE_KEY, key, capabilities.pluginContext).deny);
+  if (own.deny || held.deny || contextOff) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
   // A connector or Home-scoped service grant lives in Home. Its calling plugin must still be enabled in the project that started the round (`C-09`).

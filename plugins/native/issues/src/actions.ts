@@ -2,7 +2,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { bindDirectoryListHandler, collectPagesSync, objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { CreatedIssue, Issue, IssueListResult, IssueStore } from "./store.js";
+import type { CreatedIssue, Issue, IssueListResult, IssuePage, IssueStore } from "./store.js";
 import { captureInput, createInput, creationToken, cursor, deleteInput, description, discardInput, draftInput, id, images, listInput, namingInput, text, title, type, updateInput, version,
   type IssueNamingInput } from "./action-schema.js";
 import { IssueCaptures, type IssueNamed } from "./capture.js";
@@ -56,8 +56,9 @@ function editing(input: IssueNamingInput): IssueNamingInput {
   validateIssueImages(input.images ?? []);
   return input;
 }
-export function issueActionHandlers(store: IssueStore, model?: PluginModelClient): ActionHandlerBinding[] {
-  const captures = new IssueCaptures(store);
+/** `currentPage` reads which page the person is on for the call being answered; null when there is none, or they keep it from Issues. */
+export function issueActionHandlers(store: IssueStore, currentPage: () => Promise<IssuePage | null>, model?: PluginModelClient): ActionHandlerBinding[] {
+  const captures = new IssueCaptures(store, currentPage);
   return [
     bindActionHandler(issuesActions.prepare, (input, caller) => captures.prepare(input, caller)),
     bindActionHandler(issuesActions.cancel, ({ draft_id }, caller) => captures.cancel(draft_id, caller)),
@@ -77,7 +78,7 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
         title: issue.title, content: issue.description, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }, input, caller);
     }),
     bindActionHandler(issuesActions.read, input => store.read(input.id)),
-    bindActionHandler(issuesActions.create, (input, caller) => store.create(input, caller)),
+    bindActionHandler(issuesActions.create, async (input, caller) => store.create(input, caller, await currentPage())),
     bindActionHandler(issuesActions.update, (input, caller) => store.update(input, caller)),
     bindActionHandler(issuesActions.delete, (input, caller) => store.delete(input, caller)),
   ];

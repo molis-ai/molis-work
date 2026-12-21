@@ -1,6 +1,7 @@
 import { preview as previewSkills, enable as enableSkills } from "../skills/common.js";
 import type { Preview, Bundled } from "./types.js";
 import type { PluginPage } from "./page.js";
+import { seesWorkKey } from "../../../permission-words.js";
 
 export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
   const readText = globalThis.t.text;
@@ -121,6 +122,7 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
       if (shown.takes_over_uninstalled.agreements_kept)
         panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
     }
+    panel.append(el("p", "settings-muted", readText(seesWorkKey([...view.permissions.map(item => item.permission), ...(shown.local_access?.network ? ["local:network"] : [])]))));
     panel.append(permissions(view.permissions), artifactReads(view.artifact_reads), jobs(view.jobs));
     // The package's own code reads and writes this computer's files or goes online by itself (Manifest local_access, spec §3.4): agreed with the rest, each kept as lasting.
     if (shown.local_access) {

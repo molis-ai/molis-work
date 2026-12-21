@@ -203,7 +203,7 @@ test("C-08 S-issues-discard-token: issues.discard requires the one-time creation
   const dispose = service.registerProvider({
     provider: { provider_id: issuesManifest.plugin_uuid, title: "Issues", kind: "plugin", plugin_id: issuesManifest.plugin_uuid, project_id: "a" },
     definitions: ISSUES_ACTIONS,
-    handlers: issueActionHandlers(store),
+    handlers: issueActionHandlers(store, async () => null),
   });
   t.after(() => dispose());
   const ownerCtx: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: ["issues:read", "issues:write"] };

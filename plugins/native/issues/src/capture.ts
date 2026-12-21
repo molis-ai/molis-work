@@ -4,7 +4,7 @@ import { createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
 import type { IssueCapture, IssueDraft } from "./action-schema.js";
 import { validateIssueImages } from "./images.js";
 import { nameIssue } from "./naming.js";
-import type { CreatedIssue, Issue, IssueStore } from "./store.js";
+import type { CreatedIssue, Issue, IssuePage, IssueStore } from "./store.js";
 
 /** `needs_type`: the model gave a title but no type Issue knows; nothing is saved, and the person picks the type for that title. */
 export type IssueNamed =
@@ -46,7 +46,7 @@ export class IssueCaptures {
   private readonly nameWaiters = new Map<string, Set<WaiterEntry>>();
   private readonly savingCommitter = new Map<string, symbol>();
   private readonly namingCommitter = new Map<string, symbol>();
-  constructor(private readonly store: IssueStore) {}
+  constructor(private readonly store: IssueStore, private readonly currentPage: () => Promise<IssuePage | null>) {}
   private trackWaiter(waitersMap: Map<string, Set<WaiterEntry>>, draftId: string, caller: ActionExecutionContext): { readonly id: symbol; release(): void } {
     const entry: WaiterEntry = { id: Symbol("issue-waiter"), caller };
     let waiters = waitersMap.get(draftId);
@@ -95,7 +95,6 @@ export class IssueCaptures {
       signal,
       get actor_id() { return chosen.caller.actor_id; },
       get audience() { return chosen.caller.audience; },
-      get page_context() { return chosen.caller.page_context; },
       beforeEffect: async () => {
         signal.throwIfAborted();
         const tried = new Set<symbol>();
@@ -314,12 +313,10 @@ export class IssueCaptures {
       ...caller,
       get actor_id() { return caller.actor_id; },
       get audience() { return caller.audience; },
-      get page_context() {
-        return held.input.page ? { ...held.input.page, provenance: "client_reported" as const } : caller.page_context;
-      },
       beforeEffect: async () => { await caller.beforeEffect(); current(); },
     };
     const saved = await this.store.create({ description: held.input.description, images: held.input.images, title: input.title, type: input.type }, control,
+      held.input.page ? { ...held.input.page, provenance: "client_reported" } : await this.currentPage(),
       { id: input.draft_id, validate, named: Boolean(named) });
     held.saved = saved.id; held.input = { draft_id: input.draft_id, description: "" };
     return saved;

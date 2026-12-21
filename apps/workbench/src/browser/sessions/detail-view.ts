@@ -1,9 +1,10 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml, icon, renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { formatActivityTime } from "./api.js";
+import { sessionMark } from "./list-view.js";
+import { currentProjectId, formatActivityTime, SESSIONS_SURFACE } from "./api.js";
 
 const uiText = globalThis.t;
 
@@ -13,6 +14,7 @@ export interface DetailViewState {
   readonly olderCursor: string | null;
   readonly loadingEarlier: boolean;
   readonly query: string;
+  readonly hit?: number;
   readonly history: ExternalSessionHistoryOutput | null;
   readonly error: unknown;
   readonly retry?: () => void;
@@ -79,22 +81,71 @@ function attributionLabel(row: ExternalSessionRow): string {
   return uiText.text("workbench.sessions.view-unfiled");
 }
 
-export function renderDetailPane(container: HTMLElement, emptyEl: HTMLElement, state: DetailViewState | null, loading = false): void {
+// Use the reader's exact UTF-16 offsets, including matches that straddle two physical parts.
+function prepareTranscript(container: HTMLElement, state: DetailViewState) {
+  const matches = new Map<string, { ranges: [number, number][]; offset: number }>();
+  let count = 0;
+  for (const match of state.history?.matches ?? []) {
+    matches.set(match.position, { ranges: match.ranges, offset: count });
+    count += match.ranges.length;
+  }
+  const log = container.querySelector<HTMLOListElement>(".mw-transcript__log")!;
+  [...log.children].forEach((node, i) => {
+    const entry = state.entries[i]!;
+    const step = node.querySelector<HTMLElement>(".mw-step__what");
+    const content = node.querySelector<HTMLElement>(".mw-turn__text, code") ?? node;
+    const match = matches.get(entry.position);
+    if (match) {
+      const text = content.textContent ?? "";
+      content.replaceChildren();
+      let last = 0;
+      match.ranges.forEach(([start, end], index) => {
+        const mark = document.createElement("mark");
+        mark.className = "mw-transcript__hit";
+        mark.textContent = text.slice(start, end);
+        if (match.offset + index === (state.hit ?? 0)) mark.setAttribute("aria-current", "true");
+        content.append(text.slice(last, start), mark);
+        last = end;
+      });
+      content.append(text.slice(last));
+    }
+    if (step) {
+      const fold = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.append(step.querySelector("b")!);
+      const result = node.querySelector(".mw-step__result");
+      if (result) summary.append(" ", result);
+      fold.append(summary, content);
+      fold.open = !!content.querySelector("mark[aria-current]");
+      node.replaceChildren(fold);
+    }
+    node.querySelector('[data-kind="ai"]')?.remove();
+    if (entry.role !== "you") node.querySelector(".mw-turn__head")?.insertAdjacentHTML("afterbegin", sessionMark(state.row.tool));
+  });
+  if (state.query) {
+    container.querySelector<HTMLInputElement>("[data-detail-query]")?.focus({ preventScroll: true });
+    const mark = log.querySelector("mark[aria-current]");
+    if (mark) {
+      const offset = mark.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      container.scrollTop += offset - container.clientHeight / 2;
+    }
+  }
+}
+
+export function renderDetailPane(container: HTMLElement, state: DetailViewState | null, index: number, count: number, loading = false): void {
   if (!state) {
     container.hidden = !loading;
     container.removeAttribute("data-assistant-context");
     container.innerHTML = loading
       ? `<header class="sessions-detail-head"><button class="mw-btn mw-btn--ghost mw-btn--sm sessions-mobile-back" type="button" data-sessions-back>${icon("chevron-left")}<span>${uiText("workbench.sessions.back-to-list")}</span></button></header><div class="sessions-detail-empty" role="status">${uiText("workbench.sessions.source-reading")}</div>`
       : "";
-    emptyEl.hidden = loading;
     return;
   }
-  emptyEl.hidden = true;
   container.hidden = false;
   const { row } = state;
   const title = row.title?.trim() || row.tool.display_name;
   container.setAttribute("data-assistant-context", JSON.stringify({
-    surface: "sessions",
+    surface: SESSIONS_SURFACE,
     object: { kind: "external_session", id: row.session_key, title },
   }));
   const ret = renderReturnAction(row);
@@ -111,12 +162,49 @@ export function renderDetailPane(container: HTMLElement, emptyEl: HTMLElement, s
       you: { name: uiText.text("workbench.sessions.who-you"), mark: uiText.text("workbench.sessions.who-you-mark"), label: uiText.text("workbench.sessions.who-you") },
       tool: { name: row.tool.display_name, mark: row.tool.display_name.slice(0, 1).toUpperCase(), label: row.tool.display_name },
       entries: state.entries.map(toTranscriptEntry),
-      highlight: state.query || undefined,
       earlier: state.olderCursor
         ? { label: uiText.text("workbench.sessions.load-earlier"), loading: state.loadingEarlier, attrs: { "data-detail-load-earlier": true } }
         : undefined,
     });
-  container.innerHTML = `<header class="sessions-detail-head"><div class="sessions-detail-top"><div class="sessions-detail-actions"><button class="mw-btn mw-btn--ghost mw-btn--sm sessions-mobile-back" type="button" data-sessions-back>${icon("chevron-left")}<span>${uiText("workbench.sessions.back-to-list")}</span></button><h2 class="sessions-detail-title">${escapeHtml(title)}</h2></div><div class="sessions-detail-actions">${ret.button}<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div></div><div class="sessions-detail-meta">${renderBadge({ label: row.tool.display_name })}${renderBadge({ label: attributionLabel(row) })}${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}<time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time></div><div class="sessions-readonly-bar"><span>${icon("eye-off")} ${uiText("workbench.sessions.readonly-notice")}</span>${ret.quietLine}</div>${renderAttributionBanner(row)}<div class="sessions-detail-search"><label class="mw-input-group">${icon("search")}<input class="mw-input" type="search" data-detail-query value="${escapeHtml(state.query)}" placeholder="${uiText("workbench.sessions.search-in-session")}" aria-label="${uiText("workbench.sessions.search-in-session")}" autocomplete="off"></label><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-detail-search-run>${uiText("workbench.sessions.search-btn")}</button></div></header><div class="sessions-detail-scroll">${stoppedBanner}${body}</div>`;
+  const attr = row.attribution;
+  const canOrganize = (attr.state === "confirmed" || attr.state === "automatic") && attr.project.project_id === currentProjectId();
+  const iconButton = (action: string, glyph: Parameters<typeof icon>[0], name: string, disabled = false) =>
+    `<button type="button" data-detail-${action} aria-label="${name}" title="${name}"${disabled ? " disabled" : ""}>${icon(glyph)}</button>`;
+  const previous = uiText("workbench.sessions.prev-session"), next = uiText("workbench.sessions.next-session");
+  const total = state.history?.matches.reduce((n, m) => n + m.ranges.length, 0) ?? 0;
+  const incomplete = state.history?.search?.scanned_all === false;
+  container.innerHTML = `<div class="sessions-axis"><header class="sessions-detail-head">
+    <div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
+      ${index < 0 ? "" : `${iconButton("prev", "chevron-left", previous, !index)}<span>${index + 1} / ${count}</span>${iconButton("next", "chevron-right", next, index + 1 >= count)}`}
+      ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
+      <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
+        ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
+        <button type="button" data-detail-origin>${uiText("workbench.sessions.origin")}</button>
+        <button type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button>
+        <button type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.read-scope")}</button>
+      </div></details>
+    </div>
+    <div class="sessions-detail-search"${state.query ? "" : " hidden"}>
+      <input class="mw-input" type="search" data-detail-query value="${escapeHtml(state.query)}" placeholder="${uiText("workbench.sessions.search-in-session")}" aria-label="${uiText("workbench.sessions.search-in-session")}" autocomplete="off">
+      <output>${state.query ? `${total ? (state.hit ?? 0) + 1 : 0}/${total}${incomplete ? "+" : ""}` : ""}</output>
+      ${iconButton("search-run", "search", uiText("workbench.sessions.search-btn"))}
+      ${iconButton("hit-prev", "chevron-up", uiText("workbench.sessions.prev-hit"), !total)}
+      ${iconButton("hit-next", "chevron-down", uiText("workbench.sessions.next-hit"), !total)}
+      ${iconButton("dismiss", "x", uiText("common.control.close"))}
+    </div>
+    <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
+    <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
+      <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
+      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> · <span title="${uiText("workbench.sessions.readonly-notice")}">${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
+    </div>
+    <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
+      ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>
+    ${renderAttributionBanner(row)}</header>
+    <div class="sessions-detail-scroll">${stoppedBanner}${body}</div>
+    <footer class="sessions-reader-footer"><button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
+      ${state.error ? "" : `<button type="button" data-detail-cite>${icon("note")}${uiText("workbench.sessions.cite")}</button>`}</footer>
+  </div>`;
+  if (!state.error) prepareTranscript(container, state);
   if (state.error) {
     const note = container.querySelector<HTMLElement>("[data-session-failure]")!;
     note.parentElement!.querySelector<HTMLButtonElement>("[data-detail-retry]")!.hidden = Boolean(stepOf(state.error));

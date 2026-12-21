@@ -354,6 +354,9 @@ export function editableAssetKindOf(capabilityId: string): EditableAssetKind | u
   return colon < 0 ? undefined : EDITABLE_ASSET_KINDS.find(kind => kind === rest.slice(0, colon));
 }
 
+/** The subject of the person's switches over every plugin at once. No installation has it: a plugin's own key carries its UUID. */
+export const ALL_PLUGINS_SUBJECT_KEY = "plugins";
+
 /** How each platform capability is spelled (contract-identity-design §2.3). Folders are keyed by their stable `dir_id`, never an inode. */
 export const capability = {
   dirRead: (dirId: string) => `dir:read:${dirId}` as const,
@@ -375,6 +378,11 @@ export const capability = {
    * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
    */
   service: (permission: string) => `service:${permission}` as const,
+  /**
+   * Whether a plugin may read what the person is working on (`plugin-context.ts`) at all: on until the person turns it off in the Home, for
+   * one plugin (its own subject) or for every plugin (`ALL_PLUGINS_SUBJECT_KEY`). One item is `service("context:<item>")`.
+   */
+  pluginContext: "service:context",
   /** D-22. Only the person's lasting switch can trust this server's hints. */
   mcpTrustAnnotations: MCP_TRUST_ANNOTATIONS,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,

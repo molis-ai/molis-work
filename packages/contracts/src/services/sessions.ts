@@ -246,12 +246,15 @@ export interface ExternalSessionEntry {
   part?: { of: string; index: number; count: number };
 }
 
-/**
- * A session by its `session_key` alone: a caller cannot name a native id or a path, only what the index already holds. Without `from`
- * the newest page. `query` is literal text searched inside this session.
- */
 export interface ExternalSessionHistoryAuthorizeInput {
   readonly session_keys: readonly string[];
+  /** The versions the person saw when choosing sessions. These can only narrow the caller's current authority. */
+  readonly expected?: {
+    readonly scope_revision: number;
+    readonly permit_revision: number;
+    /** One per session_key, in request order, including zero for a session without a filing decision. */
+    readonly attribution_revisions: readonly number[];
+  };
 }
 
 export interface ExternalSessionHistoryAuthorization {
@@ -261,6 +264,10 @@ export interface ExternalSessionHistoryAuthorization {
   readonly revision: string;
 }
 
+/**
+ * A session by its `session_key` alone: a caller cannot name a native id or a path, only what the index already holds. Without `from`
+ * the newest page. `query` is literal text searched inside this session.
+ */
 export interface ExternalSessionHistoryInput {
   session_key: string;
   from?: { before: string } | { after: string } | { around: string };
@@ -432,7 +439,7 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
 const text = { type: "string" };
 const nullableText = { type: ["string", "null"] };
 const count = { type: "integer", minimum: 0 };
-const revision = { type: "integer", minimum: 0 };
+const revision = { type: "integer", minimum: 0 } as const;
 const bool = { type: "boolean" } as const;
 const cursor = { type: ["string", "null"], maxLength: 1024 } as const;
 const position = { type: "string", minLength: 1, maxLength: 1024 } as const;
@@ -562,7 +569,12 @@ export const sessionsActions = {
     output_schema: historyOutput } } as ActionDefinition<ExternalSessionHistoryInput, ExternalSessionHistoryOutput>,
   historyAuthorize: { capability_id: "sessions.history.authorize", operation: "query", action: { ...query, audiences: ["user", "agent"], permissions: [SESSIONS_HISTORY_PERMISSION],
     title: "Recheck session access", description: "Recheck project AI access to the named sessions. Compare returned versions before using materials already read. An empty list checks only project and reading scope. Do not read session bodies.",
-    input_schema: inputSchemaFor<ExternalSessionHistoryAuthorizeInput>()({ type: "object", properties: { session_keys: { type: "array", items: sessionKey, maxItems: EXTERNAL_SESSION_LIST_MAX, uniqueItems: true } }, required: ["session_keys"] }),
+    input_schema: inputSchemaFor<ExternalSessionHistoryAuthorizeInput>()({ type: "object", properties: {
+      session_keys: { type: "array", items: sessionKey, maxItems: EXTERNAL_SESSION_LIST_MAX, uniqueItems: true },
+      expected: { type: "object", properties: { scope_revision: revision, permit_revision: revision,
+        attribution_revisions: { type: "array", items: revision, maxItems: EXTERNAL_SESSION_LIST_MAX } },
+        required: ["scope_revision", "permit_revision", "attribution_revisions"] },
+    }, required: ["session_keys"] }),
     output_schema: { type: "object", properties: { scope_revision: text, revision: text }, required: ["scope_revision", "revision"] } } } as ActionDefinition<ExternalSessionHistoryAuthorizeInput, ExternalSessionHistoryAuthorization>,
   scopeRead: { capability_id: "sessions.scope.read", operation: "query", action: { ...query, audiences: personal, permissions: [SESSIONS_READ_PERMISSION],
     title: "View external session access", description: "Show allowed tools and folders, connection status and AI access by project. Include session counts per project when include_counts is true.",

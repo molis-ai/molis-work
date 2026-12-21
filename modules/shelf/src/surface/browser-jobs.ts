@@ -74,7 +74,6 @@ export class ShelfRouteJobRegistry {
         retained?.assertCurrent();
       },
       ...(execution?.locale ? { locale: execution.locale } : {}),
-      ...(execution?.page_context ? { page_context: execution.page_context } : {}),
     };
 
     const recordSettled = () => {

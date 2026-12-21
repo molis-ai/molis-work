@@ -49,6 +49,7 @@ export const OBSERVATION_QUERY_FIELDS = {
   replay_id: observationToken,
   subject: objectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
   fact: { type: "string", minLength: 1 },
+  provider_id: observationToken,
   owner_kind: { enum: ["plugin", "service", "shell"] },
   owner_id: observationToken,
   entry: { enum: OBSERVATION_ENTRIES },
@@ -63,4 +64,5 @@ export const OBSERVATION_QUERY_FIELDS = {
   after_seq: { type: "integer", minimum: 0 },
   limit: { type: "integer", minimum: 1 },
   resolve_subjects: { type: "boolean" },
+  newest_first: { type: "boolean" },
 } as const;

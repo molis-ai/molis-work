@@ -1,16 +1,57 @@
-import { riskPublication } from "./publication.js";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { RISK_READ, riskActions } from "./actions.js";
-import { RISK_DATABASE } from "./database.js";
-import { RISK_PLUGIN_ID } from "./identity.js";
-import { localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
-import { riskMethods } from "./methods.js";
-import { riskPresentation, riskPresentationActions } from "./presentation.js";
+import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { definePublishedKind, localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
+import { RISK_READ, riskActions, riskPresentation, riskPresentationActions, riskReviewActions, riskSearchActions } from "./actions.js";
+import { RISK_KIND, RISK_PLUGIN_ID, type RiskRecord } from "./model.js";
+import { methodBody } from "./native-markdown.js";
 import { riskSync } from "./replication.js";
-import { riskReviewActions } from "./review.js";
-import { riskSearchActions } from "./search.js";
+import { RISK_DATABASE } from "./store.js";
 import { RISK_UI_CONTRIBUTION_ID } from "./ui.js";
+
+type Snapshot = Pick<RiskRecord, "title" | "statement" | "impact" | "likelihood" | "treatment" | "owner_name" | "status">
+  & { notes: string[]; links: ActionSubject[] };
+
+export const riskPublication = definePublishedKind<Snapshot>({
+  kind: RISK_KIND, artifact_type_id: "risk.record", title: "风险", title_text: { key: "risk.record.artifact" },
+  read: RISK_READ, write: ["risk:write"],
+});
+
+/** Risk's one method: when to record or only cite a risk, how to schedule a review, and what a review round does. Risk calls no model itself. */
+export const riskMethods: readonly PluginMethodDefinition[] = [{
+  skill_id: "risk-review", name: "Record and review risks",
+  summary: "Record, cite or review a risk. Change only what the person explicitly requested. Scheduled reviews are read-only and can suggest changes.",
+  tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
+  description: "Record, cite or review a risk. Change only what the person explicitly requested. Scheduled reviews are read-only and can suggest changes.",
+  when_to_use: "Use for a new concern to track, an update, a scheduled review or a request to assess a recorded risk.",
+  when_not_to_use: "Use a goal concern for an issue that needs no separate tracking, or a to-do for a concrete action.",
+  applies_to: "assistant",
+  body: methodBody("risk-review"),
+}];
+
+const ACTION_TEXT = {
+  "risk.record.pin": ["risk.record.artifact.pin.title", "risk.record.artifact.pin.description"],
+  "risk.record.preview": ["risk.record.artifact.preview.title", "risk.record.artifact.preview.description"],
+  "risk.record.compare": ["risk.record.artifact.compare.title", "risk.record.artifact.compare.description"],
+  "risk.record.continue": ["risk.record.artifact.continue.title", "risk.record.artifact.continue.description"],
+  "risk.list": ["risk.actions.list.title", "risk.actions.list.description"],
+  "risk.get": ["risk.actions.get.title", "risk.actions.get.description"],
+  "risk.create": ["risk.actions.create.title", "risk.actions.create.description"],
+  "risk.update": ["risk.actions.update.title", "risk.actions.update.description"],
+  "risk.status.set": ["risk.actions.status-set.title", "risk.actions.status-set.description"],
+  "risk.links.add": ["risk.actions.links-add.title", "risk.actions.links-add.description"],
+  "risk.links.remove": ["risk.actions.links-remove.title", "risk.actions.links-remove.description"],
+  "risk.notes.add": ["risk.actions.notes-add.title", "risk.actions.notes-add.description"],
+  "risk.links.find": ["risk.actions.links-find.title", "risk.actions.links-find.description"],
+  "risk.review.get": ["risk.actions.review-get.title", "risk.actions.review-get.description"],
+  "risk.review.schedule": ["risk.actions.review-schedule.title", "risk.actions.review-schedule.description"],
+  "risk.review.enabled": ["risk.actions.review-enabled.title", "risk.actions.review-enabled.description"],
+  "risk.review.cancel": ["risk.actions.review-cancel.title", "risk.actions.review-cancel.description"],
+  "risk.presentation.values": ["risk.actions.presentation-values.title", "risk.actions.presentation-values.description"],
+  "risk.presentation.overview": ["risk.actions.presentation-overview.title", "risk.actions.presentation-overview.description"],
+  "risk.search.entries": ["risk.actions.search-entries.title", "risk.actions.search-entries.description"],
+  "risk.subject.read": ["risk.actions.subject-read.title", "risk.actions.subject-read.description"],
+} as const;
 
 const RISK_ACTIONS = [...Object.values(riskActions), ...Object.values(riskReviewActions), ...riskPresentationActions, riskSearchActions.entries, riskSearchActions.subject];
 const ACTION_PERMISSIONS = [...new Set(RISK_ACTIONS.flatMap(definition => definition.action.permissions))];
@@ -43,7 +84,7 @@ export const riskManifest: PluginManifest = {
     actions: [riskActions.list.capability_id, riskActions.get.capability_id, riskSearchActions.subject.capability_id, riskSearchActions.entries.capability_id] }],
   databases: { partition: RISK_DATABASE },
   sync: riskSync,
-  // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
+  // A risk's review is a Schedule task; called as the risk action's caller.
   capabilities: { provides: [] },
   artifacts: { produces: [riskPublication.produces], consumes: [] },
   push: { kinds: [{ ...riskPublication.push, local_refs: [{ path: "/links", on_push: "remap" }] }] },
@@ -61,7 +102,7 @@ export const riskManifest: PluginManifest = {
         ],
       }],
     },
-    // A risk's row on the overview (browser/overview.ts): ⌘/Ctrl- or middle-click opens that risk in its own tab behind, and in a
+    // A risk's row on the overview: ⌘/Ctrl- or middle-click opens that risk in its own tab behind, and in a
     // risk's own tab another row opens there too; the view takes the object by id (`accepts_objects`, `molis-work:select-item`).
     record_row: { selector: "[data-risk-row][data-risk-id]", id_dataset: "riskId" },
     contributions: [RISK_UI_CONTRIBUTION_ID],
@@ -73,5 +114,3 @@ export const riskManifest: PluginManifest = {
     ],
   },
 };
-
-export { RISK_READ };

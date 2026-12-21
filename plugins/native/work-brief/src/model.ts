@@ -3,6 +3,15 @@ import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionCard, ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 
+/** The plugin's id, its id within a project (the action prefix and the workbench surface), and the one object kind it owns. */
+export const WORK_BRIEF_PLUGIN_ID = "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8";
+export const BRIEF_KIND = "brief";
+export const WORK_BRIEF_VIEW_ID = "brief";
+/** The shell presents other owners' objects in the citation, attention, changes and next-step sections. */
+export const WORK_BRIEF_SLOTS = { cite: "work-brief.cite", attention: "work-brief.attention", changed: "work-brief.changed", next: "work-brief.next" } as const;
+/** One artifact type for both the version menu and publication. */
+export const BRIEF_ARTIFACT_TYPE_ID = "io.molis.work.work-brief.brief";
+
 /** Identifier lengths: a format, not a cap on what a brief holds (decision 70 keeps no business limit on sentences, cites or versions). */
 export const BRIEF_LIMITS = { id: 200, request_id: 200 } as const;
 
@@ -49,6 +58,8 @@ export interface NextOption {
   act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" };
 }
 export interface BriefBody { sources: SourceRow[]; claims: Claim[]; attention: AttentionItem[]; next: NextOption[] }
+export const emptyBriefBody = (): BriefBody => ({ sources: [], claims: [], attention: [], next: [] });
+
 export interface BriefFixed { version_uuid: string; ordinal: number; at: string }
 export const briefFixed = (pin: PluginFixedVersion): BriefFixed => ({ version_uuid: pin.version_uuid, ordinal: pin.ordinal, at: pin.fixed_at });
 
@@ -83,8 +94,8 @@ export type BriefChange =
   | { kind: "cite"; claim_id: string; subject: ActionSubject; change: "added" | "removed" | "changed" | "gone" | "unreadable" }
   | { kind: "attention"; subject: ActionSubject; change: "added" | "removed" };
 
-const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-export { subjectKey as briefSubjectKey };
+export const briefSubjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
+export const copyBriefSubject = (subject: ActionSubject): ActionSubject => ({ kind: subject.kind, id: subject.id });
 
 /** What differs from `before` to `after`. A version with no difference is not saved by a refresh (WBR-10). */
 export function compareBriefBodies(before: BriefBody | null, after: BriefBody): BriefChange[] {
@@ -92,7 +103,7 @@ export function compareBriefBodies(before: BriefBody | null, after: BriefBody): 
   const was = new Map(before?.sources.map(row => [row.plugin_id, row]) ?? []);
   for (const row of after.sources) {
     const old = was.get(row.plugin_id); was.delete(row.plugin_id);
-    const oldKeys = new Set(old?.subjects.map(subjectKey) ?? []), keys = new Set(row.subjects.map(subjectKey));
+    const oldKeys = new Set(old?.subjects.map(briefSubjectKey) ?? []), keys = new Set(row.subjects.map(briefSubjectKey));
     const added = [...keys].filter(key => !oldKeys.has(key)).length, removed = [...oldKeys].filter(key => !keys.has(key)).length;
     if (!old || old.read !== row.read || added || removed || JSON.stringify(old.summary ?? null) !== JSON.stringify(row.summary ?? null))
       changes.push({ kind: "source", plugin_id: row.plugin_id, name: row.name, from: old?.read ?? null, to: row.read, subjects_added: added, subjects_removed: removed });
@@ -103,9 +114,9 @@ export function compareBriefBodies(before: BriefBody | null, after: BriefBody): 
     const old = claims.get(claim.claim_id); claims.delete(claim.claim_id);
     if (!old) { changes.push({ kind: "claim", claim_id: claim.claim_id, change: "added" }); continue; }
     if (old.text !== claim.text) changes.push({ kind: "claim", claim_id: claim.claim_id, change: "reworded" });
-    const cites = new Map(old.cites.map(cite => [subjectKey(cite.subject), cite]));
+    const cites = new Map(old.cites.map(cite => [briefSubjectKey(cite.subject), cite]));
     for (const cite of claim.cites) {
-      const prior = cites.get(subjectKey(cite.subject)); cites.delete(subjectKey(cite.subject));
+      const prior = cites.get(briefSubjectKey(cite.subject)); cites.delete(briefSubjectKey(cite.subject));
       // A basis that reads again after a gap is a change even when the object itself stayed the same: the gap note goes.
       const change = !prior ? "added" as const : cite.gap === "gone" || cite.gap === "unreadable" ? (prior.gap === cite.gap ? null : cite.gap)
         : prior.gap || prior.revision !== cite.revision || prior.title !== cite.title ? "changed" as const : null;
@@ -114,9 +125,9 @@ export function compareBriefBodies(before: BriefBody | null, after: BriefBody): 
     for (const prior of cites.values()) changes.push({ kind: "cite", claim_id: claim.claim_id, subject: prior.subject, change: "removed" });
   }
   for (const old of claims.values()) changes.push({ kind: "claim", claim_id: old.claim_id, change: "removed" });
-  const waiting = new Set(before?.attention.map(item => subjectKey(item.subject)) ?? []);
-  for (const item of after.attention) if (!waiting.delete(subjectKey(item.subject))) changes.push({ kind: "attention", subject: item.subject, change: "added" });
-  for (const item of before?.attention ?? []) if (waiting.has(subjectKey(item.subject))) changes.push({ kind: "attention", subject: item.subject, change: "removed" });
+  const waiting = new Set(before?.attention.map(item => briefSubjectKey(item.subject)) ?? []);
+  for (const item of after.attention) if (!waiting.delete(briefSubjectKey(item.subject))) changes.push({ kind: "attention", subject: item.subject, change: "added" });
+  for (const item of before?.attention ?? []) if (waiting.has(briefSubjectKey(item.subject))) changes.push({ kind: "attention", subject: item.subject, change: "removed" });
   return changes;
 }
 
@@ -129,6 +140,6 @@ export function sourceTurn(row: Pick<SourceRow, "plugin_id" | "subjects" | "read
   if (mine.some(item => item.blocked)) return "blocked";
   if (mine.length) return "waiting";
   if (!before || row.read !== "ok") return "idle";
-  const old = new Set(before.subjects.map(subjectKey)), now = row.subjects.map(subjectKey);
+  const old = new Set(before.subjects.map(briefSubjectKey)), now = row.subjects.map(briefSubjectKey);
   return now.length !== old.size || now.some(key => !old.has(key)) ? "moving" : "idle";
 }

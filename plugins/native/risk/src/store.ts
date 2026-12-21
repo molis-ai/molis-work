@@ -1,33 +1,96 @@
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { RiskChanges, RiskFields, RiskListFilter } from "./action-schema.js";
-import { riskErrors } from "./error.js";
-import { RISK_EDIT_FIELDS, type RiskEditField, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink,
+import type { PartitionPluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { RiskChanges, RiskFields, RiskListFilter } from "./actions.js";
+import { RISK_EDIT_FIELDS, RISK_PAGE_SIZE, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink,
   type RiskRecord, type RiskRow, type RiskStatus } from "./model.js";
 
+export { RISK_PAGE_SIZE };
+
+/** Risk's own error codes, every one `risk.<reason>`; the kind decides the status at the Host's edge (SDK `actionHttpStatus`). */
+export const riskErrors = defineErrorCodes("risk", {
+  invalid: "invalid",
+  not_found: "not_found",
+  /** A closed risk is read-only until it is reopened. */
+  closed: "conflict",
+  /** Schedule, which keeps a risk's reviews, is not installed in the project or does not answer. */
+  review_unavailable: "conflict",
+});
+
+/**
+ * Risk's own library in each partition (`<partition>/libraries/<plugin_uuid>.db`): the risks themselves, what each is linked to, and its
+ * history; deleting a project takes the whole file. Only this plugin reads and writes them. A risk's reviews are not here: they are Schedule's tasks, found by the risk they
+ * are about (specs/risk-plugin/implementation.md §4.5), so no second copy of their time or state is kept.
+ */
+export const RISK_DATABASE: PartitionPluginDatabaseDeclaration = {
+  deletion: { label: { key: "risk.project-deletion.data" }, order: 70 },
+  version: 1,
+  schema: `
+    CREATE TABLE IF NOT EXISTS risk_items (
+      risk_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      statement TEXT NOT NULL,
+      impact TEXT NOT NULL CHECK (impact IN ('high', 'medium', 'low')),
+      likelihood TEXT NOT NULL CHECK (likelihood IN ('high', 'medium', 'low')),
+      treatment TEXT NOT NULL,
+      owner_name TEXT,
+      status TEXT NOT NULL CHECK (status IN ('open', 'mitigating', 'accepted', 'closed')),
+      revision INTEGER NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      closed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS risk_items_status_idx ON risk_items(status, updated_at);
+    CREATE TABLE IF NOT EXISTS risk_links (
+      risk_id TEXT NOT NULL REFERENCES risk_items(risk_id) ON DELETE CASCADE,
+      subject_kind TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      added_by TEXT NOT NULL,
+      added_at TEXT NOT NULL,
+      PRIMARY KEY (risk_id, subject_kind, subject_id)
+    );
+    CREATE INDEX IF NOT EXISTS risk_links_subject_idx ON risk_links(subject_kind, subject_id);
+    CREATE TABLE IF NOT EXISTS risk_events (
+      event_id TEXT PRIMARY KEY,
+      risk_id TEXT NOT NULL REFERENCES risk_items(risk_id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('created', 'updated', 'status', 'note', 'linked', 'unlinked')),
+      detail_json TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS risk_events_risk_idx ON risk_events(risk_id, at);
+    CREATE TABLE risk_editor_versions (risk_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+  `,
+  read_permission: "storage:private",
+  write_permission: "storage:private",
+};
+
 const ITEM_COLUMNS = "risk_id, title, statement, impact, likelihood, treatment, owner_name, status, revision, created_by, created_at, updated_at, closed_at";
+const ITEMS_SQL = `SELECT ${ITEM_COLUMNS} FROM risk_items`;
 
 const text = (row: PluginSqlRow, key: string) => String(row[key]);
 const maybe = (row: PluginSqlRow, key: string) => (row[key] === null ? null : String(row[key]));
+const subjectOf = (row: PluginSqlRow): ActionSubject => ({ kind: text(row, "subject_kind"), id: text(row, "subject_id") });
+const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
+
 function recordOf(row: PluginSqlRow): RiskRecord {
   return { risk_id: text(row, "risk_id"), title: text(row, "title"), statement: text(row, "statement"), impact: text(row, "impact") as RiskLevel,
     likelihood: text(row, "likelihood") as RiskLevel, treatment: text(row, "treatment"), owner_name: maybe(row, "owner_name"), status: text(row, "status") as RiskStatus,
     revision: Number(row.revision), created_by: text(row, "created_by"), created_at: text(row, "created_at"), updated_at: text(row, "updated_at"),
     closed_at: maybe(row, "closed_at") };
 }
-/** How many risks one page of the overview holds. */
-export const RISK_PAGE_SIZE = 100;
-
-const subjectOf = (row: PluginSqlRow): ActionSubject => ({ kind: text(row, "subject_kind"), id: text(row, "subject_id") });
 
 function checked(fields: RiskFields): RiskFields {
   const title = fields.title.trim();
   if (!title) throw riskErrors.invalid("A risk needs a title", { key: "risk.error.title-required" });
-  const owner = fields.owner_name?.trim() || null;
-  return { ...fields, title, owner_name: owner };
+  return { ...fields, title, owner_name: fields.owner_name?.trim() || null };
+}
+
+function unique(subjects: readonly ActionSubject[]): ActionSubject[] {
+  return subjects.filter((subject, index) => subjects.findIndex(other => sameSubject(other, subject)) === index);
 }
 
 /**
@@ -61,7 +124,7 @@ export class RiskStore {
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
     }
     const limit = Math.min(page.page_size ?? RISK_PAGE_SIZE, Number.MAX_SAFE_INTEGER - 1);
-    const rows = this.db.all(`SELECT ${ITEM_COLUMNS} FROM risk_items ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, risk_id LIMIT ?`, [...parameters, limit + 1]).map(recordOf);
+    const rows = this.db.all(`${ITEMS_SQL} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, risk_id LIMIT ?`, [...parameters, limit + 1]).map(recordOf);
     const more = rows.length > limit, shown = rows.slice(0, limit);
     if (shown.length === 0) return { items: [], next_cursor: null };
     const links = new Map<string, ActionSubject[]>();
@@ -77,7 +140,7 @@ export class RiskStore {
 
   /** Every risk of the project, closed ones too, for the search source (which pages them itself). */
   all(): RiskRecord[] {
-    return this.db.all(`SELECT ${ITEM_COLUMNS} FROM risk_items ORDER BY updated_at DESC, risk_id`).map(recordOf);
+    return this.db.all(`${ITEMS_SQL} ORDER BY updated_at DESC, risk_id`).map(recordOf);
   }
 
   /** The names people have given as owners in this project, for the overview's filter. */
@@ -87,7 +150,7 @@ export class RiskStore {
   }
 
   find(riskId: string, reader: PluginDatabaseReader = this.db): RiskRecord | null {
-    const row = reader.get(`SELECT ${ITEM_COLUMNS} FROM risk_items WHERE risk_id = ?`, [riskId]);
+    const row = reader.get(`${ITEMS_SQL} WHERE risk_id = ?`, [riskId]);
     return row ? recordOf(row) : null;
   }
 
@@ -120,8 +183,7 @@ export class RiskStore {
 
   /** Changes the fields given; on this machine the last save wins (spec slimming §5.8), and a closed risk is refused. */
   update(tx: PluginDatabaseTransaction, riskId: string, changes: RiskChanges, actorId: string, now: string): RiskRecord {
-    const current = this.get(riskId, tx);
-    if (current.status === "closed") throw riskErrors.closed("The risk is closed; editing needs it reopened", { key: "risk.error.closed" });
+    const current = this.requireOpen(tx, riskId, "editing");
     const next = checked({ ...current, ...changes });
     const fields = RISK_EDIT_FIELDS.filter(key => next[key] !== current[key]);
     if (fields.length === 0) return current;
@@ -141,31 +203,39 @@ export class RiskStore {
   }
 
   addNote(tx: PluginDatabaseTransaction, riskId: string, note: string, actorId: string, now: string): RiskEvent {
-    const risk = this.get(riskId, tx);
-    if (risk.status === "closed") throw riskErrors.closed("The risk is closed; a note needs it reopened", { key: "risk.error.closed" });
+    this.requireOpen(tx, riskId, "a note");
     if (!note.trim()) throw riskErrors.invalid("A note cannot be empty", { key: "risk.error.note-empty" });
     const eventId = this.event(tx, riskId, "note", { text: note }, actorId, now);
-    tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
+    this.touch(tx, riskId, now);
     return { event_id: eventId, kind: "note", detail: { text: note }, actor_id: actorId, at: now };
   }
 
   /** Links an object; linking one already there changes nothing. A closed risk keeps its links as they were. */
   link(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string, touch = true): void {
-    const risk = this.get(riskId, tx);
-    if (touch && risk.status === "closed") throw riskErrors.closed("The risk is closed; changing links needs it reopened", { key: "risk.error.closed" });
+    if (touch) this.requireOpen(tx, riskId, "changing links");
+    else this.get(riskId, tx);
     if (this.links(riskId, tx).some(link => sameSubject(link.subject, subject))) return;
     tx.run("INSERT INTO risk_links (risk_id, subject_kind, subject_id, added_by, added_at) VALUES (?, ?, ?, ?, ?)", [riskId, subject.kind, subject.id, actorId, now]);
     if (!touch) return;
     this.event(tx, riskId, "linked", { subject }, actorId, now);
-    tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
+    this.touch(tx, riskId, now);
   }
 
   unlink(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string): void {
-    const risk = this.get(riskId, tx);
-    if (risk.status === "closed") throw riskErrors.closed("The risk is closed; changing links needs it reopened", { key: "risk.error.closed" });
+    this.requireOpen(tx, riskId, "changing links");
     const removed = tx.run("DELETE FROM risk_links WHERE risk_id = ? AND subject_kind = ? AND subject_id = ?", [riskId, subject.kind, subject.id]).changes;
     if (Number(removed) === 0) return;
     this.event(tx, riskId, "unlinked", { subject }, actorId, now);
+    this.touch(tx, riskId, now);
+  }
+
+  private requireOpen(tx: PluginDatabaseTransaction, riskId: string, what: string): RiskRecord {
+    const risk = this.get(riskId, tx);
+    if (risk.status === "closed") throw riskErrors.closed(`The risk is closed; ${what} needs it reopened`, { key: "risk.error.closed" });
+    return risk;
+  }
+
+  private touch(tx: PluginDatabaseTransaction, riskId: string, now: string): void {
     tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
   }
 
@@ -175,9 +245,3 @@ export class RiskStore {
     return eventId;
   }
 }
-
-export const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
-function unique(subjects: readonly ActionSubject[]): ActionSubject[] {
-  return subjects.filter((subject, index) => subjects.findIndex(other => sameSubject(other, subject)) === index);
-}
-export type { RiskEditField };

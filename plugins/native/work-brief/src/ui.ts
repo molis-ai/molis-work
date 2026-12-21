@@ -1,5 +1,5 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { WORK_BRIEF_SLOTS } from "./identity.js";
+import { WORK_BRIEF_SLOTS } from "./model.js";
 
 export const WORK_BRIEF_UI_CONTRIBUTION_ID = "io.molis.work.native.work-brief.ui";
 

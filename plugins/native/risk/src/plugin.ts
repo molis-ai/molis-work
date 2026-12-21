@@ -1,14 +1,10 @@
-import { RISK_PLUGIN_ID } from "./identity.js";
-import { riskPublication } from "./publication.js";
-import { riskCollection } from "./replication.js";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createRiskActionHandlers, type RiskActionPorts } from "./actions.js";
-import { riskManifest } from "./manifest.js";
-import { riskMethods } from "./methods.js";
-import { createRiskPresentationHandlers } from "./presentation.js";
-import { createRiskSearchHandlers } from "./search.js";
+import { createRiskActionHandlers, createRiskPresentationHandlers, createRiskSearchHandlers, type RiskActionPorts } from "./actions.js";
+import { riskManifest, riskMethods, riskPublication } from "./manifest.js";
+import { RISK_PLUGIN_ID } from "./model.js";
+import { riskCollection } from "./replication.js";
 import { RiskStore } from "./store.js";
 import { riskUiContribution } from "./ui.js";
 

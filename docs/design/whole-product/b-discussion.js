@@ -468,7 +468,16 @@
     },
     Link:id=>{d.origin=id;screen("link","[data-a=imBind]");},
     Bind:()=>{d.link=d.origin;d.paper="task";screen("stream");},
-    Unlink:()=>{const id=d.link;d.link=null;draw();toast(L("已解除关联","Unlinked","関連を解除しました"),()=>{d.link=id;draw();});}
+    Unlink:()=>{
+      const source=d, id=d.link;
+      d.link=null;
+      draw();
+      toast(L("已解除关联","Unlinked","関連を解除しました"),()=>{
+        if (!active() || d!==source || d.link) return;
+        d.link=id;
+        draw();
+      });
+    }
   };
   for (const [name,run] of Object.entries(actions)) A["im"+name]=run;
 
@@ -524,6 +533,7 @@
     if (handler) {e.preventDefault();e.stopImmediatePropagation();handler();}
   },true);
   const screenDemo = scene => () => {
+    $(".toast")?.remove();
     seed(scene);
     at([[["home","imPaper"],"imPaper"]], {m:d.space,side:d.bottom ? null : "talk"});
   };

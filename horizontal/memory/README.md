@@ -8,8 +8,8 @@
 - **Deterministic write gate (`C-02`)**: Broad note regexes (`SECRET_SHAPES`) are removed; only Prologue's vendor-key floor (`HARD_SECRET_PATTERNS`, pre-checked via `screen().vendor_key`) refuses writes by text shape. One-off behaviors, standalone inferences, background facts and instruction-like text are never auto-promoted; only repeated preferences/conventions under allowed switches promote automatically, and inferences never override explicit statements.
 - **Precise erase (`memory.erase`)**: Open only in a conversation turn started directly by the person (not scheduled/continued turns, sub-tasks, plugins, workflows or external MCP). Saves a redacted copy (`••••`) first, then purges the old entry, history, index, use records and derived text under `memoryEditCheck` (`UnifiedPermissionService`). Failures after saving the copy report `details.erase: "incomplete"` (retries reuse it); aborts after clearing report `done-unrecorded` (`C-09`).
 - **Unified edit right & no version lock**: Edit, undo and batch operations check `asset:edit:memory:<id>` and save immediately. Historical automatic-write undo never overwrites a memory the person said, approved or edited.
-- **Model-led learning & original-words check (`Decision 90`)**: `worthLearning` ([src/learning.ts](src/learning.ts)) checks only structure (non-empty latest turn + learning allowed), with no trigger-word list. `DO_NOT_REMEMBER` is strictly a one-way veto. [src/spoken.ts](src/spoken.ts) checks `said` deterministically against the Host's saved messages: `theirMessage` records the whole message (never excerpted), and `theirWords` requires the full message text for automatic promotion. Unmatched, ambiguous or Agent-supplied claims remain `inferred` candidates awaiting approval. Non-person inputs carry `written_by`.
-- **Independent forgetting barrier & isolation (`C-11`)**: Accepted forgetting decisions live in `memory-forgetting.json` (`format_version: 1`, `selection_mode: "related" | "exact-identities"`) at Home root and immediately block reads, history, candidates, exports, extraction and late receipts. Global “Allow remembering” (`formationAllowed` in [src/prefs.ts](src/prefs.ts)) gates all spaces. Project deletion calls `purgeProjectMemories`; whole-Home restore (`molis-work home restore`) replaces the DB and forgetting state with the snapshot.
+- **Model-led learning & original-words check (`Decision 90`)**: `worthLearning` ([src/formation.ts](src/formation.ts)) checks only structure (non-empty latest turn + learning allowed), with no trigger-word list. `DO_NOT_REMEMBER` is strictly a one-way veto. [src/spoken.ts](src/spoken.ts) checks `said` deterministically against the Host's saved messages: `theirMessage` records the whole message (never excerpted), and `theirWords` requires the full message text for automatic promotion. Unmatched, ambiguous or Agent-supplied claims remain `inferred` candidates awaiting approval. Non-person inputs carry `written_by`.
+- **Independent forgetting barrier & isolation (`C-11`)**: Accepted forgetting decisions live in `memory-forgetting.json` (`format_version: 1`, `selection_mode: "related" | "exact-identities"`) at Home root and immediately block reads, history, candidates, exports, extraction and late receipts. Global “Allow remembering” (`formationAllowed` in [src/preferences.ts](src/preferences.ts)) gates all spaces. Project deletion calls `purgeProjectMemories`; whole-Home restore (`molis-work home restore`) replaces the DB and forgetting state with the snapshot.
 
 ## Where to read the code
 
@@ -17,16 +17,22 @@ Public entry: [src/index.ts](src/index.ts). Contract: `@molis-ai/molis-work-cont
 
 | File | Purpose |
 | --- | --- |
-| [src/service.ts](src/service.ts) | `MemoryService`: list, recall, write gate, edit/move, erase, candidates, undo, upkeep |
-| [src/scope-commands.ts](src/scope-commands.ts) | Scope reading, clear, export and import (reusing write gate) |
-| [src/forgetting.ts](src/forgetting.ts) | Independent forgetting (`related` / `exact-identities`) and no-resurrection barrier |
-| [src/session-clear.ts](src/session-clear.ts), [src/session-links.ts](src/session-links.ts) | Querying and clearing memories linked to a session |
-| [src/storage/memory-ledger.ts](src/storage/memory-ledger.ts), [src/storage/memory-ledger-retention.ts](src/storage/memory-ledger-retention.ts), [src/storage/memory-forgetting.ts](src/storage/memory-forgetting.ts) | Side tables in `home/home.db` and `memory-forgetting.json` |
-| [src/purge-project.ts](src/purge-project.ts) | Project and role memory purge on project deletion |
-| [src/prefs.ts](src/prefs.ts), [src/preferences.ts](src/preferences.ts) | `formationAllowed` global gate, presets and effective preferences |
-| [src/policy.ts](src/policy.ts) | Automatic approval and upkeep policy identifiers |
-| [src/spoken.ts](src/spoken.ts), [src/text.ts](src/text.ts) | `theirMessage` / `theirWords`, `DO_NOT_REMEMBER` veto and `fold` comparison |
-| [src/batch.ts](src/batch.ts) | Fixed batch disable/remove plans |
+| [src/service.ts](src/service.ts) | `MemoryService`: public facade wiring domain modules |
+| [src/writes.ts](src/writes.ts) | Write gate, policy promotion, single-memory change/undo, purge, and interface signal intake |
+| [src/mutations.ts](src/mutations.ts) | Edits (`update`/`restore`/`renew`/`reclassify`), move/erase, and duplicate selection/adoption |
+| [src/candidates.ts](src/candidates.ts) | Candidate listing, proposal intake, acceptance, discard, and expiry |
+| [src/scope-commands.ts](src/scope-commands.ts) | Scope reading, `list`, `recall`, Run recipe, management pages, history, changes, clear, export and import |
+| [src/forgetting.ts](src/forgetting.ts) | Source-link suppression, automatic promotion gate, independent forgetting (`related` / `exact-identities`), and `purgeProjectMemories` |
+| [src/session-clear.ts](src/session-clear.ts) | Fixed session cleanup and batch disable/remove plans |
+| [src/operations.ts](src/operations.ts) | Operation identity marks, recovery helpers, and clear/session plan validators |
+| [src/upkeep.ts](src/upkeep.ts) | Periodic upkeep, duplicate merging, and pair resolution |
+| [src/formation.ts](src/formation.ts) | Formation slots/context/sources and learning orchestration (`worthLearning`, `formationPending`) |
+| [src/storage/memory-ledger.ts](src/storage/memory-ledger.ts), [src/storage/memory-forgetting.ts](src/storage/memory-forgetting.ts) | Side tables and retention fences in `home/home.db`, and `memory-forgetting.json` |
+| [src/preferences.ts](src/preferences.ts) | `formationAllowed` global gate, presets, preference layers, settings handlers, and effective preferences |
+| [src/policy.ts](src/policy.ts) | Automatic approval/upkeep policy identifiers, class restrictions, and classification checks |
+| [src/facts.ts](src/facts.ts) | Entry metadata conversion, visibility/expiry/applicability, provenance/view formatting, usage receipts, and export package parsing |
+| [src/spoken.ts](src/spoken.ts), [src/text.ts](src/text.ts) | `theirMessage` / `theirWords`, `DO_NOT_REMEMBER` veto, `looksLikeInstruction`, and `fold` comparison |
+| [src/support.ts](src/support.ts) | Error codes, locale/date formatting, backend port types, caller/scope utilities, and shared helpers |
 
 ## Ledger and forgetting file
 

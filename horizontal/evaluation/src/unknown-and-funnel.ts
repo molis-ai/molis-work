@@ -3,6 +3,7 @@ import type {
   EvaluationEvidencePointer,
   EvaluationFunnelCounts,
   EvaluationObservedConditions,
+  EvaluationRunUsage,
   EvaluationSampleView,
   EvaluationUnknownReason,
   EvaluationWorkMode,
@@ -11,6 +12,7 @@ import {
   OBSERVATION_SERVICE_PREFIXES,
   type ObservationCoverageGetOutput,
   type ObservationEvidenceItemView,
+  type ObservationModelSummary,
   type ObservationOutcome,
   type ObservationQueriedRecord,
   type ObservationService,
@@ -18,13 +20,9 @@ import {
   type ObservationWorkSummary,
 } from "@molis-ai/molis-work-contracts/services/observation";
 
-/**
- * Declared owner & mode classification helpers shared by funnel attribution, action-command inspection,
- * and delivery-source checks. Defaults preserve existing evaluation semantics while avoiding scattered literals.
- */
-export const ACTION_COMMAND_SERVICE: ObservationService = "gateway";
-export const AGENT_DELIVERY_SERVICE: ObservationService = "agent";
-export const REPLY_EXPECTED_WORK_MODES: ReadonlySet<EvaluationWorkMode> = new Set<EvaluationWorkMode>(["assistant"]);
+const ACTION_COMMAND_SERVICE: ObservationService = "gateway";
+const AGENT_DELIVERY_SERVICE: ObservationService = "agent";
+const REPLY_EXPECTED_WORK_MODES: ReadonlySet<EvaluationWorkMode> = new Set<EvaluationWorkMode>(["assistant"]);
 
 export function isActionCommandRecord(
   record: ObservationQueriedRecord,
@@ -58,6 +56,30 @@ export function funnelOf(work: ObservationWorkSummary | undefined): EvaluationFu
   };
 }
 
+/** What a run's work cost, from the platform's own count (`observation.records.summarize`) and the times on its records. */
+export function usageOf(model: ObservationModelSummary | undefined, records: readonly Pick<ObservationQueriedRecord, "occurred_at">[]): EvaluationRunUsage {
+  const times = records.map(record => Date.parse(record.occurred_at));
+  return {
+    elapsed_ms: times.length ? times.reduce((a, b) => Math.max(a, b)) - times.reduce((a, b) => Math.min(a, b)) : null,
+    model_requests: model?.requests ?? 0,
+    requests_without_usage: model?.tokens.output.unknown ?? 0,
+    input_tokens: model?.tokens.prompt.known ?? 0,
+    output_tokens: model?.tokens.output.known ?? 0,
+    cache_read_tokens: model?.tokens.cache_read.known ?? 0,
+  };
+}
+
+/** Several runs' costs added up. A run whose work has no time on record adds none, and `timed_runs` says how many did. */
+export function addUsage(usages: readonly EvaluationRunUsage[]): EvaluationRunUsage & { readonly timed_runs: number } {
+  const sum = (key: Exclude<keyof EvaluationRunUsage, "elapsed_ms">) => usages.reduce((all, usage) => all + usage[key], 0);
+  const timed = usages.flatMap(usage => usage.elapsed_ms === null ? [] : [usage.elapsed_ms]);
+  return {
+    elapsed_ms: timed.length ? timed.reduce((all, ms) => all + ms, 0) : null, timed_runs: timed.length,
+    model_requests: sum("model_requests"), requests_without_usage: sum("requests_without_usage"),
+    input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_read_tokens: sum("cache_read_tokens"),
+  };
+}
+
 export function extractObservedConditions(records: readonly ObservationQueriedRecord[]): EvaluationObservedConditions {
   const platformSet = new Set<string>();
   const modelMap = new Map<string, { readonly provider: string; readonly model_id: string }>();
@@ -86,11 +108,15 @@ export function extractObservedConditions(records: readonly ObservationQueriedRe
 
 export function countWorkOutcomes(records: readonly ObservationQueriedRecord[]): Readonly<Partial<Record<ObservationOutcome, number>>> {
   const counts: Partial<Record<ObservationOutcome, number>> = {};
-  for (const record of records) {
-    counts[record.outcome] = (counts[record.outcome] ?? 0) + 1;
-  }
+  for (const record of records) counts[record.outcome] = (counts[record.outcome] ?? 0) + 1;
   return counts;
 }
+
+const ENTRY_GAP_LABELS = {
+  expired: ["coverage_gap_expired", "存在到期清理"],
+  purged: ["coverage_gap_purged", "已清除插件数据"],
+  lost: ["coverage_gap_lost", "存在丢失记录"],
+} as const satisfies Record<string, readonly [EvaluationUnknownReason, string]>;
 
 export function deriveRunCoverageUnknowns(
   coverage: ObservationCoverageGetOutput,
@@ -144,15 +170,10 @@ export function deriveRunCoverageUnknowns(
     }
   }
   for (const entry of coverage.entries) {
-    if (entry.state === "expired" && !reasons.has("coverage_gap_expired")) {
-      reasons.add("coverage_gap_expired");
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} 存在到期清理`);
-    } else if (entry.state === "purged" && !reasons.has("coverage_gap_purged")) {
-      reasons.add("coverage_gap_purged");
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} 已清除插件数据`);
-    } else if (entry.state === "lost" && !reasons.has("coverage_gap_lost")) {
-      reasons.add("coverage_gap_lost");
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} 存在丢失记录`);
+    const mapped = entry.state in ENTRY_GAP_LABELS ? ENTRY_GAP_LABELS[entry.state as keyof typeof ENTRY_GAP_LABELS] : undefined;
+    if (mapped && !reasons.has(mapped[0])) {
+      reasons.add(mapped[0]);
+      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} ${mapped[1]}`);
     }
   }
   return { unknownReasons: Array.from(reasons), limitations };
@@ -162,29 +183,20 @@ export function buildEvidencePointers(
   record: ObservationQueriedRecord,
   items: readonly ObservationEvidenceItemView[] | undefined,
 ): readonly EvaluationEvidencePointer[] {
-  if (!items || items.length === 0) {
-    return [{
-      record_id: record.record_id,
-      seq: record.seq,
-      fact: record.fact,
-      occurred_at: record.occurred_at,
-      outcome: record.outcome,
-      source_class: record.source_class,
-    }];
-  }
+  const base = {
+    record_id: record.record_id,
+    seq: record.seq,
+    fact: record.fact,
+    occurred_at: record.occurred_at,
+    outcome: record.outcome,
+    source_class: record.source_class,
+  };
+  if (!items?.length) return [base];
   return items.map((item): EvaluationEvidencePointer => {
-    const base: EvaluationEvidencePointer = {
-      record_id: record.record_id,
-      seq: record.seq,
-      fact: record.fact,
-      occurred_at: record.occurred_at,
-      outcome: record.outcome,
-      source_class: record.source_class,
-      role: item.role,
-    };
-    if (item.status === "available") return { ...base, snapshot: item.ref };
-    if (item.status === "owner_ref") return { ...base, owner_ref: item.ref, owner_resolvable: item.owner_resolvable };
-    return { ...base, missing_reason: item.reason };
+    const withRole: EvaluationEvidencePointer = { ...base, role: item.role };
+    if (item.status === "available") return { ...withRole, snapshot: item.ref };
+    if (item.status === "owner_ref") return { ...withRole, owner_ref: item.ref, owner_resolvable: item.owner_resolvable };
+    return { ...withRole, missing_reason: item.reason };
   });
 }
 

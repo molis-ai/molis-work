@@ -11,15 +11,16 @@ The public entry is [src/index.ts](src/index.ts).
 | File | Purpose |
 | --- | --- |
 | [src/service.ts](src/service.ts) | `EvaluationService`: all `evaluation.*@1` public actions, lazy open, and the project-deletion cleanup entry |
-| [src/run-executor.ts](src/run-executor.ts) | Orchestrates one evaluation run: reading or replaying collection, rule verdicts, gathering unknown reasons, and handing over to retention |
-| [src/observation-bridge.ts](src/observation-bridge.ts) | Calls `system.observation` through `ActionClient` (`use: "evaluation"`) to read records, evidence and coverage and to manage holds |
-| [src/store.ts](src/store.ts) | Reads and writes the evaluation tables in the Home block `observation` (`<Home>/observation/observation.db`), borrowed once per call: sample-version freeze check, storing runs, appended human review |
-| [src/rules.ts](src/rules.ts) | The rule engine for three kinds of verdict (deterministic checks, evaluators with an id and version, human reference standards) and evidence trace pointers |
-| [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | Turns coverage gaps and unfinished windows into `unknown`, reads the uniformly summarized result as a funnel, and extracts run conditions |
-| [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | Six-stage cross-version comparison (`understanding` to `delivery`) and population metric summaries bucketed by `tuning` and `validation` |
-| [src/replay.ts](src/replay.ts) | The isolated replay executor: enters the `replay` source scope and blocks outbound sends and connector side effects |
-| [src/errors.ts](src/errors.ts) | The error-code factory for `evaluation.*` actions |
-| [src/schema.ts](src/schema.ts) | The evaluation tables `EVALUATION_HOME_TABLES` (block `observation`, re-runnable create-table statements, no version) and the rows deleted when a project is deleted (`forgetProject`) |
+| [src/run-executor.ts](src/run-executor.ts) | Orchestrates one evaluation run: reading or isolated replay (`externalEffectOf`, `replay` source scope blocking outbound sends and connector side effects), live bench execution (`EvaluationBench`, `EvaluationBenchFailure`), rule verdicts, gathering unknown reasons, and handing over to retention |
+| [src/observation-bridge.ts](src/observation-bridge.ts) | Calls `system.observation` through `ActionClient` (`use: "evaluation"`) to read records, evidence and coverage, manage holds, and draft samples from finished rounds (`draftSample`) |
+| [src/store.ts](src/store.ts) | Reads and writes the evaluation tables in the Home block `observation` (`<Home>/observation/observation.db`), borrowed once per call: sample-version freeze check, shared cursor pagination, storing runs, appended human review, and `forgetPluginQuestions` |
+| [src/rounds.ts](src/rounds.ts) | `EvaluationRounds`: background question rounds and their SQLite persistence helpers (`evaluation_rounds`) |
+| [src/rules.ts](src/rules.ts) | The rule engine for three kinds of verdict (deterministic checks, evaluators with an id and version, human reference standards), model judge trial execution, and evidence trace pointers |
+| [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | Turns coverage gaps and unfinished windows into `unknown`, reads the uniformly summarized result as a funnel, sums run cost/usage, and extracts run conditions |
+| [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | Six-stage cross-version comparison (`understanding` to `delivery`), population metric summaries bucketed by `tuning` and `validation`, and improvement experiment scoring (`scoreExperiment`) |
+| [src/schema.ts](src/schema.ts) | The evaluation tables `EVALUATION_HOME_TABLES` (block `observation`, re-runnable create-table statements, no version), `forgetProject`, and the `evaluationErrors` factory for `evaluation.*` actions |
+| [src/harness/index.ts](src/harness/index.ts) | Isolated evaluation Home guard (`isolatedEvalHome`, `refuseProductHome`, `EvaluationHomeRefused`) and local loopback stand-in model server (`startStandInModelServer`, `standInRequest`, `judgedIn`, `judgeAnswer`) |
+| [src/bank/index.ts](src/bank/index.ts) | Shipped evaluation question sets (`board`, `report`, `tool`, `proof`, and pending stubs) exporting `EVALUATION_BANK` and `EVALUATION_BANK_TITLES`, plus re-exports for the frozen regression banks and readiness gate |
 | [src/bank/skl17-regression.ts](src/bank/skl17-regression.ts) | Frozen `SKL-17` (0/10 skill-routing baseline) regression bank and deterministic scorer (`SKL17_FROZEN_SAMPLES`, `scoreSkl17Case`, `scoreSkl17Bank`) |
 | [src/bank/cui91-3-regression.ts](src/bank/cui91-3-regression.ts) | Frozen `91-3` (10/27 = 37.0% conversation-execution baseline) regression bank and deterministic scorer (`CUI91_3_FROZEN_SAMPLES`, `scoreCui91_3Case`, `scoreCui91_3Bank`) |
 | [src/bank/readiness-gate.ts](src/bank/readiness-gate.ts) | Hard pre-`115`/`117` readiness gate (`PRE_115_117_GATE_THRESHOLDS`, `PRE_115_117_LIVE_MODEL_STATUS`, `PRE_115_117_BASELINE_GATE_RECORD`, `evaluatePre115117ReadinessGate`) |

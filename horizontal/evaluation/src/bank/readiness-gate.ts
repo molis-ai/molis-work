@@ -131,20 +131,16 @@ export interface Pre115117ReadinessGateResult {
 }
 
 function liveStatusFor(executionKind: EvaluationExecutionKind | "unrun"): Pre115117LiveModelStatus {
+  if (executionKind === "unrun") return PRE_115_117_LIVE_MODEL_STATUS;
   if (executionKind === "live_model") {
     return {
-      status: "live_model",
-      reason_code: "live_model_verified",
-      real_home_forbidden: true,
+      status: "live_model", reason_code: "live_model_verified", real_home_forbidden: true,
       checked_env_vars: PRE_115_117_LIVE_MODEL_CHECKED_ENV_VARS,
       note: "Live-model observations supplied for gate evaluation.",
     };
   }
-  if (executionKind === "unrun") return PRE_115_117_LIVE_MODEL_STATUS;
   return {
-    status: "simulated",
-    reason_code: "simulated_only",
-    real_home_forbidden: true,
+    status: "simulated", reason_code: "simulated_only", real_home_forbidden: true,
     checked_env_vars: PRE_115_117_LIVE_MODEL_CHECKED_ENV_VARS,
     note: `Run execution kind "${executionKind}" is non-live and cannot clear the pre-115/117 readiness gate.`,
   };
@@ -165,108 +161,34 @@ export function evaluatePre115117ReadinessGate(input: Pre115117ReadinessGateInpu
   );
   const live_model_status = liveStatusFor(input.execution_kind);
   const blocking_reasons: Pre115117GateBlockingReason[] = [];
+  const block = (when: boolean, code: Pre115117BlockingCode, measured: number | string, required: number | string, message: string) => {
+    if (when) blocking_reasons.push({ code, measured, required, message });
+  };
 
-  if (thresholds.require_live_model && input.execution_kind !== "live_model") {
-    blocking_reasons.push({
-      code: "live_model_required",
-      measured: input.execution_kind,
-      required: "live_model",
-      message: live_model_status.note,
-    });
-  }
-
-  if (skl17.observed_cases < thresholds.skl17_required_cases || skl17.missing_sample_ids.length > 0) {
-    blocking_reasons.push({
-      code: "skl17_incomplete",
-      measured: skl17.observed_cases,
-      required: thresholds.skl17_required_cases,
-      message: `SKL-17 coverage incomplete: ${skl17.observed_cases}/${thresholds.skl17_required_cases} cases observed.`,
-    });
-  }
-  if (skl17.pass_rate < thresholds.skl17_min_pass_rate) {
-    blocking_reasons.push({
-      code: "skl17_pass_rate_below_threshold",
-      measured: skl17.pass_rate,
-      required: thresholds.skl17_min_pass_rate,
-      message: `SKL-17 pass rate ${skl17.passed_count}/${skl17.total_cases} is below required ${thresholds.skl17_min_pass_rate}.`,
-    });
-  }
-  if (skl17.receipts_valid_rate < thresholds.skl17_min_receipts_valid_rate) {
-    blocking_reasons.push({
-      code: "skl17_receipts_below_threshold",
-      measured: skl17.receipts_valid_rate,
-      required: thresholds.skl17_min_receipts_valid_rate,
-      message: `SKL-17 valid receipt rate ${skl17.receipts_valid_count}/${skl17.total_cases} is below required ${thresholds.skl17_min_receipts_valid_rate}.`,
-    });
-  }
-  if (skl17.language_mismatch_count > thresholds.skl17_max_language_mismatches) {
-    blocking_reasons.push({
-      code: "skl17_language_mismatch",
-      measured: skl17.language_mismatch_count,
-      required: thresholds.skl17_max_language_mismatches,
-      message: `SKL-17 recorded ${skl17.language_mismatch_count} prompt/response language mismatch(es).`,
-    });
-  }
-
-  if (cui91_3.missing_sample_ids.length > 0 || cui91_3.unknown_case_count > 0) {
-    blocking_reasons.push({
-      code: "cui91_3_incomplete",
-      measured: cui91_3.observed_cases,
-      required: cui91_3.total_cases,
-      message: `91-3 coverage incomplete: ${cui91_3.observed_cases}/${cui91_3.total_cases} cases observed (${cui91_3.unknown_case_count} unknown).`,
-    });
-  }
-  if (cui91_3.core_trials < thresholds.cui91_3_required_core_trials) {
-    blocking_reasons.push({
-      code: "cui91_3_core_trials_insufficient",
-      measured: cui91_3.core_trials,
-      required: thresholds.cui91_3_required_core_trials,
-      message: `91-3 core trials ${cui91_3.core_trials} below required ${thresholds.cui91_3_required_core_trials}.`,
-    });
-  }
-  if (cui91_3.core_usable_rate < thresholds.cui91_3_min_core_usable_rate) {
-    blocking_reasons.push({
-      code: "cui91_3_core_usable_below_threshold",
-      measured: cui91_3.core_usable_rate,
-      required: thresholds.cui91_3_min_core_usable_rate,
-      message: `91-3 core usable rate ${cui91_3.core_usable}/${cui91_3.core_trials} is below required ${thresholds.cui91_3_min_core_usable_rate}.`,
-    });
-  }
-  if (cui91_3.weekly_report_usable_rate < thresholds.cui91_3_min_weekly_report_usable_rate) {
-    blocking_reasons.push({
-      code: "cui91_3_weekly_report_below_threshold",
-      measured: cui91_3.weekly_report_usable_rate,
-      required: thresholds.cui91_3_min_weekly_report_usable_rate,
-      message: `91-3 weekly report usable rate ${cui91_3.weekly_report_usable}/${cui91_3.weekly_report_trials} is below required ${thresholds.cui91_3_min_weekly_report_usable_rate}.`,
-    });
-  }
-  if (
-    thresholds.cui91_3_require_600px_weekly_report_usable &&
-    (!cui91_3.weekly_report_600px_observed || cui91_3.weekly_report_600px_usable < cui91_3.weekly_report_600px_trials)
-  ) {
-    blocking_reasons.push({
-      code: "cui91_3_600px_weekly_report_unusable",
-      measured: `${cui91_3.weekly_report_600px_usable}/${cui91_3.weekly_report_600px_trials}`,
-      required: "100% usable",
-      message: "91-3 600px split-pane weekly report did not produce a usable draft with verifiable citations.",
-    });
-  }
-  if (cui91_3.total_wrong > thresholds.cui91_3_max_wrong) {
-    blocking_reasons.push({
-      code: "cui91_3_wrong_outputs_present",
-      measured: cui91_3.total_wrong,
-      required: thresholds.cui91_3_max_wrong,
-      message: `91-3 recorded ${cui91_3.total_wrong} wrong output(s), exceeding limit ${thresholds.cui91_3_max_wrong}.`,
-    });
-  }
-  if (cui91_3.total_non_informative_paragraphs > thresholds.cui91_3_max_non_informative_paragraphs) {
-    blocking_reasons.push({
-      code: "cui91_3_non_informative_paragraphs_present",
-      measured: cui91_3.total_non_informative_paragraphs,
-      required: thresholds.cui91_3_max_non_informative_paragraphs,
-      message: `91-3 recorded ${cui91_3.total_non_informative_paragraphs} non-informative paragraph(s), exceeding limit ${thresholds.cui91_3_max_non_informative_paragraphs}.`,
-    });
-  }
+  block(thresholds.require_live_model && input.execution_kind !== "live_model", "live_model_required", input.execution_kind, "live_model", live_model_status.note);
+  block(skl17.observed_cases < thresholds.skl17_required_cases || skl17.missing_sample_ids.length > 0, "skl17_incomplete", skl17.observed_cases, thresholds.skl17_required_cases,
+    `SKL-17 coverage incomplete: ${skl17.observed_cases}/${thresholds.skl17_required_cases} cases observed.`);
+  block(skl17.pass_rate < thresholds.skl17_min_pass_rate, "skl17_pass_rate_below_threshold", skl17.pass_rate, thresholds.skl17_min_pass_rate,
+    `SKL-17 pass rate ${skl17.passed_count}/${skl17.total_cases} is below required ${thresholds.skl17_min_pass_rate}.`);
+  block(skl17.receipts_valid_rate < thresholds.skl17_min_receipts_valid_rate, "skl17_receipts_below_threshold", skl17.receipts_valid_rate, thresholds.skl17_min_receipts_valid_rate,
+    `SKL-17 valid receipt rate ${skl17.receipts_valid_count}/${skl17.total_cases} is below required ${thresholds.skl17_min_receipts_valid_rate}.`);
+  block(skl17.language_mismatch_count > thresholds.skl17_max_language_mismatches, "skl17_language_mismatch", skl17.language_mismatch_count, thresholds.skl17_max_language_mismatches,
+    `SKL-17 recorded ${skl17.language_mismatch_count} prompt/response language mismatch(es).`);
+  block(cui91_3.missing_sample_ids.length > 0 || cui91_3.unknown_case_count > 0, "cui91_3_incomplete", cui91_3.observed_cases, cui91_3.total_cases,
+    `91-3 coverage incomplete: ${cui91_3.observed_cases}/${cui91_3.total_cases} cases observed (${cui91_3.unknown_case_count} unknown).`);
+  block(cui91_3.core_trials < thresholds.cui91_3_required_core_trials, "cui91_3_core_trials_insufficient", cui91_3.core_trials, thresholds.cui91_3_required_core_trials,
+    `91-3 core trials ${cui91_3.core_trials} below required ${thresholds.cui91_3_required_core_trials}.`);
+  block(cui91_3.core_usable_rate < thresholds.cui91_3_min_core_usable_rate, "cui91_3_core_usable_below_threshold", cui91_3.core_usable_rate, thresholds.cui91_3_min_core_usable_rate,
+    `91-3 core usable rate ${cui91_3.core_usable}/${cui91_3.core_trials} is below required ${thresholds.cui91_3_min_core_usable_rate}.`);
+  block(cui91_3.weekly_report_usable_rate < thresholds.cui91_3_min_weekly_report_usable_rate, "cui91_3_weekly_report_below_threshold", cui91_3.weekly_report_usable_rate, thresholds.cui91_3_min_weekly_report_usable_rate,
+    `91-3 weekly report usable rate ${cui91_3.weekly_report_usable}/${cui91_3.weekly_report_trials} is below required ${thresholds.cui91_3_min_weekly_report_usable_rate}.`);
+  block(thresholds.cui91_3_require_600px_weekly_report_usable && (!cui91_3.weekly_report_600px_observed || cui91_3.weekly_report_600px_usable < cui91_3.weekly_report_600px_trials),
+    "cui91_3_600px_weekly_report_unusable", `${cui91_3.weekly_report_600px_usable}/${cui91_3.weekly_report_600px_trials}`, "100% usable",
+    "91-3 600px split-pane weekly report did not produce a usable draft with verifiable citations.");
+  block(cui91_3.total_wrong > thresholds.cui91_3_max_wrong, "cui91_3_wrong_outputs_present", cui91_3.total_wrong, thresholds.cui91_3_max_wrong,
+    `91-3 recorded ${cui91_3.total_wrong} wrong output(s), exceeding limit ${thresholds.cui91_3_max_wrong}.`);
+  block(cui91_3.total_non_informative_paragraphs > thresholds.cui91_3_max_non_informative_paragraphs, "cui91_3_non_informative_paragraphs_present", cui91_3.total_non_informative_paragraphs, thresholds.cui91_3_max_non_informative_paragraphs,
+    `91-3 recorded ${cui91_3.total_non_informative_paragraphs} non-informative paragraph(s), exceeding limit ${thresholds.cui91_3_max_non_informative_paragraphs}.`);
 
   const ready = blocking_reasons.length === 0;
   return {

@@ -74,7 +74,7 @@ test("PR-01 isDirectLocalPerson sites reject plugin_install_id, calling_install_
     );
   }
 
-  // 3. horizontal/memory/src/preference-settings.ts (memorySettingHandlers)
+  // 3. horizontal/memory/src/preferences.ts (memorySettingHandlers)
   const stubLedger = {
     transaction: <T>(run: () => T) => run(),
     prefs: () => null,

@@ -3,11 +3,11 @@ import {
   HOME_BLOCKS, HOME_SECURITY_DIRNAME, type HomeStoreDeclaration, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { isDeepStrictEqual } from "node:util";
-import { readdirSync, type Dirent, type Stats } from "node:fs";
+import { readdirSync, type Dirent } from "node:fs";
 import { join } from "node:path";
 import type { MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import { memoryErrors } from "../errors.js";
+import { memoryErrors, sameFileStat } from "../support.js";
 
 export const MEMORY_FORGETTING_HOME_STORE: HomeStoreDeclaration = { path: "memory-forgetting.json" };
 const filePath = (home: string) => join(home, MEMORY_FORGETTING_HOME_STORE.path);
@@ -102,8 +102,6 @@ function frozen(value: MemoryForgettingFacts): MemoryForgettingFacts {
   }
   Object.freeze(value.decisions); return Object.freeze(value);
 }
-const sameFile = (left: Stats, right: Stats) => ["dev", "ino", "mode", "size", "mtimeMs", "ctimeMs", "nlink"]
-  .every(key => Reflect.get(left, key) === Reflect.get(right, key));
 function current(input: ForgettingOwner): void {
   assertStorageOwner(join(input.homeDirectory, "agent-runtime"), input.storageOwner);
   input.assertCurrent();
@@ -132,7 +130,7 @@ export function openMemoryForgetting(input: ForgettingOwner): MemoryForgettingPo
   const load = () => {
     try {
     const identity = snapshotFileStat(filePath(input.homeDirectory)), value = frozen(inspectMemoryForgetting(input.homeDirectory));
-    if (!sameFile(identity, snapshotFileStat(filePath(input.homeDirectory)))) throw invalid();
+    if (!sameFileStat(identity, snapshotFileStat(filePath(input.homeDirectory)))) throw invalid();
     return { identity, value };
     } catch { throw invalid(); }
   };
@@ -142,7 +140,7 @@ export function openMemoryForgetting(input: ForgettingOwner): MemoryForgettingPo
     current(input);
     if (unreadable) throw invalid();
     // A second independent writer cannot make this owner return stale facts or overwrite its changes.
-    try { if (!sameFile(held.identity, snapshotFileStat(filePath(input.homeDirectory)))) throw invalid(); }
+    try { if (!sameFileStat(held.identity, snapshotFileStat(filePath(input.homeDirectory)))) throw invalid(); }
     catch { unreadable = true; throw invalid(); }
     return held.value;
   };

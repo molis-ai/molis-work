@@ -1666,6 +1666,7 @@
     "coding.timeline.minutes": "{minutes} 分 {seconds} 秒",
     "coding.timeline.more-lines": "… 另有 {count} 行",
     "coding.timeline.no-result": "结果未返回",
+    "coding.timeline.queued": "排队中",
     "coding.timeline.not-succeeded": "{count} 项未成功",
     "coding.timeline.retried": "已重试",
     "coding.timeline.seconds": "{seconds} 秒",

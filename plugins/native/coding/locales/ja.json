@@ -1751,6 +1751,7 @@
     "coding.timeline.minutes": "{minutes} 分 {seconds} 秒",
     "coding.timeline.more-lines": "… ほか {count} 行",
     "coding.timeline.no-result": "結果が返りませんでした",
+    "coding.timeline.queued": "順番待ち",
     "coding.timeline.not-succeeded": "{count} 件が未成功",
     "coding.timeline.retried": "再試行済み",
     "coding.timeline.seconds": "{seconds} 秒",

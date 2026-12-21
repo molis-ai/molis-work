@@ -44,9 +44,13 @@ REG.home = {
     if (S.m === "p:boat") return `${hd(id)}<div class="sc"><h1 class="pg">${w.t}</h1><div class="h2">${L("进行中的对话与交办", "Conversations and work under way")}</div>${ev("run", L("校对节目单", "Proof the programme"), L("第二版，等确认片尾名单", "Second version, waiting on the credits"))}</div>`;
     if (S.m === "p:me") return ME_HOME(id);
     if (S.m[0] === "m") { const l = w.tabs.slice(1); return `${hd(id)}<div class="sc"><h1 class="pg" contenteditable="true" style="outline:none">${w.t}</h1><p class="sub">${L("属于", "Part of ")}${WS()[w.p].t}</p>${l.map(v => rw({ i: meta(v).i, n: meta(v).t, v, drag: 1, r: note(v) })).join("")}</div>`; }
+    if (homePreview().error==="access") return `<div class="sc">${homeArrange({})}</div>`;
     return `<div class="sc">${COVER(w.t, L("12 / 19　周六　19:00", "Saturday, December 19, 19:00"), L("月光下的河", "A river under the moon"))}
-      <div class="h2">${L("进行中的对话与交办", "Conversations and work under way")}<span class="sp"></span>${bt(I("spark") + (F().sorted ? L("还原顺序", "My order") : L("智能整理", "Sort for me")), "set", "sorted=!", "s q")}</div>${F().sorted ? TIDY() : ""}<div>${(F().sorted ? [rows[0], rows[2], rows[1]] : rows).join("")}</div>
-      <div class="h2">${L("接下来", "Next")}<span class="sp"></span>${bt(I("rows") + L("整理主线", "Organize"), "open", "lines", "s q")}</div>${rw({ i: "cal", n: L("提醒志愿者", "Remind the volunteers"), v: "doc:vol", r: L("你排在周五 15:00", "you set Friday at 15:00") })}${F().help && F().ready !== "x" ? `<div class="offer">${I("spark")}<span class="nm el">${L("志愿者的到场提醒，先起了个稿", "A volunteer reminder, drafted ahead")}</span><span class="r">${bt(L("开始办", "Start"), "offer", "", "s")}${bt(L("不用", "Skip"), "set", "ready=x", "s q")}</span></div>` : ""}${F().pinned ? `<div class="h2">${L("钉住的", "Pinned")}</div>${rw({ i: "me", n: L("周六人手：差 2 位，都在东门", "Saturday hands: two short, east gate"), a: "toast", v: none() })}` : ""}</div>`;
+      ${homeArrange({
+        live:[L("进行中的对话与交办","Conversations and work under way","進行中の会話と依頼"),rows.join("")],
+        next:[L("接下来","Next"),`${rw({i:"cal",n:L("提醒志愿者","Remind the volunteers"),v:"doc:vol",r:L("你排在周五 15:00","you set Friday at 15:00")})}${F().help && F().ready !== "x" ? `<div class="offer">${I("spark")}<span class="nm el">${L("志愿者的到场提醒，先起了个稿", "A volunteer reminder, drafted ahead")}</span><span class="r">${bt(L("开始办", "Start"), "offer", "", "s")}${bt(L("不用", "Skip"), "set", "ready=x", "s q")}</span></div>` : ""}`,bt(I("rows")+L("整理主线","Organize"),"open","lines","s q")],
+        ...(F().pinned?{pinned:[L("钉住的","Pinned"),rw({i:"me",n:L("周六人手：差 2 位，都在东门","Saturday hands: two short, east gate"),a:"homeCard"})]}:{})
+      })}</div>`;
   }
 };
 const note = v => ({ "doc:guide": isDone("guide") ? "" : st("you"), "code:signup": isDone("npm") ? st("run") : st("you"), "diff:signup": isDone("pr") ? "PR #42" : st("you"), "doc:vol": st("run"), "data:signup": isDone("cap") ? "" : st("you") })[v] || "";

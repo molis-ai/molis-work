@@ -398,8 +398,6 @@ export {
   type DesktopActionRiskResult,
 } from "./computer/computer-action-risk.js";
 export { HelperConnection } from "./computer/helper-connection.js";
-export { BrowserHost } from "./browser/browser-host.js";
-export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
 export { helperFailure, isRefused } from "./computer/computer-errors.js";
 export {
   COMPUTER_RECORD_SOURCE_ID,

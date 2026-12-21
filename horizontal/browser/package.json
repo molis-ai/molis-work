@@ -1,0 +1,34 @@
+{
+  "name": "@molis-ai/molis-work-service-browser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The browser the Host drives for a person and for the Assistant: one Chrome per Home over the DevTools protocol, its pages and search engines, and the reading and operating of what a page shows.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.programs.json && esbuild src/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/surface-capture.js '--banner:js=(() => {' '--footer:js=return surfaceProgram.capture();})()' && esbuild src/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/surface-read.js '--banner:js=function() {' '--footer:js=return surfaceProgram.read.call(this)}' && esbuild src/programs/surface-nodes.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=surfaceProgram --outfile=dist/surface-resolve.js '--banner:js=function(index, currentDocument) {' '--footer:js=return surfaceProgram.resolve.call(this,index,currentDocument)}'",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.programs.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-service-runtime-host": "workspace:*",
+    "@molis-ai/molis-work-storage": "workspace:*"
+  }
+}

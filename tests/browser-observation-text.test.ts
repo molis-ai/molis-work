@@ -1,10 +1,11 @@
+import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
 import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/tool-prompts.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";

@@ -1,7 +1,8 @@
+import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserTransport, focusResponse } from "./fixtures/surface-transport.js";

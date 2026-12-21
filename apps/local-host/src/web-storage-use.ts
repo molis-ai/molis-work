@@ -1,3 +1,4 @@
+import type { HostProjects } from "./project-host-ports.js";
 import { lstat, readdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
@@ -12,7 +13,6 @@ import { bytesIn } from "./path-bytes.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { keptPluginDeclarations } from "./plugin-directory.js";
 import { ACCOUNT_SPACES_DIRECTORY, resolveConfiguredHome, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { projectSyncCatalog } from "./project-sync-catalog.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 import { requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
@@ -98,7 +98,7 @@ export async function measureStorageUse(home: string, partitions: ReturnType<typ
 
 /** `GET /api/settings/storage`: 设置 › 存储占用, measured when the person asks and dropped when they leave. */
 export async function handleStorageUseHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
-  withCatalog: LocalWebCatalogRunner, host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
+  withCatalog: LocalWebCatalogRunner, host: HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== "/api/settings/storage") return false;
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Storage use request closed", { text_key: "common.error.cancelled" }));
   try {

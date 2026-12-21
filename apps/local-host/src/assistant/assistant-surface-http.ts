@@ -1,10 +1,10 @@
+import type { HostHomeParts } from "../project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { AssistantStore } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "../surface-position-http.js";
 import { positionOfferIntent, takePositionOffer, withPositionOfferWindow, type CaptureOfferSource } from "../surface-position-offers.js";
 import { needsPositionWindow } from "../surface-placement.js";
@@ -57,7 +57,7 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
 
 /** A work's original edges and object materials select the objects. No model or message text participates. */
 export function handleAssistantSurfaceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, openStore: () => AssistantStore) {
+  host: HostHomeParts, reference: LocalHostProjectReference | undefined, openStore: () => AssistantStore) {
   const match = /^\/api\/assistant\/works\/([A-Za-z0-9_-]{1,200})\/surfaces$/u.exec(url.pathname);
   if (!match) return undefined;
   return withSurfaceResponse(request, response, async signal => {

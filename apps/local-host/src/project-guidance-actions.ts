@@ -1,4 +1,4 @@
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostActionClients } from "./project-host-ports.js";
 import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -49,7 +49,7 @@ export async function readProjectGuidance(client: ActionClient, reference: Local
  * The project's confirmed guidance, for the project layer of every round (`AgentProjectGuidance`): the Agent Host reads it for the
  * round's own project, whoever starts the round. A refusal leaves the round without the layer.
  */
-export async function projectGuidanceEntries(localHost: Pick<MolisWorkLocalHost, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[]> {
+export async function projectGuidanceEntries(localHost: Pick<HostActionClients, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[]> {
   try { return (await readProjectGuidance(localHost.actionClient(reference), reference)).entries; }
   catch { return []; }
 }

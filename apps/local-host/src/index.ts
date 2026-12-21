@@ -261,6 +261,7 @@ export { runtimeConnectionIdentity } from "./mcp-event-identity.js";
 export * from "./web-project-settings.js";
 export * from "./web-project-presentation.js";
 export * from "./project-host.js";
+export * from "./project-host-options.js";
 export { molisWorkHostProjectReference } from "./host-project-reference.js";
 export { projectActionAvailability } from "./project-action-availability.js";
 export { AccountRefreshPages } from "./account-refresh-pages.js";

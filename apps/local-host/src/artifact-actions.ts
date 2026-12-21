@@ -17,7 +17,7 @@ import { refreshKeptVersionIndex } from "./kept-version-index.js";
 import { openLibraryOriginal, versionBodyContent } from "./version-bodies.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
-import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
+import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host-options.js";
 
 /**
  * 「被谁引用」's names (BL-646): the declaring plugin names its own linking objects, asked as the caller and pinned to that plugin as

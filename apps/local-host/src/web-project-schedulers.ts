@@ -1,4 +1,4 @@
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostProjects } from "./project-host-ports.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
@@ -12,7 +12,7 @@ const PROJECT_IDLE_MS = 10 * 60_000;
  * every round checks open unused projects against `idleMs` and puts idle ones to sleep.
  */
 export function startWebProjectSchedulers(options: {
-  localHost: MolisWorkLocalHost;
+  localHost: HostProjects;
   homeDirectory: string;
   withCatalog?: LocalWebCatalogRunner;
   fixture: ResolvedWebBoardOptions | null;

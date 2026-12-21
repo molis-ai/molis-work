@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -65,7 +66,7 @@ export interface CatalogRequestContext {
 }
 
 /** One per Host, so the few-second answer a brief is good for is shared by every look at the chooser. */
-const projectArrivalHttps = new WeakMap<MolisWorkLocalHost, ReturnType<typeof createProjectArrivalHttp>>();
+const projectArrivalHttps = new WeakMap<object, ReturnType<typeof createProjectArrivalHttp>>();
 
 /** A settings page's `?project=`, as the Host resolves it: the project's reference, or null when there is no such project. */
 const settingsProjectReference = (projectSettings: { settingsProjects(home: string | undefined): Promise<ReadonlyArray<{ project_id: string; database_path: string }>> }, home: string | undefined) =>
@@ -74,7 +75,7 @@ const settingsProjectReference = (projectSettings: { settingsProjects(home: stri
     return project ? molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }) : null;
   };
 
-const homeActions = (localHost: MolisWorkLocalHost) => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
+const homeActions = (localHost: HostPersonEntry) => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
 const noStore = { "cache-control": "no-store" };
 
 /** The person's one Catalog command; resolving its caller does not inspect or start project plugins. */

@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage } from "node:http";
 import { inDirectoryPass, resolutionError, resolveAction, type ActionResolution, type ActionResolutionSource, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
@@ -8,7 +9,6 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { holdsInstalledEdition } from "@molis-ai/molis-work-plugin-runtime";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { LOCAL_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -16,7 +16,7 @@ import { matchingActions } from "./local-host-types.js";
 import { actionPermission, servicePermission } from "./permission-host.js";
 import { carries } from "./plugin-service-permissions.js";
 
-type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
+type LocalActionMetadata = ReturnType<HostPersonEntry["inspectActionMetadata"]>[number];
 
 /** Host-issued request-local owner fence; never populated from page input. */
 export interface LocalWebStageRead {
@@ -59,7 +59,7 @@ function localWebCaller(reference: LocalHostProjectReference | undefined, builti
   return { caller, sessionCurrent };
 }
 
-async function localWebActionContextWithCatalog(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,
+async function localWebActionContextWithCatalog(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
   builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}, stageAction?: ActionDefinition): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
   const { caller, sessionCurrent } = localWebCaller(reference, builtinPermissions, signal, entry);
   // Inspection activates the actual project providers. Metadata alone never supplies a grant.
@@ -70,16 +70,16 @@ async function localWebActionContextWithCatalog(host: MolisWorkLocalHost, refere
 }
 
 /** Only the authenticated local-user transport uses this adapter; it is not an Agent/MCP grant resolver. */
-export async function localWebActionContext(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,
+export async function localWebActionContext(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
   builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}, stageAction?: ActionDefinition): Promise<ActionCallContext> {
   return (await localWebActionContextWithCatalog(host, reference, builtinPermissions, signal, entry, stageAction)).caller;
 }
 
 /** The local owner's context in a project (or in none): Shelf's routes and the Home's overview build it the same way. */
-export const localOwnerContext = (host: MolisWorkLocalHost, project: LocalHostProjectReference | undefined) => localWebActionContext(host, project, LOCAL_OWNER_PERMISSIONS);
+export const localOwnerContext = (host: HostPersonEntry, project: LocalHostProjectReference | undefined) => localWebActionContext(host, project, LOCAL_OWNER_PERMISSIONS);
 
 /** Restrict an existing person's project call to the Home directory. Both scopes must still authorize each child. */
-export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin: ActionCallContext): Promise<ActionCallContext> {
+export async function restrictLocalCallerToHome(host: HostPersonEntry, origin: ActionCallContext): Promise<ActionCallContext> {
   const base = { ...origin, project_id: null, user_action: undefined };
   const current = () => requireSynchronous(origin.assert_authority_current?.(), "Personal settings authority check must be synchronous");
   current();
@@ -96,7 +96,7 @@ export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin
 }
 
 /** The homepage may use only registrations and installations that are already here: a Home owner not yet started adds none. */
-export function openProjectPersonContext(host: MolisWorkLocalHost, reference: LocalHostProjectReference, store: LocalProjectDatabase, signal?: AbortSignal) {
+export function openProjectPersonContext(host: HostPersonEntry, reference: LocalHostProjectReference, store: LocalProjectDatabase, signal?: AbortSignal) {
   const { caller, sessionCurrent } = localWebCaller(reference, LOCAL_OWNER_PERMISSIONS, signal);
   const metadata = host.inspectActionMetadata(caller, reference);
   return { metadata, inspect: () => host.inspectActionMetadata(caller, reference), caller: localWebAuthority(host, reference, caller, sessionCurrent, metadata,
@@ -116,7 +116,7 @@ function localWebAuthority(...args: Parameters<typeof buildLocalWebAuthority>): 
  * asked as the owner in the caller's space (batch 113 P 0b; no Manifest list, no grant snapshot of its own). The check kept for later asks the
  * service again, so a person's revoke stops the next read (C-09).
  */
-function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, reference: LocalHostProjectReference | undefined,
+function stageReadAuthority(host: HostPersonEntry, owner: LocalWebStageRead, reference: LocalHostProjectReference | undefined,
   accepted: readonly LocalActionMetadata[], sourceChecks: Map<LocalActionMetadata, () => void>): LocalActionMetadata[] {
   const ownActions = new Set(owner.manifest.actions?.map(action => `${action.capability_id}`));
   const permits = actionPermission(() => host.permissions?.service);
@@ -135,7 +135,7 @@ function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, 
   });
 }
 
-function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, base: ActionCallContext, sessionCurrent: () => void,
+function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProjectReference | undefined, base: ActionCallContext, sessionCurrent: () => void,
   catalog: readonly LocalActionMetadata[], projectRepository: Pick<PluginRuntimeRepository, "list" | "get"> | undefined,
   homeInstalled: readonly PluginInstanceRecord[], entry: LocalWebEntry = {},
   stageAction?: ActionDefinition): ActionCallContext {
@@ -285,7 +285,7 @@ export type LocalWebActionClient = BoundActionClient & {
   declaredMatching(select: ActionSelection): Promise<readonly LocalActionMetadata[]>;
 };
 
-export function bindLocalWebActions(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,
+export function bindLocalWebActions(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
   builtinPermissions: readonly string[], entry: LocalWebEntry & { readonly signal?: AbortSignal } = {}): LocalWebActionClient {
   return boundLocalWebClient(host, reference, builtinPermissions, entry, caller => caller);
 }
@@ -296,7 +296,7 @@ export function bindLocalWebActions(host: MolisWorkLocalHost, reference: LocalHo
  * (external sessions behind the project's AI read permit, sessions-rebuild contract design §7.4) decides as it would for any agent.
  * It never reaches more than the person's call would. Onboarding reads the sessions it organizes this way (batch 35 item 1).
  */
-export function bindLocalWebProjectAiActions(host: MolisWorkLocalHost, reference: LocalHostProjectReference,
+export function bindLocalWebProjectAiActions(host: HostPersonEntry, reference: LocalHostProjectReference,
   permissions: readonly string[], entry: LocalWebEntry & { readonly signal?: AbortSignal } = {}): BoundActionClient {
   return boundLocalWebClient(host, reference, permissions, entry, caller => ({ ...caller, audience: "agent", principal: { kind: "assistant" }, permissions: caller.permissions.filter(permission => permissions.includes(permission)) }));
 }
@@ -307,7 +307,7 @@ export function bindLocalWebProjectAiActions(host: MolisWorkLocalHost, reference
  * local authority reaches, and reaches no other action; what the installation holds in the permission service, its generation and its running state are checked
  * as for any local call (`validate_authority`, and the dispatcher's own checks).
  */
-export function bindLocalWebAction(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,
+export function bindLocalWebAction(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
   definition: ActionDefinition, entry: LocalWebEntry & { readonly signal?: AbortSignal } = {}): BoundActionClient {
   const declared = definition.action.permissions;
   const same = (action: ActionReference) => action.capability_id === definition.capability_id;
@@ -324,7 +324,7 @@ export function bindLocalWebAction(host: MolisWorkLocalHost, reference: LocalHos
 }
 
 /** Invoke one exact, Home-registered Catalog action as the person, without preparing a project runtime. */
-export async function invokeLocalWebCatalogAction<Input, Output>(host: MolisWorkLocalHost, resolveProject: () => Promise<LocalHostProjectReference>,
+export async function invokeLocalWebCatalogAction<Input, Output>(host: HostPersonEntry, resolveProject: () => Promise<LocalHostProjectReference>,
   action: ActionDefinition<Input, Output> & { provider_id: string }, input: Input,
   authority: { signal: AbortSignal; sessionCurrent(): void; accountCurrent?(): void }): Promise<Output> {
   const assertSession = () => { authority.sessionCurrent(); authority.signal.throwIfAborted(); authority.accountCurrent?.(); };
@@ -365,12 +365,12 @@ async function invokeWithLocalWebAuthority<Input, Output>(client: ActionClient, 
  * The person at this machine's page, for one request, after origin and control-token checks: carries the request's
  * authority snapshot and web-entry provenance (`entryUserAction`), never branching on plugin or action name.
  */
-export function bindWebEntryActions(host: MolisWorkLocalHost, reference: LocalHostProjectReference, request: IncomingMessage): BoundActionClient {
+export function bindWebEntryActions(host: HostPersonEntry, reference: LocalHostProjectReference, request: IncomingMessage): BoundActionClient {
   const message = webEntryMessage(request);
   return bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS, { user_action: () => entryUserAction("web", reference.project_id, message) });
 }
 
-function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, builtinPermissions: readonly string[],
+function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectReference | undefined, builtinPermissions: readonly string[],
   entry: LocalWebEntry & { readonly signal?: AbortSignal }, narrow: (caller: ActionCallContext) => ActionCallContext, single?: ActionDefinition): LocalWebActionClient {
   const client = reference ? host.actionClient(reference) : host.homeActionClient();
   // A bound client serves one request: its calls share one authority snapshot instead of inspecting the whole directory per call.

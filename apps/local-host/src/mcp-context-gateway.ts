@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
@@ -13,7 +14,6 @@ import { authorizeMcpActions } from "./mcp-action-client.js";
 import { assertMcpStartInput } from "./mcp-start-preflight.js";
 import { RuntimeProjectConnection } from "./runtime-project-connection.js";
 import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -23,7 +23,7 @@ import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "@mol
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export interface ContextGatewayOwner {
-  home: string; host: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
+  home: string; host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
 }
 
 /** The gateway's `context.*`, reached after the existing Home token, Origin and one-time-key gate. No catalog opens during describe or validation. */

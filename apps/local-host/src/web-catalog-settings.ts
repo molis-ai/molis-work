@@ -1,3 +1,4 @@
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { hasPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
@@ -23,7 +24,6 @@ import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -77,7 +77,7 @@ async function projectPlatforms(store: LocalProjectDatabase, projectId: string) 
 }
 
 /** The plugins the context project runs, when it is open here; a settings page starts none to list them. */
-async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null, home?: string) {
+async function projectDirectory(host: HostProjects, project: WebSettingsProject | null, home?: string) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
     // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
@@ -222,7 +222,7 @@ function hasInstalledHomeSettingsPlugin(homeDirectory: string | undefined): bool
 }
 
 async function discoverHomeSettingsPlugins(
-  localHost: MolisWorkLocalHost,
+  localHost: HostPersonEntry,
   composition: LocalWebComposition,
   homeDirectory: string | undefined,
   projects: readonly WebSettingsProject[],
@@ -244,7 +244,7 @@ async function discoverHomeSettingsPlugins(
  * views (host-02) and general `settings_entries` declarations (PEQ-05, P1-1).
  */
 async function discoverDynamicSettingsPlugins(
-  localHost: MolisWorkLocalHost,
+  localHost: HostPersonEntry,
   contextProject: WebSettingsProject | null,
   shownInProject: (pluginId: string, scope: "home" | "project") => boolean,
   homeDirectory: string | undefined,
@@ -505,7 +505,7 @@ interface InactiveSettingsPlugin {
 
 async function findInactiveSettingsPlugin(
   homeDirectory: string,
-  localHost: MolisWorkLocalHost,
+  localHost: HostProjects,
   composition: CatalogRequestContext["composition"],
   contextProject: WebSettingsProject | null,
   slug: string,

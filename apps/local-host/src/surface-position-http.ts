@@ -1,3 +1,4 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -5,7 +6,6 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { positionOfferIntent, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";
 import { positionCorrection, positionRecovery } from "./surface-position-correction.js";
 
@@ -20,7 +20,7 @@ export function positionOfferScope(project: string, ...place: string[]) {
   return JSON.stringify([LOCAL_PERSON_ACTOR_ID, project, ...place]);
 }
 
-export function confirmPositionOffer(host: MolisWorkLocalHost, reference: LocalHostProjectReference, signal: AbortSignal,
+export function confirmPositionOffer(host: HostHomeParts, reference: LocalHostProjectReference, signal: AbortSignal,
   current: (() => void) | undefined, claimed: NonNullable<ReturnType<typeof takePositionOffer>>, response: ServerResponse) {
   const { window, confirm } = claimed;
   return host.surfaceOperation(reference, AbortSignal.any([signal, window.signal]), current, async context => {

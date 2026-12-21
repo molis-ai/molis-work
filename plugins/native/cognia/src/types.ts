@@ -11,13 +11,16 @@ export interface Metadata { title: string; tags: string[]; aliases: string[]; fr
 export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string; edited?: true }
 /** Imported attachments are edited at their source. Copies own their title and domain. */
 export const canEditMaterial = (material: Material) => material.role !== "attachment" || material.source_id === "manual";
-export interface Reference { label: string; material_id: string; revision: number; title: string; path: string; body: string }
+/** `changed`: the material has a later version than the one cited. Read with the citation, never stored. */
+export interface Reference { label: string; material_id: string; revision: number; title: string; path: string; body: string; changed?: true }
 export interface AnswerFlags { json_invalid?: true; truncated?: true }
 export function answerFlags({ json_invalid, truncated }: AnswerFlags): AnswerFlags {
   return { ...(json_invalid && { json_invalid }), ...(truncated && { truncated }) };
 }
 /** `uncited`: the model's answer cites none of its sources; kept for the person to review, and shown as not citing any. */
 export interface Draft extends AnswerFlags { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string; uncited?: true }
+/** A draft in the list: `cited` is how many materials it cites. */
+export type DraftSummary = Omit<Draft, "body" | "references"> & { cited: number };
 /** `kept`: the material was changed here, so the source's version did not replace it. */
 export interface ImportEntry { path: string; status: "new" | "update" | "unchanged" | "kept" | "skipped"; reason?: ImportSkipReason; role?: Material["role"]; bytes?: number }
 export interface Preview { id: string; source: Source; entries: ImportEntry[]; expires_at: number }

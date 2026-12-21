@@ -19,6 +19,6 @@ export type DirectoryGrant =
   | ({ readonly status: "picked" } & PluginDirectoryGrant)
   | { readonly status: "cancelled" };
 
-export function grantDirectory(host: CogniaClientHost, fallback: string): Promise<DirectoryGrant> {
-  return molisWorkRequest<DirectoryGrant>(host.route("/api/host/directory-grants"), { method: "POST", body: { plugin_id: host.pluginId }, fallback });
+export function grantDirectory(host: CogniaClientHost, fallback: string, signal: AbortSignal): Promise<DirectoryGrant> {
+  return molisWorkRequest<DirectoryGrant>(host.route("/api/host/directory-grants"), { method: "POST", body: { plugin_id: host.pluginId }, fallback, signal });
 }

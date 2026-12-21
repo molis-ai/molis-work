@@ -31,7 +31,8 @@ export function childPresentation(port: MessagePort, scope: FrameScope, takeCred
 /** A child cannot select its source identity or turn a presentation event into an automatic result write. */
 export function pagePresentation(scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement, pack: FramePack, pageId: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   scope.listen(window, "beforeunload", event => {
-    if (scope.alive && !accountTransition().preparing && JSON.parse(root.getAttribute("data-assistant-context") ?? "{}").unsaved === true) {
+    const context = JSON.parse(root.getAttribute("data-assistant-context") ?? "{}") as { unsaved?: unknown; draft_kept?: unknown };
+    if (scope.alive && !accountTransition().preparing && context.unsaved === true && context.draft_kept !== true) {
       event.preventDefault(); (event as BeforeUnloadEvent).returnValue = "";
     }
   });

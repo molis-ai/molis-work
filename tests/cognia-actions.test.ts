@@ -400,9 +400,10 @@ for (const mode of ["query", "synthesize"] as const) test(`104-1b T1 Cognia ${mo
   const current = (await bound.invoke(actions.read, { id: material.id })).material;
   assert.deepEqual([current.revision, current.title, current.body], [2, "Revised source", "New evidence"]);
   const reopened = (await bound.invoke(actions.draft, { id: draft.id })).draft;
-  assert.deepEqual(reopened, draft);
+  assert.deepEqual(draft.references, [reference]);
+  // Reading the draft says the cited source has a later version; the citation itself stays at the one it used.
+  assert.deepEqual(reopened, { ...draft, references: [{ ...reference, changed: true }] });
   assert.equal(reopened.body, "Original finding [S1]");
-  assert.deepEqual(reopened.references, [reference]);
   assert.deepEqual(storedDraftIds(), [draft.id]);
   assert.equal(requests.length, expected);
 });

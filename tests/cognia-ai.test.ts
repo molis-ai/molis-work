@@ -55,7 +55,8 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
   assert.equal(store.saveDraft(draft.id).id, saved.id);
   assert.equal(store.materials().length, 4);
   assert.equal(saved.body, answer.body);
-  assert.deepEqual(store.detail(saved.id).references, draft.references);
+  // The cited source was imported again while the answer was being written: the citation keeps its version and says there is a later one.
+  assert.deepEqual(store.detail(saved.id).references, draft.references.map(reference => ({ ...reference, changed: true })));
 });
 
 test("a query uses only the materials picked from its domain, in the model's order", async t => {

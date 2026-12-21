@@ -9,7 +9,7 @@ import { roleKey } from "./assistant-characters.js";
 import { RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { StoredWork } from "./assistant-store.js";
 import { assistantWorkPermission, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import { repeatingFailure } from "../host-log.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 const failures = repeatingFailure("assistant", "delegation_start_failed");
 const changed = () => assistantErrors.stale("Delegated assignment changed", { key: "workbench.assistant-board.stale" });

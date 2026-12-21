@@ -63,7 +63,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   };
   const view = (graph: string, node: Node): AgentBoardCell => {
     const last = node.reports.at(-1), job = jobs.view(graph, node);
-    return { node_id: node.id, ...(node.parent ? { parent: node.parent } : {}), title: node.title, state: node.state,
+    const attempt = node.attempts.at(-1);
+    return { node_id: node.id, generation: node.generation, ...(attempt?.run ? { attempt_run: attempt.run.id } : {}),
+      ...(attempt?.state === "settled" && node.generation === attempt.generation + 1 ? { settled_session: attempt.session.id } : {}), ...(node.attempts.length ? { attempted: true as const } : {}),
+      ...(node.parent ? { parent: node.parent } : {}), title: node.title, state: node.state,
       ...(node.assignee?.kind === "session" ? { session_id: node.assignee.id } : {}),
       ...(ENDED.includes(node.state) && last?.human ? { ended_by_person: { at: new Date(last.atMs).toISOString(), note: last.note } } : {}),
       ...(node.endedAtMs === undefined ? {} : { ended_at: new Date(node.endedAtMs).toISOString() }),
@@ -119,7 +122,38 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   };
 
   const waits = createWorkWaits(runtime, ROOT, isWorkGraph), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
+  // At runtime startup only a session's own cells can be reconciled. A different session's
+  // settled attempt is evidence of execution, never authority to write into its owner's board.
+  async function reconcile(verify?: Parameters<NonNullable<AgentConversationBoardPort["reconcileDelegations"]>>[0]) {
+    for (const ref of runtime.boards.refs()) {
+      const owner = boards.owner(ref.id);
+      if (owner?.kind !== "conversation" || !(await isWorkGraph(ref.id).catch(() => false))) continue;
+      for (const node of runtime.boards.get(ref).nodes) {
+        const last = node.attempts.at(-1);
+        if (node.id === ROOT || ENDED.includes(node.state) || last?.state !== "settled" || !last.run || node.attempts.some(one => one.state === "running" || one.state === "dispatching")) continue;
+        const delegated = last.session.id !== owner.session;
+        if (delegated !== Boolean(verify)) continue;
+        try {
+          const type = await endOf(last.session, last.run);
+          if (!type) continue;
+          // No live, registered caller remains to attest to a personal stop (S-subtask-stop-record).
+          // A ready cell returned by the SDK can only follow this attempt by one generation.
+          let check: (() => void) | undefined;
+          if (verify) {
+            if (type !== "completed" && type !== "failed") continue;
+            const step = view(ref.id, node);
+            if (step.parent !== ROOT || !(step.session_id === last.session.id && step.generation === last.generation
+              || step.session_id === owner.session && step.settled_session === last.session.id)) continue;
+            check = await verify(ref.id, owner.session, step, { session_id: last.session.id, run_id: last.run.id });
+            if (!check) continue;
+          }
+          await endAs(ref.id, node.id, node.generation, type, tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: type }) ?? `This turn ended: ${type} (recorded after restart)`, check);
+        } catch (error) { failed(error, ref.id, node.id); }
+      }
+    }
+  }
   const port: AgentConversationBoardPort = {
+    reconcileDelegations: verify => reconcile(verify),
     async open(input) {
       const ref = await boards.open(input.session_id);
       await place(ref, await sessionOf(input.session_id), { id: ROOT, title: input.title });
@@ -136,6 +170,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
+    question: waits.question,
     hold: waits.hold,
     onReady: waits.onReady,
     follow: jobs.follow,
@@ -186,22 +221,6 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
     },
-    /**
-     * After a restart: a part's step whose round ended before the step's end was written (the Host stopped in between)
-     * ends as that round did. A round cut off by the restart is the SDK's to reconcile and the person's to close.
-     */
-    async reconcile(): Promise<void> {
-      for (const ref of runtime.boards.refs()) {
-        if (!(await isWorkGraph(ref.id).catch(() => false))) continue;
-        for (const node of runtime.boards.get(ref).nodes) {
-          const last = node.attempts.at(-1);
-          if (node.id === ROOT || ENDED.includes(node.state) || last?.state !== "settled" || !last.run || node.attempts.some(one => one.state === "running" || one.state === "dispatching")) continue;
-          try {
-            const type = await endOf(last.session, last.run);
-            if (type) await endAs(ref.id, node.id, node.generation, type, tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: type }) ?? `This turn ended: ${type} (recorded after restart)`);
-          } catch (error) { failed(error, ref.id, node.id); }
-        }
-      }
-    },
+    reconcile: () => reconcile(),
   };
 }

@@ -26,7 +26,7 @@ const TB = {
     };
   },
   "code:signup": () => {
-    const ok = isDone("npm") || !!F().apd;
+    const ok = isDone("npm");
     return {
       items: [
         T("c1", "ok", 0, L("核对入场信息", "Check the entry details"), { q: L("照新的指引，核对时间和入口。", "Check the time and gate against the new guide."), a: L("东门 18:30，放映时间不变。", "East gate 18:30, film times unchanged.") }),

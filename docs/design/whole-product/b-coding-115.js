@@ -277,7 +277,7 @@
         : hint(L("项目沙箱 · 已获准从 npm 下载 date-fns 和 zod，仅供本地使用。", "Project sandbox · permitted to download date-fns and zod from npm for local use.", "隔離環境 · npm から date-fns と zod のダウンロードを許可済み。ローカル利用限定です。"));
       return view(`<div class="me">${subject()}</div>${x.goal ? longRun() : ""}${says(3, x.test === "pass" && !x.recover ? L("已修复最后一个名额可能被占两次的问题。", "Fixed the race for the last seat.", "最後の 1 席が重複予約される問題を修正しました。") : summary)}
         ${preview}
-        ${details}${x.issue === "sandbox" || x.consent || x.recover ? "" : download}
+        ${details}${x.noSandbox || x.recover ? "" : download}
         ${needsDecision() ? issue : result()}${x.test && !x.issue && !x.stopped ? verification() : ""}
         ${work()}${aside()}${!isUp("board") ? compactBoard : ""}`);
     }
@@ -443,8 +443,11 @@
   }, true);
   function shiftDevice(id, action) {
     const q = d()[id];
-    if (action === "allow") q.granted = true;
-    if (action === "deny") q.denied = true;
+    if (id === "pc" && !q.granted) {
+      if (action === "allow" && !q.denied) q.granted = true;
+      if (action === "deny") q.denied = true;
+      return;
+    }
     if (action === "take" && q.owner !== "you") { q.waiting.unshift(q.owner); q.owner = "you"; }
     if (action === "first" && q.waiting.includes("dev")) {
       q.waiting = q.waiting.filter(k => k !== "dev");
@@ -528,7 +531,7 @@
     const agent = { owner: "dev", waiting: ["assistant"] };
     F().coding115 = {
       bat: S.bat, messages: [], forkMessages: [], sent: [], omit: new Set(), scope: "once", dest: "dev",
-      web: initial.browsing ? agent : user, pc: { owner: "dev", waiting: ["assistant"], granted: !!initial.desktop }, ...initial
+      web: initial.browsing ? agent : user, pc: { owner: "dev", waiting: [], granted: !!initial.desktop }, ...initial
     };
     for (const key of Object.keys(S.msgs)) if (key.startsWith(main + "#c115")) delete S.msgs[key];
     const right = side || (W() >= 900 && hasData() && id === main ? "board" : null);
@@ -542,7 +545,7 @@
     ["net", L("联网与规则", "Network", "通信"), reach(), () => scene({ rule: "exact" }, { menu: true })],
     ["coding-rule", L("测试范围", "Test scope", "テスト範囲"), ruleName(), () => scene({ issue: "rule" })],
     ["approve-out", L("项目外写入", "Outside write", "範囲外の書き込み"), L("逐条升级", "Once only", "今回のみ"), () => scene({ issue: "outside" })],
-    ["approve-box", L("无沙箱", "No sandbox", "隔離なし"), L("知情同意与执行分开", "Consent and execution are separate", "同意と実行は別"), () => scene({ issue: "sandbox" })],
+    ["approve-box", L("无沙箱", "No sandbox", "隔離なし"), L("知情同意与执行分开", "Consent and execution are separate", "同意と実行は別"), () => scene({ issue: "sandbox", noSandbox: true })],
     ["hooks", L("首次检查", "First check", "初回"), L("首次查看脚本", "Inspect script", "スクリプトを確認"), () => scene({ issue: "hook" })],
     ["coding-hooks-change", L("脚本变更", "Changed script", "変更"), L("先看差异", "Compare revisions", "差分を確認"), () => scene({ issue: "hook", changed: true })],
     ["browser", L("浏览器排队", "Queue", "順番待ち"), workName(), () => scene({}, { side: "web" })],

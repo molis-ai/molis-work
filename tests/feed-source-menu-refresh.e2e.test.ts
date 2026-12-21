@@ -317,6 +317,8 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
   const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ['feed', 'goals'] });
   assert.ok(b, 'A dedicated Chrome is required');
   const plugin = builtinPluginUuid('goals'), prefix = `/projects/${b.projectId}`;
+  // Observe the first load: the browser can reuse Goals' immutable client module on reload.
+  b.observePageClient(plugin, 'window.pageHost = host;');
   await page(b, t);
   await b.setViewport(1680, 960);
   const left = b.goals, right = await pluginFrameBrowser(t, b, plugin, undefined,
@@ -338,7 +340,6 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
   await right.waitFor(board('list'));
   await right.click('[data-board-view-tab=kanban]');
   await right.waitFor(board('kanban'));
-  b.observePageClient(plugin, 'window.pageHost = host;');
   await b.reloadPage();
   await left.waitFor(work('CORE'));
   await right.waitFor(board('kanban'));

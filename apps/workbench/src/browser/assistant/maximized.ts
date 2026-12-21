@@ -1,4 +1,5 @@
 import { historyShortcut } from "../history-shortcuts.js";
+import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/events.js";
 import type { FilesTarget } from "../side-tools/files/types.js";
 import type { createLayout } from "./layout.js";
@@ -65,11 +66,12 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const small = matchMedia("(max-width: 719px)");
   let on = false, docked = true, drawer = false;
   const place = () => {
-    if (!on) delete workspace.dataset.assistantDirectory;
-    else workspace.dataset.assistantDirectory = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
+    const position = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
+    if (on) workspace.dataset.assistantDirectory = position;
+    else delete workspace.dataset.assistantDirectory;
     workspace.dispatchEvent(new Event("molis:assistant-directory", { bubbles: true }));
-    fallback.setAttribute("aria-expanded", String(workspace.dataset.assistantDirectory !== "closed"));
-    shade.hidden = !drawer;
+    if (left === fallback) paintDirectorySwitch(workspace, left, position,
+      drawer ? say("workbench.shell-page-renderer.collapse-directory") : say("workbench.assistant-workspace.sidebar"));
   };
   const toggle = (open: boolean) => {
     reading.reopen();
@@ -140,7 +142,11 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     toggle(workspace.dataset.assistantDirectory === "closed");
     if (drawer) directory.focus();
   }, { signal });
-  dismiss.addEventListener("click", closeDrawer, { signal });
+  dismiss.addEventListener("click", () => {
+    if (!drawer) return;
+    closeDrawer();
+    left.focus({ preventScroll: true });
+  }, { signal });
   small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
   right.onclick = () => {
     closeDrawer();

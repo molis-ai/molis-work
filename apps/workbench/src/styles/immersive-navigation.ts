@@ -10,6 +10,79 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     font: 13px/1.5 var(--font);
   }
   body.immersive-workbench [hidden] { display: none !important; }
+  /* Project pages and the space chooser share one glass layer. Keep it mounted so a second
+     press reverses the fade from where it is, even when the page underneath just changed. */
+  html body.immersive-workbench :is(.immersive-workspace,.arrival[data-assistant-directory])[data-workspace] {
+    & > :is([data-directory-dismiss],.assistant-directory-dismiss) {
+      position:fixed; inset:0; z-index:51; display:block; width:100%; height:100%; padding:0;
+      border:0; border-radius:0; box-shadow:none; cursor:default;
+      background:color-mix(in srgb,var(--paper) 42%,transparent);
+      -webkit-backdrop-filter:blur(16px) saturate(130%); backdrop-filter:blur(16px) saturate(130%);
+      opacity:0; visibility:hidden; pointer-events:none;
+      @media (prefers-reduced-motion:no-preference) {
+        transition:opacity var(--dur-move) var(--ease-quint),visibility var(--dur-move);
+      }
+    }
+    /* The maximized transcript lives inside the bar. Fade out just its foot under the glass. */
+    &[data-assistant-directory] > :is([data-directory-dismiss],.assistant-directory-dismiss) {
+      background-image:linear-gradient(transparent calc(100% - var(--dock-h) - 20px),var(--paper) calc(100% - var(--dock-h)));
+    }
+    /* Keep the same bounds through the exit. The list now has the space the input occupied. */
+    &:not([data-directory=open],[data-assistant-directory=open]) > :is(.workbench-directory,.assistant-directory) {
+      position:fixed; inset:var(--conversation-top,var(--desktop-titlebar-height)) auto env(safe-area-inset-bottom,0px) var(--frame-gap);
+      z-index:52; width:min(280px,calc(100% - 24px)); margin:0;
+      @media (prefers-reduced-motion:no-preference) {
+        transition:opacity var(--dur-move) var(--ease-quint) var(--dur-stagger),translate var(--dur-move) var(--ease-quint) var(--dur-stagger);
+        @starting-style { opacity:0; translate:0 6px }
+      }
+    }
+    &:is([data-directory=closed],[data-assistant-directory=closed]) > :is(.workbench-directory,.assistant-directory) {
+      opacity:0; pointer-events:none;
+      @media (prefers-reduced-motion:no-preference) {
+        translate:0 -4px;
+        transition:opacity var(--dur-hover),translate var(--dur-hover),display var(--dur-hover);
+        transition-behavior:allow-discrete;
+      }
+    }
+    @media (prefers-reduced-motion:no-preference) {
+      & > :is(.immersive-titlebar,.arrival-titlebar) > :not(.titlebar-start,[aria-controls=assistant-directory]),
+      & .workspace-history, & .tab-pane>.tab-strip, &:not([data-assistant-directory]) > .workbench-bar {
+        transition:opacity var(--dur-move) var(--ease-quint),visibility var(--dur-move);
+      }
+    }
+    body:not(.is-tab-dragging) &:is([data-directory=over],[data-assistant-directory=over]) {
+      & > :is([data-directory-dismiss],.assistant-directory-dismiss) {
+        opacity:1; visibility:visible; pointer-events:auto;
+      }
+      & > :is(.immersive-titlebar,.arrival-titlebar) {
+        z-index:53; pointer-events:none;
+        & :is([data-directory-toggle],[aria-controls=assistant-directory]).mw-btn {
+          pointer-events:auto; color:var(--ink);
+          &:not(:hover) { background:none }
+        }
+      }
+      /* A tap below a short list belongs to the glass. Long lists keep their scroll area. */
+      & > .workbench-directory, & .assistant-directory { pointer-events:none }
+      & > .workbench-directory > :not(.assistant-directory), & .assistant-directory > * { pointer-events:auto }
+      & > .workbench-directory > :not(.assistant-directory), & .conversation-list { flex:0 1 auto }
+      & .assistant-directory > [data-archive-undo], & .assistant-directory > [data-archive-undo][hidden] + [data-archives] {
+        margin-top:auto;
+      }
+      & > :is(.immersive-titlebar,.arrival-titlebar) > :not(.titlebar-start,[aria-controls=assistant-directory]),
+      & .workspace-history, & .tab-pane>.tab-strip, &:not([data-assistant-directory]) > .workbench-bar {
+        opacity:0; visibility:hidden; pointer-events:none;
+        @media (prefers-reduced-motion:no-preference) { transition-duration:var(--dur-hover) }
+      }
+    }
+  }
+  @media (pointer:coarse) {
+    html body.immersive-workbench [data-workspace]:is([data-directory=over],[data-assistant-directory=over]) {
+      & :is(.settings-directory .mw-dir-row,.assistant-directory button,.assistant-directory a) { min-height:44px }
+    }
+  }
+  html body.immersive-workbench.is-tab-dragging [data-workspace][data-directory=over] > :is(.workbench-directory,.immersive-sidebar-scrim) {
+    opacity:0; pointer-events:none; transition:none;
+  }
   body.immersive-workbench .immersive-workspace .tree-chrome{
     position: static; padding: 0; background: transparent; border: 0; display: flex; justify-content: flex-start; flex-wrap: wrap; min-height: 0;
   }

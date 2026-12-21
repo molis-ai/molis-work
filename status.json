@@ -1,21 +1,25 @@
 {
   "revision": "bbea389aa5f4e24d2dc79cc781d8df54e5197229",
-  "generatedAt": "2026-12-21T04:56:53Z",
+  "generatedAt": "2026-12-21T04:58:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
-    "next": 1,
+    "active": 5,
+    "next": 2,
     "ready": 2,
-    "design": 12,
+    "design": 9,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
       "118-1",
-      "65-0"
+      "117-1",
+      "65-0",
+      "116-1",
+      "119-1"
     ],
     "next": [
+      "116-2",
       "118-2"
     ],
     "ready": [
@@ -23,12 +27,9 @@
       "91B-4"
     ],
     "design": [
-      "117-1",
       "122-1",
       "121-1",
       "115-1",
-      "116-1",
-      "119-1",
       "120-1",
       "123-1",
       "124-1",
@@ -238,15 +239,19 @@
       "batch": "117",
       "title": "个人助理与简报定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3608"
+      ],
+      "openPrs": [
+        "3608"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3608 lane/117-1-assistant",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6532,15 +6537,19 @@
       "batch": "116",
       "title": "记忆工作方式定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3609"
+      ],
+      "openPrs": [
+        "3609"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3609 lane/116-1-memory",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6551,15 +6560,19 @@
       "batch": "119",
       "title": "情境操作和置物架定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3610"
+      ],
+      "openPrs": [
+        "3610"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3610 lane/119-1-context-shelf",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7242,7 +7255,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 116-1、65-0",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

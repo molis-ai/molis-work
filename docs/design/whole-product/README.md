@@ -33,7 +33,7 @@
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板见 91-2T。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
-| 116-1 记忆 | 分类、卡片、一条条三层；一条只有一份，范围能多选；会过期的写日期，会变的写「用前先查」；归纳出来的挂着依据；整理过的都能还原 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-dream` `mem-past` `mem-used` `mem-said` `mem-inc` |
+| 116-1 记忆（2026-12-20 第 ① 步细化，[待用户确认](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
 | 117-1 助理 | 自己拆活派人，也能直接 @；「每步先问我」「一直办到完」在对话右边开；设置三块：认识你、定时简报、主动帮手；安静准备的只有一行虚线 | `team` `ask-step` `as-goal` `dock` `intro` `intro-done` `briefing` `brief-page` `helper` `offers` `terminal` |
 | 118-1 引导 | 第一问、最多两句补问、一屏预览，每步都能跳过；中途走了都还在；存摆法不存内容 | `welcome` `ob-ask` `ob-preview` `ob-resume` `ob-new` `ob-open` `prep` `ob-save` |
 | 119-1 情境与置物架 | 划选条五个位置固定，停半秒第四个换成推荐；轻的松手就放加撤销，重的先看样子；在一行上按 M 能用键盘放 | `pick` `pick-date` `pick-more` `make` `drag-light` `drag-heavy` `drag-key` `shelf` `recipe` `edge` `service` |
@@ -62,7 +62,7 @@
 
 **已确认（用户 2026-12-17，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）。**
 
-`b-publish.js` 里放进待发布、发布、换版、另存、撤回改的是同一份状态，在个人空间发出去，换到项目里就能看到。内容、时间和断线是模拟的，规则照已合入的 [111-1 引擎](../../../specs/unified-partition-plugins/publish-and-reference.md)。日文只有这一批的屏写全。
+`b-publish.js` 里放进待发布、发布、换版、另存、撤回改的是同一份状态，在个人空间发出去，换到项目里就能看到。内容、时间和断线是模拟的，规则照已合入的 [111-1 引擎](../../../specs/unified-partition-plugins/publish-and-reference.md)。日文写全的有这一批和 116-1。
 
 **挑在哪，发在哪**（用户 2026-12-17 定，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）
 
@@ -121,7 +121,7 @@
 
 **别的**：
 
-- 日文界面：外观页里有选项，只有 111-3a 的屏写了日文，其余各批只有中文和英文。
+- 日文界面：外观页里有选项，111-3a 和 116-1 的屏写了日文，其余各批只有中文和英文。
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。

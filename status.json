@@ -1,18 +1,26 @@
 {
   "revision": "eda3b2ffc3268a3085f42f264aca153e40a0bfb7",
-  "generatedAt": "2026-12-21T15:40:50Z",
+  "generatedAt": "2026-12-21T15:45:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 0,
-    "next": 0,
+    "active": 3,
+    "next": 3,
     "ready": 6,
-    "design": 9,
+    "design": 6,
     "check": 0,
     "paused": 1
   },
   "groups": {
-    "active": [],
-    "next": [],
+    "active": [
+      "124-1",
+      "125-1",
+      "126-1"
+    ],
+    "next": [
+      "124-4",
+      "125-2",
+      "125-4"
+    ],
     "ready": [
       "62-4B-2",
       "116-2",
@@ -27,9 +35,6 @@
       "115-1",
       "120-1",
       "123-1",
-      "124-1",
-      "125-1",
-      "126-1",
       "132-1"
     ],
     "check": [],
@@ -6720,15 +6725,19 @@
       "batch": "124",
       "title": "资料和服务连接定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3642"
+      ],
+      "openPrs": [
+        "3642"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3642 lane/124-1-sources",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6739,15 +6748,19 @@
       "batch": "125",
       "title": "日程、待办和提醒定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3643"
+      ],
+      "openPrs": [
+        "3643"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3643 lane/125-1-time-reminders",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6758,15 +6771,19 @@
       "batch": "126",
       "title": "外观和语言定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3644"
+      ],
+      "openPrs": [
+        "3644"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3644 lane/126-1-appearance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7619,7 +7636,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 124-1",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7640,7 +7657,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-1",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7689,7 +7706,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-1",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

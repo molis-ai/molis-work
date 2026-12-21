@@ -193,14 +193,22 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   const block = "试读从下周一开始。", initial = "请核对日期", updated = "改到下周三";
   const [a, b] = (() => {
     try {
-      return [store.create({ title: "产品周报与读者来信".repeat(10), body: { type: "doc", content: [
+      const calendar = store.create({ title: "活动日历" });
+      const weekly = store.create({ title: "产品周报与读者来信".repeat(10), body: { type: "doc", content: [
         { type: "paragraph", attrs: { note: initial }, content: [{ type: "text", text: block }] },
         { type: "paragraph", attrs: { note: "线下见面" }, content: [{ type: "text", text: "周五读者交流。" }] },
-      ] } }), store.create({ title: "活动日历" })] as const;
+        { type: "page_ref", attrs: { page_id: calendar.id, title: calendar.title } },
+      ] } });
+      store.update(calendar.id, { body: { type: "doc", content: [
+        { type: "page_ref", attrs: { page_id: weekly.id, title: weekly.title } },
+      ] }, read_version: calendar.version });
+      return [weekly, calendar] as const;
     } finally { store.close(); }
   })();
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${a.id}` }, sessionId));
   await editor.waitFor(`document.querySelector('.ProseMirror')?.textContent.includes(${JSON.stringify(block)})`);
+  const namedTab = (doc: typeof a) => browser.waitFor(`document.querySelector('[data-tab-kind=item][aria-current][data-item-id="${doc.id}"] .tab-item-trigger')?.ariaLabel === ${JSON.stringify(doc.title)}`);
+  await namedTab(a);
   await editor.click("[data-pages-comments-open]");
   const draft = "document.querySelector('[data-comment-draft]')";
   await side.waitFor(`${draft} && !${draft}.disabled && document.querySelector('[data-comment-new]').checkVisibility()`);
@@ -237,13 +245,50 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await side.click("[data-comment-picker] summary");
   await side.click("[data-comment-threads] button");
   await side.waitFor(draft + ".value === " + JSON.stringify(second));
-  await side.click("[data-comment-send]");
+  const send = "[data-comment-send]";
+  await duringPagePost(browser, `*/pages/${a.id}/comments*`, () => side.click(send), async () => {
+    assert.equal(await side.evaluate(`document.querySelector('${send}').disabled`), true);
+  }, true);
+  await side.waitFor("document.querySelector('[data-comment-failure]')?.checkVisibility() && !document.querySelector('[data-comment-send]').disabled");
+  assert.equal(await side.evaluate(draft + ".value"), second, "a failed reply keeps the exact draft");
+  await browser.setViewport(1090, 670);
+  await browser.click('[data-side-tool="files"]');
+  await side.waitFor("innerHeight > 0 && innerHeight < 300");
+  for (const touch of [true, false]) {
+    await command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, sessionId);
+    await side.waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
+    const targets = ["[data-comment-mode=notes]", "[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", send];
+    assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.filter(selector => {
+      const el = document.querySelector(selector), rect = el?.getBoundingClientRect();
+      return !rect || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
+        (${touch} && el.matches("button") && Math.min(rect.width, rect.height) < 44) ||
+        !el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })`), [], "modes, recovery, draft and send stay in reach after a failed reply");
+    await side.click("[data-comment-ai]");
+    assert.ok(await side.evaluate("document.querySelector('.pages-comment-context').clientHeight >= 44"), "assistant scope leaves a scrollable thread and mode switch");
+    await side.click("[data-comment-ai]");
+  }
+  await side.click("[data-comment-draft]");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
+  }
   await side.waitFor("document.querySelectorAll('[data-comment-messages] article').length === 2");
+  assert.equal(await side.evaluate("document.querySelector('[data-comment-failure]').hidden"), true);
+  await browser.click('[data-side-block="files"] [data-side-close]');
+  await browser.setViewport(1024, 780);
   await side.click("[data-comment-new]");
   assert.equal(await side.evaluate(draft + ".value"), pending);
   const switchTo = async (doc: typeof a) => {
-    await editor.evaluate(`document.querySelector('button[data-page-id="${doc.id}"]').click()`);
+    if (doc === b) await editor.click(".pages-card--ref");
+    else {
+      await editor.evaluate("document.querySelector('.pages-card--ref').focus()");
+      await editor.waitFor("document.activeElement?.matches('.pages-card--ref')");
+      for (const type of ["rawKeyDown", "keyUp"]) {
+        await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, sessionId);
+      }
+    }
     await side.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)} && !${draft}.disabled`);
+    await namedTab(doc);
   };
   await switchTo(b);
   assert.equal(await side.evaluate(draft + ".value"), "");
@@ -293,8 +338,9 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await browser.click('[data-side-tool="files"]');
   await side.waitFor("innerHeight > 0 && innerHeight < 300");
   assert.equal(await side.evaluate(`(() => {
-    const send = document.querySelector('[data-comment-send]').getBoundingClientRect();
+    const button = document.querySelector('[data-comment-send]'), send = button.getBoundingClientRect();
     return send.width > 0 && send.width === send.height && send.bottom <= innerHeight &&
+      send.left >= 0 && send.right <= innerWidth && button.contains(document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2)) &&
       document.querySelector('[data-comment-discussion]').clientHeight > 0 && ${draft}.value === ${JSON.stringify(pending)};
   })()`), true, "the pending draft, discussion and send action remain usable when a second panel opens");
   const after = openPagesStore(homeDirectory, projectId!);

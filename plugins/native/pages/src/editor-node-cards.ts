@@ -5,7 +5,7 @@ import { closePagesPopover, pagesPopoverAnchor } from "./editor-transient.js";
 import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PagesEditorMountOptions, Translate } from "./editor-types.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { t, dsIcon, overlayRoot, field, actions } from "./editor-view-ui.js";
+import { t, dsIcon, overlayRoot, field, actions, bindCardAction } from "./editor-view-ui.js";
 
 
 const CARD_LOOK = { ref: ["link", "pages.editor.choose-a-page"], task: ["clipboard", "pages.editor.task"], event: ["calendar", "pages.editor.event"] } as const;
@@ -32,9 +32,7 @@ export function cardNodeView(kind: "ref" | "task" | "event", node: Node, view: E
     words();
   };
   paint(node);
-  words();
-  dom.addEventListener("mousedown", (event) => {
-    event.preventDefault();
+  bindCardAction(dom, () => {
     const pos = getPos();
     if (pos == null) return;
     if (kind === "ref") {

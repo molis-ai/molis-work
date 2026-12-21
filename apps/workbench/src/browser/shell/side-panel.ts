@@ -194,7 +194,10 @@ export const createSidePane = ({
     for (const tab of side().blocks)
       if (tab.kind === "pane" && showObject) {
         const body = views.block(tab.itemId!)?.querySelector<HTMLElement>("[data-side-pane-tab]");
-        if (body) showObject(body, tab, seen.has(tab.itemId!));
+        if (body) {
+          if (tab.item && body.dataset.sideItem !== tab.item) body.dataset.sideItem = tab.item;
+          showObject(body, tab, seen.has(tab.itemId!));
+        }
       }
     for (const tool of views.all()) {
       const on = String(blocks.some((tab) => tab.itemId === tool.dataset.sideTool));

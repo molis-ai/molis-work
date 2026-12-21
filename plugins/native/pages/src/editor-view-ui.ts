@@ -62,3 +62,17 @@ export function stopEvent(event: Event): void {
   event.preventDefault();
   event.stopPropagation();
 }
+
+/** ProseMirror owns the wrapper element. Preserve the selection on press and
+ * activate on click so dragging off the card or opening its menu never follows it. */
+export function bindCardAction(node: HTMLElement, activate: () => void) {
+  node.tabIndex = 0;
+  node.setAttribute("role", "button");
+  node.addEventListener("mousedown", keepFocus);
+  node.addEventListener("click", activate);
+  node.addEventListener("keydown", event => {
+    if (event.isComposing || (event.key !== "Enter" && event.key !== " ")) return;
+    stopEvent(event);
+    if (!event.repeat) activate();
+  });
+}

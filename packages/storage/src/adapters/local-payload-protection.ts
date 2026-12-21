@@ -17,8 +17,17 @@ export function createLocalPayloadProtection(options:{
   const unavailable=():never=>{throw localPayloadErrors.local_payload_key_unavailable('Local sync key unavailable', { key: 'workbench.sync-error.key-unavailable' });};
   const identityRef=options.keyRef+':identity',fingerprint=(key:Uint8Array)=>createHash('sha256').update(key).digest('hex');
   const readState=()=>{
-    check();const raw=options.secrets.get(options.keyRef);check();const identity=options.secrets.get(identityRef);check();
+    check();
+    let raw=options.secrets.get(options.keyRef);check();
+    const identity=options.secrets.get(identityRef);check();
     if(identity!==null&&!/^[a-f0-9]{64}$/.test(identity))unavailable();
+    // Another process can publish both entries between these reads. Once we see a
+    // registration, accept only its matching key under the same, still present registration.
+    if(raw===null&&identity!==null){
+      raw=options.secrets.get(options.keyRef);check();
+      const current=options.secrets.get(identityRef);check();
+      if(current!==identity)unavailable();
+    }
     const key=raw===null?null:Buffer.from(raw,'base64');
     if(key&&(key.length!==32||key.toString('base64')!==raw))unavailable();
     if(identity&&(!key||fingerprint(key)!==identity))unavailable();

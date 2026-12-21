@@ -53,6 +53,10 @@ export function contextSources(value: unknown): ContextSource[] {
     if (!raw || typeof raw !== "object") throw invalidInput("Invalid onboarding source", { key: "common.error.invalid" });
     const source = raw as Record<string, unknown>;
     if (!KINDS.includes(source.kind as ContextSourceKind) || seen.has(String(source.kind))) throw invalidInput("Unknown or duplicate source kind", { key: "common.error.invalid" });
+    // A misplaced explicit selection must never silently become the onboarding reader's project-wide request.
+    if (source.kind === "sessions" && (Object.hasOwn(source, "session_keys") || Object.hasOwn(source, "session_selection"))) {
+      throw invalidInput("Session selection belongs to the round", { key: "common.error.invalid" });
+    }
     seen.add(String(source.kind));
     const result: ContextSource = { kind: source.kind as ContextSourceKind, selected: source.selected === true };
     for (const key of ["path", "text", "url", "connection_id", "service_id"] as const) {

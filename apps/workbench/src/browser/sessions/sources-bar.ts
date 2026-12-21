@@ -54,7 +54,7 @@ function renderSourceActions(source: ExternalSessionSource): string {
   return "";
 }
 
-function renderSourceRow(source: ExternalSessionSource): string {
+export function renderSourceRow(source: ExternalSessionSource): string {
   const tone = STATE_TONES[source.state];
   const mark = renderStatusMark({
     label: uiText.text(STATE_LABELS[source.state]),
@@ -94,13 +94,13 @@ export function renderSourcesSection(
 }
 
 export function bindSourcesEvents(
-  container: HTMLDialogElement,
+  container: HTMLElement,
   handlers: { onRetry: (entryId: string) => void },
 ): void {
   container.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest("[data-sources-close], [data-sessions-open-scope]")) container.close();
+    if (target.closest("[data-sources-close], [data-sessions-open-scope]")) target.closest<HTMLDialogElement>("[data-sessions-sources]")?.close();
     const copyBtn = target.closest<HTMLElement>("[data-source-copy-cmd]");
     if (copyBtn?.dataset.sourceCopyCmd) {
       void window.molisCopy!(copyBtn, copyBtn.dataset.sourceCopyCmd, { done: uiText.text("workbench.sessions.copied-command") });

@@ -709,7 +709,7 @@ export interface ExternalSessionProjectCounts {
 
 **看全部：** `sessions.scope.read@1` 一次带回全部项目，只给 `user`。一次项目快照（第 8.1 节，含绑定，所以 `reported` 不会是旧的）、一次读表，要计数时再加一条聚合，不按项目逐个请求。
 
-**改一个项目：** `sessions.project_ai_read.set@1`，输入 `{ allowed: boolean; expected_revision: number }`，`expected_revision` 是这个项目那一行的，输出这一行的 `ExternalSessionProjectAiRead`，`counts` 是 `null`。项目取自调用上下文，不从输入读。没有当前项目报 `sessions.project_required`，版本不符报 `sessions.scope_conflict`。
+**改一个项目。** `sessions.project_ai_read.set@1` 只接收 `{ allowed: boolean }`，目标项目取自调用上下文。没有当前项目报 `sessions.project_required`。返回该项目的 `ExternalSessionProjectAiRead`，`counts` 为 `null`。每次开关递增该项目的许可版本。关闭立即中止该项目的 AI 读取，重开后旧版整理也不能发布。此操作不推进全局 `scope_revision`，不干扰其他项目的整理和本人阅读。
 
 **全局 Sheet 改别的项目：** 外壳把请求发到目标项目的路径 `POST /projects/<目标项目>/api/sessions/project-ai-read`。工作台的项目上下文由请求路径定（`apps/local-host/src/web-routing.ts` 解析并核项目存在，`localWebActionContext` 写进调用上下文），和当前打开的页面无关；全局设置页已这样做（`settings-plugins.ts`、`settings-assistant.ts`）。这条路由写法同 `search-http.ts`，只有外壳页面能发，走 S-03 的控制令牌和一次性键，插件框架发不了。每次要打开目标项目并发现动作，一次点击的成本可以接受，所以 Sheet 不做批量改。按下就生效，失败时这一行退回原状并就地说明。
 
@@ -1149,6 +1149,7 @@ C-2、C-3 只有定义，宿主还没登记，所以不动 `tooling/gates/action
 | --- | --- |
 | 第 20 批 | 就绪判断同时看读取范围和项目许可，缺哪样去处不同（第 6.5 节） |
 | 第 35 批 | Onboarding 让本人打开默认关闭的项目 AI 读取许可（SRB-09）。`sessions.history.authorize@1` 复核当前项目、许可版本、工具范围和指定会话的归属，无需再打开正文。引导在派发和接收整理结果时比较版本 |
+| [131-1](spec.md#sessions-workbench) | 工作台选择会话时向 `sessions.history.authorize@1` 传可选 `expected: { scope_revision, permit_revision, attribution_revisions }`。归属版本数组与本次传入的 `session_keys` 一一对应，分段核对也按同样顺序。版本失效或长度不符即拒绝，使用原有不透明返回版本继续复核，历史正文不随授权结果返回。普通引导沿用原调用 |
 | 第 60 批 | 恢复、发送、停止、交接的动作，持续跟进 |
 | 团队批 | `sessions.project_ai_read.set@1` 对共享项目拒绝，加拒绝测试（第 7.4 节） |
 

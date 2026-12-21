@@ -1,13 +1,14 @@
 import { Buffer } from "node:buffer";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EXTERNAL_SESSION_HISTORY_MAX, EXTERNAL_SESSION_LIST_MAX, sessionsActions,
+  EXTERNAL_SESSION_HISTORY_MAX, EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors,
   type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionListOutput, type ExternalSessionRow, type ExternalSessionRowSummary,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { contextFailure, type ContextFailure } from "./context-onboarding-errors.js";
 import type { ImportFile } from "./context-onboarding-store.js";
+import type { StagedText } from "./context-onboarding-staging.js";
 
 /**
  * Existing work in other AI tools, brought into a project's onboarding round (batch 35 item 1, SRB-09). The round reads as the project's
@@ -32,7 +33,9 @@ const ROLE_KEYS: Record<ExternalSessionEntry["role"], string> = {
   note: "workbench.context-onboarding.sessions-md.role-note",
 };
 
-function entryText(entry: ExternalSessionEntry): string {
+export type SessionPosition = Pick<ExternalSessionEntry, "role" | "at" | "position"> & { start: number; end: number };
+
+function entryHeading(entry: ExternalSessionEntry): string {
   const stepStatus = entry.step
     ? readWorkbenchText(entry.step.status === "ok"
       ? "workbench.context-onboarding.sessions-md.step-ok"
@@ -45,7 +48,7 @@ function entryText(entry: ExternalSessionEntry): string {
     entry.step ? readWorkbenchText("workbench.context-onboarding.sessions-md.step-label", undefined, textArgs({ name: entry.step.name, status: stepStatus })) : "",
     entry.at ?? readWorkbenchText("workbench.context-onboarding.sessions-md.time-unknown"),
   ].filter(Boolean).join(" · ");
-  return `### ${head}\n\n${entry.text}${entry.truncated ? `\n\n${readWorkbenchText("workbench.context-onboarding.sessions-md.entry-truncated")}` : ""}`;
+  return `### ${head}\n\n`;
 }
 
 /**
@@ -71,7 +74,7 @@ function joinParts(entries: readonly ExternalSessionEntry[]): ExternalSessionEnt
 /** What the material is called: the tool's own title (untrusted, and redacted for the AI), else the tool's name. */
 const sessionTitle = (row: ExternalSessionRow | ExternalSessionRowSummary) => row.title?.trim() || readWorkbenchText("workbench.context-onboarding.sessions-md.title-fallback", undefined, textArgs({ tool: row.tool.display_name }));
 
-function sessionMarkdown(row: ExternalSessionRow | ExternalSessionRowSummary, entries: readonly ExternalSessionEntry[], partial: boolean, older: boolean): string {
+function sessionMarkdown(row: ExternalSessionRow | ExternalSessionRowSummary, entries: readonly ExternalSessionEntry[], partial: boolean, older: boolean, positions?: SessionPosition[]): string {
   const title = sessionTitle(row);
   const meta = row.directory
     ? readWorkbenchText("workbench.context-onboarding.sessions-md.meta-with-dir", undefined, textArgs({ tool: row.tool.display_name, directory: row.directory, at: row.last_activity_at }))
@@ -85,24 +88,28 @@ function sessionMarkdown(row: ExternalSessionRow | ExternalSessionRowSummary, en
     older ? `\n${readWorkbenchText("workbench.context-onboarding.sessions-md.older-omitted")}` : "",
     partial ? `\n${readWorkbenchText("workbench.context-onboarding.sessions-md.partial-read")}` : "",
   ];
-  return lines.filter(line => line !== "").join("\n") + "\n\n" + entries.map(entryText).join("\n\n") + "\n";
+  let markdown = lines.filter(line => line !== "").join("\n");
+  for (const entry of entries) {
+    markdown += "\n\n" + entryHeading(entry);
+    const start = markdown.length;
+    markdown += entry.text;
+    positions?.push({ start, end: markdown.length, role: entry.role, at: entry.at, position: entry.position });
+    if (entry.truncated) markdown += "\n\n" + readWorkbenchText("workbench.context-onboarding.sessions-md.entry-truncated");
+  }
+  return markdown + "\n";
 }
 
 /** Why the round cannot read the sessions, said to the person; undefined for a failure that is not a refusal. */
-export function sessionReadRefusal(error: unknown): ContextFailure | undefined {
+export function sessionReadRefusal(error: unknown, workbench = false): ContextFailure | undefined {
   if (!(error instanceof ActionError)) return undefined;
   if (error.code === "sessions.project_ai_read_off") return { code: error.code, text_key: "workbench.context-onboarding.error.session-permit" };
-  if (error.code === "sessions.scope_changed" || error.code === "sessions.not_found") return { code: error.code, text_key: "workbench.context-onboarding.error.session-changed" };
+  if (error.code === "sessions.scope_changed" || error.code === "sessions.not_found") return { code: error.code,
+    text_key: workbench ? "workbench.sessions.organize-changed" : "workbench.context-onboarding.error.session-changed" };
   if (error.code === "actions.dependency_missing" || error.code === "actions.forbidden") return { code: error.code, text_key: "workbench.context-onboarding.error.session-access" };
   return undefined;
 }
 
-/**
- * The project's sessions as this round's files, newest first; one that cannot be read is skipped with its reason. When none can be read
- * (the permit is off, nothing is filed to the project) the answer is why, for the round to say; the round's other sources still go on.
- */
-export async function readOnboardingSessions(client: BoundActionClient, signal?: AbortSignal,
-  stage?: (bytes: Buffer) => Promise<string>): Promise<{ name: string; locator: string; files: ImportFile[]; titles: Record<string, string>; notice?: ContextFailure } | { refused: ContextFailure }> {
+async function projectSessions(client: BoundActionClient, signal?: AbortSignal) {
   const rows: (ExternalSessionRow | ExternalSessionRowSummary)[] = [];
   const listed = new Set<string>(), cursors = new Set<string>();
   let cursor: string | null = null;
@@ -127,20 +134,49 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
     throw error;
   }
   if (!rows.length) return { refused: { code: "actions.missing", text_key: "workbench.context-onboarding.sessions-none" } };
+  return rows;
+}
+
+interface SessionSelection {
+  project_id: string;
+  keys: readonly string[];
+  beforeNextPage(): Promise<void>;
+  stagePositions(positions: SessionPosition[]): Promise<StagedText>;
+}
+
+/**
+ * Onboarding walks the project newest first. A workbench round reads only its exact selection, with metadata supplied by the same
+ * authorized history page as the entries. Both paths stage identical files so adopting a transcript twice reuses its project version.
+ */
+export async function readOnboardingSessions(client: BoundActionClient, signal?: AbortSignal,
+  stage?: (bytes: Buffer) => Promise<string>, selection?: SessionSelection): Promise<{ name: string; locator: string; files: ImportFile[]; titles: Record<string, string>; notice?: ContextFailure } | { refused: ContextFailure }> {
+  const targets = selection?.keys ?? await projectSessions(client, signal);
+  if ("refused" in targets) return targets;
   const files: ImportFile[] = [], titles: Record<string, string> = {};
   let notice: ContextFailure | undefined;
-  for (const row of rows) {
+  for (const target of targets) {
     signal?.throwIfAborted();
-    const path = sessionFilePath(row.session_key);
-    titles[path] = sessionTitle(row);
+    const session_key = typeof target === "string" ? target : target.session_key;
+    let row = typeof target === "string" ? undefined : target;
+    const path = sessionFilePath(session_key);
     const pages: (readonly ExternalSessionEntry[])[] = [];
     const visited = new Set<string>();
     let before: string | null = null, partial = false;
     try {
       do {
         signal?.throwIfAborted();
-        const page: ExternalSessionHistoryOutput = await client.invoke(sessionsActions.historyRead, { session_key: row.session_key, limit: EXTERNAL_SESSION_HISTORY_MAX, ...(before ? { from: { before } } : {}) });
+        // A fresh grant might allow the next page even though the previous grant was withdrawn between pages.
+        if (selection && (before || files.length)) await selection.beforeNextPage();
+        const page: ExternalSessionHistoryOutput = await client.invoke(sessionsActions.historyRead, { session_key, limit: EXTERNAL_SESSION_HISTORY_MAX, ...(before ? { from: { before } } : {}) });
         signal?.throwIfAborted();
+        if (selection) {
+          const filing = page.session?.attribution;
+          if (page.session_key !== session_key || page.session?.session_key !== session_key ||
+            (filing?.state !== "automatic" && filing?.state !== "confirmed") || filing.project.project_id !== selection.project_id) {
+            throw sessionsErrors.scope_changed("History page does not belong to the selected session and project", { key: "workbench.sessions.organize-changed" });
+          }
+          row ??= page.session;
+        }
         if (page.entries.length) pages.push(page.entries);
         partial = page.read_state === "partial";
         before = page.older_cursor;
@@ -150,7 +186,7 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
       } while (before);
     } catch (error) {
       if (signal?.aborted) throw error;
-      notice = sessionReadRefusal(error);
+      notice = sessionReadRefusal(error, !!selection) ?? (selection ? contextFailure(error) : undefined);
       partial = true;
       if (!pages.length) {
         files.push({ path, failure: notice ?? contextFailure(error) });
@@ -158,10 +194,18 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
         continue;
       }
     }
-    if (pages.length) {
+    if (pages.length && row) {
       // A journey stages each transcript as it arrives so the whole project's history need not fit in RAM.
-      const bytes = Buffer.from(sessionMarkdown(row, joinParts(pages.reverse().flat()), partial, Boolean(before)));
-      files.push(stage ? { path, staged: await stage(bytes) } : { path, bytes });
+      titles[path] = sessionTitle(row);
+      const entries = joinParts(pages.reverse().flat());
+      const positions = selection ? [] as SessionPosition[] : undefined;
+      const bytes = Buffer.from(sessionMarkdown(row, entries, partial, Boolean(before), positions));
+      const file: ImportFile = stage ? { path, staged: await stage(bytes) } : { path, bytes };
+      if (selection && positions) {
+        if (partial || entries.some(entry => entry.truncated)) notice ??= { code: "actions.source_unavailable", text_key: "workbench.sessions.organize-partial" };
+        else file.session_positions = await selection.stagePositions(positions);
+      }
+      files.push(file);
     } else files.push({ path, failure: partial
       ? { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.error.session-interrupted" }
       : { code: "actions.missing", text_key: "workbench.context-onboarding.error.session-empty" } });

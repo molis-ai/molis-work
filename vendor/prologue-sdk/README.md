@@ -6,7 +6,7 @@
 
 - `NodeHost.setSandboxUnavailableConsent(approved)`：缺失 OS 隔离时本人的知情同意可在 Host 运行中改，与原生 `set_sandbox_unavailable_consent` 对等。改动管之后派出的命令；撤回时没有隔离的 Host 上还在跑的命令一并停下（原生 Host 同）。隔离可用时不改任何事，不改能力表，也不满足 `require: ["sandbox"]`。
 
-从两份独立的官方 `git archive` 使用 Node 24.15.0 与 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 195 个 Prologue 提交。上一份 `531ca84b7f` 包（1,995,028 字节）可按 Git blob `237d00f5493072d87696c3e2dd51c7f15f0228d9` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+从两份独立的官方 `git archive` 使用 Node 24.15.0 与 pnpm 11.9.0 离线构建，两份逐字节一致。#263 的上游检查（changes、ts、rust、host-cage-macos）与合入后 main 的 Quality 都已通过。来源表累计记录 195 个 Prologue 提交。上一份 `531ca84b7f` 包（1,995,028 字节）可按 Git blob `237d00f5493072d87696c3e2dd51c7f15f0228d9` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份：官方 main `531ca84b7f`（2026-12-20，结构化接缝、原生空闲超时与 `repeatNotice`）
 

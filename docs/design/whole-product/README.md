@@ -42,7 +42,7 @@
 | 122-1 主线 | 事项和对话同一张表；一次只提一条发现，点了才连；轻事项能变待办、日程、Issue，也能变回来 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` |
 | 123-1 文稿与数据 | 问卷自动进表；图表旧了只提示，点了才刷新，定稿后冻结；AI 写的段落左边一道细线，改过就没了，来源一直查得到 | `data` `data-rows` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `flow` |
 | 124-1 资料与连接 | 一张表写清每个服务能看、找、写、盯；附件读了哪个、没读哪个写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方 | `links` `service-on` `service-off` `mcp` `attach` `captions` `no-captions` `recheck` |
-| 125-1 日程、待办与提醒（待用户确认；[做法](#time-125)，[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)） | 重复只有一个编辑器：人话一句、接下来三次、没有那天时放哪，能说一句定；等别人回的按人放、写清等了几天，同一个人一封信催；日历勾几件一起办，重复的先问哪几次；「定时」一张表，每次一段普通对话；通知四档按平台和插件分，推荐档画圈、能试一条；通知在「你」的圆里，点一条直达，能以后再说、这类少来点；卡叠「稍后」写清几点回来；角标只算「当场叫我」里还要你处理的 | `repeat` `repeat-say` `repeat-miss` `repeat-edge` `repeat-edit` `todos` `nudge` `nudge-wait` `nudge-nomodel` `nudge-fail` `replied` `waiting-none` `cal-many` `timers` `timer-nomodel` `notify` `notify-try` `notify-new` `notify-os` `notify-quiet` `bell` `bell-row` `bell-gone` `bell-empty` `bell-off` `later` `later-list` `banner` `banner-wake` `dock-badge` `banner-dnd` |
+| 125-1 日程、待办与提醒（**已确认**，用户 2026-12-21；[做法](#time-125)，[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)） | 重复只有一个编辑器：人话一句、接下来三次、没有那天时放哪，能说一句定；等别人回的按人放、写清等了几天，同一个人一封信催；日历勾几件一起办，重复的先问哪几次；「定时」一张表，每次一段普通对话；通知四档按平台和插件分，推荐档画圈、能试一条；通知在「你」的圆里，点一条直达，能以后再说、这类少来点；卡叠「稍后」写清几点回来；角标只算「当场叫我」里还要你处理的 | `repeat` `repeat-say` `repeat-miss` `repeat-edge` `repeat-edit` `todos` `nudge` `nudge-wait` `nudge-nomodel` `nudge-fail` `replied` `waiting-none` `cal-many` `timers` `timer-nomodel` `notify` `notify-try` `notify-new` `notify-os` `notify-quiet` `bell` `bell-row` `bell-gone` `bell-empty` `bell-off` `later` `later-list` `banner` `banner-wake` `dock-badge` `banner-dnd` |
 | 126-1 外观与语言 | 点一下就换；六个颜色边改边看；太淡只提醒不拦；跟助理说感觉，给三种试 | `look` `palette` `palette-faint` `palette-ask` |
 | 128-1 空间传递 | 原样轻抬，走弧线收成一枚，落点接一下。推荐 440 毫秒、弧度 20%、收到 32 像素。只在你正看着的时候飞 | `motion` `motion-shelf` |
 | 114-4 改已装的 | 照现在用的做一个新的，旧的照常用；要拿掉已有的东西先给前后对照；旧数据拿副本试搬，哪些过来了一行一行写；搬不过来就不换；两个项目可以一个用新的一个用旧的 | `re-menu` `re-cut` `re-data` `re-swap` `re-fail` `re-which` |
@@ -154,7 +154,7 @@
 
 ## 125-1 怎么做
 
-**待用户确认。** `b-time-125.js` 一组 31 屏，从初版接着改；初版的 125-1 屏和代码从 `b-time.js` 搬了过来。日期按 2026 年 12 月 17 日（周四）10:20 算，每个日期和星期都算过。说一句定重复、起草、横幅和桌面上的样子是模拟的。这一组的日文写全了。体检结论在 [125.md](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)。
+**已确认（用户 2026-12-21，「定这版」）。** `b-time-125.js` 一组 31 屏，从初版接着改；初版的 125-1 屏和代码从 `b-time.js` 搬了过来。日期按 2026 年 12 月 17 日（周四）10:20 算，每个日期和星期都算过。说一句定重复、起草、横幅和桌面上的样子是模拟的。这一组的日文写全了。体检结论在 [125.md](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)。
 
 | 在哪 | 做法 | 补上的状态 |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 import type { GoalsDocumentUiPrimitives } from "./document-ui.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalEventStateView, GoalEventTypeDefinition, GoalEventFieldDefinition } from "./contract/goals.js";
-import type { GoalRequirementRow, GoalEventDocumentView } from "./event-document-ui.js";
+import type { GoalRequirementRow, GoalEventDocumentView } from "./event-document-model.js";
 
 /** 各文书表单共用的两个小助手：字段错误占位与带前缀的新标识。 */
 export function createEventFormShared(primitives: GoalsDocumentUiPrimitives) {

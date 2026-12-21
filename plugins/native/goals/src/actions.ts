@@ -14,7 +14,7 @@ import { GOALS_PLUGIN_ID } from "./identity.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalsFragmentOffersAction, prepareGoalsFragmentOffers } from "./stage-action.js";
 import { goalDecisionAction, createGoalDecisionActionHandler } from "./decision-offers.js";
-import { listGoalDocumentHistory } from "./event-document-ui.js";
+import { listGoalDocumentHistory } from "./event-document-model.js";
 import { readGoalHistory, type GoalHistoryQueryPorts, type GoalHistoryReadResult } from "./stage-action.js";
 import type { GoalHistoryTimelinePage } from "./event-history-map.js";
 import { goalDocumentAction, createGoalDocumentActionHandler, readGoalDocument, type GoalAcceptanceViews } from "./document-model.js";

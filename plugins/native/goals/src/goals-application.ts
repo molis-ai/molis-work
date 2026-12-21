@@ -2,7 +2,7 @@ import type { GoalReadActionInput } from "./action-schema.js";
 import type { GoalsQueryApi, GoalContractView, GoalPolicy, GoalRecord, GoalEventFactsApi, GoalsApplicationApi } from "./contract/goals.js";
 import type { GoalTreeProposalRecord, GovernanceApplicationApi } from "./contract/governance-collaboration.js";
 import type { AttentionCommands, AttentionQuery } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { goalTreeProposalAttentionGoalId, goalTreeProposalNeedsDecision } from "./decision-ui.js";
+import { goalTreeProposalAttentionGoalId, goalTreeProposalNeedsDecision } from "./view-models.js";
 import { createGoalEventApplication, type GoalEventApplicationPorts } from "./goal-event-application.js";
 import { GOALS_PLUGIN_ID } from "./manifest.js";
 import { createGoalTreeQueryApplication } from "./goal-tree-submission.js";

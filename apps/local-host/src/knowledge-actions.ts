@@ -2,18 +2,17 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ActionError, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, bindActionHandler,
-  isSearchEntriesSource, isSubjectReader, requireSynchronous, searchRevisionOf,
+  isSearchEntriesSource, isSubjectReader, searchRevisionOf,
   type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration,
-  type ActionReference, type ActionSubject, type ActionSubjectCurrentState, type ActionSubjectState,
-  type ActionView, type RetainedSubjectState, type SubjectStateCapture,
+  type ActionReference, type ActionSubject, type ActionSubjectState, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentSessionLifecycleCapability, AgentSessionRef, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION,
   knowledgeActions, knowledgeManageActions,
-  type KnowledgeCardState, type KnowledgeCardStorePort, type KnowledgeCardsResponse, type KnowledgeListEntry,
+  type KnowledgeCardState, type KnowledgeCardsResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -34,125 +33,12 @@ import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 
-// ---- Knowledge dispatch freshness control ----
+import {
+  prepareKnowledgeDispatch,
+  type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog,
+} from "./knowledge-dispatch.js";
 
-export interface KnowledgeDispatchControl {
-  beforeDispatch(): Promise<() => void>;
-  dispose(): void;
-}
-export interface PreparedKnowledgeCatalog {
-  catalog: { total: number; whole: boolean; pieces: KnowledgeListEntry[] };
-  control?: KnowledgeDispatchControl;
-}
-export interface KnowledgeCatalogAccess extends KnowledgeAccess {
-  captureSubjectState?(subject: ActionSubject, source: KnowledgeSource, reader: ActionView, state: ActionView, sourceAction: ActionView): SubjectStateCapture;
-}
-
-interface SelectedSource {
-  subject: ActionSubject;
-  source: KnowledgeSource;
-  provider: ActionView["provider"];
-  retained: RetainedSubjectState;
-  session: ActionSubjectCurrentState["execution_session"];
-}
-interface HeldObservation { session: AgentSessionRef; value: AgentSessionWriteObservation }
-
-const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
-const sameSession = (a: ActionSubjectCurrentState["execution_session"], b: ActionSubjectCurrentState["execution_session"]) =>
-  a === null ? b === null : b !== null && a.runtime_id === b.runtime_id && a.session_id === b.session_id;
-const sourceChangedError = () => new ActionError("knowledge.source_changed", "Selected knowledge source is no longer current", { text_key: "workbench.knowledge.error.source-changed" });
-
-export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<KnowledgeCardStorePort, "get">,
-  lifecycle: (runtimeId: string) => AgentSessionLifecycleCapability | undefined): {
-  capture: NonNullable<KnowledgeCatalogAccess["captureSubjectState"]>;
-  select(pieces: ReadonlyArray<Pick<KnowledgeListEntry, "subject">>): KnowledgeDispatchControl | undefined;
-  dispose(): void;
-} {
-  let selected: SelectedSource[] = [], observations: HeldObservation[] = [], disposed = false;
-  const assertLive = () => { if (disposed) throw sourceChangedError(); };
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    for (const held of observations) held.value.dispose();
-    observations = []; selected = [];
-  };
-  const assertSelection = (entries: readonly SelectedSource[], held: readonly HeldObservation[]) => {
-    assertLive();
-    for (const entry of entries) requireSynchronous(entry.retained.authority.assertCurrent());
-    for (const entry of entries) {
-      const card = cards.get(caller.project_id!, entry.subject);
-      if (!card || card.excluded || card.source_key !== entry.source.source_key || card.provider_id !== entry.source.provider_id || card.plugin_id !== entry.source.plugin_id) throw sourceChangedError();
-    }
-    for (const entry of entries) {
-      const current = requireSynchronous(entry.retained.current(), "Knowledge source state must be read synchronously");
-      if (current.state !== "active" || !sameSubject(current.subject, entry.subject) || !sameSession(current.execution_session, entry.session)) throw sourceChangedError();
-    }
-    for (const observation of held) {
-      try { requireSynchronous(observation.value.assert_current()); } catch { throw sourceChangedError(); }
-    }
-  };
-  return {
-    capture(subject, source, reader, state, sourceAction) {
-      assertLive();
-      const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-      return { subject: { ...subject }, reader: exact(reader), source: exact(sourceAction),
-        accept(retained) {
-          assertLive();
-          const current = retained.current();
-          const entry = { subject: { ...subject }, source: { ...source }, provider: { ...state.provider }, retained, session: current.execution_session };
-          selected = [...selected.filter(other => !sameSubject(other.subject, subject)), entry];
-        } };
-    },
-    select(pieces) {
-      assertLive();
-      selected = selected.filter(entry => pieces.some(piece => sameSubject(piece.subject, entry.subject)));
-      if (!selected.length) { dispose(); return undefined; }
-      return {
-        dispose,
-        async beforeDispatch() {
-          assertLive();
-          const entries = [...selected], held: HeldObservation[] = [];
-          for (const entry of entries) {
-            const observation = entry.session && observations.find(item => sameSession(item.session, entry.session));
-            if (!observation || held.includes(observation)) continue;
-            try { requireSynchronous(observation.value.assert_current()); held.push(observation); }
-            catch { observation.value.dispose(); observations = observations.filter(item => item !== observation); }
-          }
-          for (const entry of entries) await entry.retained.authority();
-          assertSelection(entries, held);
-          for (const entry of entries) {
-            assertLive();
-            if (!entry.session) continue;
-            const session = entry.session;
-            let observation = held.find(item => sameSession(item.session, session)) ?? observations.find(item => sameSession(item.session, session));
-            if (observation) {
-              try { requireSynchronous(observation.value.assert_current()); }
-              catch { throw sourceChangedError(); }
-            }
-            let owner: Awaited<ReturnType<AgentSessionLifecycleCapability["read"]>>;
-            try {
-              const capability = lifecycle(session.runtime_id);
-              if (!capability?.observeWrites) throw sourceChangedError();
-              if (!observation) {
-                observation = { session: { ...session }, value: capability.observeWrites([session]) };
-                observations.push(observation);
-              }
-              if (!held.includes(observation)) held.push(observation);
-              owner = await capability.read(session);
-              assertLive();
-            } catch { throw sourceChangedError(); }
-            if (owner.view.state !== "active" || !sameSession(owner.view.session, session)
-              || owner.owner.actor_id !== caller.actor_id || owner.owner.project_id !== caller.project_id
-              || owner.owner.plugin_id !== entry.provider.plugin_id || owner.owner.install_id !== entry.provider.plugin_install_id) throw sourceChangedError();
-          }
-          assertSelection(entries, held);
-          return () => assertSelection(entries, held);
-        },
-      };
-    },
-    dispose,
-  };
-}
+export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog };
 
 // ---- Knowledge host & model writers ----
 

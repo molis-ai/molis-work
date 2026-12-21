@@ -108,7 +108,7 @@ export { FEED_ITEMS_PLUGIN_ID, goalRef, feedItemRef, isGoalRef, isFeedItemRef };
  * A Goal's requirements as the platform has them (`acceptance.read@1`), seen from Goals (contract-design §10.3). The Goal page shows it and
  * opens the platform's own review card for anything more; Goals draws no control that accepts or returns a requirement.
  */
-import { acceptanceReading, type GoalAcceptanceSummary, goalAcceptanceSummary } from "./event-document-ui.js";
+import { acceptanceReading, type GoalAcceptanceSummary, goalAcceptanceSummary } from "./event-document-model.js";
 export { acceptanceReading, type GoalAcceptanceSummary, goalAcceptanceSummary };
 
 

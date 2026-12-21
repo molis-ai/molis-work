@@ -1,11 +1,11 @@
 import type { GoalInputBindingsApi, GoalPolicyBindingRecord, BoardSnapshot, GoalInputBindingRecord, GoalRecord, GoalRelationRecord, GoalPolicy } from "./contract/goals.js";
 import type { GoalReadApplication } from "./goals-application.js";
-import type { GoalsDecisionEvent } from "./decision-ui.js";
+import type { GoalsDecisionEvent } from "./view-models.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalsPresentationBatchReader, GoalCollectionStateRow } from "./module/presentation-read.js";
-import type { GoalDisplayStatus, GoalPresentationState } from "./tree-ui.js";
+import type { GoalDisplayStatus, GoalPresentationState } from "./view-models.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents, createGoalEventDocumentView, type GoalEventDocumentView, type GoalEventDocumentPorts } from "./event-document-ui.js";
+import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents, createGoalEventDocumentView, type GoalEventDocumentView, type GoalEventDocumentPorts } from "./event-document-model.js";
 import { goalPresentationStatus, type CaptureGoalPresentationStatus } from "./presentation.js";
 import { collectAncestorGoalIds } from "./module/repository.js";
 import { resolveGoalPolicy } from "./module/query.js";

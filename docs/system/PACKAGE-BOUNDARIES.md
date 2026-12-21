@@ -242,7 +242,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 434 | 139,367 | `connectors/store-connections.ts` 789 | 1 | 41 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 435 | 139,382 | `connectors/store-connections.ts` 789 | 1 | 41 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -292,7 +292,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `plugins/native/feed` | plugin | 61 | 12,382 | `store/listener.ts` 799 | 4 | 2 | 0 | Runtime | deep | pending |
 | `plugins/native/form` | plugin | 18 | 3,742 | `store.ts` 668 | 3 | 2 | 0 | Runtime | medium | reviewed |
 | `plugins/native/git` | plugin | 25 | 5,867 | `operations.ts` 704 | 2 | 2 | 0 | Runtime | medium | reviewed |
-| `plugins/native/goals` | plugin | 101 | 28,961 | `browser/factory.ts` 782 | 6 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/goals` | plugin | 104 | 29,001 | `browser/factory.ts` 782 | 6 | 2 | 0 | Runtime | deep | pending |
 | `plugins/native/images` | plugin | 21 | 3,593 | `service.ts` 551 | 3 | 2 | 0 | Runtime | medium | pending |
 | `plugins/native/inbox` | plugin | 15 | 3,375 | `actions.ts` 505 | 2 | 2 | 0 | Runtime | medium | pending |
 | `plugins/native/issues` | plugin | 16 | 2,502 | `browser/detail.ts` 494 | 2 | 2 | 0 | Runtime | shallow | reviewed |

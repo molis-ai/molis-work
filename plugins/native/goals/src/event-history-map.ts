@@ -1,8 +1,7 @@
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalEventAcknowledgementReference, GoalEventConfigurationPayload, GoalEventHeading, GoalEventSystemPayload, GoalEventUnmetReason, GoalWorkEventRecord, GoalEventTimelineItem, GoalEventTimelinePage, GoalHistoryLane, BoardSnapshot } from "./contract/goals.js";
 import type { GoalDocumentHistoryQuery } from "./action-schema.js";
-import type { GoalsDecisionEvent } from "./decision-ui.js";
-import { goalRelationLabel } from "./relation-ui.js";
+import { goalRelationLabel, type GoalsDecisionEvent } from "./view-models.js";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
 /**

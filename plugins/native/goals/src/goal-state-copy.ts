@@ -1,7 +1,7 @@
 import type { GoalEventStateView } from "./contract/goal-events.js";
 import type { GoalRecord } from "./contract/goals.js";
 import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GoalDisplayStatus, GoalPresentationState } from "./tree-ui.js";
+import type { GoalDisplayStatus, GoalPresentationState } from "./view-models.js";
 
 /**
  * Whether `value` holds at most `limit` characters (code points): one character may take two UTF-16 units, so a string of more than

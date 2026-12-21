@@ -1,7 +1,6 @@
 import type { UiPageRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GoalRecord } from "./contract/goals.js";
-import type { GoalsTreeItem } from "./tree-ui.js";
-import { visibleGoalStatus } from "./tree-ui.js";
+import { visibleGoalStatus, type GoalsTreeItem } from "./view-models.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalDocumentCollection } from "./document-routes.js";
 import { workStateLabel } from "./goal-state-copy.js";

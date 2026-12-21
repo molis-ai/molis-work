@@ -1,8 +1,7 @@
 import { goalObject } from "./goal-state-copy.js";
 import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents } from "./event-document-ui.js";
-import { goalWorkSatisfied } from "./tree-ui.js";
-import { walkGoalTree } from "./tree-ui.js";
+import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents } from "./event-document-model.js";
+import { goalWorkSatisfied, walkGoalTree } from "./view-models.js";
 import { bindDirectoryListHandler, bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-actions.js";
 import { bindActionHandler, defineItemCreateAction, defineItemNextAction, type ActionHandlerBinding, type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";

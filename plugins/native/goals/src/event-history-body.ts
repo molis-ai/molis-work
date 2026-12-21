@@ -6,11 +6,10 @@ import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui"
 import { format, listArg, escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalProgressArtifactSource, GoalEventScope, GoalEventSystemPayload, GoalWorkEventRecord } from "./contract/goals.js";
 import type { GoalHistoryReadResult } from "./stage-action.js";
-import type { GoalsDecisionEvent } from "./decision-ui.js";
+import { goalRelationLabel, type GoalsDecisionEvent } from "./view-models.js";
 import type { GoalsDocumentUiPrimitives } from "./document-ui.js";
 import { reopenReasonText, shownTitle, unmetReasonText, workEventHeading } from "./event-history-map.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
-import { goalRelationLabel } from "./relation-ui.js";
 import { historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {

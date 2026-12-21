@@ -1,6 +1,6 @@
 {
   "revision": "e68ce67fd385803e654ef81d46ad597e565a4c34",
-  "generatedAt": "2026-12-21T07:10:18Z",
+  "generatedAt": "2026-12-21T07:11:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -5274,7 +5274,8 @@
         "3621",
         "3622",
         "3623",
-        "3624"
+        "3624",
+        "3625"
       ],
       "openPrs": [
         "3612",
@@ -5289,11 +5290,12 @@
         "3621",
         "3622",
         "3623",
-        "3624"
+        "3624",
+        "3625"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3612 feature/91b-4-sessions-touch-checked、#3613 feature/91b-4-assistant、#3614 feature/91b-4-pages-checked、#3615 feature/91b-4-frame-checked、#3616 feature/91b-4-catalog、#3617 feature/91b-4-todo、#3618 feature/91b-4-git-checked、#3619 feature/91b-4-goals、#3620 feature/91b-4-feed-checked、#3621 feature/91b-4-workflows、#3622 feature/91b-4-document、#3623 feature/91b-4-characters-checked、#3624 feature/91b-4-dataset-checked",
+      "note": "开放 PR：#3612 feature/91b-4-sessions-touch-checked、#3613 feature/91b-4-assistant、#3614 feature/91b-4-pages-checked、#3615 feature/91b-4-frame-checked、#3616 feature/91b-4-catalog、#3617 feature/91b-4-todo、#3618 feature/91b-4-git-checked、#3619 feature/91b-4-goals、#3620 feature/91b-4-feed-checked、#3621 feature/91b-4-workflows、#3622 feature/91b-4-document、#3623 feature/91b-4-characters-checked、#3624 feature/91b-4-dataset-checked、#3625 feature/91b-4-ppt-checked",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10087,6 +10089,10 @@
     {
       "number": 3611,
       "title": "fix: 修 main 上 #3568 带来的两处红（会话图标颜色变量、第二窗口撤销来源的用例时序）"
+    },
+    {
+      "number": 3626,
+      "title": "fix(form): 补全问卷新增题型、标题和模型设置链接的触屏范围"
     }
   ]
 }

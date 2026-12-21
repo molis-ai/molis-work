@@ -453,7 +453,8 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
   await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
   await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
   await waitFor("!!document.querySelector('[data-first-read]')");
-  assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')"), false);
+  // The other window's save reaches this one as an event: the list and the reader each repaint on it, not necessarily in one frame.
+  await waitFor("!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')");
   assert.equal(await evaluate("document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')"), false);
 });
 

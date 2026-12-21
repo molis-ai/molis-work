@@ -1,6 +1,6 @@
 {
   "revision": "bbea389aa5f4e24d2dc79cc781d8df54e5197229",
-  "generatedAt": "2026-12-21T05:14:33Z",
+  "generatedAt": "2026-12-21T05:50:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -239,8 +239,8 @@
       "batch": "117",
       "title": "个人助理与简报定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

@@ -35,7 +35,7 @@ export interface AccountHostBinding {
   read(origin: string, signal: AbortSignal): Promise<AccountView>;
   run<T>(origin: string, signal: AbortSignal, operation: (manager: AccountSessionManager, control: AccountCallControl) => Promise<T>): Promise<T>;
 }
-const accounts = new WeakMap<HostPersonEntry, AccountHostBinding>();
+const accounts = new WeakMap<object, AccountHostBinding>();
 function encodeConfiguration(input: unknown): string | undefined {
   if (input === undefined || typeof input === "string") return input;
   try { return JSON.stringify(input) ?? ""; }

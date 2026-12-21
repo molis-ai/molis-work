@@ -71,7 +71,7 @@ interface MemoryHost {
   close(): void;
 }
 
-const hosts = new WeakMap<HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void }>();
+const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void }>();
 
 export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
   return hosts.get(localHost)?.host;

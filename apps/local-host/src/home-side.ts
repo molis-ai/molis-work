@@ -46,7 +46,7 @@ type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginF
  * Home's inference once), so there is one entry per Home, and it leaves with its Host.
  */
 const sides = homeBinding<{ host: HostAuthorizationAccess & HostPluginReach & HostProjects; options: HomeSideOptions; agents: () => AgentHostComposition; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>("home-side");
-const unbinds = new WeakMap<HostAuthorizationAccess & HostPluginReach & HostProjects, () => void>();
+const unbinds = new WeakMap<object, () => void>();
 
 /** An unscoped service call belongs to the personal partition, even before any project page opens. */
 export async function openPersonalPlugins(home: string): Promise<void> {

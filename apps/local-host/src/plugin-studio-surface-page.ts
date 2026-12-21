@@ -16,7 +16,7 @@ import { platformSurfaceText } from "./ui-text-provider.js";
  * Strictly scoped: the page may invoke ONLY `PLUGIN_STUDIO_PROVIDER_ID` (`system.plugin-studio`) actions,
  * and every call executes under the authenticated human caller (`request.person()`) with `beforeEffect` + `signal`.
  */
-const registered = new WeakMap<HostActionClients & HostProjects, { readonly release: () => void }>();
+const registered = new WeakMap<object, { readonly release: () => void }>();
 
 export function ensurePluginStudioPageActivation(homeDirectory: string, localHost: HostActionClients & HostProjects): void {
   if (registered.has(localHost)) return;

@@ -23,7 +23,7 @@ import { installHostUiText } from "./ui-text-provider.js";
  * The Hosts made for the developer door (BL-588, S-75 ⑥) have no Home, or only the validated development state's own Home; each is closed when its run ends. The door runs
  * the developer's own source in the Host's process, so it takes only a Host made for that, never an ordinary Host or the Host of a person's Home.
  */
-const developmentHosts = new WeakMap<HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, string | null>();
+const developmentHosts = new WeakMap<object, string | null>();
 
 /** A Host for `developInPrivateHost` alone: no Home, nothing of the person's, the caller closes it. */
 export function createPrivateDevelopmentHost(): HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects {

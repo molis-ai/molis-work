@@ -28,7 +28,7 @@ const fullId = (owner: TrustedReviewReference["owner"], action: ExactActionRefer
   ]);
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 const MAX_DRAFTS = 100;
-const drafts = new WeakMap<HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
+const drafts = new WeakMap<object, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
 
 export interface ProtectedReviewEntry {
   readonly caller: ActionCallContext;

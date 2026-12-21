@@ -96,7 +96,7 @@ export interface HostProjects {
 
 /** The Host's permission service, and the catalog reads a permission decision holds on to. */
 export interface HostAuthorizationAccess {
-  readonly permissions?: HostAuthorization["permissions"];
+  readonly permissions: HostAuthorization["permissions"];
   ensureHomePermissions(homeDirectory: string, owner: StorageOwner): NonNullable<HostAuthorization["permissions"]>;
   recordEnabledConsent: HostAuthorization["recordEnabledConsent"];
   recordPersonEnabledConsent: HostAuthorization["recordPersonEnabledConsent"];

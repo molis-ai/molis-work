@@ -15,7 +15,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { appearanceLocale } from "@molis-ai/molis-work-host-base";
 
-const changes = new WeakMap<HostPersonEntry, EventEmitter>();
+const changes = new WeakMap<object, EventEmitter>();
 export function onBlueprintProgress(host: HostPersonEntry, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {
   const events = changes.get(host);
   if (!events) throw blueprintsErrors.dependency_unmet("Scene service not configured", { key: "common.error.unavailable" });

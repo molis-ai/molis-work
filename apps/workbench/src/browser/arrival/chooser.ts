@@ -1,4 +1,4 @@
-import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ProjectBriefSummary } from "../../arrival/project-brief.js";
 import type { Host } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
@@ -374,10 +374,10 @@ function bindChooserEvents(ui: ChooserInteraction): void {
     if (row) { ui.pick(row.dataset.id!); ui.enterSelected(row.dataset.id); }
   });
   search.addEventListener("input", () => { state.query = search.value; ui.applySearch(); });
-  const searchImeTail = compositionTail();
+  const searchImeTail = createImeGuard();
   searchImeTail.bind(search);
   search.addEventListener("keydown", (event) => {
-    if (searchImeTail.isComposing(event)) return;
+    if (searchImeTail.isActive(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       (state.selected ? ui.rowOf(state.selected) : ui.visibleRows()[0])?.focus();
@@ -392,7 +392,7 @@ function bindChooserEvents(ui: ChooserInteraction): void {
     }
   });
   list.addEventListener("keydown", (event) => {
-    if (searchImeTail.isComposing(event)) return;
+    if (searchImeTail.isActive(event)) return;
     const row = (event.target as Element).closest<HTMLElement>(".mw-dir-row");
     if (!row) return;
     const rows = ui.visibleRows();
@@ -421,7 +421,7 @@ function bindChooserEvents(ui: ChooserInteraction): void {
       ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "") ||
       (document.activeElement as HTMLElement | null)?.isContentEditable;
     if (
-      event.key === "Enter" && !typing && !event.defaultPrevented && !searchImeTail.isComposing(event) &&
+      event.key === "Enter" && !typing && !event.defaultPrevented && !searchImeTail.isActive(event) &&
       !document.querySelector("dialog[open], [popover]:popover-open") &&
       !document.activeElement?.closest?.('button, a, [role="option"], summary')
     ) {

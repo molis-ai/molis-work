@@ -7,7 +7,7 @@ export {
 export {
   contentHash, decodeFile, excerptOf, fileType, ignoredPath, linksFor, materialRole, metadata, safeRelativePath, scanCogniaDirectory,
 } from "./content.js";
-export { COGNIA_DATABASE, CogniaStore, ownCogniaStores, type CogniaSql, type CogniaSqlValue, type CogniaStores } from "./store.js";
+export { COGNIA_DATABASE, CogniaStore, type CogniaSql, type CogniaSqlValue, type CogniaStores } from "./store.js";
 export { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 export { createCogniaPlugin } from "./plugin.js";
 export { COGNIA_STYLES, COGNIA_UI_CONTRIBUTION_ID, cogniaUiContribution } from "./ui.js";

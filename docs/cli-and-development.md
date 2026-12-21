@@ -79,8 +79,7 @@ packages/plugin-sdk/         Manifest, plugin action and service declaration API
 plugins/official-integrations/
                              Service declarations, actions and source implementations
 apps/workbench/              Workbench shell: bottom bar, plugin picker, navigation derived from the Manifest, and plugin page wiring
-apps/desktop/                AP4 Desktop Shell, Panel, menu bar and Tauri native adapter
-apps/cli/                    Parsing, Host calls and output of the current management commands
+apps/desktop/                AP4 Desktop Shell, Panel, menu bar, Tauri native adapter, and headless server command (`src/server.ts`)
 apps/mcp/                    Platform MCP schema, protocol and project tool dispatch; plugin contributions are composed by the Host from the Manifest
 packages/ui-host/            UI Contribution registry, surface render and Slot mount validation
 packages/design-system/      AP3 theme preferences, browser visual foundation and layered styles
@@ -97,7 +96,7 @@ apps/local-host/src/installer/
                              The only implementation of install, Runtime integration, the resident service and safe uninstall
 apps/local-host/tooling/     Build records and npm package generation; calls the public Local Host API
 apps/desktop/tooling/        macOS build, Runtime payload, install and launch scripts
-apps/desktop/launchers/cli/main.ts              CLI launcher entry; commands belong to apps/cli, assembly to Local Host
+apps/desktop/launchers/cli/main.ts              CLI launcher entry; CLI protocol (`src/cli-protocol.ts`) and assembly belong to Local Host, headless `server` command to `apps/desktop/src/server.ts`
 apps/desktop/src-tauri/      Cargo/Tauri configuration of the macOS App; the Rust entry is in apps/desktop/adapters/tauri
 docs/screenshots/            README product screenshots
 skills/molis-plugin-dev/     Plugin development Skill (ships with the install; not mounted on a Runtime automatically)

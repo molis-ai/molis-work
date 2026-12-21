@@ -1,6 +1,6 @@
 # Local app assembly center
 
-`@molis-ai/molis-work-app-local-host` is the only composition root of Molis Work on this machine. It assembles the databases, the business Modules, the horizontal services, the plugins, the action catalog, the installer and the Web / MCP gateways into one local-first product (it currently assembles 42 internal workspace dependencies: 41 runtime, 1 dev; see [package.json](package.json)). When the CLI, MCP, the workbench and the desktop shell perform real business operations, they all obtain the assembled capabilities from here.
+`@molis-ai/molis-work-app-local-host` is the only composition root of Molis Work on this machine. It assembles the databases, the business Modules, the horizontal services, the plugins, the action catalog, the installer and the Web / MCP gateways into one local-first product (it currently assembles 40 internal workspace dependencies: 39 runtime, 1 dev; see [package.json](package.json)). When the CLI, MCP, the workbench and the desktop shell perform real business operations, they all obtain the assembled capabilities from here.
 
 ## Core responsibilities and architecture boundaries
 
@@ -75,6 +75,9 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/home-backup.ts](src/home-backup.ts) | Home online snapshot and offline restore |
 | [src/project-deletion-service.ts](src/project-deletion-service.ts) | Project deletion receipts and the coordination of cleanup by each data owner |
 | [src/model-provider-setup.ts](src/model-provider-setup.ts) | Saving a model provider, the connectivity probe and the same-origin rule for exclusive secrets |
+| [src/kit-catalog.ts](src/kit-catalog.ts) | AI kit gatherer (`gatherKit`, `KIT_SYSTEM_REPORTERS`; folded from `horizontal/kit`) |
+| [src/attention-dispositions.ts](src/attention-dispositions.ts) | Platform attention dispositions (`attention_dispositions`), effective-status merge, and replication (folded from `modules/attention-resumption`) |
+| [src/cli-protocol.ts](src/cli-protocol.ts) | CLI protocol parsing, dispatch, and presentation (`dispatchCli`, `cliText`; folded from `apps/cli`) |
 
 To see how it is assembled, read the existing caller [apps/desktop/src/web-host.ts](../desktop/src/web-host.ts).
 

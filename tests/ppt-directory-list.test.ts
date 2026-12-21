@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
-import { PPT_DATABASE, PptStore, createPptActionHandlers, pptActions, pptManifest, ownPptStores } from "../plugins/native/ppt/dist/index.js";
+import { PPT_DATABASE, PptStore, createPptActionHandlers, pptActions, pptManifest } from "../plugins/native/ppt/dist/index.js";
 
 test("the directory lists presentations by last edit", async t => {
   t.after(installTextForTest({ locale: "zh", packs: [shippedPack(new URL("../plugins/native/ppt/locales/zh.json", import.meta.url))] }));
@@ -21,7 +22,7 @@ test("the directory lists presentations by last edit", async t => {
 
   const id = pptManifest.plugin_uuid;
   const action = pptManifest.actions!.find(item => item.capability_id === "ppt.directory.list")!;
-  const handlers = createPptActionHandlers(ownPptStores(run => run(store)));
+  const handlers = createPptActionHandlers(ownPartitionStores(run => run(store)));
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
     plugins: [{

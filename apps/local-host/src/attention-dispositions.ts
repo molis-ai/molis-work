@@ -1,11 +1,15 @@
-import { attentionErrors, isAttentionId } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-
-import type {
-  AttentionOwnedEntry,
-  AttentionStatus,
+import {
+  ATTENTION_CONTENT_REPLICA_ID,
+  attentionErrors,
+  isAttentionId,
+  type AttentionEntryRecord,
+  type AttentionOwnedEntry,
+  type AttentionStatus,
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import type { ProjectReplicaDefinition, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { checkAttentionEntry, isIsoTimestamp, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 
 type Row = Record<string, unknown>;
 type Statement = {
@@ -136,8 +140,6 @@ export function effectiveAttention(projectId: string, owner: string, entry: Atte
 
 const handlingOf = ({ status, seen_revision, by, at }: AttentionDisposition): AttentionHandling => ({ status, seen_revision, by, at });
 
-export { assertAttentionEntryShape, attentionContentReplicationDefinition } from "./replication.js";
-
 function mapDisposition(row: Row): AttentionDisposition {
   return {
     status: text(row.status) as AttentionStatus,
@@ -151,4 +153,67 @@ function mapDisposition(row: Row): AttentionDisposition {
 
 function text(value: unknown): string {
   return value == null ? "" : String(value);
+}
+
+// ── Attention dispositions replication & entry shape check ──────────────────────────────────────────────────────────
+
+const REPLICATED_STATUSES = ["open", "in_progress", "done", "dismissed"];
+
+/**
+ * The partition's Attention handling between devices (`attention_dispositions`, batch 113 item 20). Each owner plugin keeps and syncs its
+ * own entries via `ATTENTION_SYNC_COLLECTION` (`molis_attention_entries`). Saved handling only; receiving never invokes subject or judgment services.
+ */
+export function attentionContentReplicationDefinition(
+  portable?: (value: unknown, maximumBytes: number) => void,
+): ProjectReplicaDefinition {
+  return {
+    id: ATTENTION_CONTENT_REPLICA_ID,
+    assetKind: "project_attention",
+    tables: [
+      {
+        name: "attention_dispositions",
+        columns: "project_id owner_plugin_uuid entry_id status seen_revision seen_incarnation content_digest by_actor at".split(" "),
+        keys: ["project_id", "owner_plugin_uuid", "entry_id"],
+      },
+    ],
+    journalTypes: [],
+    receiptOperations: [],
+    sequenceFields: [],
+    validate: (rows, projectId) => validateReplicatedDispositions(rows, projectId, portable),
+  };
+}
+
+const selfDeclared = (row: { readonly subject_type?: unknown; readonly reason?: unknown }): PluginAttentionDeclaration => ({
+  subjects: [{ type: row.subject_type as string, object_kind: String(row.subject_type), reasons: [{ id: row.reason as string }] }],
+});
+
+function validateReplicatedDispositions(rows: ProjectReplicaRows, projectId: string, portable?: (value: unknown, maximumBytes: number) => void): void {
+  portable?.(rows, 512 * 1024);
+  for (const row of rows.attention_dispositions ?? []) {
+    if (
+      row.project_id !== projectId
+      || !isAttentionId(row.owner_plugin_uuid)
+      || !isAttentionId(row.entry_id)
+      || !REPLICATED_STATUSES.includes(String(row.status))
+      || !Number.isSafeInteger(row.seen_revision)
+      || Number(row.seen_revision) < 1
+      || !isAttentionId(row.seen_incarnation)
+      || typeof row.content_digest !== "string" || !/^[0-9a-f]{64}$/u.test(row.content_digest)
+      || !isAttentionId(row.by_actor)
+      || !isIsoTimestamp(row.at)
+    ) {
+      invalidReplicatedDisposition();
+    }
+  }
+}
+
+function invalidReplicatedDisposition(): never {
+  throw attentionErrors.invalid_reference("Invalid replicated attention disposition", { key: "common.error.invalid" });
+}
+
+/** An entry shape check: an owner, a reference and a reason, never a copy of the object. */
+export function assertAttentionEntryShape(entry: AttentionEntryRecord): void {
+  if (!isAttentionId(entry.owner_plugin_uuid)) throw attentionErrors.invalid_reference("Missing or invalid attention entry owner", { key: "common.error.invalid" });
+  const checked = checkAttentionEntry(entry, selfDeclared(entry));
+  if ("problem" in checked) throw attentionErrors.invalid_reference("Invalid attention entry", { key: "common.error.invalid" });
 }

@@ -3,7 +3,7 @@
 export { PAGES_UI_CONTRIBUTION_ID, pagesUiContribution } from "./ui.js";
 export { PAGES_STYLES } from "./styles.js";
 export { PAGES_PLUGIN_ID, pagesManifest, pagesPrompts, pagesSkills } from "./manifest.js";
-export { PAGES_DATABASE, PagesStore, ownPagesStores } from "./store.js";
+export { PAGES_DATABASE, PagesStore } from "./store.js";
 export type { PagesImportDocumentsInput, PagesSql, PagesSqlValue, PagesStores } from "./store.js";
 export { createPagesPlugin } from "./plugin.js";
 export { createPagesSyncContent, pagesCollection, pagesSyncDeclaration } from "./replication.js";

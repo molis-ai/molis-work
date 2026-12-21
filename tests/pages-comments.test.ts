@@ -8,9 +8,9 @@ import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesBodyContent, type PagesBody, type PagesCommentThread } from "@molis-ai/molis-work-plugin-pages/contract";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
-import { createPagesCommentHandlers, ownPagesStores, pageAnnotations, pagesCommentActions } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesCommentHandlers, pageAnnotations, pagesCommentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 
 const body = (marked: boolean): PagesBody => ({ type: "doc", content: [{ type: "paragraph", attrs: { note: "保留块备注" }, content: [{ type: "text", text: "可定位的原文", ...(marked ? { marks: [{ type: "comment", attrs: { id: "mark-1", text: "保留原批注" } }] } : {}) }] }] });
 
@@ -54,7 +54,7 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
 test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong target, revoked permissions and expired delivery", async () => {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-actions-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     assert.deepEqual(inspectActionDeclarations(Object.values(pagesCommentActions), undefined), []);
@@ -71,7 +71,7 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), { code: "pages.conflict", text_key: "pages.comments.doc-changed" });
     // Another partition is another library (batch 107): the host hands partition b its own store, where this thread does not exist.
     const other = openPagesStore(home, "b"), elsewhere = new ActionService(new CapabilityRegistry<ActionCallContext>());
-    elsewhere.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(other))) });
+    elsewhere.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(other))) });
     try { await assert.rejects(elsewhere.invoke({ ...caller, project_id: "b" }, pagesCommentActions.context, contextInput), { code: "pages.not_found", text_key: "pages.error.not-found" }); } finally { other.close(); }
     await assert.rejects(service.invoke(caller, pagesCommentActions.reply, target), { code: "actions.forbidden", text_key: "common.error.forbidden" });
     const delivery = { target: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", ...target, title: "原评论" }, message_id: thread.messages[0]!.message_id, request_id: "send", work_id: "work", run_id: "run", body: "助理回答" };
@@ -99,7 +99,7 @@ test("RAC-1632: a comment, its quote and a block note are kept as typed, however
   // Far beyond any old cap, with emoji (two UTF-16 units each) and several lines: nothing is cut, collapsed or rewritten.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-unicode-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   const long = `第一行  两个空格\n\n${"🟢评".repeat(30000)}\n最后一行`;
   try {
@@ -145,7 +145,7 @@ async function withThread<T>(options: { comments: string[]; body?: PagesBody; an
   use: (context: (draft: string) => Promise<AssistantThreadContext>, messageId: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-context-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "长文档", body: options.body ?? body(false) });
@@ -184,7 +184,7 @@ test("RAC-1972: a short context reads exactly as written; without a draft the sa
   // Looks like a draft but is not one: no draft given, so the saved body is read and nothing claims an unsaved draft.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-saved-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "已保存", body: body(false) });

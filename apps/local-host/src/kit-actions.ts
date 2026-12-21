@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/kit";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
-import { gatherKit, type KitClient } from "@molis-ai/molis-work-service-kit";
+import { gatherKit, type KitClient } from "./kit-catalog.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/host-methods.js";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";

@@ -6,9 +6,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
-import {AttentionDispositions,attentionContentDigest} from '@molis-ai/molis-work-module-attention-resumption';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
+import {AttentionDispositions,LocalProjectDatabase,attentionContentDigest,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {cloudFixture} from './testing.mjs';
 

@@ -12,6 +12,6 @@ export {
   createPptContentHandlers,
 } from "./actions.js";
 export type { PptActionPorts } from "./actions.js";
-export { ownPptStores, PptStore, PPT_DATABASE, pptErrors } from "./store.js";
+export { PptStore, PPT_DATABASE, pptErrors } from "./store.js";
 export type { PptSql, PptSqlValue, PptStores } from "./store.js";
 export { createPptPlugin } from "./plugin.js";

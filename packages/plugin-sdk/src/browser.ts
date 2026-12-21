@@ -177,44 +177,64 @@ export function composing(event: { isComposing?: boolean; keyCode?: number }): b
   return event.isComposing === true || event.keyCode === 229;
 }
 
-export interface ImeGuard {
-  /** Binds `compositionstart` and `compositionend` listeners on `target`. */
-  bind(target: EventTarget, signal?: AbortSignal): () => void;
-  /** True while composing, on WebKit keyCode 229, or within `tailMs` after `compositionend` for Enter/Escape. */
-  isActive(event?: { readonly key?: string; readonly isComposing?: boolean; readonly keyCode?: number; readonly timeStamp?: number }): boolean;
-  /** Clears any active composition state or tail timestamp. */
-  reset(): void;
+export interface ImeGuardKeyEvent {
+  readonly key?: string; readonly isComposing?: boolean; readonly keyCode?: number; readonly timeStamp?: number;
+  readonly metaKey?: boolean; readonly ctrlKey?: boolean; readonly altKey?: boolean; readonly shiftKey?: boolean;
 }
 
-/** CJK IME guard with the 500ms WebKit post-`compositionend` tail window (CUI-03, Dec 63). */
+/** CJK IME composition & WebKit 500ms post-`compositionend` tail guard (CUI-03, Dec 63). */
+export interface ImeGuard {
+  active(): boolean;
+  start(): void;
+  ended(at?: number): void;
+  reset(): void;
+  bind(target: EventTarget, signal?: AbortSignal): () => void;
+  /** True while composing, on WebKit keyCode 229 / `"Process"`, or within `tailMs` after `compositionend` for tail keys. */
+  isActive(event?: ImeGuardKeyEvent): boolean;
+  /** True for an unmodified Return within `tailMs` after `compositionend`; any other key ends the tail. */
+  enter(event: ImeGuardKeyEvent): boolean;
+  /** True for a trailing `insertParagraph`/`insertLineBreak` within `tailMs`; ignores `insertCompositionText`. */
+  lineBreak(event: { readonly inputType?: string; readonly timeStamp?: number }): boolean;
+}
+
+/** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
 export function createImeGuard(tailMs = 500): ImeGuard {
-  let active = false;
-  let endedAt: number | undefined;
-  const stampOf = (at: number | undefined) => typeof at === "number" && Number.isFinite(at) ? at : Date.now();
+  let active = false, endedAt = -1;
+  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : Date.now();
+  const recent = (at?: number) => endedAt >= 0 && (at = stamp(at)) >= endedAt && at - endedAt < tailMs;
+  const plain = (e: ImeGuardKeyEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
+  const start = () => { active = true; endedAt = -1; };
+  const reset = () => { active = false; endedAt = -1; };
+  const ended = (at?: number) => { active = false; endedAt = stamp(at); };
   return {
-    bind(target: EventTarget, signal?: AbortSignal): () => void {
-      const onStart = () => { active = true; endedAt = undefined; };
-      const onEnd = (event: Event) => { active = false; endedAt = stampOf(event.timeStamp); };
-      target.addEventListener("compositionstart", onStart, signal ? { signal } : undefined);
-      target.addEventListener("compositionend", onEnd, signal ? { signal } : undefined);
-      return () => {
-        target.removeEventListener("compositionstart", onStart);
-        target.removeEventListener("compositionend", onEnd);
-      };
-    },
+    active: () => active, start, reset, ended,
     isActive(event): boolean {
-      if (active || (event && composing(event))) return true;
-      if (endedAt === undefined) return false;
-      if (event?.key !== undefined && event.key !== "Enter" && event.key !== "Escape") {
-        endedAt = undefined;
-        return false;
-      }
-      const stamp = stampOf(event?.timeStamp);
-      if (stamp >= endedAt && stamp - endedAt < tailMs) return true;
-      endedAt = undefined;
+      const e = event || {}, k = e.key;
+      if (active || e.isComposing || e.keyCode === 229 || k === "Process") return true;
+      if (plain(e) && (k == null || ["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) && recent(e.timeStamp)) return true;
+      if (k == null || !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
       return false;
     },
-    reset(): void { active = false; endedAt = undefined; },
+    enter(event): boolean {
+      if (event.key === "Enter" && plain(event) && !event.shiftKey && recent(event.timeStamp)) return true;
+      endedAt = -1;
+      return false;
+    },
+    lineBreak(event): boolean {
+      const t = event.inputType;
+      if (t === "insertCompositionText") return false;
+      const stop = (t === "insertParagraph" || t === "insertLineBreak") && recent(event.timeStamp);
+      endedAt = -1;
+      return stop;
+    },
+    bind(target: EventTarget, signal?: AbortSignal): () => void {
+      const events: readonly [string, EventListener][] = [["compositionstart", start], ["compositionend", (event: Event) => ended(event.timeStamp)], ["focusout", reset]];
+      const toggle = (method: "addEventListener" | "removeEventListener", opts?: { signal?: AbortSignal }) => {
+        if (target[method]) for (const [type, fn] of events) target[method](type, fn, opts);
+      };
+      toggle("addEventListener", signal ? { signal } : undefined);
+      return () => toggle("removeEventListener");
+    },
   };
 }
 

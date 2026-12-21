@@ -8,3 +8,4 @@ export {
   withMolisWorkProjectCatalog,
 } from "./host-adapters.js";
 export { createDesktopWebHost, createDesktopWebCore } from "./web-host.js";
+export { runServer, type ServerCompositionPorts } from "./server.js";

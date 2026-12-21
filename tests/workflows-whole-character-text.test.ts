@@ -5,7 +5,8 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkflowsActionHandlers, ownWorkflowsStores, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createWorkflowsActionHandlers, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 // The texts of a hand-over are the person's own and kept whole (decision 91); an action field's label comes from the action and is cut to 120
@@ -36,7 +37,7 @@ async function setup(properties: Record<string, unknown> = {}) {
   const ticket = { capability_id: TICKET.capability_id, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"], input_schema: { type: "object", properties } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
+    ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
     actions: () => ({ discover: async () => [ticket], check: async () => {}, invoke: async () => { throw new Error("no action runs here"); } }),
   } as never;
   const handlers = createWorkflowsActionHandlers(PROJECT, ports);

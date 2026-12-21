@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, mergeUnseenItems, ownPartitionStores, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -86,11 +86,6 @@ export interface DatasetSql {
 export interface DatasetStores {
   read<T>(run: (store: DatasetStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: DatasetStore) => T): Promise<T>;
-}
-
-/** Reads and writes on a store opened for each run, for tests and maintenance. */
-export function ownDatasetStores(withStore: <T>(run: (store: DatasetStore) => T) => T): DatasetStores {
-  return ownPartitionStores(withStore);
 }
 
 /** One partition's tables: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

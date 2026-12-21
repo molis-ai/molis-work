@@ -1,4 +1,4 @@
-import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, ownPartitionStores, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -131,11 +131,6 @@ export interface WorkflowsSql {
 export interface WorkflowsStores {
   read<T>(run: (store: WorkflowsStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T>;
-}
-
-/** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited. */
-export function ownWorkflowsStores(withStore: <T>(run: (store: WorkflowsStore) => T) => T): WorkflowsStores {
-  return ownPartitionStores(withStore);
 }
 
 /** One partition's workflows: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

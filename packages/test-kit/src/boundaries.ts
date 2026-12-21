@@ -103,10 +103,8 @@ export const APP_IMPORT_ALLOWLIST: readonly string[] = [
   ". -> apps/local-host",
   ". -> apps/mcp",
   "apps/desktop -> apps/local-host",
-  "apps/local-host -> apps/cli",
   "apps/local-host -> apps/mcp",
   "apps/local-host -> apps/workbench",
-  ". -> apps/server",
 ];
 
 /**

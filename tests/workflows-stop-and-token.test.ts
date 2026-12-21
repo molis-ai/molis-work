@@ -5,7 +5,8 @@ import test, { mock } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createWorkflowsActionHandlers, workflowsActions as w, type WorkflowsActionPorts, type WorkflowsStore } from "@molis-ai/molis-work-plugin-workflows";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
@@ -38,7 +39,7 @@ async function setup() {
   };
   const judgment = { capability_id: RULE.capability_id, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
   const ports = {
-    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, invalidate: (target: InvalidateTarget) => { state.announced.push(target); }, textModel: () => noWorkflowModel,
+    ...ownPartitionStores<WorkflowsStore>(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, invalidate: (target: InvalidateTarget) => { state.announced.push(target); }, textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => [judgment, { capability_id: UNDO.capability_id, provider: { provider_id: UNDO.provider_id }, operation: "command", availability: { available: true }, action: {} }],
       check: async () => {},

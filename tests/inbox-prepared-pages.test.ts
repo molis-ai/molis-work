@@ -7,11 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesGenerationRecord, PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createInboxActionHandlers, inboxActions, INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, type InboxActionEntry, type InboxPagesInput } from "@molis-ai/molis-work-plugin-inbox";
 import { INBOX_PLUGIN_ID, createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "@molis-ai/molis-work-plugin-inbox";
-import { createPagesActionHandlers, ownPagesStores, pagesActions, preparePagesImport, PAGES_ACTIONS } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, pagesActions, preparePagesImport, PAGES_ACTIONS } from "@molis-ai/molis-work-plugin-pages";
 import { createFeedInboxHandlers, feedInboxActions } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
@@ -63,7 +64,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
     validate_permissions() { if (!permitted) throw new ActionError("actions.forbidden", "权限已撤销", { text_key: "" }); } };
   actions.registerProvider({ provider: { provider_id: pagesId, kind: "plugin", title: "Pages", project_id: "project" }, definitions: PAGES_ACTIONS,
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),
-      ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: true }),
+      ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }),
       async complete(prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; prompts.push(prompt); return { text: generatedParagraphs.join("\n\n"), validateResult: () => {} }; } }) });
   const notices: { keys: readonly string[]; statuses: string[] }[] = [];
   const pages = createInboxPagesHandlers({

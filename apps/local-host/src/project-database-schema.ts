@@ -2,7 +2,7 @@ import fs, { existsSync, lstatSync, realpathSync } from "node:fs";
 import pathUtil, { dirname, join, relative } from "node:path";
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
 import { artifactReplicationJournalSql, ARTIFACTS_SCHEMA_SQL, processItemReplicationJournalSql } from "@molis-ai/molis-work-module-artifacts";
-import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "@molis-ai/molis-work-module-attention-resumption";
+import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "./attention-dispositions.js";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import {
   listProjectDatabasePaths, partitionDatabasePath, partitionOfDatabasePath,

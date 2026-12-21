@@ -1,6 +1,5 @@
 /// <reference lib="dom" />
 import type { SearchHit, SearchQueryRequest, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-export { compositionTail } from "./composer-rules.js";
 export { captureTransferSnapshot, readTransferSource, pressLook, rememberPresses, type TransferPress, type TransferSource } from "./transfer-snapshot.js";
 
 /** Apply the new look immediately and fade the previous page colour over the live page. */

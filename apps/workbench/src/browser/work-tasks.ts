@@ -5,7 +5,7 @@
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderButton, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPlaceMenu, renderTaskCard, renderTaskDecision, renderTaskRow, type TaskRowView } from "../work-line-parts.js";
 import { acceptedAnswers, type AcceptedAnswers } from "./browser-utils.js";
@@ -77,17 +77,17 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
 }
 
 function installDecisionKeys(close: () => boolean): void {
-  const imeTail = compositionTail();
+  const imeTail = createImeGuard();
   imeTail.bind(document);
   document.addEventListener("keydown", event => {
     const note = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-decision-note]") : null, part = note?.closest<HTMLElement>("[data-task-decision]");
-    if (note && part && !imeTail.isComposing(event) && (event.key === "Escape" || event.key === "Enter" && !event.shiftKey)) {
+    if (note && part && !imeTail.isActive(event) && (event.key === "Escape" || event.key === "Enter" && !event.shiftKey)) {
       event.preventDefault(); event.stopPropagation();
       part.querySelector<HTMLElement>(event.key === "Escape" ? "[data-decision-cancel]" : "[data-decision-send]")?.click();
     }
   }, true);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !imeTail.isComposing(event) && !event.defaultPrevented && close()) {
+    if (event.key === "Escape" && !imeTail.isActive(event) && !event.defaultPrevented && close()) {
       event.preventDefault(); event.stopPropagation();
     }
   });

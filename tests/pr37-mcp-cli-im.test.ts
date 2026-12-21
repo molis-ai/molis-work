@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { dispatchCli, readCliJsonPayload, withCliText } from "@molis-ai/molis-work-app-cli";
 import {
   RUNTIME_MCP_TOOLS,
   createMcpRuntimeContextHandlers,
@@ -14,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-app-mcp";
 import { MolisWorkServer, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { requireMcpRuntimeContextHost } from "@molis-ai/molis-work-app-local-host";
+import { dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliText } from "@molis-ai/molis-work-app-local-host";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { actionGatewayHomeId } from "../apps/local-host/dist/action-gateway.js";
 import { serveRuntimeContext } from "../apps/local-host/dist/mcp-context-gateway.js";

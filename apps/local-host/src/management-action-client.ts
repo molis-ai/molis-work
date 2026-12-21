@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path, { join } from "node:path";
-import { cliText } from "@molis-ai/molis-work-app-cli";
+import { cliText } from "./cli-protocol.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";

@@ -6,20 +6,21 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
-import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActions, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActions, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, type DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { createFormActionHandlers, formActions, formManifest, FORM_ACTION_PERMISSIONS, formResultsCsv, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { createFormActionHandlers, formActions, formManifest, FORM_ACTION_PERMISSIONS, formResultsCsv } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesContentActions, pagesManifest, PAGES_ACTION_PERMISSIONS, ownPagesStores, type PagesActionPorts } from "@molis-ai/molis-work-plugin-pages";
-import { createPptActionHandlers, pptActions, pptManifest, PPT_ACTION_PERMISSIONS, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
+import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesContentActions, pagesManifest, PAGES_ACTION_PERMISSIONS, type PagesActionPorts } from "@molis-ai/molis-work-plugin-pages";
+import { createPptActionHandlers, pptActions, pptManifest, PPT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
-import { createCogniaActionHandlers, ownCogniaStores, cogniaActions, cogniaManifest, COGNIA_ACTION_PERMISSIONS, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import { createCogniaActionHandlers, cogniaActions, cogniaManifest, COGNIA_ACTION_PERMISSIONS, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
 const paragraph = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -34,12 +35,12 @@ async function owners(t: TestContext, completion?: Completion) {
   const modelAvailability = () => completion ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "No test model" };
   const provider = (manifest: Pick<typeof pagesManifest, "plugin_uuid" | "name">) => ({ provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" as const, project_id: project });
   service.registerProvider({ provider: provider(pagesManifest), definitions: pagesManifest.actions!, handlers: [
-    ...createPagesActionHandlers({ ...ownPagesStores(run => run(pages)), modelAvailability, ...(completion ? { complete: async (prompt, options) => ({ text: await completion(prompt, options), validateResult: () => {} }) } : {}), prepareImport: async () => { throw new Error("Import is not used by this fixture"); } }),
+    ...createPagesActionHandlers({ ...ownPartitionStores(run => run(pages)), modelAvailability, ...(completion ? { complete: async (prompt, options) => ({ text: await completion(prompt, options), validateResult: () => {} }) } : {}), prepareImport: async () => { throw new Error("Import is not used by this fixture"); } }),
     ...createPagesContentHandlers(bindActionClient(service, () => caller)),
   ] });
   service.registerProvider({ provider: provider(formManifest), definitions: Object.values(formActions),
-    handlers: createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability }) });
-  const datasetStores = ownDatasetStores(run => run(datasets));
+    handlers: createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), modelAvailability }) });
+  const datasetStores = ownPartitionStores<DatasetStore>(run => run(datasets));
   service.registerProvider({ provider: provider(datasetManifest), definitions: datasetManifest.actions!, handlers: [
     ...createDatasetActionHandlers({ ...datasetStores, modelAvailability }), ...createDatasetContentHandlers(datasetStores),
   ] });
@@ -210,7 +211,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   assert.ok(grant);
   let scans = 0;
   service.registerProvider({ provider: { provider_id: cogniaManifest.plugin_uuid, title: "Cognia", kind: "plugin", project_id: "personal" }, definitions: cogniaManifest.actions!, handlers: createCogniaActionHandlers({
-    ...ownCogniaStores(run => run(store)), fixedVersions: emptyFixedVersions, model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
+    ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions, model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
     scan: async (grantId, path, signal) => { scans++; const scanned = await typedActionClient(runtime.host.actionClient(space.reference)).invoke({...reader, signal}, cogniaActions.scan, {grant_id: grantId, path}); entered.resolve(); await release.promise; return scanned; },
   }) });
   const counts = () => ["cognia_previews", "cognia_materials", "cognia_sources"].map(table => Number((db.prepare(`SELECT count(*) AS total FROM ${table}`).get() as { total: number }).total));
@@ -238,7 +239,7 @@ for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2
   const check = (reference?: { capability_id: string }) => { if (revoked && reference?.capability_id === pptActions.outline.capability_id) throw new ActionError("mcp.permission_revoked", "Origin revoked", { text_key: "" }); };
   const context: ActionCallContext = { ...f.caller, signal: controller.signal, validate_authority: check, assert_authority_current: check };
   const stop = f.service.registerProvider({ provider: f.provider(pptManifest), definitions: Object.values(pptActions), handlers: createPptActionHandlers({
-    ...ownPptStores(run => run(f.ppt)), readPage: async (id, caller) => {
+    ...ownPartitionStores(run => run(f.ppt)), readPage: async (id, caller) => {
       const page = await bindActionClient(f.service, () => caller).invoke(pagesContentActions.read, { item_id: id });
       entered.resolve(); await release.promise; return { title: page.title, body: page.body };
     },
@@ -265,7 +266,7 @@ for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2
 
 test("W2-18-PPT-03: title-only slides survive append; a genuinely empty starter and explicit replace still work", async t => {
   const f = await owners(t);
-  f.service.registerProvider({ provider: f.provider(pptManifest), definitions: Object.values(pptActions), handlers: createPptActionHandlers({ ...ownPptStores(run => run(f.ppt)) }) });
+  f.service.registerProvider({ provider: f.provider(pptManifest), definitions: Object.values(pptActions), handlers: createPptActionHandlers({ ...ownPartitionStores(run => run(f.ppt)) }) });
   const created = f.ppt.create({ title: "Deck" });
   const titled = f.ppt.update(created.id, { slides: [{ id: created.slides[0]!.id, title: "Original heading", bullets: [], notes: "" }] });
   const appended = await f.bound.invoke(pptActions.outline, { id: titled.id, text: "## Added\n- bullet", replace: false });

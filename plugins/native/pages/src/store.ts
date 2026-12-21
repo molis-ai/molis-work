@@ -4,7 +4,7 @@ import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComment
 import type { PendingGenerationSave, RecordChange } from "./store-support.js";
 import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
 import type { StampedBody } from "./document.js";
-import { createCreationTokenStore, isActionError, ownPartitionStores, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, isActionError, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,14 +27,9 @@ export interface PagesSql {
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority first. */
 export interface PagesStores {
-  readonly pendingSaves: Map<string, PendingGenerationSave>;
+  readonly pendingSaves?: Map<string, PendingGenerationSave>;
   read<T>(run: (store: PagesStore) => T): T;
   write<T>(caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">, run: (store: PagesStore) => T): Promise<T>;
-}
-
-/** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited, and the Store's own `atomically` still wraps each business operation. */
-export function ownPagesStores(withStore: <T>(run: (store: PagesStore) => T) => T): PagesStores {
-  return { pendingSaves: new Map(), ...ownPartitionStores(withStore) };
 }
 
 const PAGE_CREATION_TOKENS = createCreationTokenStore({

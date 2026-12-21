@@ -2,7 +2,7 @@ export { TODO_UI_CONTRIBUTION_ID, todoUiContribution } from "./ui.js";
 export { TODO_STYLES } from "./styles.js";
 export { createTodoPlugin } from "./plugin.js";
 export { TODO_ORGANIZER_ROLE, TODO_PLUGIN_ID, todoAgentManifest, todoManifest, todoPrompts, todoSkills } from "./manifest.js";
-export { ownTodoStores, TodoStore, TODO_DATABASE } from "./store.js";
+export { TodoStore, TODO_DATABASE } from "./store.js";
 export { todoDue, todoOverviewRow } from "./store-support.js";
 export { todoSync, todoCollection } from "./replication.js";
 export type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoSql, TodoSqlValue, TodoStores } from "./store.js";

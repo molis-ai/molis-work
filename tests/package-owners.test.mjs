@@ -85,7 +85,7 @@ test("the owner check rejects a CODEOWNERS that drifted from the rules", () => {
   // The second reviewer dropped from Coding.
   assert.match(errorsFor({ codeowners: text.replace(`/plugins/native/coding/ ${LEAD} ${CODING_REVIEWER}`, `/plugins/native/coding/ ${LEAD}`) }), /CODEOWNERS differs/);
   // A hand-added rule, a gate line widened to the second reviewer, a missing trailing newline.
-  assert.match(errorsFor({ codeowners: `${text}/apps/cli/ @someone\n` }), /CODEOWNERS differs/);
+  assert.match(errorsFor({ codeowners: `${text}/apps/mcp/ @someone\n` }), /CODEOWNERS differs/);
   assert.match(errorsFor({ codeowners: text.replace(`/tooling/gates/ ${LEAD}`, `/tooling/gates/ ${LEAD} ${CODING_REVIEWER}`) }), /CODEOWNERS differs/);
   assert.match(errorsFor({ codeowners: text.trimEnd() }), /CODEOWNERS differs/);
 });

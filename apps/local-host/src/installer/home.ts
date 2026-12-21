@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { cliText } from "@molis-ai/molis-work-app-cli";
+import { cliText } from "../cli-protocol.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, homeSqlitePath, type StorageOwner } from "@molis-ai/molis-work-storage";

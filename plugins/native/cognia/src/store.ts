@@ -1,7 +1,7 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ownPartitionStores, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./actions.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
@@ -46,11 +46,6 @@ export interface CogniaSql {
 export interface CogniaStores {
   read<T>(run: (store: CogniaStore) => T): T;
   write<T>(caller: Pick<ActionExecutionContext, "beforeEffect">, run: (store: CogniaStore) => T): Promise<T>;
-}
-
-/** Connections owned by tests or maintenance use the same write boundary as the Runtime. */
-export function ownCogniaStores(withStore: <T>(run: (store: CogniaStore) => T) => T): CogniaStores {
-  return ownPartitionStores(withStore);
 }
 
 const invalidCursor = (message = "Invalid page cursor"): never => {

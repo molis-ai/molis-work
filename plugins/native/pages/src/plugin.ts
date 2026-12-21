@@ -26,7 +26,7 @@ import { createPagesChanges } from "./store-support.js";
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
-  const saves = new WeakMap<PluginStartContext, PagesStores["pendingSaves"]>();
+  const saves = new WeakMap<PluginStartContext, NonNullable<PagesStores["pendingSaves"]>>();
   return { manifest: pagesManifest,
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
     prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
@@ -52,8 +52,9 @@ export function createPagesPlugin(): PluginDefinition {
     }
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const pendingChanges = new WeakMap<PagesStore, ReturnType<typeof createPagesChanges>>();
+    const pendingSaves: NonNullable<PagesStores["pendingSaves"]> = new Map();
     const stores: PagesStores = {
-      pendingSaves: new Map(),
+      pendingSaves,
       ...createPartitionStores<PagesStore, Parameters<PagesStores["write"]>[0]>(database, (db, readonly) => {
         if (readonly) return new PagesStore(db, partition, attempts).withFixedVersions(fixedOrdinals);
         const changes = createPagesChanges();
@@ -82,7 +83,7 @@ export function createPagesPlugin(): PluginDefinition {
       ...(model ? { complete: async (prompt, { beforeDispatch, ...options }) => { await beforeDispatch?.(); return model.complete(prompt, options); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
-    saves.set(context, stores.pendingSaves);
+    saves.set(context, pendingSaves);
     return { views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };

@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { defineAction, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { datasetActions, DATASET_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
@@ -38,7 +38,7 @@ test("same public provider replacement during Form model wait cannot commit to t
   const original = store.create({ title: "Original" });
   let models = 0;
   const register = () => service.registerProvider({ provider: { provider_id: "same-install", title: "Form", kind: "plugin", project_id: "a" },
-    definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => ({ available: true }),
+    definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }),
       complete: async () => {
         models++; if (models === 1) { entered.resolve(); await release.promise; }
         const value = { status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] };

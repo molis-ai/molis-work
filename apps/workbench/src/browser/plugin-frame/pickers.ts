@@ -3,7 +3,8 @@ import type { UiPageInstructionSettings, UiPageWorkspaces } from "@molis-ai/moli
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
-import { compositionTail, mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
+import { mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
+import { createImeGuard, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerDown, ComposerSourcePickItem, ComposerSourcePickerUp } from "./composer-bridge.js";
 import { pageDialogs } from "./dialogs.js";
@@ -87,7 +88,7 @@ interface PickerSession {
   readonly sessionSignal: AbortSignal;
   readonly labels: PickerLabels;
   readonly debounceMs: number;
-  readonly imeTail: ReturnType<typeof compositionTail>;
+  readonly imeTail: ImeGuard;
   readonly isClosed: () => boolean;
   readonly clearQuery: () => void;
   readonly runQuery: <T>(work: (signal: AbortSignal) => Promise<T>, onResult: (value: T) => void, onError: () => void, wait: number) => void;
@@ -152,7 +153,7 @@ function renderPickerSearchable(
   imeTail.bind(input, sessionSignal);
   input.addEventListener("input", () => trigger(input.value, debounceMs));
   input.addEventListener("keydown", (event: Event) => {
-    if (imeTail.isComposing(event as KeyboardEvent)) return;
+    if (imeTail.isActive(event as KeyboardEvent)) return;
     const key = (event as KeyboardEvent).key;
     if (key === "ArrowDown") { event.preventDefault?.(); highlight(activeIndex + 1); }
     else if (key === "ArrowUp") { event.preventDefault?.(); highlight(activeIndex - 1); }
@@ -235,7 +236,7 @@ function openPickerSession(
   const priorFocus = document.activeElement;
   const controller = new AbortController();
   const sessionSignal = AbortSignal.any([scope.signal, controller.signal]);
-  const imeTail = compositionTail();
+  const imeTail = createImeGuard();
   let queryAbort: AbortController | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let overlay: HTMLDivElement | null = null;
@@ -246,7 +247,7 @@ function openPickerSession(
     queryAbort?.abort(); queryAbort = null;
   };
   const onKeyDown = (event: Event) => {
-    if (imeTail.isComposing(event as KeyboardEvent)) return;
+    if (imeTail.isActive(event as KeyboardEvent)) return;
     if ((event as KeyboardEvent).key === "Escape") { event.preventDefault?.(); callbacks.closeActive(null); }
   };
   const onPointerDown = (event: Event) => {

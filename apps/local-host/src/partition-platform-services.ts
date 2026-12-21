@@ -4,7 +4,7 @@ import path from "node:path";
 import { type ActionCallContext, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
+import { AttentionDispositions } from "./attention-dispositions.js";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";

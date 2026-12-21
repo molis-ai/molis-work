@@ -1,6 +1,5 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
@@ -85,13 +84,13 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
 }
 
 function bindComposerEvents(
-  opts: Options, imeTail: { bind(root: HTMLElement, signal: AbortSignal): void; isComposing(event: KeyboardEvent): boolean },
+  opts: Options, imeTail: Pick<ImeGuard, "bind" | "isActive">,
   openConversation: () => boolean,
 ) {
   const { compose, editorState, island, session, workNav, setWorks, worksToggle, notifications, input, materials, display, panel, layout, sideToggle, setPanel } = opts;
   imeTail.bind(island, session.signal);
   compose.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || imeTail.isComposing(event)) return;
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || imeTail.isActive(event)) return;
     if (editorState.boundPage || !(event.target as HTMLTextAreaElement).matches?.(".mw-composer__input") || String((event.target as HTMLTextAreaElement).value || "").trim() || compose.querySelector<HTMLElement>(".mw-composer__files")) return;
     if (openConversation()) event.preventDefault();
   }, true);
@@ -102,7 +101,7 @@ function bindComposerEvents(
     for (const [pop, close, ...btns] of popovers()) if (pop && !pop.hidden && !pop.contains(t) && !btns.some((b) => b?.contains(t))) close(false);
   }, { signal: session.signal });
   document.addEventListener("keydown", (event) => {
-    if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || imeTail.isComposing(event) || (event.target as Element)?.closest?.("dialog[open], [popover]:popover-open, .mw-presentation__more[open]") || island.querySelector("dialog[open]")) return;
+    if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || imeTail.isActive(event) || (event.target as Element)?.closest?.("dialog[open], [popover]:popover-open, .mw-presentation__more[open]") || island.querySelector("dialog[open]")) return;
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
     const [worksOpen, notices] = popovers();
     if (put(worksOpen)) return;
@@ -217,7 +216,7 @@ export function createComposer(options: Options) {
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => { const mount = editorState.mountedEditor; editorState.sending += 1; return sender.post(text, extra).catch(error => { if (mount !== editorState.mountedEditor || session.signal.aborted) return; if (!extra.written_by && !input.value.trim()) starters.setWords(text); showError(error); }).finally(() => { editorState.sending -= 1; syncComposer(); if (!session.signal.aborted && mount === editorState.mountedEditor) composer?.refresh("lines"); }); };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });
-  bindComposerEvents(options, compositionTail(), openConversation);
+  bindComposerEvents(options, createImeGuard(), openConversation);
   return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, leaveDiscussion, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),

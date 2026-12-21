@@ -3,7 +3,7 @@ import { sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type
 import type { PartitionPluginDatabaseDeclaration, PluginSyncDeclaration, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, ownPartitionStores, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { DEFAULT_PAGE_SIZE, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 
@@ -132,11 +132,6 @@ export interface PptStores {
   readonly ui?: Pick<PluginUiClient, "invalidate">;
   read<T>(run: (store: PptStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: PptStore) => T): Promise<T>;
-}
-
-/** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited, and the Store's own `atomically` still wraps each business operation. */
-export function ownPptStores(withStore: <T>(run: (store: PptStore) => T) => T): PptStores {
-  return ownPartitionStores(withStore);
 }
 
 /** One partition's decks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

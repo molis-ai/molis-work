@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
 import { homeHostUrl, resolveWebLocale, hostLog, runLocalCli, runLocalPluginDevelopment, runLocalPluginInstall, LocalActionGatewayClient, restoreWorkAssets, readRestoredAssets, workAssetsForCli } from "@molis-ai/molis-work-app-local-host";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { runServer } from "@molis-ai/molis-work-app-server";
+import { runServer, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 
 export async function main(args = process.argv.slice(2)): Promise<number> {

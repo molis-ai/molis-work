@@ -46,7 +46,9 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // 110-2 adds production packages/sync-journal (the change journal and person-config sync moved out of packages/storage).
   // 127-4c adds the shared translation checker to tooling.
   // 62-4B-2a adds production horizontal/code-intelligence (the language servers moved out of horizontal/agent-host).
-  assert.deepEqual(counts, { production: 44, experimental: 3, slice: 23 });
+  // Phase 2C B-01 folds 4 single-consumer packages (production horizontal/kit, slice modules/attention-resumption, production apps/cli
+  // into apps/local-host; experimental apps/server into apps/desktop; 70 -> 66 packages).
+  assert.deepEqual(counts, { production: 42, experimental: 2, slice: 22 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);

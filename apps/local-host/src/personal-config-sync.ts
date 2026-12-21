@@ -8,7 +8,7 @@ import {
   mergeFixedVersionExtras, splitFixedVersionBundle,
   type FixedVersionExtras, type LibraryBodyStore, type PortableProcessItem,
 } from "@molis-ai/molis-work-module-artifacts";
-import { attentionContentReplicationDefinition } from "@molis-ai/molis-work-module-attention-resumption";
+import { attentionContentReplicationDefinition } from "./attention-dispositions.js";
 import { FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { createProjectContentReplicaFactory, syncNamespace, validateProjectContentReplication, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";

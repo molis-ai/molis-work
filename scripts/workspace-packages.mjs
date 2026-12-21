@@ -103,12 +103,6 @@ function entriesUnder(root, parent) {
 
 export const WORKSPACE_PACKAGES = [
   entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", { maturity: "slice", extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-runtime", "@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"] }),
-  entry("apps/server", "@molis-ai/molis-work-contracts/platform/app-host", {
-    maturity: "experimental",
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-module-local-collab"
-    ]
-  }),
   entry("modules/local-collab", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
     extraWorkspaceDependencies: [
@@ -125,7 +119,8 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-app-local-host"
+      "@molis-ai/molis-work-app-local-host",
+      "@molis-ai/molis-work-module-local-collab"
     ]
   }),
   entry("apps/workbench", "@molis-ai/molis-work-contracts/platform/app-host", {
@@ -165,14 +160,12 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-module-local-collab",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
       "@molis-ai/molis-work-plugin-studio",
-      "@molis-ai/molis-work-app-cli",
       "@molis-ai/molis-work-app-mcp",
       "@molis-ai/molis-work-app-workbench",
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-kernel",
       "@molis-ai/molis-work-module-acceptance",
       "@molis-ai/molis-work-module-artifacts",
-      "@molis-ai/molis-work-module-attention-resumption",
       "@molis-ai/molis-work-module-characters",
       "@molis-ai/molis-work-module-context-ledger",
       "@molis-ai/molis-work-module-judgment-rules",
@@ -189,7 +182,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-scheduler",
       "@molis-ai/molis-work-service-placement",
       "@molis-ai/molis-work-service-search",
-      "@molis-ai/molis-work-service-kit",
       "@molis-ai/molis-work-service-observation",
       "@molis-ai/molis-work-service-permissions",
       "@molis-ai/molis-work-service-evaluation",
@@ -215,10 +207,6 @@ export const WORKSPACE_PACKAGES = [
       // Implicitly resolved via createRequire in directory-picker.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
       "@larksuiteoapi/lark-mcp": "0.5.1"
     }
-  }),
-  entry("apps/cli", "@molis-ai/molis-work-contracts/platform/app-host", {
-    maturity: "production",
-    capabilities: []
   }),
   entry("apps/mcp", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
@@ -330,14 +318,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-sync-journal"
-    ]
-  }),
-  entry("modules/attention-resumption", "@molis-ai/molis-work-contracts/modules/attention-resumption", {
-    maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
-    capabilities: [
-      "attention.query.v1",
-      "attention.command.v1"
     ]
   }),
   entry("modules/private-work-context", "@molis-ai/molis-work-contracts/modules/private-work-context", {
@@ -514,12 +494,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-sync-journal"
-    ]
-  }),
-  entry("horizontal/kit", "@molis-ai/molis-work-contracts/services/kit", {
-    maturity: "production",
-    capabilities: [
-      "kit.catalog.v1"
     ]
   }),
   entry("horizontal/mainline", "@molis-ai/molis-work-contracts/services/mainline", {

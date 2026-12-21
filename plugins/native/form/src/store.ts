@@ -1,7 +1,7 @@
 import type { PluginUiClient, PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, sameCarriedRecord, type ActionDefinition, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineErrorCodes, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, ownPartitionStores, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, isValidCalendarDate, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import {
@@ -152,11 +152,6 @@ export interface FormStores {
   readonly ui?: Pick<PluginUiClient, "invalidate">;
   read<T>(run: (store: FormStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: FormStore) => T): Promise<T>;
-}
-
-/** Reads and writes on a store opened for each run (`withStore`), by a process with its own connection: tests, maintenance. */
-export function ownFormStores(withStore: <T>(run: (store: FormStore) => T) => T): FormStores {
-  return ownPartitionStores(withStore);
 }
 
 const formPageWindow = (request: PageRequest) => pageWindow(request, DEFAULT_PAGE_SIZE, ["string", "string"], reason => {

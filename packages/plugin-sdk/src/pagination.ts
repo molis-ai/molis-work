@@ -193,30 +193,6 @@ export function workflowStartPage(items: readonly WorkflowStartItem[], request: 
 
 export { collectPagesSync, finishCursorPage, pageSize, PAGE_REQUEST_PROPERTIES };
 
-/** Encode a tuple cursor as base64url JSON. */
-export function encodeTupleCursor(tuple: readonly unknown[]): string {
-  return Buffer.from(JSON.stringify(tuple), "utf8").toString("base64url");
-}
-
-/** Decode and validate a base64url JSON tuple cursor; returns null for absent/null cursor and calls `fail` on corruption. */
-export function parseTupleCursor<T>(
-  cursor: string | null | undefined,
-  validate: (raw: unknown) => T | null,
-  fail: () => never = () => { throw new ActionError("actions.input_invalid", "Invalid page cursor", { text_key: "common.error.invalid" }); },
-): T | null {
-  if (cursor === undefined || cursor === null) return null;
-  if (typeof cursor !== "string" || cursor.length === 0) fail();
-  try {
-    const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    const valid = validate(parsed);
-    if (valid === null) fail();
-    return valid;
-  } catch (error) {
-    if (isCodedFailure(error)) throw error;
-    fail();
-  }
-}
-
 export type JsonTupleField = "string" | "number" | "integer" | "nullableString" | "boolean";
 
 type JsonTupleFieldValue<F extends JsonTupleField> =

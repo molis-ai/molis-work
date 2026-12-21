@@ -256,7 +256,7 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
     const workbench = path.join(host, "node_modules/@molis-ai/molis-work-app-workbench");
     rmSync(workbench); symlinkSync(scratch, workbench);
     const authority = () => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `
-      import { replyLanguage } from "./host/dist/reply-language.js";
+      import { replyLanguage } from "./host/dist/product-home.js";
       process.stdout.write(JSON.stringify(replyLanguage("en-GB")));
     `], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
     assert.deepEqual(authority(), { locale: "en-GB", name: "British English" }, "a registered language is one to reply in, by its own name, with no text of its own to write");

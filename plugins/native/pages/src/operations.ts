@@ -276,10 +276,22 @@ function draftBody(text: string, materials: ReturnType<typeof appendix>): PagesB
 
 type GenerationCaller = Pick<ActionExecutionContext, "beforeEffect" | "signal">;
 
+const fallbackPendingSaves = new WeakMap<PagesStores, Map<string, PendingGenerationSave>>();
+function pendingSavesOf(stores: PagesStores): Map<string, PendingGenerationSave> {
+  if (stores.pendingSaves) return stores.pendingSaves;
+  let saves = fallbackPendingSaves.get(stores);
+  if (!saves) {
+    saves = new Map();
+    fallbackPendingSaves.set(stores, saves);
+  }
+  return saves;
+}
+
 function forget(stores: PagesStores, requestId: string) {
-  const pending = stores.pendingSaves.get(requestId);
+  const saves = pendingSavesOf(stores);
+  const pending = saves.get(requestId);
   if (pending) {
-    stores.pendingSaves.delete(requestId);
+    saves.delete(requestId);
     pending.retry.release();
   }
 }
@@ -320,7 +332,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
     return { document: stores.read(store => store.get(existing.document_id!)), replayed: true };
   }
   signal?.throwIfAborted();
-  const pending = stores.pendingSaves.get(record.request_id);
+  const pending = pendingSavesOf(stores).get(record.request_id);
   if (pending) {
     // A second submission must not consume the check while the first one is waiting for authority.
     if (pending.saving) throw generationErrors.busy();
@@ -389,7 +401,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
   }
   if (retry) {
     answer = { request, text, retry, flags, saving: true };
-    stores.pendingSaves.set(request.request_id, answer);
+    pendingSavesOf(stores).set(request.request_id, answer);
   }
   try {
     // A rejected guard must not be caught as a model/storage failure and retried as another write.

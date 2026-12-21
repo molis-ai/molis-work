@@ -6,7 +6,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPagesPlugin, generatePagesFromMaterials, ownPagesStores, pagesCollection, pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPagesPlugin, generatePagesFromMaterials, pagesCollection, pagesManifest, PAGES_PLUGIN_ID, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
@@ -66,7 +67,7 @@ test("Pages renders its own generation failures on read and never shows an exter
   const store = openPagesStore(home, record.project_id);
   const external = pageText("en", "pages")("pages.generate.empty-result");
   try {
-    const stores = ownPagesStores(run => run(store)), caller = { beforeEffect: async () => {} };
+    const stores = ownPartitionStores<PagesStore>(run => run(store)), caller = { beforeEffect: async () => {} };
     await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "no-model" }),
       { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "too-large" },
@@ -116,7 +117,7 @@ test("F-pm3-14: actions.configuration_changed writes no failed status (S-18) and
   const home = mkdtempSync(join(tmpdir(), "pages-generation-config-changed-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const store = openPagesStore(home, record.project_id);
-  const stores = ownPagesStores(run => run(store));
+  const stores = ownPartitionStores<PagesStore>(run => run(store));
   const caller = { beforeEffect: async () => {} };
   try {
     const req1 = { ...record, request_id: "cfg-changed-during-model" };
@@ -158,7 +159,7 @@ test("F-pm3-14: a refused write inside fail() still releases the attempt lease i
   const home = mkdtempSync(join(tmpdir(), "pages-generation-fail-write-refused-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const store = openPagesStore(home, record.project_id);
-  const stores = ownPagesStores(run => run(store));
+  const stores = ownPartitionStores<PagesStore>(run => run(store));
   let checks = 0;
   const revokingCaller = {
     beforeEffect: async () => {

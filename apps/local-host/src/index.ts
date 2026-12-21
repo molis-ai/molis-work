@@ -591,3 +591,32 @@ export {
   seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
 } from "./navigation-pins-store.js";
 export { HOST_METHOD_OWNERS } from "./agent-definitions/host-methods.js";
+export { gatherKit, KIT_SYSTEM_REPORTERS, type KitClient, type KitSystemReporter } from "./kit-catalog.js";
+export {
+  ATTENTION_DISPOSITIONS_SQL,
+  ATTENTION_SCHEMA_SQL,
+  AttentionDispositions,
+  assertAttentionEntryShape,
+  attentionContentDigest,
+  attentionContentReplicationDefinition,
+  effectiveAttention,
+  ownedAttentionRows,
+  type AttentionDisposition,
+  type AttentionOwnerRows,
+  type AttentionSqliteDatabase,
+} from "./attention-dispositions.js";
+export {
+  cliFlagValue,
+  cliText,
+  dispatchCli,
+  dispatchCliProjectCommand,
+  printCliJson,
+  printCliLine,
+  printV1Help,
+  readCliJsonPayload,
+  resolveEnvCliLocale,
+  withCliText,
+  type CliCommandPorts,
+  type CliManagementActions,
+  type CliTextFn,
+} from "./cli-protocol.js";

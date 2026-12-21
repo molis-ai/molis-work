@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, createImeGuard, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerDelivery } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
@@ -125,54 +125,12 @@ export function composerGenerations() {
   };
 }
 
-/** CUI-03. WebKit may deliver the candidate-confirming Return *after* compositionend,
- * with neither isComposing nor 229. Use the input events' clock, local to this field.
- * An explicit chord, a different key or another edit ends that sequence. */
-export function compositionTail() {
-  const afterCompositionMs = 500;
-  const tailKeys = new Set(["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"]);
-  let composing = false;
-  let end: number | undefined;
-  const recent = (at: number) => end !== undefined && at >= end && at - end < afterCompositionMs;
-  return {
-    active() { return composing; },
-    start() { composing = true; end = undefined; },
-    reset() { composing = false; end = undefined; },
-    ended(at: number) { composing = false; end = at; },
-    recent,
-    isComposing(event: Pick<KeyboardEvent, "isComposing" | "keyCode" | "key" | "timeStamp" | "metaKey" | "ctrlKey" | "altKey">) {
-      if (composing || event.isComposing || event.keyCode === 229 || event.key === "Process") return true;
-      if (!event.metaKey && !event.ctrlKey && !event.altKey && tailKeys.has(event.key) && recent(event.timeStamp)) return true;
-      if (end !== undefined && event.key !== "Shift" && event.key !== "Control" && event.key !== "Meta" && event.key !== "Alt" && event.key !== "CapsLock") end = undefined;
-      return false;
-    },
-    enter(event: Pick<KeyboardEvent, "key" | "timeStamp" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">) {
-      if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && recent(event.timeStamp)) return true;
-      end = undefined;
-      return false;
-    },
-    lineBreak(event: Pick<InputEvent, "inputType" | "timeStamp">) {
-      // Some WebViews emit a final insertCompositionText after compositionend.
-      if (event.inputType === "insertCompositionText") return false;
-      const stop = (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") && recent(event.timeStamp);
-      end = undefined;
-      return stop;
-    },
-    bind(target: { addEventListener(type: string, listener: (event: Event) => void, options?: { signal?: AbortSignal }): void }, signal?: AbortSignal) {
-      const options = signal ? { signal } : undefined;
-      target.addEventListener("compositionstart", () => { composing = true; end = undefined; }, options);
-      target.addEventListener("compositionend", (event) => { composing = false; end = event.timeStamp; }, options);
-      target.addEventListener("focusout", () => { composing = false; end = undefined; }, options);
-    },
-  };
-}
-
 // The head script, the loader and the editor run in separate bundles. A field
 // has one observer. A mounted field leaves the slot occupied with no handoff.
 const guard = Symbol.for("molis-work:composer-composition");
-type Field = HTMLTextAreaElement & { [guard]?: { tail: ReturnType<typeof compositionTail>; early: AbortController } | null };
+type Field = HTMLTextAreaElement & { [guard]?: { tail: ImeGuard; early: AbortController } | null };
 
-function observe(field: Field, signal: AbortSignal, tail = compositionTail()) {
+function observe(field: Field, signal: AbortSignal, tail = createImeGuard()) {
   field.addEventListener("compositionstart", tail.reset, { signal });
   field.addEventListener("compositionend", event => tail.ended(event.timeStamp), { signal });
   field.addEventListener("blur", tail.reset, { signal });

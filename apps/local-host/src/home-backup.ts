@@ -3,7 +3,7 @@ import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mk
 import { rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path, { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { cliText } from "@molis-ai/molis-work-app-cli";
+import { cliText } from "./cli-protocol.js";
 import { ActionError, asActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";

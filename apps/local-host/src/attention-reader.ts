@@ -12,7 +12,7 @@ import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platf
 import { attentionErrors, isAttentionId, type AttentionOwnedEntry, type AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import {
   AttentionDispositions, effectiveAttention, ownedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
-} from "@molis-ai/molis-work-module-attention-resumption";
+} from "./attention-dispositions.js";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { checkAttentionEntry, pageCursor, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { onEventAppended, openHomeSqliteFile } from "@molis-ai/molis-work-storage";

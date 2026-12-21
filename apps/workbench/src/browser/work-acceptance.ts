@@ -7,7 +7,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PLATFORM_RECEIVE_STATION, type UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAcceptanceOverview, renderRequirementColumn, type RequirementColumnUi } from "../work-acceptance-parts.js";
 import { renderCardOwn, renderCardProcess, renderCardResult, renderEventCard, renderEventPage, renderStateGlyph, type StateGlyph } from "../work-line-parts.js";
@@ -112,12 +112,12 @@ function bindAcceptanceColumnInputs(
     else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, returning: one.id, editing: null, adding: false, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-edit]")) { setUi({ ...ui, editing: one.id, returning: null, adding: false, error: "" }); draw(); }
   });
-  const imeTail = compositionTail();
+  const imeTail = createImeGuard();
   imeTail.bind(column);
   column.addEventListener("keydown", event => {
     const field = event.target instanceof HTMLTextAreaElement ? event.target : null, ui = getUi();
-    if (event.key === "Escape") { if (imeTail.isComposing(event)) return; event.stopPropagation(); if (ui.returning || ui.editing || ui.adding) { setUi({ ...ui, returning: null, editing: null, adding: false }); draw(); } else show(null); }
-    else if (field && event.key === "Enter" && !event.shiftKey && !imeTail.isComposing(event)) { event.preventDefault(); if (field.matches("[data-acceptance-new]")) add(field); else send(field); }
+    if (event.key === "Escape") { if (imeTail.isActive(event)) return; event.stopPropagation(); if (ui.returning || ui.editing || ui.adding) { setUi({ ...ui, returning: null, editing: null, adding: false }); draw(); } else show(null); }
+    else if (field && event.key === "Enter" && !event.shiftKey && !imeTail.isActive(event)) { event.preventDefault(); if (field.matches("[data-acceptance-new]")) add(field); else send(field); }
   });
 }
 

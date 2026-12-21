@@ -13,7 +13,7 @@ import {
   withCliText,
   type CliCommandPorts,
   type CliTextFn,
-} from "@molis-ai/molis-work-app-cli";
+} from "./cli-protocol.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";

@@ -2,11 +2,12 @@ import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-cont
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit } from "@molis-ai/molis-work-contracts/services/search";
+import type { ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { ComposerChoiceMention, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { formatMessage, type MwComposerLabels, type MwComposerStatus } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerMenuSource, Fill } from "../composer-parts.js";
-import { composerDeliveries, composerDraft, composerDraftKey, composerGenerations, pickComposerDelivery, staleComposerDrafts, type compositionTail } from "../composer-rules.js";
+import { composerDeliveries, composerDraft, composerDraftKey, composerGenerations, pickComposerDelivery, staleComposerDrafts } from "../composer-rules.js";
 import { editedInput } from "../unsaved-inputs.js";
 
 /**
@@ -224,7 +225,7 @@ export function composerMemory(root: HTMLElement, options: ComposerOptions, fiel
 
 export const COMPOSER_ASSET = "/assets/molis-work-composer.js";
 
-export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory: ReturnType<typeof composerMemory>, composition?: ReturnType<typeof compositionTail>) => { handle: ComposerHandle; send(mode?: "after-run"): Promise<void> };
+export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory: ReturnType<typeof composerMemory>, composition?: ImeGuard) => { handle: ComposerHandle; send(mode?: "after-run"): Promise<void> };
 
 /** A framed page can return file facts instead of the original File object. */
 export const replacesFile = (file: File, replacing: readonly ComposerFileFact[]) =>

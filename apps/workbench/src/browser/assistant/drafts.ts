@@ -88,26 +88,31 @@ export function createDrafts({ newDraftKey, workAddress, store, host, api, sessi
       if (!host.teamComposerDrafts) {
         // Compare the version we actually read or wrote. Another window may
         // have started a new draft with exactly the same words.
-        let saved: string | null = null;
+        let saved: string | null = null, recovered = false;
         const snapshot = (edit: string, text: string) => JSON.stringify({ edit, text });
         return {
           async read() {
-            saved = store.get(key);
+            // A refused send stays with this window's attachments across conversation switches.
+            if (!recovered) saved = store.get(key);
             const value = saved && JSON.parse(saved);
             this.savedEdit = value?.edit;
             return value?.text ?? "";
           },
           async write(text) {
-            // Restoring a refused send can flush the same edit after another window has saved.
-            // Only a fresh input clears savedEdit, even when the person retypes the same words.
-            if (this.savedEdit && saved === snapshot(this.savedEdit, text)) return;
+            // Restoring an edit must not overwrite a newer draft in another window.
+            // Fresh input clears savedEdit, even when the person retypes the same words.
+            recovered = !!this.savedEdit && saved === snapshot(this.savedEdit, text);
+            if (recovered) return;
             const edit = text ? crypto.randomUUID() : undefined;
             saved = edit ? snapshot(edit, text) : null;
             store.set(key, saved);
             if (store.get(key) !== saved) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
             this.savedEdit = edit;
           },
-          async sent() { if (saved && saved === store.get(key)) store.set(key, null); },
+          async sent() {
+            recovered = false;
+            if (saved && saved === store.get(key)) store.set(key, null);
+          },
         };
       }
       const route = host.route("/api/assistant/composer-draft");

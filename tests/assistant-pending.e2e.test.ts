@@ -362,16 +362,19 @@ test("CUI-18: a late negative check cannot invite a repeat after the sending win
   } finally { await read.close(); await original.close(); }
 });
 
-for (const accepted of ["earlier", "later"]) test(`CUI-18: two windows reuse a request key, reload settles only the ${accepted} submission`, { timeout: 120_000 }, async t => {
+for (const [accepted, withFile] of [["earlier", false], ["later", false], ["later", true]] as const)
+test(`CUI-18: two windows reuse a request key, reload settles only the ${accepted} submission${withFile ? " while the refused draft keeps its file" : ""}`, { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
   const { command, sessionId, waitFor, evaluate } = browser;
   const first = await otherWindow(t, browser);
   const urlPattern = "*/api/assistant/send";
-  const original = await sendBarrier({ ...browser, sessionId: first.sessionId }, ["Request", "Response"].map(requestStage => ({ urlPattern, requestStage })));
+  const editor = { ...browser, sessionId: first.sessionId, evaluate: first.evaluate.bind(first), waitFor: (expression: string) => first.wait(expression) };
+  const original = await sendBarrier(editor, ["Request", "Response"].map(requestStage => ({ urlPattern, requestStage })));
   const next = await sendBarrier(browser, [{ urlPattern, requestStage: accepted === "earlier" ? "Request" : "Response" }]);
   const notice = "[data-assistant-composer] [data-composer-notice]";
   try {
-    await first.evaluate(`(() => { const field = ${field}; field.value = ${JSON.stringify(a)}; field.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    if (withFile) await write(editor, "A");
+    else await putInput(editor, a);
     await first.click(send);
     const held = await original.next();
     const opening = JSON.parse(held.request.postData!) as AssistantSendInput;
@@ -425,6 +428,14 @@ for (const accepted of ["earlier", "later"]) test(`CUI-18: two windows reuse a r
       await waitFor(`${field}?.value === ${JSON.stringify(b)}`);
     } else {
       await waitFor(`${CURRENT_WORK} === ${JSON.stringify(id)} && ${field}.value === ""`);
+      // The other window has now settled B. A still belongs to the refused editor on return.
+      await command("Page.bringToFront", {}, first.sessionId);
+      await openWork(editor, id);
+      await first.wait(`${field}.value === "" && !document.querySelector('${fileRows}')`);
+      await first.click("[data-assistant-composer] [data-composer-add]");
+      await first.click("[data-assistant-composer] [data-composer-control=new]");
+      await first.wait(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === ${JSON.stringify(a)}`);
+      if (withFile) await checkDraft(editor, "A");
     }
     assert.equal(browser.model!.requests.length, 1);
   } finally { await next.close(); await original.close(); }

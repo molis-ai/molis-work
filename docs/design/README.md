@@ -25,6 +25,7 @@
 
 > 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
+- [65-0 · 没有系统沙箱时的知情放行（可点，待确认）](command-sandbox-consent/README.md) — 2026-12-20 新增：「命令执行」里写明没有系统沙箱，本人勾选后生效，只对这台电脑、随时可撤回，放行后每条命令仍逐条问。实现与定样同一个 PR，核对完按决定 60 移入归档
 - [131-1 · 外部会话页面与工作台内整理](external-sessions/README.md)（2026-12-20 已定）。[首次接入](external-sessions/index.html#first) · [查找与阅读](external-sessions/index.html#read) · [整理稿](external-sessions/index.html#summary)。交接预演留给第 115 批。
 - [整体设计（可点，工作台骨架 2026-12-14、91-2T 任务板 2026-12-15、111-3a 空间与发布 2026-12-17 已定稿，其余各批细节待确认）](whole-product/index.html)：91-0c、91-2T、111-3a、114-2、115 两波、116-1～126-1、128-1，以及 114-4、114-6、63-2、75-A、129-6、REL-4、SRV 各批的定样合成一版。点「按批次看」逐批翻；每批定了什么、对应哪几屏、和路线书不同的地方见[说明](whole-product/README.md)
 - [91B-3 · Cognia 定样（可点，已确认）](cognia-library/README.md) — 2026-12-20 新增：搜索和提问合成一个框，草稿上列表，阅读和编辑就在页面上，导入先看再写。实现与定样同一个 PR，核对完按决定 60 移入归档

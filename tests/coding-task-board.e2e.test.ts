@@ -46,6 +46,13 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   assert.equal(await frame.evaluate(`!!document.querySelector('${activity} [data-mw-state=verify]')`), false,
     "a confirmed queue entry is not an unknown result when the parent's reply ends");
   if (narrow) {
+    await page.viewport(390, 900);
+    await frame.click(activity + " > summary");
+    await frame.waitFor(`(() => {
+      const fold = document.querySelector('${activity}'), status = fold.querySelector('[data-kind=subagent] [data-mw-state=waiting]').parentElement;
+      const box = status.getBoundingClientRect();
+      return box.width > 0 && box.right <= fold.getBoundingClientRect().right + 1;
+    })()`);
     await page.viewport(600, 900);
     await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
     const glance = "[data-coding-tasks-line] [data-tasks-glance]";

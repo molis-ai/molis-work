@@ -340,6 +340,7 @@ ${CODING_FOOTNOTE_STYLES}
 /* Timeline: tool calls read as rows, a round closes with what happened. */
 /* The group and step folds are the shared process grammar (processFold in timeline-styles.ts); here only where they sit and what a line holds. */
 .coding-activity { max-width:var(--coding-reading); margin:-12px auto 24px; }
+.coding-tool-list { min-width:0; }
 /* One line for all of a reply's steps: the words may shorten, what went wrong, the count and the time never do. */
 .coding-activity > summary { display:flex; align-items:center; min-width:0; }
 .coding-process-line { display:flex; flex-wrap:wrap; align-items:center; column-gap:8px; min-width:0; flex:1 1 auto; }

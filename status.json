@@ -1,6 +1,6 @@
 {
   "revision": "e68ce67fd385803e654ef81d46ad597e565a4c34",
-  "generatedAt": "2026-12-21T07:41:04Z",
+  "generatedAt": "2026-12-21T07:44:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -5257,8 +5257,8 @@
       "batch": "91B",
       "title": "全站样式与核心操作回归",
       "kind": "收口与门禁",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

@@ -1,6 +1,6 @@
 {
   "revision": "0f4b7987196ccaccb7cb9aeafb933ee288d16cec",
-  "generatedAt": "2026-12-21T10:10:29Z",
+  "generatedAt": "2026-12-21T10:15:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10051,6 +10051,10 @@
     {
       "number": 3632,
       "title": "62-4B-2e · 公用底层抽成一个包（2e 第一步）"
+    },
+    {
+      "number": 3633,
+      "title": "build(sdk): 接入 Prologue #264 的子任务执行与恢复能力"
     }
   ]
 }

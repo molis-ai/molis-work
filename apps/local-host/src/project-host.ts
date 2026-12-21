@@ -44,6 +44,7 @@ import { artifactActionProvider } from "./artifact-actions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { createWebCatalogAccess } from "./web-catalog-access.js";
+import { HostHomeCatalog } from "./project-host-catalog.js";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { charactersActionProvider } from "./characters-host.js";
 import { actionUsagesProvider } from "./action-usage-actions.js";
@@ -84,7 +85,6 @@ import { admitProviderRules } from "./scene-rule-admission.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
 import { prepareProjectActionDirectory, projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
-import fs from "node:fs";
 import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { closeConnectorResources } from "./connectors/store.js";
@@ -115,7 +115,7 @@ import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
-import { isPersonalSpace, personalSpaceTitle } from "./personal-space.js";
+import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
@@ -132,7 +132,7 @@ import { homePluginActions, withPreparedActions } from "./plugin-actions-client.
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { projectApprovalsProvider } from "./project-review-entry.js";
 import { commandTierProvider } from "./command-tier-entry.js";
-import { catalogCallGate, closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwner, retainInitializationCleanup } from "./home-storage-lifetime.js";
+import { closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwner, retainInitializationCleanup } from "./home-storage-lifetime.js";
 
 /** One open project: its library, and the library's one 成果库 and process items (D3). */
 export interface MolisWorkProjectRuntime extends ProjectVersionStores {
@@ -229,7 +229,6 @@ export class MolisWorkLocalHost {
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;
   private stopShellEvents?: () => void;
-  private personalPlanningHome?: string;
   /** Tools of remote MCP connections in 服务连接, as Home actions; absent without a Home. */
   readonly connectorMcp?: ConnectorMcpDirectory;
   readonly projectMcp: ProjectMcpManagementPort = {
@@ -243,10 +242,8 @@ export class MolisWorkLocalHost {
   async holdMcpTool(view: import("@molis-ai/molis-work-contracts/platform/actions").ActionView) {
     return view.provider.kind === "mcp" ? this.agents?.service.holdExternalMcpTool(view) : this.connectorMcp?.holdTool(view);
   }
-  private catalogRunner?: LocalWebCatalogRunner;
-  /** Calls under way through any runner `configurePersonalPlanning` handed out; the Home is released only after they end. */
-  private readonly catalogCalls = catalogCallGate();
-  private webCatalog?: { home: string; access: ReturnType<typeof createWebCatalogAccess> };
+  /** The Home's project catalog as this Host holds it (`project-host-catalog.ts`). */
+  private readonly catalog!: HostHomeCatalog;
   private evaluationMounted = false;
   private readonly systemFunctions?: SystemFunctionsActions;
   private readonly recommendations?: AutomationRecommender;
@@ -268,7 +265,7 @@ export class MolisWorkLocalHost {
   /** Live workspace roots scoped strictly to one synchronous Host UPS path check (`C-03`), never cached across awaits (`C-09`). */
   private activeWorkspaceRoots?: { readonly partitionId: string; readonly workspaceId: string; readonly roots: readonly string[] };
   get permissions(): HostPermissions | undefined { return this.permissionHome?.permissions ?? this.homelessPermissions; }
-  private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
+  private readonly callReports = hostCallReports(this, () => this.catalog.home);
   /** The declared rules of subject-offers scenes, by function key, and the offers they were last completed against (BL-531). */
   private readonly subjectOfferRules = new Map<string, DeclaredSceneRule>();
   private subjectOffersCompleted = "";
@@ -282,10 +279,13 @@ export class MolisWorkLocalHost {
       this.options = options;
     }
     const homeStorage = prepareHostMemoryHome(this, options.homeDirectory);
-    const readCatalog: SurfaceHomeCatalogReader = operation => this.webCatalog?.access.read(operation);
+    const readCatalog: SurfaceHomeCatalogReader = operation => this.catalog.read(operation);
+    this.catalog = new HostHomeCatalog({ host: { assertProjectOpenForCatalog: reference => this.host.assertProjectOpenForCatalog(reference),
+      projectClosingSignal: reference => this.host.projectClosingSignal(reference), projects: () => this.host.projects() },
+      assertRunning: () => this.assertRunning(), storageOwner: home => ensureHomeStorageOwner(this, home, preflightMemoryHome),
+      checkWorkspacePath: this.checkWorkspacePath, overviewProjectAccess: options.overviewProjectAccess }, options.homeDirectory);
     try {
-    this.personalPlanningHome = options.homeDirectory ? resolveConfiguredHome(options.homeDirectory) : undefined;
-    const catalogOwner = () => this.personalPlanningHome && this.catalogRunner ? { home: this.personalPlanningHome, run: this.catalogRunner } : undefined;
+    const catalogOwner = () => this.catalog.owner();
     if (options.homeDirectory) {
       this.callLog = new ActionCallLog(options.homeDirectory);
       this.recommendations = new AutomationRecommender(options.homeDirectory);
@@ -324,7 +324,7 @@ export class MolisWorkLocalHost {
       runtimeFactory: {
         open: async (reference) => {
           if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, reference.project_id);
-          if (this.webCatalog) await this.webCatalog.access.withCatalog({homeDirectory:options.homeDirectory}, catalog => { if (catalog.recycle.isRecycled(reference.project_id)) throw hostErrors.project_closing("Cannot open a recycled project", { key: "workbench.project.error.recycled" }); });
+          if (this.catalog.webAccess) await this.catalog.webAccess.access.withCatalog({homeDirectory:options.homeDirectory}, catalog => { if (catalog.recycle.isRecycled(reference.project_id)) throw hostErrors.project_closing("Cannot open a recycled project", { key: "workbench.project.error.recycled" }); });
           options.onRuntimeOpen?.(reference); await this.observation?.projectOpened(reference.project_id);
           const store = new LocalProjectDatabase(reference.storage_key, { homeStorage });
           const clock = options.clock ?? (() => new Date());
@@ -367,7 +367,7 @@ export class MolisWorkLocalHost {
         },
       },
     });
-    if (options.homeDirectory) { this.observation = createHostObservation(options.homeDirectory, hostObservationPorts(options.homeDirectory, this, this.host, () => this.catalogRunner)); this.sessions = createHostSessions(options.homeDirectory, () => this.catalogRunner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions }); }
+    if (options.homeDirectory) { this.observation = createHostObservation(options.homeDirectory, hostObservationPorts(options.homeDirectory, this, this.host, () => this.catalog.runner)); this.sessions = createHostSessions(options.homeDirectory, () => this.catalog.runner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions }); }
     this.synchronization = projectSyncAccess(this.host);
     this.surfaceHome = projectSurfaceHome(this.host, this, options.homeDirectory, readCatalog);
     const position = projectSurfaceContext(this.host, this, options.homeDirectory, readCatalog);
@@ -406,7 +406,7 @@ export class MolisWorkLocalHost {
       } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
     });
     // What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's (a plugin registers its own through the Plugin Runtime).
-    this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, shelf: () => this.shelf, catalog: () => this.catalogRunner,
+    this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, shelf: () => this.shelf, catalog: () => this.catalog.runner,
       servicePermits: projectId => servicePermission(() => this.permissions?.service, projectId) };
     const callerClient = (caller: ActionCallContext) => callerOwnClient(this, caller);
     const taskReviews = mainlineHeldReviews(async () => (await readyAgentHost(this.plugins))?.reviews, () => computerHolderFor(this)?.() ?? null);
@@ -417,10 +417,10 @@ export class MolisWorkLocalHost {
       overviewReadProvider({ source: () => hostOverviewSource(this), partitions: () => this.partitions() }),
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
-      stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
-      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(this), sandbox: () => pluginStudioSandboxFor(options.homeDirectory!) }), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), options.homeDirectory), pluginInstallProviderFor(options.homeDirectory, this.plugins, options.completeText, options.systemSkillsDirectory, this.permissions!.service), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), this.projectMcp, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.shelf, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), (projectId == null ? undefined : this.host.projects().find(project => project.project_id === projectId) ?? null)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }, this.permissions?.service), options.homeDirectory, this.plugins)] : []),
+      stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalog.runner, molisWorkHostProjectReference, projectId) } : undefined),
+      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalog.runner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalog.runner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(this), sandbox: () => pluginStudioSandboxFor(options.homeDirectory!) }), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), options.homeDirectory), pluginInstallProviderFor(options.homeDirectory, this.plugins, options.completeText, options.systemSkillsDirectory, this.permissions!.service), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), this.projectMcp, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.shelf, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), (projectId == null ? undefined : this.host.projects().find(project => project.project_id === projectId) ?? null)), projectNames: async () => new Map(this.catalog.runner ? await this.catalog.runner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }, this.permissions?.service), options.homeDirectory, this.plugins)] : []),
     ];
-    if (home) platform.push(hostBlueprints(home, this, () => this.catalogRunner, callerClient,
+    if (home) platform.push(hostBlueprints(home, this, () => this.catalog.runner, callerClient,
       async () => (await readyAgentHost(this.plugins))?.descriptors() ?? []));
     const workspaceProviders = registerProjectCapabilities(this.host,
       { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, prepareDirectory: options.prepareDirectory, checkWorkspacePath: this.checkWorkspacePath }, options.homeDirectory);
@@ -448,13 +448,13 @@ export class MolisWorkLocalHost {
         projectClient: reference => this.actionClient(reference), homeClient: () => this.homeActionClient(),
         ownerContext,
         // A project is gone only when the catalog no longer has it and no runtime of it is open (deletion closes it first).
-        knownProjects: async () => this.catalogRunner
-          ? [...await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => project.project_id)),
+        knownProjects: async () => this.catalog.runner
+          ? [...await this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => project.project_id)),
             ...this.host.projects().map(project => project.project_id)] : null,
-        catalogProjects: async () => this.catalogRunner
-          ? this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: project.display_name }))) : [],
+        catalogProjects: async () => this.catalog.runner
+          ? this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: project.display_name }))) : [],
         openPersonalSpace: async () => {
-          const space = this.catalogRunner ? await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => isPersonalSpace(project))) : undefined;
+          const space = this.catalog.runner ? await this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => isPersonalSpace(project))) : undefined;
           if (!space) return undefined;
           const value = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id });
           await this.withProject(value, () => undefined);
@@ -463,7 +463,7 @@ export class MolisWorkLocalHost {
         onError: logSearchIndexFailure });
       const reference = (project: PlacementProjectRecord) => molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       this.placement = createPlacementHost({ homeDirectory: home, registry: this.host.actionRegistry(),
-        projects: async () => this.catalogRunner ? this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions()) : null,
+        projects: async () => this.catalog.runner ? this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions()) : null,
         open: async project => { const value = reference(project); await this.withProject(value, () => undefined); return value; },
         projectClient: value => this.actionClient(value),
         ownerContext, permissions: () => this.permissions?.service });
@@ -475,7 +475,7 @@ export class MolisWorkLocalHost {
       // Preinstallation may change the set of cleanup owners. Resolve it now, before a read-only deletion preflight.
       projectDeletedHooksFor(home).owners();
       partitionPluginHostFor(home, startPartitionPluginInstance).startServices(async (partitionId, work) => {
-        const record = this.catalogRunner ? await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => project.project_id === partitionId)) : undefined;
+        const record = this.catalog.runner ? await this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => project.project_id === partitionId)) : undefined;
         if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin partition no longer exists", { text_key: "workbench.index.project-not-found" });
         const key = partitionId.trim();
         const alreadyOpen = this.host.projects().some(row => row.project_id === key && row.state !== "closing");
@@ -494,6 +494,11 @@ export class MolisWorkLocalHost {
       // The failed object is never published. Close everything already constructed before relinquishing its lock.
       throw retainInitializationCleanup(error, () => this.close(), "initialization_cleanup_failed");
     }
+  }
+
+  /** Throws once the Host is closing or closed. */
+  private assertRunning(): void {
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
   }
 
   private enabledPlugins() {
@@ -535,7 +540,7 @@ export class MolisWorkLocalHost {
 
   /** A service can bind its owned Home after construction. Its actions share the Host's grant index and revocations. */
   ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
+    this.assertRunning();
     const home = resolveConfiguredHome(homeDirectory);
     if (this.permissionHome) {
       if (this.permissionHome.home !== home) throw new ActionError("actions.home_mismatch", "Permission service belongs to another home", { text_key: "common.error.forbidden" });
@@ -553,30 +558,22 @@ export class MolisWorkLocalHost {
 
   /** A borrowed Web transport keeps the shared connection alive until its external Host closes. */
   ensureWebCatalog(home: string, open: Parameters<typeof createWebCatalogAccess>[1]) {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
-    const {canonicalHome,storageOwner} = hostCatalogOwner(this, home);
-    if (!this.webCatalog) prepareMemoryHome(canonicalHome, storageOwner);
-    return (this.webCatalog ??= { home: canonicalHome, access: createWebCatalogAccess(canonicalHome, options => open({ ...options, storageOwner })) }).access;
+    return this.catalog.ensureWebCatalog(home, open);
   }
 
   /** Platform startup injects the existing Catalog owner before accepting requests. */
   configurePersonalPlanning(home: string, withCatalog: LocalWebCatalogRunner): LocalWebCatalogRunner {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
-    const canonicalHome = resolveConfiguredHome(home);
-    if (this.personalPlanningHome && this.personalPlanningHome !== canonicalHome) throw new ActionError("actions.scope_mismatch", "Personal planning cannot bind to another home", { text_key: "common.error.forbidden" });
-    const {storageOwner} = hostCatalogOwner(this, canonicalHome);
-    this.personalPlanningHome = canonicalHome;
-    this.catalogRunner = (options, operation) => this.catalogCalls.run(() => withCatalog({ ...options, storageOwner }, operation));
-    bindPluginCatalog(this, canonicalHome, this.catalogRunner);
+    const { home: canonicalHome, run } = this.catalog.configure(home, withCatalog);
+    bindPluginCatalog(this, canonicalHome, run);
     // Membership read without a catalog was unknown and started nothing of the build; a partition already open reads it now.
     void existingPartitionPluginHost(canonicalHome)?.refreshOpen().catch(error => hostLog.warn("plugins", "partition_refresh_after_catalog_failed", error));
-    return this.catalogRunner;
+    return run;
   }
 
   /** A transport borrows this service; only the Host owns its lifetime. */
   ensureAgentService(homeDirectory: string, create: (owner: import("@molis-ai/molis-work-storage").StorageOwner) => AgentHostComposition,
     beforeAcquire?: (home: string) => void): AgentHostComposition {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
+    this.assertRunning();
     const home = resolveConfiguredHome(homeDirectory);
     const owner = ensureHomeStorageOwner(this, home, beforeAcquire);
     return (this.agents ??= { home, service: create(owner) }).service;
@@ -643,7 +640,7 @@ export class MolisWorkLocalHost {
   }
 
   async automationRecommendationEntry(reference: LocalHostProjectReference, scan: boolean, assistant?: AutomationOfferHooks): Promise<RecommendationEntry> {
-    const catalog = this.webCatalog, service = this.recommendations;
+    const catalog = this.catalog.webAccess, service = this.recommendations;
     if (!catalog || !service) throw new ActionError("actions.service_unavailable", "Project catalog service is not ready", { text_key: "common.error.unavailable" });
     const snapshot = (current: MolisWorkProjectCatalog) =>
       automationProjectSnapshot(catalog.home, current, reference, scan);
@@ -663,69 +660,13 @@ export class MolisWorkLocalHost {
   }
 
   /** Keeps an original project incarnation and any current Runtime lease across a management write. */
-  holdAuthorizationProject(reference: LocalHostProjectReference): () => void {
-    const catalog = this.webCatalog;
-    const project = (current: MolisWorkProjectCatalog) => {
-      const record = current.getProject(reference.project_id);
-      if (path.resolve(record.database_path) !== reference.storage_key || current.recycle.isRecycled(reference.project_id)) {
-        throw new ActionError("actions.conflict", "Project changed during permission review", { text_key: "workbench.project.error.permissions-changed" });
-      }
-      return record.created_at;
-    };
-    const created = catalog?.access.read(project);
-    const closing = this.host.projectClosingSignal(reference);
-    return () => {
-      this.host.assertProjectOpenForCatalog(reference);
-      closing?.throwIfAborted();
-      if (catalog && catalog.access.read(project) !== created) throw new ActionError("actions.conflict", "Project changed during permission review", { text_key: "workbench.project.error.permissions-changed" });
-    };
-  }
+  holdAuthorizationProject(reference: LocalHostProjectReference): () => void { return this.catalog.holdAuthorizationProject(reference); }
 
   /** The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. */
-  assistantFolders(projectId: string, selected?: string) {
-    const catalog = this.webCatalog;
-    if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable", { text_key: "common.error.forbidden" });
-    return catalog.access.read(current => {
-      assertPassiveProjectAvailable(catalog.home, projectId);
-      const { directories: folders, revision } = current.projectDirectories(projectId);
-      const base = folders.find(folder => folder.default);
-      const available = folders.filter(folder => !selected || folder.workspace_id === selected).map(folder => {
-        const allowed = folder.state === "ok" && folder.realpath_verified && this.checkWorkspacePath({
-          projectId, workspaceId: folder.workspace_id, folders, resourcePath: folder.canonical_path,
-          caller: { project_id: projectId, principal: { kind: "assistant" } },
-        })?.verdict === "allow";
-        return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null,
-          ...(selected && allowed && base ? { canonical_path: folder.canonical_path, directories: {
-            revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
-            folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
-            instructions_trusted: false, review_each_change: true as const,
-          } } : {}) };
-      });
-      if (!selected) {
-        const known = new Set(available.map(row => row.workspace_id));
-        for (const folder of current.listWorkspaceMemberships()) {
-          if (known.has(folder.workspace_id) || folder.default) continue;
-          known.add(folder.workspace_id);
-          available.push({ workspace_id: folder.workspace_id, name: folder.workspace_name, access: null });
-        }
-      }
-      return available;
-    });
-  }
+  assistantFolders(projectId: string, selected?: string) { return this.catalog.assistantFolders(projectId, selected); }
 
   /** One read-write folder of the project as the catalog has it now (undefined when it is not one, or is read-only), for holding a command's folder. */
-  readAuthorizationFolder(projectId: string, workspaceId: string) {
-    const catalog = this.webCatalog;
-    return catalog?.access.read(current => {
-      assertPassiveProjectAvailable(catalog.home, projectId);
-      const project = current.getProject(projectId);
-      if (current.recycle.isRecycled(projectId)) throw new ActionError("actions.conflict", "Project was recycled", { text_key: "workbench.project.error.recycled" });
-      const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
-      this.host.assertProjectOpenForCatalog(reference);
-      const folder = current.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId && item.access === "read_write");
-      return { reference, created: project.created_at, folder };
-    });
-  }
+  readAuthorizationFolder(projectId: string, workspaceId: string) { return this.catalog.readAuthorizationFolder(projectId, workspaceId); }
 
   inspectSceneMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.host.inspectSceneMetadata(caller, reference); }
 
@@ -823,12 +764,12 @@ export class MolisWorkLocalHost {
   }
 
   private async prepareHomeActions(): Promise<void> {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
+    this.assertRunning();
     if (inLanguagePreview()) return;
     // An action of another owner still runs when Shelf failed to start; the failure is written once (and again after a
     // start that worked), so a call refused as 「能力未注册」 has its cause in the Host log, not only on Shelf's page.
     await this.shelf?.ready().then(() => this.shelfStart.worked("shelf"), error => this.shelfStart.failed("shelf", error));
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
+    this.assertRunning();
     this.systemFunctions?.refresh();
   }
 
@@ -884,45 +825,22 @@ export class MolisWorkLocalHost {
   }
 
   /** Read one membership snapshot through the held catalog immediately before delivering an overview. */
-  currentProjectPluginReach(partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
-    if (!this.webCatalog) return undefined;
-    return this.webCatalog.access.ready
-      ? this.webCatalog.access.read(catalog => projectPluginJudge(catalog, partitionId)) : () => false;
-  }
+  currentProjectPluginReach(partitionId: string): ((pluginId: string) => boolean | undefined) | undefined { return this.catalog.currentProjectPluginReach(partitionId); }
 
   /** A retained passive binding must pass the catalog's current membership even after discovery. */
-  partitionSyncMember(partitionId: string, pluginId: string): boolean {
-    return this.currentProjectPluginReach(partitionId)?.(pluginId) === true;
-  }
+  partitionSyncMember(partitionId: string, pluginId: string): boolean { return this.catalog.partitionSyncMember(partitionId, pluginId); }
 
   /** Recheck the current catalog and this caller's project access immediately before data or model history is delivered. */
-  overviewReadable(caller: ActionCallContext, candidates: readonly string[]): readonly string[] {
-    if (this.webCatalog && !this.webCatalog.access.ready) return [];
-    const live = this.webCatalog?.access.ready
-      ? this.webCatalog.access.read(catalog => new Set(catalog.listPartitions().map(row => row.project_id))) : undefined;
-    return candidates.filter(id => (!live || live.has(id)) && (this.options.overviewProjectAccess?.(caller, id) ?? true));
-  }
+  overviewReadable(caller: ActionCallContext, candidates: readonly string[]): readonly string[] { return this.catalog.overviewReadable(caller, candidates); }
 
   /** The Home this Host serves the partitions of, once its catalog is bound; the Home's lists read its overview index. */
-  overviewHome(): string | undefined { return this.catalogRunner ? this.personalPlanningHome : undefined; }
+  overviewHome(): string | undefined { return this.catalog.overviewHome(); }
 
   /** Every partition of this Home, the personal space first, as the Home names them; none without a Home catalog. */
-  async partitions(): Promise<Array<{ project_id: string; display_name: string }>> {
-    const home = this.personalPlanningHome;
-    if (!home || !this.catalogRunner) return [];
-    const rows = await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions());
-    return rows.map(row => ({ project_id: row.project_id, display_name: isPersonalSpace(row) ? personalSpaceTitle() : row.display_name }));
-  }
+  partitions(): Promise<Array<{ project_id: string; display_name: string }>> { return this.catalog.partitions(); }
 
   /** The catalog's projects that are not open now, the ones whose library is there; none without a catalog. */
-  async closedProjects(): Promise<LocalHostProjectReference[]> {
-    const home = this.personalPlanningHome;
-    if (!home || !this.catalogRunner) return [];
-    const open = new Set(this.host.projects().filter(project => project.state !== "closing").map(project => project.storage_key));
-    const rows = await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions());
-    return rows.map(row => molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id }))
-      .filter(reference => !open.has(reference.storage_key) && fs.existsSync(reference.storage_key));
-  }
+  closedProjects(): Promise<LocalHostProjectReference[]> { return this.catalog.closedProjects(); }
 
   /** Runs `work` without it counting as use of the projects it reads (`ProjectLine.quietly`). */
   quietly<T>(work: () => T): T { return this.host.quietly(work); }
@@ -965,13 +883,13 @@ export class MolisWorkLocalHost {
   close(): Promise<void> {
     return closeHomeStorageLifetime(this, this.closing, [
         ["joined-scene-rules", () => this.stopJoinedRuleRefresh?.()],
-        ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.personalPlanningHome)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
+        ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.catalog.home)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
         ["projects", async () => {
           if (!this.host) return;
           await this.host.close();
         }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()],
-        ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.personalPlanningHome)], ["assistant", () => this.assistantStore?.close()],
-    ], async () => { await Promise.all([this.catalogCalls.close(), this.webCatalog?.access.close()]); }, [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
+        ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.catalog.home)], ["assistant", () => this.assistantStore?.close()],
+    ], () => this.catalog.close(), [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
       ["home-side", () => {
         // Inference is withdrawn at once; the Home's storage owner stays held until teardown finishes.
         closeAssistantService(this);
@@ -1002,7 +920,7 @@ export class MolisWorkLocalHost {
     this.evaluationMounted = true;
     const owner = evaluationForHome(home, { clientFor: caller => callerOwnClient(this, caller), person: signal => this.localPersonContext(undefined, signal), completion: this.options.completeText,
       withModels: async read => {
-        if (this.catalogRunner) return this.catalogRunner({ homeDirectory: home }, catalog => read(catalog.models));
+        if (this.catalog.runner) return this.catalog.runner({ homeDirectory: home }, catalog => read(catalog.models));
         const opened = openConfiguredModels(home);
         try { return read(opened?.store); } finally { opened?.storage.close(); }
       } });
@@ -1029,7 +947,7 @@ export class MolisWorkLocalHost {
     if (!runtime || !runtime.store.db.open) return [];
     const records = pluginInstallRecords(runtime.store.db).list();
     // Without a Home the install table is this library's own (`homelessInstallDatabase`), so its states are this project's.
-    if (!this.personalPlanningHome) return records;
+    if (!this.catalog.home) return records;
     const platforms = [...currentProjectPluginPlatforms(runtime.store, projectId), currentInstalledPluginHost(runtime.store, projectId)?.platform];
     const running = new Set(platforms.flatMap(platform => platform?.supervisor.states()
       .flatMap(state => state.status === "running" && state.install_id ? [state.install_id] : []) ?? []));
@@ -1037,11 +955,7 @@ export class MolisWorkLocalHost {
   }
 
   /** Does this project reach the plugin behind a provider? The one judgement actions use (`projectPluginJudge`), by the injected catalog. */
-  async projectPluginReach(projectId: string): Promise<(pluginId: string) => boolean | undefined> {
-    const home = this.personalPlanningHome;
-    if (!this.catalogRunner || !home) throw hostErrors.catalog_unavailable("Project catalog is not ready", { key: "workbench.project.error.catalog-pending" });
-    return this.catalogRunner({ homeDirectory: home }, catalog => projectPluginJudge(catalog, projectId));
-  }
+  projectPluginReach(projectId: string): Promise<(pluginId: string) => boolean | undefined> { return this.catalog.projectPluginReach(projectId); }
 
   status(): LocalHostStatus {
     return this.host.status();
@@ -1049,11 +963,6 @@ export class MolisWorkLocalHost {
 }
 
 /** Keep the action log and view invalidation coupled to the same settled outcome. */
-function hostCatalogOwner(host: MolisWorkLocalHost, home: string) {
-  const canonicalHome = resolveConfiguredHome(home);
-  return {canonicalHome, storageOwner: ensureHomeStorageOwner(host, canonicalHome, preflightMemoryHome)};
-}
-
 function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "observation">, home: () => string | undefined): Required<CallReports> {
   return { observed: (caller, action, observation) => {
     try { host.observation?.observed(caller, action, observation); }

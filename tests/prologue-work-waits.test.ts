@@ -258,8 +258,6 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
   const armed: string[][] = [];
   const runtime = {
     readClock: async () => ({ wallTimeMs: 1 }),
-    subagents: { subscribe: () => () => {} },
-    effects: { pendings: { subscribe: () => () => {} } },
     boards: { get: () => ({ nodes }), subscribe: () => () => {} },
     waits: {
       list: () => waits.filter(wait => wait.state === "waiting"), get: () => undefined,
@@ -331,8 +329,6 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
     const part = { id: "part", parent: "work", state: "running", generation: 2, assignee: session, attempts: [{ state: "settled", run, session }] };
     const reports: string[] = [];
     const runtime = {
-      subagents: { subscribe: () => () => {} },
-      effects: { pendings: { subscribe: () => () => {} } },
       sessions: { open: async () => ({ terminalRuns: async () => [run], replay: async () => [{ type }] }) },
       boards: { subscribe: () => () => {}, refs: () => [board], get: () => ({ nodes: [root, part], version: 5 }),
         report: async (input: { nodeId: string; to: string; scope: { generation: number } }) => {

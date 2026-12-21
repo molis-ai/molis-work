@@ -1,9 +1,6 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
-import { subagentReturn } from "./prologue-waits.js";
-import type { AgentConversationBoardPort, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { projectPeerNotice } from "./prologue-peer-notices.js";
-import { readSdkRunEvents } from "./prologue-run-events.js";
 import { agentErrors } from "../errors.js";
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
@@ -60,8 +57,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
    * own wait, with what that part brought. The last one to end is left to the wait itself (the SDK settles it). A part
    * the open wait does not name (it ended before that wait was armed) changes nothing.
    */
-  const partEnded = (graph: string, node: string, check?: () => void) => serially(graph, async () => {
-    check?.();
+  const partEnded = (graph: string, node: string) => serially(graph, async () => {
     const still = unfinished(graph);
     const wait = open(graph).find(one => one.by === "app" && partsOf(one).includes(node));
     if (!wait || !partsOf(wait).some(one => still.includes(one))) return;
@@ -79,52 +75,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     if (before?.by !== "app") return;
     await waitForParts(graph, { session: step.assignee, generation: step.generation }, before.reason, partsOf(before)).catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
   });
-  // The root has one wait. When the Host armed it for a Work assignment the SDK cannot also arm
-  // its own background wait. Use the original child's board attempt and open Pending to wake that same root.
-  const nativeBack = async (graph: string) => {
-    const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === root);
-    const last = parent?.attempts.at(-1);
-    if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
-    const settled = new Map<string, AgentSubagentReturn>(), questions: AgentSubagentReturn[] = [];
-    for (const child of runtime.subagents.list()) {
-      if (!child.authority || child.authority.board.id !== graph || child.parentSession.id !== last.session.id
-        || child.queued || child.unstartedRun === child.run.id || child.state === "cancelled" || child.state === "reconcile-required") continue;
-      const attempt = board.nodes.find(node => node.id === child.authority!.node)?.attempts.at(-1);
-      if (attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
-      if (child.state !== "running") {
-        if ((attempt.settledAtMs ?? 0) > last.startedAtMs) settled.set(child.run.id, subagentReturn(child));
-      } else if (runtime.effects.pendings.openOf(child.session.id).some(item => item.origin?.run === child.run.id
-        && item.kind !== "effect-approval" && item.preparedAtMs > last.startedAtMs)) questions.push(subagentReturn(child));
-    }
-    if (!settled.size) return questions;
-    // The parent can already have received a synchronous child or a background report at a
-    // model boundary. Match only the original, verified Delivery attachment for this exact Run.
-    const session = await runtime.sessions.open(last.session);
-    if (!session) return [];
-    for (const event of await readSdkRunEvents(session, last.run)) {
-      if (event.type !== "prompt" || event.source !== "peer") continue;
-      const notice = projectPeerNotice(runtime, last.session, event);
-      if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
-    }
-    return rootOf(graph)?.attempts.at(-1)?.run?.id === last.run.id ? [...questions, ...settled.values()] : [];
-  };
-  const wakeMixed = (graph: string) => serially(graph, async () => {
-    const wait = open(graph).find(one => one.by === "app");
-    if (!wait || !(await nativeBack(graph)).length) return;
-    await runtime.waits.continueEarly(wait.ref.id, partBackNote()).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
-  });
   const onWorkGraph = (graph: string, then: () => Promise<void>) => void isWorkGraph(graph).then(work => work ? then() : undefined).catch(() => undefined);
-  runtime.subagents.subscribe(event => {
-    const graph = event.handle.authority?.board.id;
-    if (graph && event.type === "settled") onWorkGraph(graph, () => wakeMixed(graph));
-  });
-  runtime.effects.pendings.subscribe(() => {
-    const graphs = new Set<string>();
-    for (const child of runtime.subagents.list()) {
-      if (child.authority && child.state === "running" && runtime.effects.pendings.openOf(child.session.id).length) graphs.add(child.authority.board.id);
-    }
-    for (const graph of graphs) onWorkGraph(graph, () => wakeMixed(graph));
-  });
   runtime.boards.subscribe(event => {
     if (!("nodeId" in event)) return;
     if (event.nodeId === root) {
@@ -167,7 +118,6 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
           .catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
       await end();
     }),
-    question: partEnded,
     hold: (input => serially(input.taskboard_id, async () => {
       await cancelOwn(input.taskboard_id, input.note);
       // Over already: taken from the work's next round (the SDK's board offers the Host no hold for a continuation; handing the
@@ -177,22 +127,13 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
         await runtime.boards.handOver({ ref: boardRef(input.taskboard_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
           note: input.note, atMs: await now() });
     })) satisfies AgentConversationBoardPort["hold"],
-    onReady: ((listener, taskboard_id) => {
-      const look = (graph: string) => void isWorkGraph(graph).then(async work => {
+    onReady: (listener => {
+      const look = (graph: string) => void isWorkGraph(graph).then(work => {
         const continuation = work ? rootOf(graph)?.continuation : undefined;
-        if ((continuation?.state === "eligible" || continuation?.state === "started") && runtime.waits.get(continuation.wait.ref.id)?.by === "app") {
-          const native = await nativeBack(graph);
-          if (rootOf(graph)?.continuation?.requestKey === continuation.requestKey)
-            listener({ taskboard_id: graph, request_key: continuation.requestKey, ...(native.length && { native }) });
-        } else if (work && open(graph).some(wait => wait.by === "app")) {
-          onWorkGraph(graph, () => wakeMixed(graph));
-        }
-      }).catch(() => undefined);
-      const off = runtime.boards.subscribe(event => {
-        if (event.type === "wait" && event.nodeId === root && event.state === "eligible" && (!taskboard_id || taskboard_id === event.board)) look(event.board);
-      });
-      if (taskboard_id) look(taskboard_id);
-      else for (const ref of runtime.boards.refs()) look(ref.id);
+        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ taskboard_id: graph, request_key: continuation.requestKey });
+      }, () => undefined);
+      const off = runtime.boards.subscribe(event => { if (event.type === "wait" && event.nodeId === root && event.state === "eligible") look(event.board); });
+      for (const ref of runtime.boards.refs()) look(ref.id);
       return off;
     }) satisfies AgentConversationBoardPort["onReady"],
   };

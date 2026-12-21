@@ -1,11 +1,11 @@
 {
   "revision": "e68ce67fd385803e654ef81d46ad597e565a4c34",
-  "generatedAt": "2026-12-21T07:07:22Z",
+  "generatedAt": "2026-12-21T07:10:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 2,
-    "ready": 2,
+    "active": 4,
+    "next": 5,
+    "ready": 1,
     "design": 9,
     "check": 0,
     "paused": 1
@@ -14,15 +14,18 @@
     "active": [
       "118-1",
       "65-0",
+      "91B-4",
       "116-1"
     ],
     "next": [
       "116-2",
-      "118-2"
+      "117-3",
+      "118-2",
+      "119-2",
+      "119-3"
     ],
     "ready": [
-      "62-4B-2",
-      "91B-4"
+      "62-4B-2"
     ],
     "design": [
       "122-1",
@@ -5254,15 +5257,43 @@
       "batch": "91B",
       "title": "全站样式与核心操作回归",
       "kind": "收口与门禁",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3612",
+        "3613",
+        "3614",
+        "3615",
+        "3616",
+        "3617",
+        "3618",
+        "3619",
+        "3620",
+        "3621",
+        "3622",
+        "3623",
+        "3624"
+      ],
+      "openPrs": [
+        "3612",
+        "3613",
+        "3614",
+        "3615",
+        "3616",
+        "3617",
+        "3618",
+        "3619",
+        "3620",
+        "3621",
+        "3622",
+        "3623",
+        "3624"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3612 feature/91b-4-sessions-touch-checked、#3613 feature/91b-4-assistant、#3614 feature/91b-4-pages-checked、#3615 feature/91b-4-frame-checked、#3616 feature/91b-4-catalog、#3617 feature/91b-4-todo、#3618 feature/91b-4-git-checked、#3619 feature/91b-4-goals、#3620 feature/91b-4-feed-checked、#3621 feature/91b-4-workflows、#3622 feature/91b-4-document、#3623 feature/91b-4-characters-checked、#3624 feature/91b-4-dataset-checked",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7271,7 +7302,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 91B-4",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7313,7 +7344,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 91B-4",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7334,7 +7365,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 91B-4",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

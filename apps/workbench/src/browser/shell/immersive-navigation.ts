@@ -3,6 +3,16 @@ import type { ImmersiveHost } from "./ports.js";
 /** What the page keeps beside the directory before the list stands over it instead (docs/design/whole-product: the list floats, the page blurs). */
 const PAGE_MIN = 560;
 
+/** The same control opens and closes the list, including on the chooser, which has no project shell. */
+export function paintDirectorySwitch(workspace: HTMLElement, toggle: HTMLElement, position: "open" | "over" | "closed", label: string): void {
+  const over = position === "over";
+  const bar = workspace.querySelector<HTMLElement>(".workbench-bar");
+  if (bar) bar.inert = over;
+  toggle.querySelector("use")?.setAttribute("href", over ? "#icon-x" : "#icon-sidebar");
+  toggle.setAttribute("aria-expanded", String(position !== "closed"));
+  toggle.title = toggle.ariaLabel = label;
+}
+
 /**
  * Where the directory stands (decision 101): closed until asked for, and remembered for each space. With room it stands in the margin
  * at the sheet's left; without, it floats over the page, which blurs and waits, and choosing something, a press beside it or Escape
@@ -50,11 +60,9 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     }
     treePane.inert = now === "closed";
     stage.inert = over;
-    scrim.hidden = !over;
-    toggle.setAttribute("aria-expanded", String(now !== "closed"));
-    toggle.title = toggle.ariaLabel = globalThis.t.text(
+    paintDirectorySwitch(workspace, toggle, now, globalThis.t.text(
       now === "closed" ? "workbench.settings-navigation.expand-directory" : "workbench.settings-navigation.collapse-directory",
-    );
+    ));
     if (was === "over" && stage.contains(document.activeElement) === false && treePane.contains(document.activeElement)) toggle.focus({ preventScroll: true });
     try {
       if (now !== "closed" && !workspace.dataset.assistantDirectory) {
@@ -122,7 +130,11 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     }
     saveUiState();
   });
-  scrim.addEventListener("click", hideDirectory);
+  scrim.addEventListener("click", () => {
+    if (workspace.dataset.assistantDirectory) return;
+    hideDirectory();
+    toggle.focus({ preventScroll: true });
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], .mw-help-card")) return;
     if (workspace.dataset.assistantDirectory || workspace.dataset.directory !== "over") return;

@@ -3,7 +3,7 @@ import { artifactDocumentAuthority } from "./artifact-document-authority.js";
 import { mainlinePresentations } from "./mainline-presentations.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
-import { hostErrors, hostLog, logSearchIndexFailure } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { DraftReferences } from "./contextual/draft-references.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
@@ -39,6 +39,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { createWebCatalogAccess } from "./web-catalog-access.js";
 import { HostHomeCatalog } from "./project-host-catalog.js";
+import { homePlacementHost, homeSearchHost, startPartitionServices } from "./project-host-home.js";
 import { projectRuntimeFactory } from "./project-host-runtimes.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { HostAuthorization } from "./project-host-authorization.js";
@@ -78,7 +79,7 @@ import { onPluginChanged } from "./plugin-manifest-changes.js";
 import { admitProviderRules } from "./scene-rule-admission.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { currentInstalledPluginHost, installedPluginsStarting } from "./installed-plugin-host.js";
-import { projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
+import { projectActionInstallationsIn, readyAgentHost, withPreparedProject } from "./project-plugin-ports.js";
 import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { closeConnectorResources } from "./connectors/store.js";
@@ -90,20 +91,17 @@ import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type WorkspacePathCheck } from "./project-capabilities.js";
 import { actionPermission, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
-import { declarePartitionPlugins, refreshRunningProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
+import { refreshRunningProjectPlugins } from "./project-plugins.js";
 import { currentProjectPluginPlatforms, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionSubject, type BoundActionClient, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
-import { createSearchHost, type SearchHost } from "./search-actions.js";
-import { partitionPluginHostFor } from "./partition-plugin-host.js";
+import { type SearchHost } from "./search-actions.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
-import { isPersonalSpace } from "./personal-space.js";
+import { type PlacementHost } from "./placement-actions.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
-import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -303,57 +301,13 @@ export class MolisWorkLocalHost {
       ensureSystemAgentService(this, home, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor,
         directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory });
       bindHomeSide(this, home, options, () => ensureSystemAgentService(this, home));
-      this.search = createSearchHost({ homeDirectory: home, registry: this.host.actionRegistry(),
-        refusedActions: (caller, project, select) => this.host.refusedActionViews(caller, project, select),
-        sessionLifecycle: runtimeId => this.agents?.service.agentHost.adapter(runtimeId).sessionLifecycle,
-        project: projectId => this.host.projects().find(row => row.project_id === projectId && row.state !== "closing"),
-        backgroundProject: projectId => this.dueWokenPartitions.has(projectId)
-          ? undefined
-          : this.host.projects().find(row => row.project_id === projectId && row.state !== "closing"),
-        projectClient: reference => this.actionClient(reference), homeClient: () => this.homeActionClient(),
-        ownerContext,
-        // A project is gone only when the catalog no longer has it and no runtime of it is open (deletion closes it first).
-        knownProjects: async () => this.catalog.runner
-          ? [...await this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => project.project_id)),
-            ...this.host.projects().map(project => project.project_id)] : null,
-        catalogProjects: async () => this.catalog.runner
-          ? this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: project.display_name }))) : [],
-        openPersonalSpace: async () => {
-          const space = this.catalog.runner ? await this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => isPersonalSpace(project))) : undefined;
-          if (!space) return undefined;
-          const value = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id });
-          await this.withProject(value, () => undefined);
-          return value;
-        },
-        onError: logSearchIndexFailure });
-      const reference = (project: PlacementProjectRecord) => molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-      this.placement = createPlacementHost({ homeDirectory: home, registry: this.host.actionRegistry(),
-        projects: async () => this.catalog.runner ? this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions()) : null,
-        open: async project => { const value = reference(project); await this.withProject(value, () => undefined); return value; },
-        projectClient: value => this.actionClient(value),
-        ownerContext, permissions: () => this.permissions?.service });
+      const services = { home, host: () => this.host, local: this, catalog: this.catalog, agents: () => this.agents, plugins: () => this.plugins,
+        woken: this.dueWokenPartitions, ownerContext };
+      this.search = homeSearchHost(services);
+      this.placement = homePlacementHost(services);
       // A publishing or withdrawal the last process did not finish.
       this.placement.settlePublishing();
-      // The per-partition assembly runs while the Host does (batch 107): its due timer and idle sweep start now; a partition a due entry wakes
-      // is opened from the catalog, without starting the project's platform.
-      declarePartitionPlugins(home, this.host.actionRegistry());
-      // Preinstallation may change the set of cleanup owners. Resolve it now, before a read-only deletion preflight.
-      projectDeletedHooksFor(home).owners();
-      partitionPluginHostFor(home, startPartitionPluginInstance).startServices(async (partitionId, work) => {
-        const record = this.catalog.runner ? await this.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => project.project_id === partitionId)) : undefined;
-        if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin partition no longer exists", { text_key: "workbench.index.project-not-found" });
-        const key = partitionId.trim();
-        const alreadyOpen = this.host.projects().some(row => row.project_id === key && row.state !== "closing");
-        if (!alreadyOpen) this.dueWokenPartitions.add(key);
-        try {
-          return await withPartitionPluginPorts(this.plugins, reference(record), work);
-        } catch (error) {
-          if (!alreadyOpen && !this.host.projects().some(row => row.project_id === key && row.state !== "closing")) {
-            this.dueWokenPartitions.delete(key);
-          }
-          throw error;
-        }
-      });
+      startPartitionServices(services);
     }
     } catch (error) {
       // The failed object is never published. Close everything already constructed before relinquishing its lock.

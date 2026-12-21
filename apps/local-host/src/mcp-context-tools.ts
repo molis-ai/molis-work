@@ -1,6 +1,6 @@
+import type { HostAuthorizationAccess } from "./project-host-ports.js";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers, type McpToolCallContext, type McpResumeSection, type McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, isResumeSummaryAction, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { requirePersonalConfirmation } from "./mcp-action-client.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
 import { mcpFailureWords } from "./mcp-request-lifetime.js";
@@ -13,7 +13,7 @@ import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules
 import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 /** Both embedded and resident MCP use the same conversions and catalog scope. */
-export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions">, ports: Omit<McpRuntimeContextPorts, "createError" | "presentResolution" | "authorizeBinding" | "actorFor"> & {
+export function localMcpContextTools(host: Pick<HostAuthorizationAccess, "permissions">, ports: Omit<McpRuntimeContextPorts, "createError" | "presentResolution" | "authorizeBinding" | "actorFor"> & {
   contextSignal(): AbortSignal;
   contextActions(context: McpToolCallContext): Promise<BoundActionClient>;
 }) {

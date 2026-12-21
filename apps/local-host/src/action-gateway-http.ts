@@ -8,7 +8,7 @@ import { recordedCallIdField } from "./call-id-response.js";
 import { authorizeMcpAction, authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import { actionClientAudience } from "./mcp-client-calls.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
@@ -23,7 +23,7 @@ import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 /** What the one gateway serves besides the action directory, each still behind its own checks; the Host side of each lives in its file. */
 export interface ActionGatewayOwner {
   readonly home: string;
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly withCatalog: LocalWebCatalogRunner;
   readonly credentialHome: string;
   readonly deletion: ProjectDeletionPorts;

@@ -12,7 +12,7 @@ import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type Work
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 import type { LocalHost } from "./local-host.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 
 /** Whether a folder of the project is on disk yet, checked before it is read (§3 「碰磁盘之前」); a folder the person chose always is. */
 export type PrepareProjectDirectory = (projectId: string, workspaceId: string, mode: "read" | "write") => { exists: boolean } | Promise<{ exists: boolean }>;

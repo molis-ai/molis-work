@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +13,6 @@ import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";
 import { pluginPackageExport } from "./plugin-package-export.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** Control messages use the existing budget. Only import preview takes the whole package. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
@@ -33,7 +33,7 @@ const ROUTES = new Map<string, Route>([
  * plugin's page is refused (S-kit-catalog 10).
  */
 export async function handleKitSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/kit/")) return false;
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Kit request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };

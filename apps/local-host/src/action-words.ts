@@ -1,3 +1,4 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import { fragmentCandidateKey } from "@molis-ai/molis-work-kernel/contextual";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -11,7 +12,6 @@ import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { currentLocale } from "./web-locale.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import type { ActionCallRecord } from "./action-call-log.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
@@ -63,7 +63,7 @@ function sceneLabels(project: ActionLocaleReaders | undefined, home: string | un
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
   actions: readonly T[],
   options: {
-    readonly host?: Pick<MolisWorkLocalHost, "shelf">;
+    readonly host?: Pick<HostHomeParts, "shelf">;
     readonly homeDirectory?: string;
     readonly projectReaders?: ActionLocaleReaders;
     readonly locale?: string | null;

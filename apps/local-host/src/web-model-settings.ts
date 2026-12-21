@@ -1,8 +1,8 @@
+import type { HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webEffectControl } from "./authorization-settings-control.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { respondLocalWebRefusal, readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { testConfiguredModel } from "./model-provider-test.js";
@@ -28,7 +28,7 @@ const modelSettingsErrors = defineErrorCodes("model_provider", {
 export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,
-  options?: { assertAccountCurrent?: () => void; host?: Pick<MolisWorkLocalHost, "lifecycle"> },
+  options?: { assertAccountCurrent?: () => void; host?: Pick<HostProjects, "lifecycle"> },
 ): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models|\/price)?)?$/);
   if (!match) return false;

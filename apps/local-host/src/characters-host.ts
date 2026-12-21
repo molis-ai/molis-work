@@ -16,7 +16,7 @@ import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules
 import { createCharacterDiscovery } from "./character-import-discovery.js";
 import { characterNativeExecution } from "./character-native-execution.js";
 import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
-import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 
 /** What the Host gives Characters in one project besides its own stores: the project's folders and the native terminal. */
 export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSpawn" | "workspacesFor" | "workspaceFor" | "directoriesFor" | "prepareDirectory"> & { readonly homeDirectory: string };

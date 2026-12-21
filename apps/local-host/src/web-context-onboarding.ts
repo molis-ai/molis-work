@@ -1,3 +1,4 @@
+import type { HostActionClients, HostHomeParts } from "./project-host-ports.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
@@ -20,10 +21,9 @@ import type { ContextJourney } from "./context-onboarding-store.js";
 import { onboardingTextModel } from "./configured-text-port.js";
 import { contextOnboardingActions as actions, contextOnboardingDoor as door, type ContextOnboardingEntry } from "./context-onboarding-actions.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** Reads stay HTTP; each write is the person's call of its `onboarding.context.*` action through the page's door (B9). */
-export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost, accountCurrent?: () => void) {
+export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: HostActionClients & HostHomeParts, accountCurrent?: () => void) {
   return async (req: IncomingMessage, res: ServerResponse, url: URL, home: string): Promise<boolean> => {
     let signal: AbortSignal | undefined;
     // Only a write needs the request's signal; reads and non-onboarding routes do not attach a close listener.
@@ -130,7 +130,7 @@ const named = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => (
 const choice = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => { const takers = named(ports, kind); return takers.length > 1 ? takers : []; };
 
 /** One grant for the keys the drafts name, from the exact running installation of the plugin that drafted them; none when it is not running or changed. */
-function draftWords(home: string, journey: ContextJourney, host: MolisWorkLocalHost): { ref: string; owner: string; positions: string[]; partition_id?: string | null }[] {
+function draftWords(home: string, journey: ContextJourney, host: HostActionClients & HostHomeParts): { ref: string; owner: string; positions: string[]; partition_id?: string | null }[] {
   const owner = journey.drafts?.plugin_id, keys = new Set<string>();
   for (const batch of journey.drafts?.batches ?? []) {
     for (const ref of batch.snapshot?.notes ?? []) if ("key" in ref && typeof ref.key === "string") keys.add(ref.key);

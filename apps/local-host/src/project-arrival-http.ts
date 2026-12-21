@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { homeEventWindow, type HomeEventView } from "./home-event-actions.js";
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -12,7 +13,6 @@ import { homeActions } from "./home-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { descriptionFromSummary, readProjectArrival } from "./project-arrival.js";
 import { requestAbortSignal, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
@@ -28,7 +28,7 @@ import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 interface ProjectBriefResponse { html: string; summary: ProjectBriefSummary }
 
 interface ProjectArrivalHttpPorts {
-  localHost: MolisWorkLocalHost;
+  localHost: HostPersonEntry;
   withCatalog: LocalWebCatalogRunner;
   renderBrief(model: ProjectBriefModel): string;
 }

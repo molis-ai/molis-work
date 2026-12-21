@@ -1,15 +1,15 @@
+import type { HostProjects } from "./project-host-ports.js";
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {ActionError,LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ensureStorageSpace} from '@molis-ai/molis-work-storage';
 import { webEffectControl } from './authorization-settings-control.js';
-import type { MolisWorkLocalHost } from './project-host.js';
 import {decodeLocalWebPathPart,readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal} from './web-http.js';
 import {ProjectDeletionService,type ProjectDeletionPorts} from './project-deletion-service.js';
 import {readUnpublishedCopyProjectIds} from './project-copy-journal.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 import {readCatalogAccess} from './team-catalog-access.js';
 /** Mounted behind the existing settings Origin/control/mutation gate. Actor and Home come from that boundary. */
-export async function handleProjectRecycleHttp(request:IncomingMessage,response:ServerResponse,url:URL,home:string,withCatalog:LocalWebCatalogRunner,ports:ProjectDeletionPorts,assertAccountCurrent?:()=>void,host?:Pick<MolisWorkLocalHost,'lifecycle'>):Promise<boolean>{
+export async function handleProjectRecycleHttp(request:IncomingMessage,response:ServerResponse,url:URL,home:string,withCatalog:LocalWebCatalogRunner,ports:ProjectDeletionPorts,assertAccountCurrent?:()=>void,host?:Pick<HostProjects,'lifecycle'>):Promise<boolean>{
  const match=url.pathname.match(/^\/api\/settings\/projects(?:\/([^/]+))?\/recycle$/);if(!match)return false;
  const control=webEffectControl(request,response,host,assertAccountCurrent);
  const check=()=>{

@@ -1,10 +1,10 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import { isImportedDocumentVersion, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { pluginTextOwner, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { LocalProjectDatabase } from "./project-database.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { directoryWordResolver, installedPluginWords } from "./ui-text-provider.js";
 import { runningPluginTextIn, type RunningPluginText } from "./running-plugin-text.js";
@@ -50,7 +50,7 @@ function pluginWords(source: Source | null, version: Identity): Words | undefine
 
 /** A request's type words are independent of the global type map used for actions. */
 export function readArtifactDisplayFor({ store, localHost, hostReference, homeDirectory = scopedMolisWorkHome() }: {
-  store: LocalProjectDatabase; localHost: MolisWorkLocalHost; hostReference: { project_id: string }; homeDirectory?: string;
+  store: LocalProjectDatabase; localHost: HostHomeParts; hostReference: { project_id: string }; homeDirectory?: string;
 }): ReadArtifactDisplay {
   const projectId = hostReference.project_id;
   return async versions => {

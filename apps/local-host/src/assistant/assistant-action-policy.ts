@@ -1,8 +1,8 @@
+import type { HostActionDirectory, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { projectActionLocaleReaders } from "../web-capabilities.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { actionKey } from "./assistant-round-actions.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
@@ -28,12 +28,12 @@ function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"
  * What the Assistant may use here. A plugin this project does not reach (taken out of it, BL-088) keeps its actions registered so a call
  * is refused as off here; they are not offered (S-72): the same judgement actions use (`projectPluginReach`).
  */
-async function reachable(host: MolisWorkLocalHost, reference: LocalHostProjectReference): Promise<(view: Metadata) => boolean> {
+async function reachable(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, reference: LocalHostProjectReference): Promise<(view: Metadata) => boolean> {
   const reaches = await host.projectPluginReach(reference.project_id);
   return view => !view.provider.plugin_id || reaches(view.provider.plugin_id) !== false;
 }
 
-export async function assistantActionPolicies(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference) {
+export async function assistantActionPolicies(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference) {
   const catalog = await host.inspectPreparedActionMetadata(metadataCaller(reference), reference);
   const listed = await reachable(host, reference);
   const visible = catalog.filter(listed);
@@ -42,7 +42,7 @@ export async function assistantActionPolicies(host: MolisWorkLocalHost, store: A
   return visible.map(view => policyOf(view, policies, words));
 }
 
-export async function assistantActionPolicyView(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,
+export async function assistantActionPolicyView(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference) {
   const caller = metadataCaller(reference), matches = (view: Metadata) => matchesAction(view, action);
   const selected = (await host.inspectPreparedActionMetadata(caller, reference)).find(matches);
@@ -57,7 +57,7 @@ export async function assistantActionPolicyView(host: MolisWorkLocalHost, store:
   return { ...policyOf(selected, store.policies.read(LOCAL_PERSON_ACTOR_ID), words), assertCurrent };
 }
 
-export async function changeAssistantActionPolicy(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,
+export async function changeAssistantActionPolicy(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference, input: { expected: string; enabled?: boolean; confirm_always?: boolean }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const selected = await assistantActionPolicyView(host, store, reference, action);
   if (!selected) throw assistantErrors.not_found("Action missing from the directory", { key: "workbench.assistant.error.action-gone" });

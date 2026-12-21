@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -6,7 +7,6 @@ import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowled
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 const PAGE = 200;
 const RECENT = 50;
@@ -19,7 +19,7 @@ const POST_ROUTES: ReadonlySet<string> = new Set(["states", "edit", "exclude", "
  * panel's 资料 tab. Every route invokes the shared directory's `knowledge.*` actions as the person, in this project only.
  */
 export async function handleKnowledgeHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference }): Promise<boolean> {
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/knowledge", maxBodyBytes: 200_000,
     async handle({ method, pathname, query, body }) {
       const route = pathname.slice("/api/knowledge/".length);

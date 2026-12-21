@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionHandler, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput,
@@ -5,14 +6,13 @@ import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelega
   type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput,
   type AgentDelegationWorkChoice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { assistantWorkPermission } from "./assistant-work-permissions.js";
 import { resolveAssistantDelegationChoices } from "./assistant-delegation-candidates.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 interface Ports {
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly works: () => AssistantStore;
   readonly permissions: () => Promise<WorkDelegationStore | undefined>;
 }

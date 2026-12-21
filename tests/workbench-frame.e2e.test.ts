@@ -605,6 +605,35 @@ test("a plugin's page opening the project home with an id leaves no home tab, so
   assert.deepEqual(await tabs(), before);
 });
 
+test("the input and the round keys keep a full rim in both themes on desktop and phone", sandboxTimeout, async t => {
+  const b = await open(t, 1280, 830);
+  if (!b) return;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor("document.querySelector('[data-directory=open] [data-work-state]')?.checkVisibility()");
+  // Chromium softens a half-pixel rim that 1× WebKit can lose. At 2× we can sample
+  // the outer half of the first CSS pixel independently from the inner half.
+  const controls = ["[data-assistant-island]", "[data-bar-you]", "[data-bar-menu=projects]", "[data-bar-menu=plugins]", "[data-work-state]"];
+  for (const viewport of [1280, 390]) {
+    const phone = viewport === 390;
+    await b.command("Emulation.setDeviceMetricsOverride", { width: viewport, height: 830, deviceScaleFactor: 2, mobile: phone }, b.sessionId);
+    if (phone) await b.waitFor("document.querySelector('[data-directory=closed] [data-side-more]')?.checkVisibility()");
+    for (const theme of ["dark", "light"]) {
+      await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+      await b.waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
+      const { data, width } = await pixels(b);
+      const read = (x: number, y: number) => data[4 * (y * width + x)]!;
+      const sign = theme === "dark" ? 1 : -1;
+      for (const selector of phone ? [...controls, "[data-side-more]"] : controls) {
+        const box = await b.box(selector);
+        const x = Math.round(box.left * 2), y = Math.round(box.top * 2);
+        const midX = Math.round(box.left + box.right), midY = Math.round(box.top + box.bottom);
+        assert.ok(sign * (read(midX, y - 2) - read(midX, y - 3)) > 4, `${viewport} ${theme} ${selector} top`);
+        assert.ok(sign * (read(x - 2, midY) - read(x - 3, midY)) > 4, `${viewport} ${theme} ${selector} left`);
+      }
+    }
+  }
+});
+
 test("the input is one row while the words fit, and the last line of a page is readable above the bar", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

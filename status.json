@@ -1,6 +1,6 @@
 {
   "revision": "eda3b2ffc3268a3085f42f264aca153e40a0bfb7",
-  "generatedAt": "2026-12-21T13:31:05Z",
+  "generatedAt": "2026-12-21T13:32:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10013,6 +10013,10 @@
     {
       "number": 3633,
       "title": "build(sdk): 接入 Prologue #264 的子任务执行与恢复能力"
+    },
+    {
+      "number": 3639,
+      "title": "62-4B-2e · 拆开 project-host.ts（2e 第二步）"
     }
   ]
 }

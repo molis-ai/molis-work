@@ -35,7 +35,23 @@ Object.assign(JA,{
 const voiceOwner = () => JSON.stringify([S.m,scope(),S.tag]);
 const dictation = () => L("周六提前半小时开门。","Doors open half an hour early on Saturday.","土曜の開場を30分早めます。");
 const voiceBusy = () => S.rec || !!F().voice;
-const clearVoice = () => { S.rec = false; delete F().voice; };
+const stopVoiceClock = () => { clearInterval(F().voice?.clock); S.rec = false; };
+const clearVoice = () => { stopVoiceClock(); delete F().voice; };
+const voiceDuration = () => {
+  const seconds = Math.floor((performance.now() - F().voice.started)/1000);
+  return [Math.floor(seconds/60), seconds%60].map(n => String(n).padStart(2,"0")).join(":");
+};
+function recordingStatus() {
+  const remote = F().micok === "remote", mobile = kind() === "phone";
+  const route = remote ? L("远端","Remote","外部") : L("本机","Local","端末");
+  const details = remote ? "voice.example.org" : L("转完即删","Deleted after transcription","変換後に削除");
+  const bars = Array.from({length:mobile ? 6 : 18},(_,i)=>`<i style="height:${5+(i*17)%18}px"></i>`).join("");
+  return `<strong style="font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums">${route} <time>${voiceDuration()}</time></strong>${bars}<span>${details}</span>`;
+}
+function recordingActions(){
+  const cancel=L("取消","Cancel","中止"), done=L("说完了","Done","完了");
+  return kind()==="phone" ? ib("x",cancel,"voiceCancel")+ib("check",done,"rec") : bt(cancel,"voiceCancel","","q s")+bt(done,"rec","","s");
+}
 function voiceControls() {
   const v = F().voice;
   if (!v) return "";
@@ -49,7 +65,7 @@ POPS.mic = () => {
   const phase = F().micStep, remote = phase === "remote", denied = phase === "denied";
   const title = remote ? L("改用已连接的服务？","Use your connected service?","接続済みのサービスを使用しますか？") :
     denied ? L("麦克风没有开启","Microphone unavailable","マイクが無効です") : L("在这台 Mac 上听写","Dictate on this Mac","このMacで音声入力");
-  const info = remote ? L("以后会把录音发到所选服务。可在语音设置改回本机。","Future audio will go to that service. Switch back in Voice settings.","今後は録音を選択したサービスへ送ります。音声設定で変更できます。") :
+  const info = remote ? L("将把每次听写的录音发到 voice.example.org 转写。可在语音设置改回本机。样稿不会上传。","Dictation audio goes to voice.example.org. Switch back in Voice settings. This demo never uploads.","録音を voice.example.org に送信して文字にします。音声設定で端末に戻せます。このデモは送信しません。") :
     denied ? L("在系统设置里允许麦克风和语音识别，也可以继续打字。","Allow the microphone and speech recognition in System Settings or keep typing.","システム設定でマイクと音声認識を許可するか、入力を続けてください。") :
     L("允许麦克风和语音识别后，离线也能转成文字。转完就删录音。","Allow the microphone and speech recognition for offline dictation. Audio is deleted after transcription.","マイクと音声認識を許可するとオフラインで使えます。変換後は録音を削除します。");
   const actions = remote ? bt(L("用本机","Use this Mac","このMacを使う"),"micStep","","s")+bt(L("使用此服务","Use service","サービスを使う"),"micok","remote","s p") :
@@ -59,9 +75,15 @@ POPS.mic = () => {
 };
 A.micStep = v => { F().micStep = v; pops(); $("#pop button")?.focus(); };
 A.micok = service => {
+  if (voiceBusy()) return;
   const ta = $("#say");
   S.pop = null; F().micok = service; S.rec = true;
-  F().voice = { owner:voiceOwner(), phase:"record", draft:ta.value, position:ta.selectionStart, edited:false };
+  const v = F().voice = { owner:voiceOwner(), phase:"record", started:performance.now(), draft:ta.value, position:ta.selectionStart, edited:false };
+  v.clock = setInterval(()=>{
+    if (!S.rec || F().voice !== v) return clearInterval(v.clock);
+    const timer = $("#rec time");
+    if (timer) timer.textContent = voiceDuration();
+  },1000);
   pops(); foot(); $("#tl button")?.focus();
 };
 A.rec = () => {
@@ -73,7 +95,7 @@ A.rec = () => {
 A.voiceCancel = () => { S.pop=null; clearVoice(); pops(); foot(); $("#say").focus(); };
 A.voiceWait = () => {
   if (!F().voice) return;
-  S.rec = false; F().voice.phase="wait"; foot(); $("#say").focus();
+  stopVoiceClock(); F().voice.phase="wait"; foot(); $("#say").focus();
 };
 A.voiceInsert = () => {
   const ta = $("#say"), v = F().voice;
@@ -95,13 +117,22 @@ document.addEventListener("keydown",e=>{
   e.preventDefault(); e.stopPropagation(); A.voiceCancel();
 },true);
 
+/* 回执打开本次生成的草稿，保留其他场景的原始提醒。 */
+REG.vol120 = {
+  meta: id => ({t:id==="vol120:en" ? L("志愿者提醒 · 英文","Volunteer reminder · English","スタッフへの案内・英語") : L("志愿者提醒","Volunteer reminder","スタッフへの案内"), list:"pages"}),
+  render: id => `${hd(id)}<div class="sc"><article class="doc"><h1>${meta(id).t}</h1>${id==="vol120:en" ?
+    `<div lang="en"><p>Thank you for helping at Saturday’s screening.</p><p>Please meet the audience at the east gate from 18:30. The screening starts at 19:00.</p></div>` :
+    `<p>${L("露台 18:00 供电，志愿者请在 18:00 集合。","Power comes on at 18:00. Volunteers, please meet at 18:00.","テラスは18:00に通電します。スタッフは18:00に集合してください。")}</p>
+    <p>${L("设备清单里请多带一组备用电池。","Bring a spare set of batteries with the equipment.","機材と一緒に予備の電池を1組お持ちください。")}</p>`}
+    </article></div>`
+};
 const arrival = () => {
   const pending = F().cv === "limit", blocked = F().cv === "unread";
   const notice = `<div class="stop">${I("mail")}${L("场地通知更新了，14:20","Venue notice updated, 14:20","会場からのお知らせが更新されました 14:20")}</div>`;
   if (blocked) return notice+says(0,L("读不到新通知，提醒还没改。","No access to the new notice. The reminder is unchanged.","新しいお知らせが読めず、リマインダーはそのままです。"),bt(L("重新读取","Read again","再読込"),"set","cv=arrive","s"));
   if (pending) return notice+says(0,L("已到你设的次数。要按新通知再改一次吗？","Your limit was reached. Update once more?","設定した回数に達しました。もう一度更新しますか？"),`<div class="fx wrap">${bt(L("到这里","Stop here","ここで終了"),"set","cv=stop","s")}${bt(L("再办一次","Continue once","今回だけ続ける"),"set","cv=arrive","p s")}</div>`);
   if (F().cv==="stop") return notice+says(0,L("已停下，原稿保留。","Stopped. The draft is unchanged.","停止しました。元の下書きはそのままです。"));
-  return notice+says(0,L("露台 18:00 才通电。志愿者集合改到 18:00，设备清单加一组电池。","Power starts at 18:00. Volunteers now meet at 18:00 and the equipment list includes spare batteries.","電源は18時からです。集合を18時に変更し、機材表に予備電池を追加しました。"),`<div class="rc">${bt(L("查看志愿者提醒","See reminder","リマインダーを見る"),"open","doc:vol","q s")}</div>`);
+  return notice+says(0,L("露台 18:00 才通电。志愿者集合改到 18:00，设备清单加一组电池。","Power starts at 18:00. Volunteers now meet at 18:00 and the equipment list includes spare batteries.","電源は18時からです。集合を18時に変更し、機材表に予備電池を追加しました。"),bt(L("查看志愿者提醒","See reminder","リマインダーを見る"),"open","vol120:notice","s"));
 };
 const voiceScene = phase => () => {
   one("doc:guide"); F().micok=""; F().micStep="";
@@ -133,7 +164,7 @@ const handoverReceipt = () => {
   return `<div class="me">${L("英文版也从东门入场。","Use the east gate in English too.","英語版も東門にしてください。")}</div>
     <div class="rc">${bt(L("接手后用在第 2 段","Carried into paragraph 2","引き継ぎ後、第2段落に反映"),"set","sourceVisible=!","q s")}</div>
     ${used?says(1,L("沿用上一轮的入场要求。时间来自新版场地通知。","The entry rule carried over. The time comes from the new venue notice.","前回の入場条件を維持し、更新された会場案内の時刻を使いました。"),bt(L("看场地通知","Check notice","会場案内へ"),"open","src:venue","s")):""}
-    ${says(0,L("英文提醒已起草，等你确认。","The English reminder is drafted for review.","英語の案内を下書きしました。確認をお願いします。"),bt(L("查看提醒","See reminder","案内を確認"),"open","doc:vol","s"))}`;
+    ${says(0,L("英文提醒已起草，等你确认。","The English reminder is drafted for review.","英語の案内を下書きしました。確認をお願いします。"),bt(L("查看提醒","See reminder","案内を確認"),"open","vol120:en","s"))}`;
 };
 const receiptMessages = () => {
   const question=L("只问不改","Just ask","質問のみ");

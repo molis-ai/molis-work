@@ -9,6 +9,8 @@ Status: current (aligned with [`AGENTS.md`](../../AGENTS.md), [decision 88](../.
 - **Size reference lines (a review view; no CI line-count lock)**: when a production file has `>800` lines, a class `>300` lines or `>25` methods, or a function `>150` lines, check whether its responsibilities are mixed; naturally cohesive word lists, styles and static declarations need not be split by force.
 - **Iron safety rule for in-flight dedupe**: before several callers reuse the same in-flight Promise, each caller's permission, scope, revocation and `AbortSignal` must first be checked synchronously; the underlying cancel uses reference counting; one caller's cancel must never take down the others, and an authorized caller's result must never leak (`C-09`/`C-11`).
 
+Keep private selectors with the view that owns them. Use the published navigation contract to find records. Check the [shipped pane and document surfaces](../../tooling/gates/README.md#pane-and-document-checks) after changing a shared control.
+
 ### When a fallback is needed
 
 **Get the main path right first, and add as few fallbacks as possible.** When you design or review any product feature, first ask: "Without this fallback, what exactly would the person lose?" If you can fix the main path, fix it directly. Saying what actually happened, keeping work already done, and letting the person carry on is often enough.

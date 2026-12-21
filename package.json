@@ -179,6 +179,7 @@
     "@types/node": "^22.13.0",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.2",
+    "postcss": "8.5.34",
     "prosemirror-model": "^1.25.11",
     "prosemirror-state": "^1.4.4",
     "tsx": "^4.19.0",

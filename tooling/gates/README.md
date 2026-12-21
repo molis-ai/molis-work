@@ -10,7 +10,7 @@ history of the retired gates is in [specs/archive/repository-anti-corruption](..
 
 ## The CI guardrails (2 standalone commands + 8 health guardrails)
 
-Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the already-landed `110`/`111` G1–G5 gates (see [G1–G5](#g1-g5)) and the `confirm()`/`alert()`/`prompt()` static ban (`no-window-dialog` in `pnpm lint:ci`) are active merge-blocking gates, while the remaining planned batch gates (`56` `N22-G` and `91B-4` static CSS checks) become merge-blocking as those batches land, so the count of active guardrails grows with each corresponding PR. Under D15, `F-TEST-03` also forbids 1-argument and tautological-matcher `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and a scheduled test gets one attempt if root `package.json`'s `test:security` script targets it, either test column or backticked prose path of an `S-*.md` record cites it, or its filename matches `security-invariants-*.test.*` or `*-security*.test.*` (also `_security` / `.security`). The first failure counts in the product subset and the test pool. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
+Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the already-landed `110`/`111` G1–G5 gates (see [G1–G5](#g1-g5)) and the `confirm()`/`alert()`/`prompt()` static ban (`no-window-dialog` in `pnpm lint:ci`) are active merge-blocking gates, alongside the [91B-4 UI checks](#pane-and-document-checks). `56` `N22-G` becomes blocking when that batch lands. Under D15, `F-TEST-03` also forbids 1-argument and tautological-matcher `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and a scheduled test gets one attempt if root `package.json`'s `test:security` script targets it, either test column or backticked prose path of an `S-*.md` record cites it, or its filename matches `security-invariants-*.test.*` or `*-security*.test.*` (also `_security` / `.security`). The first failure counts in the product subset and the test pool. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
 
 | # | Guardrail | What it guards | Where it runs |
 | --- | --- | --- | --- |
@@ -263,3 +263,12 @@ Retired outright, with nothing to follow: per-file counts and the local baseline
 public API snapshots and `pnpm api:update`, the test typecheck baseline and `pnpm typecheck:tests:check`, `limits.json`,
 host line reports, the doc link and document shape checks, the package inventory table check, the Biome lint policy gate,
 the spec coverage step and the release-version step in PR CI, and the visual-audit workflow.
+
+## Pane and document checks
+
+After a build, run the existing tests with `node scripts/run-tests.mjs` and the relevant paths below. These checks use the current test jobs and page budgets.
+
+- `tests/plugin-css-tokens.test.mjs` in `boundary:test:built` parses shipped CSS for private selectors and catalog styles in shared sheets. Pane layouts respond to their containers. Viewport overlays and input, height and motion queries remain available.
+- `tests/plugin-css-tokens.test.mjs` checks custom properties in plugin sources, platform frames and shared sheets. `tests/plugin-declarative-mounting.test.ts` checks that the catalog has no production route.
+- `tests/plugin-declarative-mounting.test.ts` checks object location through a declared record row, search row or direct record view. `tests/ui-request-client.test.ts` checks appearance and interaction programs in standalone documents. Both run in `test:contracts`. `tests/security-invariants-appearance.test.ts` also opens an installed page with a non-default skin.
+- `tests/workbench-frame.e2e.test.ts` and `tests/pages-actions.e2e.test.ts` exercise split panes, side panels and recovery. Use the [design guide](../../docs/design/DESIGN.md#verification) to check visual quality, keyboard and touch in real callers.

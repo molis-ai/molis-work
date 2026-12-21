@@ -1,6 +1,6 @@
 {
   "revision": "d3257521ed57abdd1427d4f3bf6240b4d788eb29",
-  "generatedAt": "2026-12-21T17:50:10Z",
+  "generatedAt": "2026-12-21T17:52:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -263,8 +263,8 @@
       "batch": "122",
       "title": "主线与事项整理定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6705,8 +6705,8 @@
       "batch": "120",
       "title": "输入与回执定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

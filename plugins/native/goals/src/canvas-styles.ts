@@ -363,7 +363,7 @@ export const GOAL_CANVAS_STYLES = `
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] > span { display: inline; font-size: 12px; }
   }
   /* A phone-width stage fits one row by giving way on the secondary controls, not on New Goal's words: the view switch
-     shows its state by the pressed fill alone, and the icon-only controls narrow to 38px (still 44px tall to touch). */
+     shows its state by the pressed fill alone. Compact mouse controls give way to full touch targets below. */
   @container plugin-stage (max-width: 440px) {
     body.immersive-workbench [data-goal-stage-chrome] { inset-inline: 0; margin-inline: auto; max-width: 100%; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] .tree-create { padding: 0 10px 0 8px; gap: 4px; }
@@ -371,6 +371,16 @@ export const GOAL_CANVAS_STYLES = `
     body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] > .goal-board-switch-label { display: none; }
     body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] { padding: 0; }
     body.immersive-workbench [data-goal-stage-chrome] :is([data-tree-filter-trigger], .goal-work-planning-toggle) { width: 38px; min-width: 38px; }
+  }
+  @media (pointer: coarse) {
+    body.immersive-workbench .goal-stage-list { --goal-row-h: 44px; }
+    body.immersive-workbench .goal-stage-list :is(.tree-toggle, .tree-guide) { width: 44px; height: 44px; }
+    .goal-stage-list .mw-collection-fold > summary { min-height: 44px; }
+    body.immersive-workbench [data-goal-stage-chrome] :is([data-tree-filter-trigger], .goal-work-planning-toggle, .mw-toggle) { min-width: 44px; min-height: 44px; }
+    @container plugin-stage (max-width: 420px) {
+      body.immersive-workbench [data-goal-stage-chrome] .tree-create { width: 44px; padding: 0; }
+      body.immersive-workbench [data-goal-stage-chrome] .tree-create span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    }
   }
   [data-goal-stage-chrome] .tree-filter-control { position: relative; z-index: 1; }
   [data-goal-stage-chrome] [data-tree-filter-trigger] { position: relative; z-index: 1; pointer-events: auto; }

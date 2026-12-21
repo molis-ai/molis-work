@@ -475,7 +475,6 @@ export function mountSessionsSurface(
     invalidateDirectory();
     ++ctx.scopeSeq;
     resetOrganizer();
-    document.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
     q("[data-sessions-undo]").replaceChildren();
     q("[data-sessions-attention]").replaceChildren();
     ctx.sources = [];
@@ -495,6 +494,8 @@ export function mountSessionsSurface(
     ctx.scope = null;
     ctx.total = 0;
     paintSurfaceList(ctx);
+    // Told once the reader and the list are cleared: what listens (the Assistant's context strip) repaints from the page as it now is.
+    document.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
     const reload = async () => {
       if (scope) applySurfaceScopeMeta(ctx, scope);
       else if (!await loadSurfaceScopeMeta(ctx)) return;

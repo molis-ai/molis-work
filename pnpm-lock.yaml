@@ -609,6 +609,16 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
 
   horizontal/code-intelligence:
     dependencies:

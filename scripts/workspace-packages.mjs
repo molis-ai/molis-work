@@ -435,7 +435,6 @@ export const WORKSPACE_PACKAGES = [
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
   }),
-  // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
   // 62-4B-2e: the browser the Host drives (Chrome over the DevTools protocol, its pages and search engines, reading and operating a page);
   // its HTTP routes, socket and the person's site decisions stay with the Host.
   entry("horizontal/browser", "@molis-ai/molis-work-contracts/services/browser", {
@@ -445,8 +444,11 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage"
-    ]
+    ],
+    // The DevTools protocol connection to the Home's Chrome.
+    extraDependencies: { ws: "^8.23.1" }
   }),
+  // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
   entry("horizontal/code-intelligence", "@molis-ai/molis-work-contracts/services/agent-host", {
     maturity: "production",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]

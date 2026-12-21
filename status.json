@@ -1,6 +1,6 @@
 {
   "revision": "d3257521ed57abdd1427d4f3bf6240b4d788eb29",
-  "generatedAt": "2026-12-21T17:36:00Z",
+  "generatedAt": "2026-12-21T17:39:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10071,6 +10071,10 @@
     {
       "number": 3647,
       "title": "62-4B-2e · 浏览器搬成独立包（2e 第三步）"
+    },
+    {
+      "number": 3655,
+      "title": "docs(roadmap): 单列第 134 批个人助理与 Coding 对话内体验优化"
     }
   ]
 }

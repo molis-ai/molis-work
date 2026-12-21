@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -35,7 +35,7 @@ function installedSettingOwners(home: string, project: string | undefined) {
 }
 
 /** Baseline and subsequent events share the same actor, preview and page session. Listener setup precedes the asynchronous read. */
-async function progress(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, client: BoundActionClient, response: ServerResponse, previewId: string, project: string | null,
+async function progress(host: HostPersonEntry, client: BoundActionClient, response: ServerResponse, previewId: string, project: string | null,
   assertCurrent: () => void, opening: string | null) {
   let ready = false, changed = false;
   const send = (event: string, value: unknown) => {
@@ -75,7 +75,7 @@ async function progress(host: HostActionClients & HostActionDirectory & HostAuth
 }
 
 /** Home and project pages use the same actions, with authority derived from the actual request route. */
-export async function handleBlueprintHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+export async function handleBlueprintHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   pageProof: string, composition: LocalWebComposition, reference?: LocalHostProjectReference, assertAccount?: () => void, homeDirectory?: string): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/onboarding" && url.searchParams.has("scene")) {
     if (pluginPageRequest(request)) { refuseLocalWebRequest(response); return true; }

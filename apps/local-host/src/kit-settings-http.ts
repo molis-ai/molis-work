@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -33,7 +33,7 @@ const ROUTES = new Map<string, Route>([
  * plugin's page is refused (S-kit-catalog 10).
  */
 export async function handleKitSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, project?: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/kit/")) return false;
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Kit request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };

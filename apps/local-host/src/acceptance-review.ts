@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { createHash } from "node:crypto";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, isSubjectReader, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -40,7 +40,7 @@ export function acceptanceSubjectFromReview(input: AcceptanceReviewRequest): Acc
 export async function assertAcceptanceObjectReadable(
   caller: ActionCallContext,
   client: ActionClient,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects | undefined,
+  host: HostPersonEntry | undefined,
   project: LocalHostProjectReference | undefined,
   subject: AcceptanceSubject,
 ): Promise<void> {
@@ -222,7 +222,7 @@ function buildDraftAcceptanceOffer(
  * and commit through the same protected trusted-decision entry (APR-15, APR-16).
  */
 export function assistantLineAcceptance(ports: {
-  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;
+  localHost: HostPersonEntry;
   projectReference?: (projectId: string) => Promise<LocalHostProjectReference>;
 }): AssistantLineAcceptance {
   return {

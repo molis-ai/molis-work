@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -75,7 +75,7 @@ const settingsProjectReference = (projectSettings: { settingsProjects(home: stri
     return project ? molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }) : null;
   };
 
-const homeActions = (localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects) => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
+const homeActions = (localHost: HostPersonEntry) => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
 const noStore = { "cache-control": "no-store" };
 
 /** The person's one Catalog command; resolving its caller does not inspect or start project plugins. */

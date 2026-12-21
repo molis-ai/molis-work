@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { EventEmitter } from "node:events";
 import { ActionError, requireSynchronous, retainActionAuthority, type ActionCallContext, type ActionClient, type ActionExecutionContext,
@@ -15,8 +15,8 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { appearanceLocale } from "@molis-ai/molis-work-host-base";
 
-const changes = new WeakMap<HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, EventEmitter>();
-export function onBlueprintProgress(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {
+const changes = new WeakMap<HostPersonEntry, EventEmitter>();
+export function onBlueprintProgress(host: HostPersonEntry, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {
   const events = changes.get(host);
   if (!events) throw blueprintsErrors.dependency_unmet("Scene service not configured", { key: "common.error.unavailable" });
   const key = JSON.stringify([actor, previewId]);
@@ -35,7 +35,7 @@ function validateCaller(caller: ActionExecutionContext) {
   caller.signal?.throwIfAborted();
 }
 
-export function hostBlueprints(home: string, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, catalog: () => LocalWebCatalogRunner | undefined,
+export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () => LocalWebCatalogRunner | undefined,
   clientFor: (caller: ActionCallContext) => ActionClient, runtimes: () => Promise<readonly AgentRuntimeDescriptor[]>) {
   const events = new EventEmitter();
   changes.set(host, events);

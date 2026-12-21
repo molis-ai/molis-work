@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
 import { projectReferenceKinds } from "./agent-question-surfaces.js";
@@ -11,7 +11,7 @@ import { effectivePluginManifests } from "./effective-plugin-manifests.js";
  * question is searched and read back for (S-26). Another owner, or a project that is not open, lists none, so the round
  * keeps the Runtime's built-in list.
  */
-export function referenceKindsPort(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, homeDirectory: string): ReferenceKindsFor {
+export function referenceKindsPort(localHost: HostPersonEntry, homeDirectory: string): ReferenceKindsFor {
   return async owner => {
     if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID) return [];
     const reference = localHost.projects().find(row => row.project_id === owner.project_id && row.state !== "closing");

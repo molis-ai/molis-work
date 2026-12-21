@@ -1,10 +1,10 @@
 import { logSearchIndexFailure } from "@molis-ai/molis-work-host-base";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { HostHomeCatalog } from "./project-host-catalog.js";
+import type { HostHomeCatalog } from "./project-host-catalog.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { withPartitionPluginPorts } from "./project-plugin-ports.js";
-import { LocalHost } from "./local-host.js";
+import type { LocalHost } from "./local-host.js";
 import { type HostPermissions } from "./permission-host.js";
 import { declarePartitionPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";

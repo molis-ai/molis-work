@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logPreviewFailure, localizeActionErrorResponse, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -25,7 +25,7 @@ const artifactsRead = { capability_id: artifactsActions.read.capability_id, prov
  * cannot read, or a plugin turned off here, is simply not there. Nothing is copied or cached on the Host.
  */
 interface SideFilesPorts {
-  readonly localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;
+  readonly localHost: HostPersonEntry;
   readonly reference: LocalHostProjectReference;
   /** The plugins this project shows (project ids): a hidden one's files are not listed, like its page. */
   readonly shownPlugins?: () => Promise<ReadonlySet<string>>;

@@ -28,7 +28,8 @@ import type { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearc
 
 /*
  * The narrow faces of the local Host (`MolisWorkLocalHost`, which implements all of them). A part of the Host that calls the Host takes
- * the faces it uses, not the whole Host; only what hands the whole Host on to others (the web server's options, the plugin ports) holds it whole.
+ * the faces it uses, not the whole Host; only what makes a Host or hands the whole of it on (the web entry's options and routes, the servers,
+ * the Home services that compose the Agent Host and the Assistant) holds it whole (docs/platform/LOCAL-HOST.md).
  */
 
 type Actions = HostActionAccess<MolisWorkProjectRuntime>;
@@ -143,3 +144,9 @@ export interface HostHomeParts {
   mountEvaluation(): void;
   automationRecommendationEntry(reference: LocalHostProjectReference, scan: boolean, assistant?: AutomationOfferHooks): Promise<RecommendationEntry>;
 }
+
+/**
+ * What an entry acting for the person reads of the Host (a page's web route, the MCP and CLI doors, the Assistant's rounds): its clients and
+ * directory, its projects, its permission service and the Home parts — everything but which plugins a project reaches.
+ */
+export type HostPersonEntry = HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;

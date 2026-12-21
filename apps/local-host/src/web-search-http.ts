@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -16,11 +16,11 @@ import { responseAbortSignal } from "./web-entry-actions.js";
  */
 const DEFAULT_PATH = "/api/settings/web-search/default";
 
-export async function webSearchSettingsView(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects): Promise<WebSearchSettingsView | undefined> {
+export async function webSearchSettingsView(host: HostPersonEntry): Promise<WebSearchSettingsView | undefined> {
   return await bindLocalWebActions(host, undefined, LOCAL_OWNER_PERMISSIONS).invoke(webSearchActions.sources, {}) as WebSearchSettingsView;
 }
 
-export async function handleWebSearchSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, accountCurrent?: () => void): Promise<boolean> {
+export async function handleWebSearchSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== DEFAULT_PATH) return false;
   if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
   if ([...url.searchParams.keys()].length) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Unexpected web search parameters", { text_key: "common.error.invalid" })); return true; }

@@ -25,7 +25,8 @@ export interface HostCatalogPorts {
   /** The Host's one storage owner of `home`, held for as long as the Host is. */
   storageOwner(home: string): StorageOwner;
   readonly checkWorkspacePath: WorkspacePathCheck;
-  readonly overviewProjectAccess?: (caller: ActionCallContext, projectId: string) => boolean;
+  /** The option of the same name, read at each call; `undefined` when the Host was made without one. */
+  readonly overviewProjectAccess: (caller: ActionCallContext, projectId: string) => boolean | undefined;
 }
 
 /**
@@ -172,7 +173,7 @@ export class HostHomeCatalog {
     if (this.web && !this.web.access.ready) return [];
     const live = this.web?.access.ready
       ? this.web.access.read(catalog => new Set(catalog.listPartitions().map(row => row.project_id))) : undefined;
-    return candidates.filter(id => (!live || live.has(id)) && (this.ports.overviewProjectAccess?.(caller, id) ?? true));
+    return candidates.filter(id => (!live || live.has(id)) && (this.ports.overviewProjectAccess(caller, id) ?? true));
   }
 
   /** The Home this Host serves the partitions of, once its catalog is bound; the Home's lists read its overview index. */

@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -18,7 +18,7 @@ export interface RecommendationEntry {
   readonly source: Pick<AutomationScanPorts, "directories" | "assertCurrent">;
   readonly files: ActionClient;
   readonly candidates: (caller: ActionCallContext) => ReturnType<AutomationScanPorts["candidates"]>;
-  readonly host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;
+  readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   /** The project's plugins that declare they keep a handed-over text as a document, read when the person saves. */
   readonly documentTakers: () => Promise<readonly OnboardingTaker<"documents">[]>;

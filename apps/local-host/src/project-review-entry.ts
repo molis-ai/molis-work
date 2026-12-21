@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction,
   type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,7 +21,7 @@ import { castTeamApproval } from "./team-approval-vote.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 
 interface Entry {
-  readonly host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;
+  readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
 }
@@ -116,14 +116,14 @@ export const projectApprovalsProvider = () => webEntryProvider("system.project-a
   [...Object.values(projectReviewEntryActions), ...Object.values(projectRuleEntries)], { owner: "workbench", key: "workbench.provider.project-approvals" });
 
 export function projectRulesFromSettings(input: {
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects; project: LocalHostProjectReference; request: IncomingMessage; assertCurrent(): void;
+  host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; assertCurrent(): void;
 }, change?: unknown, cursor?: NonNullable<ProjectApprovalRulePage["next_cursor"]>): Promise<ProjectApprovalRulePage> {
   const call = { host: input.host, request: input.request, reference: input.project, entry: input, assertCurrent: input.assertCurrent };
   return change === undefined ? door.invoke(call, projectRuleEntries.read.definition, cursor ? { cursor } : {})
     : door.invoke(call, projectRuleEntries.change.definition, change as InferActionInput<typeof PROJECT_APPROVAL_RULE_CHANGE_SCHEMA>);
 }
 
-export async function handleProjectReviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+export async function handleProjectReviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   project: LocalHostProjectReference, accountCurrent?: () => void, lease?: PersonalAccountLease) {
   const read = request.method === "POST" && url.pathname === "/api/project-approvals/request";
   if (!read && (request.method !== "POST" || url.pathname !== "/api/project-approvals/decide")) return false;
@@ -145,7 +145,7 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
 }
 
 /** The resident management transport has verified Home, project, origin, token and one-time key. */
-export async function invokeProjectReviewManagement(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, project: LocalHostProjectReference, name: keyof typeof trustedReviewActions,
+export async function invokeProjectReviewManagement(host: HostPersonEntry, project: LocalHostProjectReference, name: keyof typeof trustedReviewActions,
   input: unknown, callId: string, signal?: AbortSignal, accountCurrent?: () => void) {
   const assertCurrent = () => {
     signal?.throwIfAborted();

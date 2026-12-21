@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { overviewReadAction, OVERVIEW_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -19,7 +19,7 @@ import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
  * The person's own client in the Home or in one open project, one context per request (N42): its discovery and every answer it
  * invokes share it, and each call still re-checks the person's authority, so a grant taken back meanwhile refuses.
  */
-function personRuns(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, reference: LocalHostProjectReference | undefined, assertCurrent?: () => void): RunsClient {
+function personRuns(host: HostPersonEntry, reference: LocalHostProjectReference | undefined, assertCurrent?: () => void): RunsClient {
   const client = reference ? host.actionClient(reference) : host.homeActionClient();
   let pending: Promise<ActionCallContext> | undefined;
   const context = () => pending ??= localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, undefined, { assertCurrent });

@@ -31,7 +31,7 @@ import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { type PlacementHost } from "./placement-actions.js";
-import { ShelfPart } from "./shelf-part.js";
+import type { ShelfPart } from "./shelf-part.js";
 
 /** The part of the Host a project's opening reads: the services that index, observe and place what it holds, and the clients it acts through. */
 export interface ProjectRuntimeHost {

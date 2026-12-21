@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "../project-host-ports.js";
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -20,7 +20,7 @@ const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/sk
 
 /** The partition URL (including personal space) supplies the caller's project; the global URL supplies no project. */
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, project?: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };

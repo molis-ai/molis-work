@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -25,7 +25,7 @@ const strings = (value: unknown) => Array.isArray(value) ? value.map(String) : u
  * person at this machine. The page request is the `user_action`; a plugin's page cannot write the person's guidance.
  */
 export async function handleProjectGuidanceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, reference: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, reference: LocalHostProjectReference): Promise<boolean> {
   return await dispatchNativePluginJsonHttp(request, response, url, { prefix: PREFIX, async handle({ method, pathname, body }) {
     let rest = pathname.slice(PREFIX.length);
     const proposal = rest.startsWith("/proposals/");

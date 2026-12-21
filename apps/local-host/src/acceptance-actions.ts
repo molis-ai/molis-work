@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -64,7 +64,7 @@ function evidencePorts(caller: ActionExecutionContext, client: ActionClient): Ac
  */
 export function acceptanceProvider(
   clientFor: (caller: ActionCallContext) => ActionClient,
-  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+  localHost: HostPersonEntry,
   resolveProject: (projectId: string) => Promise<LocalHostProjectReference | null>,
 ): ActionProviderRegistration {
   const projectOf = async (projectId: string): Promise<LocalHostProjectReference> => {

@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { hasPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
@@ -222,7 +222,7 @@ function hasInstalledHomeSettingsPlugin(homeDirectory: string | undefined): bool
 }
 
 async function discoverHomeSettingsPlugins(
-  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+  localHost: HostPersonEntry,
   composition: LocalWebComposition,
   homeDirectory: string | undefined,
   projects: readonly WebSettingsProject[],
@@ -244,7 +244,7 @@ async function discoverHomeSettingsPlugins(
  * views (host-02) and general `settings_entries` declarations (PEQ-05, P1-1).
  */
 async function discoverDynamicSettingsPlugins(
-  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+  localHost: HostPersonEntry,
   contextProject: WebSettingsProject | null,
   shownInProject: (pluginId: string, scope: "home" | "project") => boolean,
   homeDirectory: string | undefined,

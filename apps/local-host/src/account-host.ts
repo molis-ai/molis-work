@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -35,7 +35,7 @@ export interface AccountHostBinding {
   read(origin: string, signal: AbortSignal): Promise<AccountView>;
   run<T>(origin: string, signal: AbortSignal, operation: (manager: AccountSessionManager, control: AccountCallControl) => Promise<T>): Promise<T>;
 }
-const accounts = new WeakMap<HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, AccountHostBinding>();
+const accounts = new WeakMap<HostPersonEntry, AccountHostBinding>();
 function encodeConfiguration(input: unknown): string | undefined {
   if (input === undefined || typeof input === "string") return input;
   try { return JSON.stringify(input) ?? ""; }
@@ -43,14 +43,14 @@ function encodeConfiguration(input: unknown): string | undefined {
 }
 
 /** The trusted authentication service uses this port; HTTP never installs browser-supplied Tokens. */
-export function accountSessionForHost(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects): AccountSessionManager {
+export function accountSessionForHost(host: HostPersonEntry): AccountSessionManager {
   const binding = accounts.get(host);
   if (!binding) throw accountErrors.invalid_configuration("Account Host is not configured", { key: "common.error.account-config-incomplete" });
   return binding.session();
 }
 
 /** One session authority per owning Host, shared by borrowed Web and desktop transports. */
-export function bindAccountHost(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, home: string, options?: AccountHostOptions, assertAccountCurrent?: () => void): AccountHostBinding {
+export function bindAccountHost(host: HostPersonEntry, home: string, options?: AccountHostOptions, assertAccountCurrent?: () => void): AccountHostBinding {
   const configuration = encodeConfiguration(options ? options.environment : configuredAccountEnvironment());
   const storage = options?.storage, fetcher = options?.fetch, existing = accounts.get(host);
   if (existing) {

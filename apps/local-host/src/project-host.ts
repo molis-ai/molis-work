@@ -188,7 +188,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
     this.catalog = new HostHomeCatalog({ host: { assertProjectOpenForCatalog: reference => this.host.assertProjectOpenForCatalog(reference),
       projectClosingSignal: reference => this.host.projectClosingSignal(reference), projects: () => this.host.projects() },
       assertRunning: () => this.assertRunning(), storageOwner: home => ensureHomeStorageOwner(this, home, preflightMemoryHome),
-      checkWorkspacePath: this.checkWorkspacePath, overviewProjectAccess: options.overviewProjectAccess }, options.homeDirectory);
+      checkWorkspacePath: this.checkWorkspacePath, overviewProjectAccess: (caller, projectId) => this.options.overviewProjectAccess?.(caller, projectId) }, options.homeDirectory);
     try {
     const catalogOwner = () => this.catalog.owner();
     if (options.homeDirectory) {

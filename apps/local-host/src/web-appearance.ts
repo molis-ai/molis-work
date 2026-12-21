@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WorkbenchAppearance, WorkbenchAppearancePorts } from "@molis-ai/molis-work-ui-host";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -42,7 +42,7 @@ export function createWorkbenchAppearancePorts(owner: AppearanceOwner<WebLocale>
  * The Home's appearance over HTTP: read it, or put a choice to use. A change, from here or anywhere else, is said once on the Home's
  * page bus (`platform` frame, topic `appearance`); every top-level page rereads it from `GET /api/ui/appearance`.
  */
-export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, controlToken: string, home: string, assertAccountCurrent?: () => void) {
+export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: HostPersonEntry, controlToken: string, home: string, assertAccountCurrent?: () => void) {
   const ports = createWorkbenchAppearancePorts(owner);
   const unsubscribe = owner.subscribe(() => platformChanged(home, "appearance"));
 

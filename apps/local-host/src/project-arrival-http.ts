@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { homeEventWindow, type HomeEventView } from "./home-event-actions.js";
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -28,7 +28,7 @@ import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 interface ProjectBriefResponse { html: string; summary: ProjectBriefSummary }
 
 interface ProjectArrivalHttpPorts {
-  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;
+  localHost: HostPersonEntry;
   withCatalog: LocalWebCatalogRunner;
   renderBrief(model: ProjectBriefModel): string;
 }

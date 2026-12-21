@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { MolisWorkRuntimeConnection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { dispatchMcpProjectTool, type McpPresentationErrorFactory } from "@molis-ai/molis-work-app-mcp";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
@@ -20,7 +20,7 @@ export const createPresentationError: McpPresentationErrorFactory = (code, messa
 
 /** Who is calling a v1 project tool, and on what. A Runtime call runs in its bound project; a management call names its own database. */
 interface McpV1ToolCaller {
-  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects;
+  localHost: HostPersonEntry;
   audience: "runtime" | "management";
   /** The Runtime's bound project; null for the management audience. */
   runtimeConnection: MolisWorkRuntimeConnection | null;

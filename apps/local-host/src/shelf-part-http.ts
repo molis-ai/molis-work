@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -38,7 +38,7 @@ function unavailableStage(response: ServerResponse, expected?: SurfaceInstallati
  * management operations are not its routes.
  */
 export async function handleShelfHttp(request: IncomingMessage, response: ServerResponse, incomingUrl: URL,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, controlToken: string, csp: string, projectPlugins?: ShelfRouteProjectPlugins, accountRegistration = false, appearance?: WorkbenchAppearancePorts): Promise<boolean> {
+  host: HostPersonEntry, controlToken: string, csp: string, projectPlugins?: ShelfRouteProjectPlugins, accountRegistration = false, appearance?: WorkbenchAppearancePorts): Promise<boolean> {
   const prefixed = /^\/projects\/([^/]+)(\/(?:api\/plugins\/[^/]+\/.*|side\/[^/]+\/[^/]+|plugins\/[^/]+))$/u.exec(incomingUrl.pathname);
   const url = prefixed ? new URL(prefixed[2]! + incomingUrl.search, incomingUrl) : incomingUrl;
   if (request.method === "POST" && /^\/api\/plugins\/[^/]+\/invalidate$/u.test(url.pathname)) return false;

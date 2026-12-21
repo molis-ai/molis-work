@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionSubject, type BoundActionClient, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -121,7 +121,7 @@ async function resolveSourceItem(
 }
 
 async function sourceDisplayLabels(
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   client: BoundActionClient,
   sources: readonly MainlineItemSource[],
@@ -214,7 +214,7 @@ type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 
 async function handleItemsView(
   response: ServerResponse,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   client: BoundActionClient,
   forms: ReadForms,
@@ -315,7 +315,7 @@ export async function handleMainlineViewHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
 ): Promise<boolean> {
   const isItems = url.pathname === "/api/mainline/items/view";

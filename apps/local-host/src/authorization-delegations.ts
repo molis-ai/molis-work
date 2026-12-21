@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegationActionChoice, AgentDelegationScope, AgentDelegationState, AuthorizationChange, AuthorizationDetail, AuthorizationEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -53,7 +53,7 @@ export async function listedWorkAuthorizations(store: WorkDelegationStore, assis
   });
 }
 
-export async function readWorkAuthorization(store: WorkDelegationStore, host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, assistant: AssistantStore, id: string, caller: ActionExecutionContext,
+export async function readWorkAuthorization(store: WorkDelegationStore, host: HostPersonEntry, assistant: AssistantStore, id: string, caller: ActionExecutionContext,
   visible: (projectId: string | null) => boolean, recent: (projectId: string | null) => Promise<ReadonlyMap<string, string>>,
   change?: Extract<AuthorizationChange, { owner: "work-delegation" }>,
   resolveNames?: (projectId: string | null) => Promise<{ owners: ReadonlyMap<string, string>; actions: ActionNames }>): Promise<AuthorizationDetail> {

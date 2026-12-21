@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "../project-host-ports.js";
+import type { HostPersonEntry } from "../project-host-ports.js";
 import type { TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
 import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -43,7 +43,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
  * personal original on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
  * installation and exact action. Every other call, and a second one, carries neither.
  */
-export function executorInputActions(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, project: LocalHostProjectReference, permissions: readonly string[],
+export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
   const client = host.actionClient(project), current = localWebActionContext(host, project, permissions);

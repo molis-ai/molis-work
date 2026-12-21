@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -62,7 +62,7 @@ function matchRoute(method: string | undefined, path: string): { route: Characte
 export type CharactersInvoke = (signal: AbortSignal, definition: ActionDefinition, input: unknown) => Promise<unknown>;
 
 /** The person's own call through the project's shared directory, where the Host's provider registered Characters. */
-export function hostCharactersInvoke(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, projectRef: LocalHostProjectReference): CharactersInvoke {
+export function hostCharactersInvoke(localHost: HostPersonEntry, projectRef: LocalHostProjectReference): CharactersInvoke {
   return (signal, definition, input) => invokePersonPageAction(localHost, projectRef, definition, input, signal);
 }
 

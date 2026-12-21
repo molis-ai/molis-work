@@ -1,4 +1,4 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -32,7 +32,7 @@ export type SurfaceProjectContext = ReturnType<typeof openProjectPersonContext> 
 };
 
 /** A protected display position may use only providers of an already opened project and running installations. */
-export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, owner: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostProjects, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
+export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, owner: HostPersonEntry, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
   return <Result>(reference: LocalHostProjectReference, signal: AbortSignal, assertSource: (() => void) | undefined,
     use: (context: SurfaceProjectContext) => Result | Promise<Result>, retained?: Retention) => {
     const slot = retained && "slot" in retained ? retained : undefined;

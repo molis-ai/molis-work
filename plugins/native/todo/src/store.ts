@@ -1,6 +1,6 @@
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
+import { liveMarks, mergeLine, mergeLines, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
 import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoSourceInput, type TodoStatus, type TodoView } from "./contract.js";
 import { carriedTodo, todoRecord } from "./replication.js";
@@ -20,7 +20,7 @@ export interface TodoStores {
 
 /** Reads and writes on a store opened for each run (`withStore`), by a process with its own connection: tests, maintenance. */
 export function ownTodoStores(withStore: <T>(run: (store: TodoStore) => T) => T): TodoStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return ownPartitionStores(withStore);
 }
 
 type ViewRow = Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json">;

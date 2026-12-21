@@ -13,7 +13,7 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
   type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
-import { resolveActionSubject, compareCodeUnits, createExecutionLifetime, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, compareCodeUnits, createExecutionLifetime, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
 export { MAINLINE_HOME_TABLES, MainlineStore, completeItem, convertItem, createItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
   moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, switchItem, type ItemDeclaration, type MainlineItemPorts } from "./items.js";
@@ -24,7 +24,6 @@ export { MAINLINE_HOME_TABLES, MainlineStore, completeItem, convertItem, createI
 const TOKEN = /^[a-zA-Z0-9_-]{1,64}$/;
 const STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
 const text = (value: unknown, max = Infinity): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
-const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
 // Periodic run owners report missed runs through the runs overview types; map each missed run into a waiting task row.
@@ -147,8 +146,8 @@ export function backgroundTaskRows(output: unknown, source: Required<ActionRefer
 
 const isTaskProvider = (view: ActionView) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
 const isTaskSource = (view: ActionView) => isTaskProvider(view) || isRunsSource(view);
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
+const referenceOf = actionReferenceOf;
+const same = sameActionReference;
 
 /** Waits until the provider answers or the caller's signal cancels the read (Decision 88 / D8: no platform wall-clock cutoff). */
 async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {

@@ -2,7 +2,7 @@
 
 **In plain words:** it stores the due entries and overview reminders that partition plugins register through `services.due`. At the due time it only cold-wakes the matching (plugin, partition) instance and calls its `PluginDefinition.onDue`. It does not run business work and does not understand why something is triggered.
 
-**Authoritative package description:** [`horizontal/scheduler/README.md`](../../horizontal/scheduler/README.md) (package name `@molis-ai/molis-work-service-scheduler`; the implementation is only `src/index.ts` and `src/due-registry.ts`).
+**Authoritative package description:** [`horizontal/scheduler/README.md`](../../horizontal/scheduler/README.md) (package name `@molis-ai/molis-work-service-scheduler`; the implementation is in `src/index.ts`).
 
 ## Provides
 
@@ -15,7 +15,7 @@
 
 ## Overdue and no catch-up (D14)
 
-- The single constant for the overdue grace period is `RUN_MISSED_GRACE_MS = 10 * 60 * 1000` (10 minutes, defined in `packages/contracts/src/platform/scheduled-runs.ts`).
+- The single constant for the overdue grace period is `RUN_MISSED_GRACE_MS = 10 * 60 * 1000` (10 minutes, defined in `packages/contracts/src/platform/work-schedule-types.ts`).
 - A scheduled entry whose grace period was missed while offline or asleep is always recorded as overdue and **is not run to catch up** (user ruling 2026-12-06 §5.3 and [decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D14 of 2026-12-08).
 - When a scheduled task runs at its due time, the executor's permissions are checked again. Notifications that are already queued are still delivered as they stand ([decision 88 supplement A6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)).
 

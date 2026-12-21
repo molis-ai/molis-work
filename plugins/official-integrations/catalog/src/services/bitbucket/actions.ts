@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, positiveIntSchema as id, segment, str } from "../action-helpers.js";
 
-const id = { type: "integer", minimum: 1 } as const;
 const repo = { workspace: segment, repository: segment };
 const account = { service_id: "bitbucket", methods: ["oauth", "token"], scopes: ["pullrequest"] } as const;
 const pull = objectSchema({ id, title: str, state: str });

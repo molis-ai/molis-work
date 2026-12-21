@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, createSyncConflictState, isRecord, mergeOwnFields, mergeRowExtras, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 // ── schema.ts ──
@@ -276,17 +276,11 @@ function mergeAcceptanceExtras(
 }
 
 function attachRowExtras(table: Table, rows: Row[], extras: StoredAcceptanceExtras | undefined) {
-  const tableExtras = extras?.rows?.[table];
-  if (!tableExtras) return rows;
-  return rows.map(row => {
-    const extra = tableExtras[rowKeyOf(table, row)];
-    return extra ? { ...extra, ...row } : row;
-  });
+  return mergeRowExtras(rows, row => rowKeyOf(table, row), extras?.rows?.[table]);
 }
 
 function buildEnvelope(spaceId: string, projectId: string, createdAt: unknown, tables: Record<Table, Row[]>, extras: StoredAcceptanceExtras | undefined) {
-  return {
-    ...(extras?.envelope ?? {}),
+  return mergeOwnFields(extras?.envelope, {
     space_id: spaceId,
     project_id: projectId,
     created_at: createdAt,
@@ -294,7 +288,7 @@ function buildEnvelope(spaceId: string, projectId: string, createdAt: unknown, t
     deliveries: attachRowExtras("deliveries", tables.deliveries, extras),
     checks: attachRowExtras("checks", tables.checks, extras),
     decisions: attachRowExtras("decisions", tables.decisions, extras),
-  };
+  });
 }
 
 /** Reads one project's subjects and merges another device's without rewriting a log, except when the person takes the other copy. */
@@ -317,7 +311,7 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
   const local = (no: number, table: Table) => db.prepare(`SELECT * FROM acceptance_${table} WHERE subject_no=? ORDER BY ${ORDER[table]}`).all(no).map(row => pick(row, TABLES[table]));
   const insert = (no: number, table: Table, row: Row) => {
     const columns = TABLES[table];
-    db.prepare(`INSERT INTO acceptance_${table} (subject_no, ${columns.join(",")}) VALUES (?, ${columns.map(() => "?").join(",")})`).run(no, ...columns.map(column => row[column]!));
+    db.prepare(`INSERT INTO acceptance_${table} (subject_no, ${columns.join(",")}) VALUES (?, ${sqlPlaceholders(columns.length)})`).run(no, ...columns.map(column => row[column]!));
   };
   const replicaDb = namespacedReplicaDatabase(db, ACCEPTANCE_JOURNAL);
   const read = (key: string) => {

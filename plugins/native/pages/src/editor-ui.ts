@@ -6,6 +6,7 @@ import { freezePagesFocus, pagesFocusKey, releasePagesFrozen, resolvePagesFrozen
 import type { PagesFocus } from "./focus.js";
 import { acceptedImageFile, safePagesImageSrc, safePagesImageWidth } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scrollChildIntoView } from "./floating.js";
 import type { Node } from "prosemirror-model";
@@ -97,7 +98,7 @@ export type Translate = (key: string, args?: TextArgs) => string;
 
 export const t = (translate: Translate | undefined, key: string, args?: TextArgs): string => (translate ?? uiText.text)(key, args);
 
-export const dsIcon = (name: string): string => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+export const dsIcon = (name: string): string => svgIcon(name);
 
 export function overlayRoot(): HTMLElement {
   return document.querySelector("[data-pages-stage-workspace]")

@@ -2,6 +2,7 @@ import type { ComposerDraftAdapter } from "@molis-ai/molis-work-plugin-sdk/page-
 import { sessionTitle, type PagePorts, el, type Api, type Lifetime, type Translate } from "./dom.js";
 import { commandPalette, type Command, type PaletteControl, type PalettePorts } from "./actions.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { composing, readStoredJson, readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 /** The page's own lifetime (packages/ui-host client-lifecycle): its timers end with the page. */
 interface DraftLifetime {
@@ -52,11 +53,9 @@ export function codingDraft({ lifetime, write, premise, confirmed, input, curren
   // Whose the box is, and whether it holds that session's words yet: it is empty until the composer, mounted or taking the bar back, has read them.
   let owner = "", filled = false, timer: number | undefined;
   const owns = (id: string) => Boolean(id) && owner === id;
-  const unconfirmed = (id: string): string | undefined => {
-    try { return sessionStorage.getItem(key(id)) ?? undefined; } catch { return undefined; /* storage closed: nothing kept there */ }
-  };
-  const keep = (id: string, value: string) => { try { sessionStorage.setItem(key(id), value); } catch { /* storage closed: the service write is all there is */ } };
-  const confirm = (id: string, value?: string) => { try { if (value === undefined || sessionStorage.getItem(key(id)) === value) sessionStorage.removeItem(key(id)); } catch { /* storage closed */ } };
+  const unconfirmed = (id: string): string | undefined => readStoredText(key(id), "session") ?? undefined;
+  const keep = (id: string, value: string) => { writeStoredText(key(id), value, "session"); };
+  const confirm = (id: string, value?: string) => { if (value === undefined || readStoredText(key(id), "session") === value) writeStoredText(key(id), null, "session"); };
   const remember = (id: string, value: string) => { drafts.set(id, value); };
   // Typed words are unconfirmed from the keystroke: the box's own session keeps them until a save is confirmed.
   lifetime.listen(input, "input", () => { const id = current(); if (owns(id)) { filled = true; keep(id, input.value); } });
@@ -192,7 +191,7 @@ function shortcuts(ports: CommandPorts, palette: PaletteControl, run: (command: 
       else palette.open();
       return;
     }
-    if (palette.isOpen() || event.isComposing) return;
+    if (palette.isOpen() || composing(event)) return;
     if (mod && event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       step(event.key === "ArrowUp" ? -1 : 1);
@@ -254,10 +253,10 @@ export function codingInputs(ports: InputPorts) {
  const saved=(value: InputSnapshot): InputBase=>({draft:value.draft||'',question_drafts:copy(value.question_drafts||{}),revision:value.input_revision});
  const valid=(value: unknown): value is InputBase=>!!value&&typeof value==="object"&&"revision" in value&&typeof value.revision==="number"&&"draft" in value&&"question_drafts" in value&&Number.isSafeInteger(value.revision)&&value.revision>=0&&typeof value.draft==='string'&&!!value.question_drafts&&typeof value.question_drafts==='object'&&!Array.isArray(value.question_drafts);
  const key=(id: string)=>storageKey(id)+':input-base';
- const persist=(id: string,base: InputBase)=>{try{sessionStorage.setItem(key(id),JSON.stringify(base));}catch{/* The mounted window still retains its original premise. */}};
+ const persist=(id: string,base: InputBase)=>{writeStoredJson(key(id),base,"session");};
  const baseFor=(id: string): InputState=>{
   const held=states.get(id);if(held)return held;
-  let base: unknown;try{base=JSON.parse(sessionStorage.getItem(key(id))||'null');}catch{/* Ignore unreadable session cache. */}
+  const base=readStoredJson<unknown>(key(id),null,"session");
   const state: InputState={base:valid(base)?base:null,overwritten:null,generation:0,inFlight:null};states.set(id,state);return state;
  };
  const remember=(id: string,base: InputBase,adopt=false)=>{const state=baseFor(id);if(adopt&&JSON.stringify(state.base)!==JSON.stringify(base))state.generation++;state.base=copy(base);persist(id,base);};

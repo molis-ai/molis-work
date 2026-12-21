@@ -7,6 +7,7 @@ import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import {
   createLocalPayloadProtection,
   homeSqlitePath,
+  sqlPlaceholders,
   withHomeTransaction,
   type HomeTables,
   type SecretStore,
@@ -294,7 +295,7 @@ export interface PluginPurge {
  */
 export function purgePluginRows(db: DatabaseSync, purge: PluginPurge, now: string): void {
   const owner = `plugin:${purge.plugin_id}`;
-  const marks = (values: readonly string[]) => values.map(() => "?").join(", ") || "NULL";
+  const marks = (values: readonly string[]) => sqlPlaceholders(values.length) || "NULL";
   const scope = purge.project_id === undefined ? "" : " AND project_id = ?", scoped = purge.project_id === undefined ? [] : [purge.project_id];
   if (holdsKept(db)) db.prepare(`UPDATE evaluation_hold_records SET seq = NULL WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);
   db.prepare(`DELETE FROM record_evidence WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);

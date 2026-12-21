@@ -10,6 +10,7 @@ import {
   type MemoryRecallRequest, type MemoryRevision, type MemoryRevisionView, type MemoryScope,
   type MemorySource, type MemoryState, type MemoryUseRecord,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completeRevisionSnapshot, memoryGateRuleText } from "./policy.js";
 import { consumerLabel } from "./preferences.js";
@@ -237,13 +238,13 @@ function normalizeImportState(raw: unknown, position: number): MemoryExportPacka
     throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
   const mark = (raw as { disabled?: unknown }).disabled;
   if (mark === undefined) return {};
-  if (!mark || typeof mark !== "object" || Array.isArray(mark) || Object.keys(mark).some(key => key !== "reason" && key !== "at"))
+  if (!isRecord(mark) || Object.keys(mark).some(key => key !== "reason" && key !== "at"))
     throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
   const record = mark as { reason?: unknown; at?: unknown };
   if (!isMemoryDisabledReason(record.reason))
     throw memoryErrors.invalid("Unknown memory disable reason", { key: "workbench.memory.error.import-disable-reason", args: { position } });
   const markAt = record.at ?? null;
-  if (markAt !== null && (typeof markAt !== "string" || !Number.isFinite(Date.parse(markAt))))
+  if (markAt !== null && !isIsoTimestamp(markAt))
     throw memoryErrors.invalid("Invalid memory state timestamp", { key: "workbench.memory.error.import-state", args: { position } });
   return { disabled: { reason: record.reason, at: markAt } };
 }
@@ -272,7 +273,7 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
           || typeof obj.id !== "string" || !obj.id.trim())))
         throw memoryErrors.invalid("Invalid memory applicability", { key: "workbench.memory.error.import-applies", args: { position } });
     }
-    if (item.expires_at !== null && item.expires_at !== undefined && (typeof item.expires_at !== "string" || !Number.isFinite(Date.parse(item.expires_at))))
+    if (item.expires_at !== null && item.expires_at !== undefined && !isIsoTimestamp(item.expires_at))
       throw memoryErrors.invalid("Invalid memory import expiry", { key: "workbench.memory.error.import-expiry", args: { position } });
     const classification = item.classification;
     if (!classification || typeof classification !== "object" || Array.isArray(classification)

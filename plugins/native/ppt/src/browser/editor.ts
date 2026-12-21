@@ -1,10 +1,10 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { DEFAULT_PAGE_SIZE } from "../pagination.js";
+import { DEFAULT_PAGE_SIZE } from "../contract.js";
 import { deckTitle, deckUrl, firstLine, pagePath, textCell, type DirectoryEntry, type Ppt, type PptPage, type Slide } from "./page.js";
 
 const uiText = globalThis.t;
@@ -13,14 +13,7 @@ const content = (slide: Slide) => JSON.stringify([slide.title, slide.bullets, sl
 const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
 
 function fixedCell(record: DirectoryEntry): HTMLSpanElement {
-  const node = document.createElement("span");
-  node.className = "mw-status mw-status--plain mw-entry-status";
-  if (record.fixed_ordinal) {
-    node.dataset.mwState = "saved";
-    node.classList.add("mw-status--done");
-    node.textContent = uiText.text("ppt.fixed.label", { version: record.fixed_ordinal });
-  } else node.setAttribute("aria-hidden", "true");
-  return node;
+  return fixedVersionCell(record.fixed_ordinal, record.fixed_ordinal ? uiText.text("ppt.fixed.label", { version: record.fixed_ordinal }) : "");
 }
 
 function paintDirectoryRows(page: PptPage): void {
@@ -167,7 +160,7 @@ export function installList(page: PptPage): void {
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");
-    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p>';
+    box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
     const hint = box.querySelector("p")!;
     box.querySelector("strong")!.textContent = uiText.text("ppt.list.failed-title");
     const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("ppt.list.failed-hint"), { retry });
@@ -273,12 +266,22 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
 /** The open deck: opening and closing the editor, and saving what has been typed. */
 export function installEditor(page: PptPage): void {
   const { el, s } = page;
-  page.host.scope.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
+  const saveWatcher = createSaveWatcher({
+    line: el.statusEl,
+    words: { unsaved: uiText.text("ppt.save.unsaved"), saving: uiText.text("ppt.save.saving"), saved: uiText.text("ppt.save.saved"),
+      failed: uiText.text("ppt.save.failed"), retry: uiText.text("ppt.save.retry") },
+    save: store,
+    retry: () => {
+      s.saveError = null;
+      void page.save().catch(page.showSaveFailure);
+    },
+  });
+  page.host.scope.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); s.autosave = null; });
 
   page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
 
   /** One save at a time: a press that needs the deck stored waits for the one already going out. */
-  const store = () => {
+  function store() {
     clearTimeout(s.saveTimer);
     if (s.saveRun) return s.saveRun;
     const run = drainSaves(page).finally(() => {
@@ -287,20 +290,11 @@ export function installEditor(page: PptPage): void {
     });
     s.saveRun = run;
     return run;
-  };
+  }
 
   /** The save line of the deck now open. 「重试」 on it sends the same edits again. */
   const watchSave = () => {
-    s.autosave?.dispose();
-    s.autosave = followSave(el.statusEl, {
-      words: { unsaved: uiText.text("ppt.save.unsaved"), saving: uiText.text("ppt.save.saving"), saved: uiText.text("ppt.save.saved"),
-        failed: uiText.text("ppt.save.failed"), retry: uiText.text("ppt.save.retry") },
-      save: store,
-      retry: () => {
-        s.saveError = null;
-        void page.save().catch(page.showSaveFailure);
-      },
-    });
+    s.autosave = saveWatcher.watch();
   };
 
   page.fillEditor = (record) => {
@@ -327,7 +321,7 @@ export function installEditor(page: PptPage): void {
   page.closeEditor = () => {
     resetEditorState(page);
     s.selected = s.read = null;
-    s.autosave?.dispose();
+    saveWatcher.dispose();
     s.autosave = null;
     s.slideKey = "";
     el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", true);
@@ -341,7 +335,7 @@ export function installEditor(page: PptPage): void {
     const waiting = page.unsaved();
     const run = store();
     // The save line follows this same save; with nothing to store it stays silent.
-    if (waiting) void s.autosave?.flush();
+    if (waiting) void saveWatcher.flush();
     return run;
   };
 
@@ -350,7 +344,7 @@ export function installEditor(page: PptPage): void {
     // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
     if (s.saveError) s.saveError = null;
     s.editRev += 1;
-    s.autosave?.markDirty();
+    saveWatcher.markDirty();
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {

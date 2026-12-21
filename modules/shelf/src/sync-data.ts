@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { createSyncJsonContent, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncJsonContent, isIsoTimestamp, isRecord, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from "./contract.js";
 import { sha256, shelfFolderDigest } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
@@ -29,8 +29,8 @@ const recipes = ["extract_text", "summarize", "extract_structure", "translate", 
 const invalid = (): never => { throw shelfErrors.invalid_file("Invalid Shelf sync data", { key: "common.error.invalid" }); };
 
 function shelfSyncObject(input: unknown, keys?: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return invalid();
-  const value = input as Record<string, unknown>;
+  if (!isRecord(input)) return invalid();
+  const value = input;
   if (keys && (keys.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => !keys.includes(key) && !optional.includes(key)))) return invalid();
   return value;
 }
@@ -40,7 +40,7 @@ const id = (value: unknown): value is string => text(value, 120) && /^[A-Za-z0-9
 const nullableId = (value: unknown): boolean => value === null || id(value);
 const ids = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 10000 && value.every(id) && new Set(value).size === value.length;
 const size = (value: unknown, max = 32 * 1024 * 1024): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
-const stamp = (value: unknown): boolean => text(value, 100) && Number.isFinite(Date.parse(value));
+const stamp = (value: unknown): boolean => text(value, 100) && isIsoTimestamp(value);
 const isDigest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const coverage = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.length <= 10000 && value.every(row => text(row, 2000)));
 

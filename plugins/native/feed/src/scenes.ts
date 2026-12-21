@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
   ActionError, actionReasonForModel, judgmentViewForCaller, modelReadsAction, objectLink, sceneMismatchTextKey,
@@ -6,7 +5,7 @@ import {
   type ActionSceneClient, type ActionSceneConfigureOptions, type ActionSceneDefinition,
   type ActionSceneHandlerBinding, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { FEED_OPEN_OPTION_ID, FEED_PLUGIN_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "./constants.js";
 import { feedOutRuleMatches } from "./out-rules.js";
@@ -65,7 +64,7 @@ export const feedCaptureContent = (item: FeedItemRecord) =>
   redactSecrets([item.title, item.summary, item.body ?? "", ...item.materials.map(material => material.content ?? "")].filter(Boolean).join("\n"));
 
 export function feedCaptureSubjectRevision(item: FeedItemRecord): string {
-  return createHash("sha256").update(JSON.stringify([item.revision, feedCaptureContent(item)])).digest("hex");
+  return sha256Json([item.revision, feedCaptureContent(item)]);
 }
 
 export function createFeedCaptureSceneHandler(ports: FeedCaptureScenePorts): ActionSceneHandlerBinding {

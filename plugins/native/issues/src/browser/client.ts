@@ -1,5 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { composerKey, createFailureToast, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composerKey, createFailureToast, isAbort, pluginRequest, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -23,20 +23,18 @@ const WRITES = /(update|delete|capture|discard|run|name-draft)$/;
  * with no answer is said in the person's words; a refused read says why (`host.readRefusal`); leaving the page cancels it.
  */
 function issuesRequest(host: IssuesHost, scope: Scope) {
+  const request = pluginRequest(host, { fallback: () => t.text("issues.error.failed"), readRefusal: true, scope });
   return async <T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
-    const url = path.startsWith("/api/") ? host.route(path) : host.pluginRoute("/" + path);
+    const method = body === undefined ? "GET" : "POST";
+    const target = path.startsWith("/api/") ? path : "/" + path;
     try {
-      return await molisWorkRequest<T>(url, { method: body === undefined ? "GET" : "POST", ...(body === undefined ? {} : { body }), scope, signal, fallback: t.text("issues.error.failed") });
+      return await request<T>(method, target, body as Record<string, unknown> | undefined, signal);
     } catch (error) {
       const failure = error as UiRequestFailure;
-      if (scope.signal.aborted || signal?.aborted || failure.name === "AbortError") throw failure;
+      if (scope.signal.aborted || signal?.aborted || isAbort(failure)) throw failure;
       const write = body !== undefined && WRITES.test(path);
       if (failure.status === 0 || (write && failure.code === "ui_host.invalid_response")) {
         failure.message = t.text(write ? "issues.error.lost-write" : "issues.error.lost-read");
-      } else {
-        // A refused read (403) is a permission matter or a disabled plugin, not a deleted item.
-        const refusal = body === undefined ? host.readRefusal(failure.status, failure.code) : "";
-        failure.message = refusal || failure.message;
       }
       throw failure;
     }

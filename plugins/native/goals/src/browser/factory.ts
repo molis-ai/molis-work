@@ -1,5 +1,6 @@
 import { UI_ITEM_TITLE_LIMIT, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderFrameReading } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { createFailureToast, readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountGoals } from "./dom.js";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { dialogsClient } from "./dialogs.js";
@@ -35,13 +36,8 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   const { scope, route, showToast } = host;
   const signal = scope.signal;
   // The frame owns the controls and the click handlers for the failure it received.
-  const failureToast = document.createElement("div");
-  failureToast.className = "mw-toast mw-toast--host";
-  failureToast.dataset.failureToast = "";
-  failureToast.setAttribute("role", "status");
-  root.append(failureToast);
-  scope.own(() => failureToast.remove());
-  const showError = (fallback: string, error?: unknown) => molisWorkRequest.toast(failureToast, error, fallback);
+  const toastError = createFailureToast(root, scope);
+  const showError = (fallback: string, error?: unknown) => toastError(error, fallback);
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
   const boardView = root.dataset.boardView || "current";
   document.body.classList.add("immersive-workbench");
@@ -161,10 +157,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     goalFactor: documentPane.querySelector<HTMLElement>('[data-goal-factor-tab][aria-selected="true"]')?.dataset.goalFactorTab || "relations",
     disclosures: [...document.querySelectorAll<HTMLDetailsElement>("[data-persist-open][open]")].map((item) => item.dataset.persistOpen),
   });
-  const saveUiState = () => {
-    try { sessionStorage.setItem(storageKey(), JSON.stringify(readUiState())); }
-    catch { /* unavailable sessionStorage keeps state in memory */ }
-  };
+  const saveUiState = () => { writeStoredJson(storageKey(), readUiState(), "session"); };
   const queueSave = () => {
     if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { saveTimer = null; saveUiState(); }, 120);
@@ -308,8 +301,8 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     dialog, form, route,
     refreshBoard: refreshBoardSafely,
     updateRelationPreviews: relation.updateRelationPreviews,
-    clearCollectionUiState: () => { try { sessionStorage.removeItem(storageKey()); } catch { /* ignore storage failure */ } },
-    clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(storageKey("current")); } catch { /* ignore storage failure */ } },
+    clearCollectionUiState: () => { writeStoredText(storageKey(), null, "session"); },
+    clearCurrentGoalUiState: () => { writeStoredText(storageKey("current"), null, "session"); },
     navigate, selectGoal: (goalId) => navigation.selectGoal(goalId), showToast, showError,
     restored: onGoalLeftView,
   });
@@ -653,9 +646,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   }, { signal });
 
   const restoreUiState = (directId?: string): SavedGoalUi | undefined => {
-    let saved: SavedGoalUi | null;
-    try { saved = JSON.parse(sessionStorage.getItem(storageKey()) || "null") as SavedGoalUi | null; }
-    catch { return; }
+    const saved = readStoredJson<SavedGoalUi | null>(storageKey(), null, "session");
     if (!saved || typeof saved !== "object") return;
     const selected = saved.selected;
     const focus = saved.workspaceMode === "focus" && typeof selected === "string" && selected !== ""

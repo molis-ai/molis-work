@@ -1,6 +1,7 @@
 import type { ProjectReplicaRows, ProjectReplicaRow, ProjectReplicaDefinition } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { goalRelationTypes, type GoalRelationRecord } from "../contract/goals.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePlanningGraph } from "./planning.js";
 import { GOAL_CONCERN_CITED_SUBJECT_LIMIT } from "../contract/goal-event-state.js";
 
@@ -54,8 +55,8 @@ function parseJson(value: ProjectReplicaRow[string]): unknown {
 }
 
 function validateScope(row: ProjectReplicaRow, value: unknown, events: Map<ProjectReplicaRow[string], ProjectReplicaRow>): void {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
-  const scope = value as Record<string, unknown>;
+  if (!isRecord(value)) invalid();
+  const scope = value;
   if (scope.requirement_ids !== undefined) {
     if (!Array.isArray(scope.requirement_ids) || (scope.requirement_ids as unknown[]).some(id => typeof id !== 'string' || !id.trim())) invalid();
   }
@@ -72,8 +73,8 @@ function validateCitedSubjects(value: ProjectReplicaRow[string]): void {
   if (!Array.isArray(list) || list.length > GOAL_CONCERN_CITED_SUBJECT_LIMIT) invalid();
   const seen = new Set<string>();
   for (const item of list) {
-    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some(key => key !== 'kind' && key !== 'id')) invalid();
-    const { kind, id } = item as Record<string, unknown>;
+    if (!isRecord(item) || Object.keys(item).some(key => key !== 'kind' && key !== 'id')) invalid();
+    const { kind, id } = item;
     if (typeof kind !== 'string' || !kind || kind.trim() !== kind || typeof id !== 'string' || !id || id.trim() !== id) invalid();
     const key = JSON.stringify([kind, id]);
     if (seen.has(key)) invalid();

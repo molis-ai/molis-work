@@ -1,5 +1,5 @@
 import type { EditorView } from "prosemirror-view";
-import { placeOverlay, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, placeOverlay, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FloatingAnchor } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { actions, applyPagesActions, dsIcon, keepFocus, openEditorComment, overlayRoot, ownPagesTransient, t } from "./editor-ui.js";
 import type { PagesCommandPreset, PagesEditorMountOptions } from "./editor-ui.js";
@@ -246,7 +246,7 @@ export function createTextForms(popup: EditorPopup, options: PagesEditorMountOpt
       hidePop();
     };
     field.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.key !== "Enter" || composing(event)) return;
       event.preventDefault();
       commit();
     });

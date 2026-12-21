@@ -9,6 +9,7 @@ import {
   stepPointsBadge,
 } from "../page/recovery-parts.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { composing, svgIcon as svg } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints } from "../active-steps.js";
 import { stepActorText, el, type Amendment, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
 
@@ -58,7 +59,6 @@ const MARK: Readonly<Record<string, string>> = { succeeded: "done", running: "ru
 const TONE: Readonly<Record<string, string>> = { succeeded: "done", running: "progress", failed: "blocked", blocked: "blocked", cancelled: "quiet", ready: "ready", "not-started": "idle" };
 const WAITING = ["not-started", "ready"];
 
-const svg = (name: string) => '<svg aria-hidden="true"><use href="#icon-' + name + '"></use></svg>';
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => {
   const date = new Date(ms);
@@ -125,7 +125,7 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
   };
   lifetime.listen(cancel, "click", close);
   lifetime.listen(box, "keydown", event => {
-    if (event instanceof KeyboardEvent && event.key === "Escape") {
+    if (event instanceof KeyboardEvent && event.key === "Escape" && !composing(event)) {
       event.preventDefault();
       event.stopPropagation();
       close();

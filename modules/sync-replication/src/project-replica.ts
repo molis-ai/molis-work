@@ -1,6 +1,6 @@
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows, ProjectReplicaSection, ProjectReplicaTable, SyncConflictState } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { portableCell, readFields, splitFields } from '@molis-ai/molis-work-plugin-sdk';
+import { portableCell, readFields, splitFields, sqlPlaceholders } from '@molis-ai/molis-work-plugin-sdk';
 import { PROJECT_JOURNAL_EVENT_COLUMNS as eventColumns, PROJECT_JOURNAL_RECEIPT_COLUMNS as receiptColumns, clearProjectJournalFamilies, insertProjectJournalEvent, insertProjectJournalReceipt, projectJournalEventOwner, readDatabaseSpace, readProjectJournalEvents, readProjectJournalReceipts, setProjectJournalEventPayload } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaTransaction, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { installReplicaTrigger, mapReplicaSequences, putProperty, replicaError } from './replica-primitives.js';
@@ -209,7 +209,7 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
             db.prepare(`UPDATE ${table.name} SET ${values.map(c => `${c}=?`).join(',')} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).run(...values.map(c => row[c]!), projectId, ...table.keys.map(key => row[key]!));
           } else {
             const update = table.keepRoot && values.length ? ` ON CONFLICT(${table.keys.join(',')}) DO UPDATE SET ${values.map(c => `${c}=excluded.${c}`).join(',')}` : '';
-            db.prepare(`INSERT INTO ${table.name} (${table.columns.join(',')}) VALUES (${table.columns.map(() => '?').join(',')})${update}`).run(...table.columns.map(c => row[c]!));
+            db.prepare(`INSERT INTO ${table.name} (${table.columns.join(',')}) VALUES (${sqlPlaceholders(table.columns.length)})${update}`).run(...table.columns.map(c => row[c]!));
           }
           // C-11: a new or changed parent can move the row outside the partition even when a foreign key exists.
           if (table.where && !db.prepare(`SELECT 1 FROM ${table.name} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).get(projectId, ...table.keys.map(key => row[key]!))) {

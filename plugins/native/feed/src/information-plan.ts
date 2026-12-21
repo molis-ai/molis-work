@@ -1,4 +1,4 @@
-import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { modelAvailabilityOf, objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, actionErrorFromAvailability, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -10,7 +10,6 @@ import { FEED_PAGE_SIZE, FEED_PLUGIN_ID } from "./constants.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
 const ACTIVE = new Set(["open", "in_progress"]);
-const NO_TEXT_MODEL = { available: false, code: "actions.model_required", reason: "Feed planning requires a text model", text_key: "common.error.model-required" } as const;
 const text = { type: "string" };
 
 const planInput = { type: "object", properties: { prompt: { type: "string", minLength: 1 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] } as const;
@@ -123,10 +122,9 @@ export function checkedFeedInformationPlan({ message, action }: PlanReply, conte
 
 export function createFeedInformationPlanHandler(feed: FeedApplication, projectId: string, ports: FeedInformationPlanPorts): ActionHandlerBinding {
   return bindActionHandler(feedInformationPlanAction, async (input, caller) => {
-    const model = ports.model;
-    if (!model) throw actionErrorFromAvailability(NO_TEXT_MODEL);
-    const state = model.availability();
-    if (!state.available) throw actionErrorFromAvailability(state);
+    const availability = modelAvailabilityOf(ports.model, "Feed planning requires a text model");
+    if (!availability.available) throw actionErrorFromAvailability(availability);
+    const model = ports.model!;
     const prompt = input.prompt.trim();
     if (!prompt) throw new ActionError("actions.input_invalid", "Feed plan prompt is empty", { text_key: "feed.information-plan.prompt-required" });
     const attention_entries = await ports.inboxEntries(caller);
@@ -167,5 +165,5 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       ...(reply.json_invalid ? { json_invalid: true as const } : {}),
       ...(reply.truncated ? { truncated: true as const } : {}),
     };
-  }, { availability: () => ports.model?.availability() ?? NO_TEXT_MODEL });
+  }, { availability: () => modelAvailabilityOf(ports.model, "Feed planning requires a text model") });
 }

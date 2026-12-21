@@ -1,6 +1,6 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { compareCodeUnits, finishCursorPage, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, finishCursorPage, isIsoTimestamp, isRecord, objectSchema as object, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PAGE_SIZE } from "./constants.js";
 import { feedErrors, type FeedItemPage } from "./contract/feed.js";
 
@@ -17,12 +17,12 @@ export function pageOf<T>(rows: T[], size: number, key: (row: T) => string): Pag
   return finishCursorPage(rows, size, key);
 }
 
+const invalidFeedCursor = (): never => {
+  throw feedErrors.invalid_transition("Invalid Feed page cursor", { key: "common.error.invalid" });
+};
+
 export function cursorPair(cursor: string): [string, string] {
-  let pair: unknown;
-  try { pair = JSON.parse(cursor); } catch { /* Report the same input error for a malformed tuple. */ }
-  if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || typeof pair[1] !== "string")
-    throw feedErrors.invalid_transition("Invalid Feed page cursor", { key: "common.error.invalid" });
-  return [pair[0], pair[1]];
+  return parseJsonTupleCursor(cursor, ["string", "string"], invalidFeedCursor) ?? invalidFeedCursor();
 }
 
 /** For directory projections whose provider supplies the complete authorized collection. */
@@ -91,7 +91,7 @@ function filters(value: string | undefined): Record<string, string> {
   if (value === undefined) return {};
   let parsed: unknown;
   try { parsed = JSON.parse(value); } catch { throw feedErrors.invalid_transition("Feed filters are not valid JSON", { key: "common.error.invalid" }); }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+  if (!isRecord(parsed)
     || Object.entries(parsed).some(([key, val]) => !FILTER_KEYS.has(key) || typeof val !== "string")) throw feedErrors.invalid_transition("Invalid Feed filter fields", { key: "common.error.invalid" });
   return parsed as Record<string, string>;
 }
@@ -100,7 +100,7 @@ export function earlierRunsInput(value: string | undefined): { source_id: string
   if (value === undefined) return undefined;
   let parsed: unknown;
   try { parsed = JSON.parse(value); } catch { throw feedErrors.invalid_transition("Pull history cursor is not valid JSON", { key: "common.error.invalid" }); }
-  const { source_id, cursor } = (parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}) as Record<string, unknown>;
+  const { source_id, cursor } = isRecord(parsed) ? parsed : {};
   if (typeof source_id !== "string" || !source_id || typeof cursor !== "string" || !cursor || Object.keys(parsed as object).length !== 2)
     throw feedErrors.invalid_transition("Invalid pull history cursor", { key: "common.error.invalid" });
   return { source_id, cursor };
@@ -110,7 +110,7 @@ export function feedPageInput(page: FeedPageRequest): FeedItemPage {
   const status = input.status ?? "all", sort = input.sort ?? "newest";
   if (!["all", "active", "feed", "saved", "promoted", "archived", "inbox"].includes(status)
     || !["newest", "oldest", "title", "source"].includes(sort) || input.unread !== undefined && !["true", "false"].includes(input.unread)
-    || input.since !== undefined && !Number.isFinite(Date.parse(input.since))) throw feedErrors.invalid_transition("Invalid Feed filter value", { key: "common.error.invalid" });
+    || input.since !== undefined && !isIsoTimestamp(input.since)) throw feedErrors.invalid_transition("Invalid Feed filter value", { key: "common.error.invalid" });
   return { limit: pageSize(page), offset: 0, cursor: page.cursor, source_id: input.source_id, item_id: input.item_id, search: input.search,
     status: (status === "feed" ? "inbox" : status) as FeedItemPage["status"], sort: sort as FeedItemPage["sort"],
     unread: input.unread === undefined ? undefined : input.unread === "true",

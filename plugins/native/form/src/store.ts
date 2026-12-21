@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import type { PluginUiClient, PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, sameCarriedRecord, type ActionDefinition, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineErrorCodes, isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, ownPartitionStores, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { finishPage, isValidCalendarDate, pageWindow, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
+import { DEFAULT_PAGE_SIZE, isValidCalendarDate, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import {
   formContent, questionContent, type FixedForm,
   type FormQuestion,
@@ -157,8 +156,12 @@ export interface FormStores {
 
 /** Reads and writes on a store opened for each run (`withStore`), by a process with its own connection: tests, maintenance. */
 export function ownFormStores(withStore: <T>(run: (store: FormStore) => T) => T): FormStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return ownPartitionStores(withStore);
 }
+
+const formPageWindow = (request: PageRequest) => pageWindow(request, DEFAULT_PAGE_SIZE, ["string", "string"], reason => {
+  throw formErrors.invalid(reason === "page_size" ? "Page size must be a positive safe integer" : "Page cursor is not valid", { key: "common.error.invalid" });
+});
 
 /** One partition's forms: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class FormStore {
@@ -176,10 +179,10 @@ export class FormStore {
 
   listPage(request: PageRequest): Page<FormRecord> {
     const h = handleOf(this);
-    const { size, after } = pageWindow(request, formErrors.invalid);
+    const { size, after } = formPageWindow(request);
     const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
     const rows = queryRows<FormRow>(h.db, `SELECT * FROM forms ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
-    return finishPage(rows.map(row => fromRow(row, h.partition)), size, row => [row.updated_at, row.id]);
+    return finishMappedPage(rows, size, row => [row.updated_at, row.id], row => fromRow(row, h.partition));
   }
 
   get(id: string): FormRecord {
@@ -323,12 +326,12 @@ export function appendFormQuestion(store: FormStore, id: string, prompt: string)
 
 export function readSubmissionPage(store: FormStore, id: string, request: PageRequest): Page<FormSubmissionRecord> & { analysis: ResultAnalysis } {
   const h = handleOf(store);
-  const { size, after } = pageWindow(request, formErrors.invalid);
+  const { size, after } = formPageWindow(request);
   store.get(id);
   const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
   const rows = queryRows<SubmissionRow>(h.db, `SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
     [id, ...(after ?? []), size + 1]);
-  const page = finishPage(rows.map(submissionFromRow), size, row => [row.submitted_at, row.id]);
+  const page = finishMappedPage(rows, size, row => [row.submitted_at, row.id], submissionFromRow);
   if (after) return { ...page, analysis: countSubmissionsFor(h.db, id) };
   const sources = h.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
     .map(row => ({ source: String(row.source), count: Number(row.count) }));
@@ -453,7 +456,7 @@ function importAnswerFiles(store: FormStore, id: string, files: readonly { reado
         if (h.db.get("SELECT 1 FROM submissions WHERE form_id = ? AND request_id = ?", [id, requestId])) { skipped += 1; continue; }
         const questions = normalizeQuestions(Array.isArray(parsed.questions) ? parsed.questions as FormQuestionInput[] : []);
         const answers = normalizeAnswers(questions, (parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {}) as Record<string, string>);
-        const at = typeof parsed.submitted_at === "string" && Number.isFinite(Date.parse(parsed.submitted_at)) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
+        const at = isIsoTimestamp(parsed.submitted_at) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
         if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("Response file has no valid form version", { key: "form.error.file-incomplete" });
         h.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')",
           [crypto.randomUUID(), id, JSON.stringify(answers), at, Number(parsed.form_version), JSON.stringify(questions.map(questionContent)), requestId]);
@@ -475,7 +478,7 @@ function buildExportRecord(store: FormStore, id: string): PlacementExport {
   const { title, description, source_text, status, share_id, questions, created_at, updated_at, version } = current;
   // A move must include child writes which do not advance the parent's edit version.
   const record = { title, description, source_text: source_text ?? null, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions };
-  const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+  const revision = sha256Json(record);
   return { subject: { kind: "form", id }, revision, record };
 }
 

@@ -6,7 +6,7 @@ import type { PagesSql, PagesSqlValue } from "./store.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, collectPagesSync, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { collectPagesSync, finishMappedPage, pageOutputSchema, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { MAX_BODY_CHARS, generationErrors, generationWords, pagesErrors } from "./document.js";
 import type { GenerationFailure } from "./document.js";
 import { randomUUID } from "node:crypto";
@@ -82,7 +82,7 @@ export function readPagesPresentation(db: PagesSql, input: PresentationValuesInp
   for (const [kind, table, revision] of [[PAGES_SUBJECT_KIND, "pages", "version"], [PAGES_FOLDER_KIND, "folders", "updated_at"]]) {
     const ids = [...new Set(input.subjects.filter(subject => subject.kind === kind).map(subject => subject.id))];
     if (!ids.length) continue;
-    selects.push(`SELECT ? AS kind, id, title, ${revision} AS revision FROM ${table} WHERE id IN (${ids.map(() => "?").join(", ")})`);
+    selects.push(`SELECT ? AS kind, id, title, ${revision} AS revision FROM ${table} WHERE id IN (${sqlPlaceholders(ids.length)})`);
     parameters.push(kind, ...ids);
   }
   const rows = new Map((selects.length ? db.all(selects.join(" UNION ALL "), parameters) : []).map(row => [JSON.stringify([row.kind, row.id]), row]));
@@ -126,7 +126,7 @@ export function createPagesChanges() {
 }
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
-export const pageOutput = (item: object) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
+export const pageOutput = (item: object) => pageOutputSchema(item);
 
 export function pageSize(input: PageRequest): number {
   return Math.min(input.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
@@ -141,22 +141,20 @@ export function readPage<T>(db: PagesSql, request: PageRequest, table: string, o
   const size = pageSize(request), { filter, descending } = options;
   const predicates: string[] = [], values: PagesSqlValue[] = [];
   if (filter) { predicates.push(filter.column + " = ?"); values.push(filter.value); }
-  if (request.cursor != null) {
-    let key: unknown;
-    try { key = JSON.parse(request.cursor); } catch { /* An opaque cursor must decode to this list's comparison tuple. */ }
-    if (!Array.isArray(key) || key.length !== order.length || !key.every((part): part is Key => typeof part === "string" || Number.isFinite(part))) {
-      throw pagesErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
-    }
-    predicates.push(`(${order.join(", ")}) ${descending ? "<" : ">"} (${order.map(() => "?").join(", ")})`);
+  const key = parseJsonTupleCursor(
+    request.cursor,
+    raw => (Array.isArray(raw) && raw.length === order.length && raw.every((part): part is Key => typeof part === "string" || Number.isFinite(part)) ? raw : null),
+    () => { throw pagesErrors.invalid("Invalid page cursor", { key: "common.error.invalid" }); },
+  );
+  if (key) {
+    predicates.push(`(${order.join(", ")}) ${descending ? "<" : ">"} (${sqlPlaceholders(order.length)})`);
     values.push(...key);
   }
   const columns = order.map((column, i) => `${column} AS key${i}`);
   const ordering = order.map(column => column + (descending ? " DESC" : " ASC"));
   const where = predicates.length ? " WHERE " + predicates.join(" AND ") : "";
   const rows = db.all(`SELECT *, ${columns.join(", ")} FROM ${table}${where} ORDER BY ${ordering.join(", ")} LIMIT ?`, [...values, size + 1]);
-  const more = rows.length > size;
-  return { items: (more ? rows.slice(0, size) : rows).map(item),
-    next_cursor: more ? JSON.stringify(order.map((_, i) => rows[size - 1]![`key${i}`])) : null };
+  return finishMappedPage(rows, size, row => order.map((_, i) => row[`key${i}`]), item);
 }
 
 /** Search, file entries and artifact backlinks have whole-collection contracts. */

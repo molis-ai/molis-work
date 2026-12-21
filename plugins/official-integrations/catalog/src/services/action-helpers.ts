@@ -1,9 +1,18 @@
 import type { ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 
 export const str = { type: "string", minLength: 1 } as const;
 export const segment = { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" } as const;
 export const cursor = { type: ["string", "null"] } as const;
+export const stringSchema = { type: "string" } as const;
+export const nonNegativeIntSchema = { type: "integer", minimum: 0 } as const;
+export const positiveIntSchema = { type: "integer", minimum: 1 } as const;
+export const jsonContentTypeHeader = { "content-type": "application/json" } as const;
+export const idReceiptSchema = objectSchema({ id: str });
+export const materialSubjectSchema = objectSchema({
+  subject: objectSchema({ kind: str, id: str }),
+  pin: objectSchema({ mode: { type: "string", const: "current" }, read_revision: str }),
+});
 
 export const authAndRateFailures = { 401: "reauth_required", 429: "rate_limited" } as const;
 export const requestFailures = { ...authAndRateFailures, 400: "invalid", 404: "not_found" } as const;
@@ -13,7 +22,7 @@ export const definite_failures = { ...requestFailures, 403: "forbidden" } as con
 // Each mutation declares its own success schema. An incomplete receipt leaves delivery unknown.
 export function deliverMutation<S extends ActionSchema>(path: string, response: S, id: (data: InferActionInput<S>) => string) {
   return async (input: unknown, { request }: ServiceCall) => {
-    const { data } = await request(path, { method: "POST", headers: { "content-type": "application/json" },
+    const { data } = await request(path, { method: "POST", headers: jsonContentTypeHeader,
       body: JSON.stringify(input), response });
     return { id: id(data) };
   };

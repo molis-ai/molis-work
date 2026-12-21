@@ -1,6 +1,6 @@
-import { createFailureToast, motionCurve, motionDuration, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, motionCurve, motionDuration, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { dateArg, escapeHtml as esc, icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -233,7 +233,7 @@ export function fill(el: Element, html: string): void {
   el.innerHTML = html;
 }
 
-export const ico = (name: string) => `<svg aria-hidden="true"><use href="#icon-${esc(name)}"></use></svg>`;
+export const ico = (name: string) => svgIcon(name);
 
 export const kindName = (kind: WorkflowLinkKind) =>
   kind === "judgment"

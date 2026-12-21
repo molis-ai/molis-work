@@ -6,6 +6,7 @@ import type { FormKind, PresentationDeclaration, PresentationOverview, Presentat
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HomeLayouts, SurfaceCorrections } from "./stores.js";
 import type { SurfaceFallbackProof, SurfaceSubjectReader, startDeadline } from "./values.js";
@@ -114,7 +115,7 @@ export const viewRevision = (view: ActionView) => [viewKey(view), view.provider.
   view.availability.available ? true : [view.availability.code, view.availability.kind]];
 
 export const invalidInput = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
-export const isValidTimestamp = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+export const isValidTimestamp = isIsoTimestamp;
 
 export function readFailureReason(error: unknown): string {
   if (typeof (error as { code?: unknown })?.code === "string") return String((error as { code: string }).code);

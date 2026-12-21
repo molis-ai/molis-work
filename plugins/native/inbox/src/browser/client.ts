@@ -1,5 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, composing, createElement as makeEl, isAbort, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
@@ -47,13 +47,6 @@ function draftRequirements(draft: ComposeDraft): string {
   }
 }
 
-function makeEl<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 function renderComposeResultRow(
   result: InboxPagesResult,
   titles: ReadonlyMap<string, string>,
@@ -88,8 +81,9 @@ function createComposeController(ctx: ClientContext) {
   const storageKey = "molis-inbox-compose:" + host.route("/");
   let draft: ComposeDraft = { entry_keys: [], title: "", instructions: "", request_id: "" };
   let busy = false;
-  try { draft = { ...draft, ...JSON.parse(sessionStorage.getItem(storageKey) || "{}") }; } catch { /* No saved compose draft. */ }
-  const saveDraft = () => { try { sessionStorage.setItem(storageKey, JSON.stringify(draft)); } catch { /* Storage full or blocked: keep draft in memory. */ } };
+  const saved = readStoredJson<Partial<ComposeDraft> | null>(storageKey, null, "session");
+  if (saved && typeof saved === "object") draft = { ...draft, ...saved };
+  const saveDraft = () => { writeStoredJson(storageKey, draft, "session"); };
   const setDisabled = (disabled: boolean, within: ParentNode = q("[data-inbox-compose]") ?? ctx.root) => {
     all<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(COMPOSE_CONTROLS, within).forEach(control => { control.disabled = disabled; });
   };
@@ -415,7 +409,7 @@ export function inboxClient(host: InboxHost): void {
   // Esc in the reading page goes back to the list, with the keyboard on the row that was open; a layer over it closes first.
   listen("keydown", raw => {
     const event = raw as KeyboardEvent;
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !state.selected) return;
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !state.selected) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest("[data-inbox-stage-workspace]") || target.closest("input, textarea, select, [contenteditable=true], dialog")) return;
     event.preventDefault(); stage.collapse(true);

@@ -30,7 +30,7 @@ Public entry: [src/index.ts](src/index.ts). Production callers use the package n
 | [src/contribution.ts](src/contribution.ts) | Sync contribution, offered contributions and read-only `system.state-machines` projection |
 | [src/services.ts](src/services.ts) | Stopped service calls and direct `NativePluginExecutor` for fixtures |
 
-Assembly reference: [apps/local-host/src/plugin-development.ts](../../apps/local-host/src/plugin-development.ts).
+Assembly reference: [apps/local-host/src/plugin-executor.ts](../../apps/local-host/src/plugin-executor.ts).
 
 ## Local development
 

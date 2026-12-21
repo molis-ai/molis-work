@@ -1,21 +1,15 @@
+import { createElement, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { deckTitle, type Ppt, type PptPage, type Slide } from "./page.js";
 
 const uiText = globalThis.t;
 
-const textOf = (tag: string, className: string, text: string): HTMLElement => {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-};
-
-const iconButton = (label: string, svg: string, dataset: Record<string, string>): HTMLButtonElement => {
+const iconButton = (label: string, iconName: string, dataset: Record<string, string>): HTMLButtonElement => {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "mw-btn mw-btn--ghost mw-btn--icon-only";
   Object.assign(button.dataset, dataset);
   button.setAttribute("aria-label", label);
-  button.innerHTML = `<svg aria-hidden="true"><use href="#${svg}"></use></svg>`;
+  button.innerHTML = svgIcon(iconName);
   return button;
 };
 
@@ -90,11 +84,11 @@ export function installSlides(page: PptPage): void {
       const heading = document.createElement("h2");
       heading.textContent = slide.title || uiText.text("ppt.slide.untitled");
       const items = slide.bullets || [];
-      card.append(kicker, heading, items.length ? bulletList(items) : textOf("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets")));
+      card.append(kicker, heading, items.length ? bulletList(items) : createElement("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets")));
       const item = document.createElement("div");
       item.className = "ppt-preview-item";
       item.append(card);
-      if (slide.notes) item.append(textOf("p", "ppt-card-notes", slide.notes));
+      if (slide.notes) item.append(createElement("p", "ppt-card-notes", slide.notes));
       el.previewEl.append(item);
     });
   };
@@ -117,14 +111,14 @@ export function installSlides(page: PptPage): void {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.slideSelect = "true";
-      button.append(textOf("span", "ppt-slide-index", String(index + 1)), textOf("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
+      button.append(createElement("span", "ppt-slide-index", String(index + 1)), createElement("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
       // Kept because this slide was changed here and elsewhere at once: the other version, until the person edits or removes it.
-      if (slide.copy_of) button.append(textOf("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
+      if (slide.copy_of) button.append(createElement("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
       row.append(
         button,
-        iconButton(uiText.text("ppt.slide.up"), "icon-chevron-up", { slideMove: "-1" }),
-        iconButton(uiText.text("ppt.slide.down"), "icon-chevron-down", { slideMove: "1" }),
-        iconButton(uiText.text("ppt.slide.remove"), "icon-x", { slideRemove: "true" }),
+        iconButton(uiText.text("ppt.slide.up"), "chevron-up", { slideMove: "-1" }),
+        iconButton(uiText.text("ppt.slide.down"), "chevron-down", { slideMove: "1" }),
+        iconButton(uiText.text("ppt.slide.remove"), "x", { slideRemove: "true" }),
       );
       el.slideList.append(row);
     });

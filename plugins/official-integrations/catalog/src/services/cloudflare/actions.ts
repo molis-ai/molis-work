@@ -1,10 +1,9 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, idReceiptSchema as receipt, nonNegativeIntSchema as count, requestFailures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "cloudflare", methods: ["oauth", "token"] } as const;
 const item = objectSchema({ id: str, name: str });
-const count = { type: "integer", minimum: 0 } as const;
 const pageInfo = objectSchema({ page: count, total_pages: count });
 const response = objectSchema({ success: { type: "boolean" }, result: arraySchema(item), result_info: pageInfo });
 const output = objectSchema({ items: arraySchema(item), next_cursor: cursor });
@@ -32,7 +31,6 @@ const workers = serviceAction("cloudflare.worker.list", {
 
 const send = { method: "POST", path: "/client/v4/zones/{zone}/purge_cache",
   definite_failures: requestFailures } as const;
-const receipt = objectSchema({ id: str });
 const purge = serviceAction("cloudflare.cache.purge", {
   title: "Cloudflare · Purge zone cache", description: "Purge all cached files for one Cloudflare zone.",
   title_text: { key: "cloudflare.cache.purge" }, description_text: { key: "cloudflare.cache.purge.help" },

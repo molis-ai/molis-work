@@ -1,4 +1,5 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sqlPlaceholders } from "@molis-ai/molis-work-storage";
 import {
   type ObservationCoverageEntryView,
   type ObservationCoverageGapView,
@@ -104,15 +105,15 @@ export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "afte
     baseParams.push(input.tool_call_id);
   }
   if (input.outcomes && input.outcomes.length > 0) {
-    baseWhere.push(`outcome IN (${input.outcomes.map(() => "?").join(", ")})`);
+    baseWhere.push(`outcome IN (${sqlPlaceholders(input.outcomes.length)})`);
     baseParams.push(...input.outcomes);
   }
   if (input.source_classes && input.source_classes.length > 0) {
-    baseWhere.push(`source_class IN (${input.source_classes.map(() => "?").join(", ")})`);
+    baseWhere.push(`source_class IN (${sqlPlaceholders(input.source_classes.length)})`);
     baseParams.push(...input.source_classes);
   }
   if (input.use === "statistics" || (!simulated && !input.source_classes?.length)) {
-    baseWhere.push(`source_class NOT IN (${SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ")})`);
+    baseWhere.push(`source_class NOT IN (${sqlPlaceholders(SIMULATED_SOURCE_CLASSES.length)})`);
     baseParams.push(...SIMULATED_SOURCE_CLASSES);
   }
   if (sinceIso !== undefined) { baseWhere.push("occurred_at >= ?"); baseParams.push(sinceIso); }
@@ -265,7 +266,7 @@ async function readEvidence(
     if (!isPerson && caller.project_id === null) {
       throw observationErrors.forbidden("Evidence read requires a project", { key: "common.error.forbidden" });
     }
-    const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${recordIds.map(() => "?").join(", ")})`)
+    const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${sqlPlaceholders(recordIds.length)})`)
       .all(...recordIds) as EvidenceRow[]).map(row => [row.record_id, row]));
     const rows = recordIds.map(id => {
       const row = found.get(id);

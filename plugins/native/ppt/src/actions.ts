@@ -5,11 +5,10 @@ import type { InvalidateTopic, Page } from "@molis-ai/molis-work-contracts/platf
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, createActionDefinition, isActionError, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { comparePageKeys, finishPage, outlineDocumentKey, pageFields, pageResult, pageWindow } from "./pagination.js";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
-import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptOutline, type PptRecord } from "./contract.js";
+import { DEFAULT_PAGE_SIZE, outlineDocumentKey, PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptOutline, type PptRecord } from "./contract.js";
 import { color, createInput, fixedDeckContent, id, identity, outlineSlide, pptErrors, slideFields, text, updateInput, version, type PptStore, type PptStores } from "./store.js";
 
 const indexedTopics = ["self", "search"] as const;
@@ -186,8 +185,8 @@ export const pptActions = {
   artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", "演示稿", read),
   /** 「从这一版继续」 (A4b): a new 演示稿 with the content of a pinned version; the version itself is unchanged. */
   artifactContinue: refreshMetadata(defineArtifactContinueAction("ppt.artifacts.continue", "演示稿", write, { item_kind: PPT_SUBJECT_KIND, artifact_types: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION }] }), afterWrite),
-  list: define<Page<PptRecord & { fixed_ordinal: number }> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "演示稿列表", "Page through presentations and their latest fixed version numbers. Check whether AI outlines are available. A fixed_ordinal of zero means no fixed version.", "query", object(pageFields, []),
-    object({ items: array(object({ ...recordFields, fixed_ordinal: fixedOrdinal })), ...pageResult, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
+  list: define<Page<PptRecord & { fixed_ordinal: number }> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "演示稿列表", "Page through presentations and their latest fixed version numbers. Check whether AI outlines are available. A fixed_ordinal of zero means no fixed version.", "query", object(PAGE_REQUEST_PROPERTIES, []),
+    object({ items: array(object({ ...recordFields, fixed_ordinal: fixedOrdinal })), next_cursor: PAGE_REQUEST_PROPERTIES.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ presentation: PptRecord; fixed_ordinal: number }>()("get", "读取演示稿", "Read a presentation’s slides, colors and edit version. The separate fixed_ordinal identifies the latest fixed version, or zero if none.", "query", object({ id }), object({ presentation: record, fixed_ordinal: fixedOrdinal })),
   create: define<{ presentation: PptRecord }>()("create", "新建演示稿", "Create a presentation with one blank slide.", "local_write", createInput, changed),
   update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
@@ -204,8 +203,8 @@ export const pptActions = {
     "Send pasted text or one readable document to the configured text model. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. Append the new slides unless replacement was requested and the deck is still current. Pass read_version to protect concurrent edits. An invalid outline returns the full reply and leaves the deck unchanged.", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<Page<OutlineDocument> & { unavailable_reason: string | null }>()("outline_pages", "可做成大纲的文档",
-    "Page through documents available for an outline under the caller’s permissions. Use id and page_source together to select a document. If no document provider is available or access is missing, return an empty list and the reason.", "query", object(pageFields, []),
-    object({ ...pageResult, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] }, page_source: pageSource, provider_title: text })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
+    "Page through documents available for an outline under the caller’s permissions. Use id and page_source together to select a document. If no document provider is available or access is missing, return an empty list and the reason.", "query", object(PAGE_REQUEST_PROPERTIES, []),
+    object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] }, page_source: pageSource, provider_title: text })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
@@ -262,9 +261,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     asked: input.read_version ?? ports.read(store => store.get(input.id)).version,
     source: await outlineSource(input, caller),
   });
-  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? {
-    available: false, code: "actions.model_required", reason: "No text model for the slide outline", text_key: "common.error.model-required",
-  };
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? modelAvailabilityOf(undefined, "No text model for the slide outline");
   const withAuthority = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
@@ -331,7 +328,9 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       return { filename: pptxFilename(deckTitle(presentation.title)), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
     })),
     withAuthority(pptActions.outlinePages, async (input, caller) => {
-      const { size, after } = pageWindow(input, pptErrors.invalid);
+      const { size, after } = pageWindow(input, DEFAULT_PAGE_SIZE, ["string", "string"] as const, reason => {
+        throw pptErrors.invalid(reason === "page_size" ? "Page size is not a safe integer" : "Page cursor is not valid", { key: "common.error.invalid" });
+      });
       const empty = { items: [], next_cursor: null };
       if (!ports.listPages) return { ...empty, unavailable_reason: t.text("ppt.actions.pages-unavailable") };
       let documents: OutlineDocument[];
@@ -342,9 +341,9 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
           ? t.text("ppt.actions.pages-unavailable") : t.text("ppt.actions.pages-unreadable") };
       }
       const key = (doc: OutlineDocument) => [doc.updated_at ?? "", outlineDocumentKey(doc)] as const;
-      const remaining = documents.filter(doc => !after || comparePageKeys(key(doc), after) > 0);
-      remaining.sort((a, b) => comparePageKeys(key(a), key(b)));
-      return { ...finishPage(remaining, size, key), unavailable_reason: null };
+      const remaining = documents.filter(doc => !after || compareTupleKeys(key(doc), after, true) > 0);
+      remaining.sort((a, b) => compareTupleKeys(key(a), key(b), true));
+      return { ...finishMappedPage(remaining, size, key), unavailable_reason: null };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);

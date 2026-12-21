@@ -5,6 +5,7 @@ import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOAL_CONCERN_CITED_SUBJECT_LIMIT } from "../contract/goal-event-state.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
 import { relationWord } from "../relation-words.js";
 
@@ -205,9 +206,11 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
     const picker = target?.closest<HTMLElement>("[data-concern-references]");
     if (picker && target?.closest("[data-reference-search]")) void search(picker);
   }, { signal });
+  const ime = createImeGuard();
+  ime.bind(pane, signal);
   pane.addEventListener("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (event.key === "Enter" && target?.matches("[data-reference-query]")) { event.preventDefault(); void search(target.closest<HTMLElement>("[data-concern-references]")!); }
+    if (event.key === "Enter" && !ime.isActive(event) && target?.matches("[data-reference-query]")) { event.preventDefault(); void search(target.closest<HTMLElement>("[data-concern-references]")!); }
   }, { signal });
   pane.addEventListener("change", event => {
     const target = event.target instanceof Element ? event.target : null;

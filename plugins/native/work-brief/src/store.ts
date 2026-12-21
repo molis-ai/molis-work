@@ -6,7 +6,7 @@ import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable 
 import { pageSize as validatePageSize, type InvalidateTopic, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, nullableSchema, objectSchema as object, overviewRows, splitFields, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, finishMappedPage, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, nullableSchema, objectSchema as object, overviewRows, parseJsonTupleCursor, setOwnProperty, splitFields, sqlPlaceholders, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_KIND, BRIEF_LIMITS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
@@ -202,12 +202,13 @@ const str = (value: unknown) => String(value ?? "");
 const parseStored = <T>(value: unknown, fallback: T): T => typeof value === "string" && value ? JSON.parse(value) as T : fallback;
 const pageSize = (request: PageRequest) => Math.min(validatePageSize(request.page_size, 20), Number.MAX_SAFE_INTEGER - 1);
 
-function briefPosition(cursor: string): [BriefScope, string, string] {
-  let value: unknown;
-  try { value = JSON.parse(cursor); } catch { /* Invalid cursors use the same action error. */ }
-  if (Array.isArray(value) && value.length === 3 && (value[0] === "home" || value[0] === "topic")
-    && typeof value[1] === "string" && typeof value[2] === "string") return [value[0], value[1], value[2]];
-  throw workBriefErrors.invalid("Invalid brief list cursor", { key: "common.error.invalid" });
+function briefPosition(cursor: string | null | undefined): [BriefScope, string, string] | null {
+  return parseJsonTupleCursor(
+    cursor,
+    value => (Array.isArray(value) && value.length === 3 && (value[0] === "home" || value[0] === "topic")
+      && typeof value[1] === "string" && typeof value[2] === "string" ? [value[0], value[1], value[2]] as [BriefScope, string, string] : null),
+    () => { throw workBriefErrors.invalid("Invalid brief list cursor", { key: "common.error.invalid" }); },
+  );
 }
 
 /**
@@ -264,11 +265,11 @@ export class BriefStore {
   /** The partition's briefs, newest change first; its own (home) brief leads. */
   list(request: PageRequest): Page<BriefRecord> {
     const size = pageSize(request);
-    const after = request.cursor == null ? null : briefPosition(request.cursor);
+    const after = briefPosition(request.cursor);
     const where = after ? "WHERE scope > ? OR (scope = ? AND (updated_at < ? OR (updated_at = ? AND id > ?)))" : "";
     const parameters = after ? [after[0], after[0], after[1], after[1], after[2]] : [];
     const rows = this.db.all(`SELECT * FROM briefs ${where} ORDER BY scope, updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
-    return finishCursorPage(rows.map(row => this.briefOf(row)), size, brief => JSON.stringify([brief.scope, brief.updated_at, brief.brief_id]));
+    return finishMappedPage(rows, size, row => [str(row.scope), str(row.updated_at), str(row.id)], row => this.briefOf(row));
   }
   /** Counts cover every brief; every topic is listed, and the overview's caller pages through them. */
   overviewSummary() {
@@ -394,8 +395,8 @@ function requireBriefSync(value: unknown): asserts value {
 
 /** Decision 105: keep unknown extra fields on synced brief JSON objects while still requiring every named field. */
 function syncObject(value: unknown, required: readonly string[] = []): Record<string, unknown> {
-  requireBriefSync(value && typeof value === "object" && !Array.isArray(value));
-  const record = value as Record<string, unknown>;
+  requireBriefSync(isRecord(value));
+  const record = value;
   requireBriefSync(required.every(key => Object.hasOwn(record, key) && record[key] !== undefined));
   return record;
 }
@@ -415,7 +416,7 @@ const isText = (value: unknown, maximum = Number.POSITIVE_INFINITY): value is st
 const isIdentifier = (value: unknown): value is string => typeof value === "string" && !!value && !/^(?:[\\/]|[a-z]:[\\/]|file:)/iu.test(value);
 const isId = (value: unknown): value is string => isText(value, BRIEF_LIMITS.id) && isIdentifier(value);
 const isVersion = (value: unknown, minimum = 1) => Number.isSafeInteger(value) && Number(value) >= minimum;
-const isStamp = (value: unknown) => isText(value, 40) && Number.isFinite(Date.parse(value));
+const isStamp = (value: unknown) => isText(value, 40) && isIsoTimestamp(value);
 
 function syncList(value: unknown, maximum = Number.POSITIVE_INFINITY): unknown[] {
   requireBriefSync(Array.isArray(value) && value.length <= maximum);
@@ -505,34 +506,21 @@ type BriefExtras = {
   rows?: Partial<Record<keyof typeof SYNC_CHILDREN, Record<string, Record<string, unknown>>>>;
 };
 const inScope = (row: Record<string, unknown>) => row.scope === "topic" || row.scope === "home";
-const putOwn = (target: Record<string, unknown>, key: string, value: unknown) => {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-};
-function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
-  if (!extras) return known;
-  const out: Record<string, unknown> = {};
-  for (const [entryKey, value] of Object.entries(extras)) putOwn(out, entryKey, value);
-  for (const [entryKey, value] of Object.entries(known)) putOwn(out, entryKey, value);
-  return out;
-}
 function withExtras(
   value: { spaceId: string; brief: Record<string, unknown>; children: Record<keyof typeof SYNC_CHILDREN, Record<string, unknown>[]> },
   extras: BriefExtras | undefined,
 ) {
   if (!extras) return value;
   const mergedChildren: Record<string, unknown> = {};
-  if (extras.children) for (const [name, extraTable] of Object.entries(extras.children)) putOwn(mergedChildren, name, extraTable);
+  if (extras.children) for (const [name, extraTable] of Object.entries(extras.children)) setOwnProperty(mergedChildren, name, extraTable);
   for (const table of CHILD_TABLES) {
     const kept = extras.rows && Object.hasOwn(extras.rows, table) ? extras.rows[table] : undefined;
     const identityColumn = CHILD_IDENTITY[table];
-    putOwn(mergedChildren, table, value.children[table].map(row => {
-      const rowId = String(row[identityColumn]);
-      return mergeOwn(kept && Object.hasOwn(kept, rowId) ? kept[rowId] : undefined, row);
-    }));
+    setOwnProperty(mergedChildren, table, mergeRowExtras(value.children[table], row => String(row[identityColumn]), kept));
   }
-  return mergeOwn(extras.envelope, {
+  return mergeOwnFields(extras.envelope, {
     spaceId: value.spaceId,
-    brief: mergeOwn(extras.brief, value.brief),
+    brief: mergeOwnFields(extras.brief, value.brief),
     children: mergedChildren,
   });
 }
@@ -552,7 +540,7 @@ function portableChildren(value: unknown, fromLocal: boolean) {
   const recordExtra = (table: keyof typeof SYNC_CHILDREN, rowId: string, rest: Record<string, unknown>) => {
     if (!Object.keys(rest).length) return;
     const bucket = rowExtras[table] ?? (rowExtras[table] = {});
-    putOwn(bucket, rowId, rest);
+    setOwnProperty(bucket, rowId, rest);
   };
   const versions = syncList(data.brief_versions).map(entry => {
     const { fields: row, rest } = splitObject(entry, SYNC_CHILDREN.brief_versions);
@@ -666,13 +654,13 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
       const { record, rows } = incoming, briefId = String(record.id);
       requireBriefSync(!db.prepare("SELECT 1 FROM briefs WHERE id = ? AND scope <> ?").get(briefId, record.scope));
       const revision = Math.max(Number(row?.version ?? 0), Number(high?.version ?? 0)) + 1;
-      db.prepare(`INSERT INTO briefs (${SYNC_ROOT.join(", ")}, version, sync_id) VALUES (${[...SYNC_ROOT.map(() => "?"), "?", "?"].join(", ")})
+      db.prepare(`INSERT INTO briefs (${SYNC_ROOT.join(", ")}, version, sync_id) VALUES (${sqlPlaceholders(SYNC_ROOT.length + 2)})
         ON CONFLICT(id) DO UPDATE SET ${SYNC_ROOT.slice(2).map(column => `${column} = excluded.${column}`).join(", ")}, version = excluded.version`)
         .run(...SYNC_ROOT.map(column => record[column] ?? null), revision, selected.briefId);
       for (const table of CHILD_TABLES) {
         const columns = SYNC_CHILDREN[table];
         db.prepare(`DELETE FROM ${table} WHERE brief_id = ?`).run(briefId);
-        const insert = db.prepare(`INSERT INTO ${table} (brief_id, ${columns.join(", ")}) VALUES (${["?", ...columns.map(() => "?")].join(", ")})`);
+        const insert = db.prepare(`INSERT INTO ${table} (brief_id, ${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length + 1)})`);
         for (const child of rows[table]) insert.run(briefId, ...columns.map(column => child[column] ?? null));
       }
       const current = rows.brief_versions.find(entry => entry.version === record.current_version);

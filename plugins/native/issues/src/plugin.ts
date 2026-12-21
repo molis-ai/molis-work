@@ -1,6 +1,6 @@
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { createPluginRouteBinder } from "@molis-ai/molis-work-plugin-sdk";
 import { issueActionHandlers, issuesActions } from "./actions.js";
 import { issuesManifest, issuesSkills } from "./manifest.js";
 import { promptBodies } from "./native-markdown.js";
@@ -18,7 +18,8 @@ export function createIssuesPlugin(): PluginDefinition {
         throw new ActionError("actions.unredeemed", "Issue needs the plugin database service of its partition", { text_key: "common.error.unavailable" });
       }
       const store = new IssueStore(context.services.database, context.actor_id);
-      const bodyRoute = <I, O>(def: ActionDefinition<I, O>) => bindPluginActionRoute(context, def, request => request.body as I);
+      const routes = createPluginRouteBinder(context);
+      const bodyRoute = <I, O>(def: ActionDefinition<I, O>) => routes.route(def as ActionDefinition, (_request, fields) => fields as I);
       return {
         actions: issueActionHandlers(store, context.services.model),
         views: [issuesUiContribution],
@@ -29,13 +30,12 @@ export function createIssuesPlugin(): PluginDefinition {
           bodyRoute(issuesActions.suggestName),
           bodyRoute(issuesActions.capture),
           bodyRoute(issuesActions.discard),
-          bindPluginActionRoute(context, issuesActions.list, request => ({
+          routes.route(issuesActions.list as ActionDefinition, request => ({
             ...(request.query.type ? { type: request.query.type as IssueList["type"] } : {}),
             ...(request.query.id !== undefined ? { id: request.query.id } : {}),
-            ...(request.query.page_size !== undefined ? { page_size: Number(request.query.page_size) } : {}),
-            ...(request.query.cursor !== undefined ? { cursor: request.query.cursor } : {}),
+            ...routes.page(request),
           })),
-          bindPluginActionRoute(context, issuesActions.read, request => ({ id: request.query.id ?? "" })),
+          routes.route(issuesActions.read as ActionDefinition, request => ({ id: request.query.id ?? "" })),
           bodyRoute(issuesActions.create),
           bodyRoute(issuesActions.update),
           bodyRoute(issuesActions.delete),

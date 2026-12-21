@@ -1,5 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { parseClockTime } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { addLocalDays, escapeHtml as esc, icon, listArg, localDate, renderAlert, renderBadge, renderButton, renderCalendar,
   renderCollapsible, renderEmpty, renderFrame, renderInput, renderMenu, renderMenuItem, renderPopover, renderSeverityGrid,
@@ -331,9 +332,8 @@ const REVIEW_MARK: Record<RiskReview["state"], { tone: "progress" | "hold" | "do
 };
 /** The presets the schedule popover offers, in days from now; the round runs at nine in the morning, local time. */
 const REVIEW_PRESETS = [3, 7, 14] as const;
-const DEFAULT_TIME = "09:00";
 const pad = (value: number) => String(value).padStart(2, "0");
-
+const DEFAULT_TIME = "09:00";
 export function reviewAt(days: number, now = new Date()): string {
   const at = new Date(now);
   at.setDate(at.getDate() + days);
@@ -343,10 +343,7 @@ export function reviewAt(days: number, now = new Date()): string {
 
 /** 9, 930, 9:30 and 09:30 are all a time of day; anything else is not. */
 export function clock(text: string): string | null {
-  const found = /^(\d{1,2})(?:[:：.]?(\d{2}))?$/u.exec(text.trim());
-  if (!found) return null;
-  const hours = Number(found[1]), minutes = Number(found[2] ?? 0);
-  return hours < 24 && minutes < 60 ? `${pad(hours)}:${pad(minutes)}` : null;
+  return parseClockTime(text);
 }
 
 /** A picked day (`YYYY-MM-DD`) and time of day (`HH:MM`) on this computer, as an instant with its zone; none gives null. */

@@ -1,5 +1,5 @@
 import type { SyncBlobReference, SyncConflictInspection, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createHash } from 'node:crypto';
+import { sha256Json } from '@molis-ai/molis-work-plugin-sdk';
 import { setImmediate } from 'node:timers/promises';
 import { blobReference, blobTransfer, decodeContent, isBlobBudgetExhausted, type BlobChannel } from './blob-transfer.js';
 import { pinSyncProtection } from './database.js';
@@ -114,7 +114,7 @@ export async function retainConflict(options: { home: string; namespace: string;
       ? await (registration.content.encodeAsync?.(key, inspection.local) ?? registration.content.encode(key, inspection.local))
       : { value: inspection.local, blobs: [] };
     channel.assert();
-    const operationId = 'conflict-' + createHash('sha256').update(JSON.stringify([namespace, key, inspection.revision, inspection.state, choice])).digest('hex');
+    const operationId = 'conflict-' + sha256Json([namespace, key, inspection.revision, inspection.state, choice]);
     const attachments = encoded.blobs.map(blobReference);
     channel.onProgress?.({ done: 0, total: attachments.reduce((sum, attachment) => sum + attachment.size, 0) });
     let received = 0, reported = 0;

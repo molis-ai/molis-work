@@ -2,7 +2,7 @@ import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type Ac
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfArtifactPreview, ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { shelfErrors, type ShelfService } from "../index.js";
@@ -111,12 +111,12 @@ export function shelfRuntimeActionHandlers(
     const project = { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` };
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
-      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref }, control)), ref);
+      const document = checkedDocument(await refused(() => dependencies.invoke(actionReferenceOf(docAction), { reference: ref }, control)), ref);
       return shelfCopyOf(record, document, project);
     }
     const previewAction = owned.find(view => isArtifactPreviewAction(view.action));
     if (previewAction) {
-      const previewResult = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, provider_id: previewAction.provider.provider_id }, { artifact: record }, control));
+      const previewResult = await refused(() => dependencies.invoke<FileContent>(actionReferenceOf(previewAction), { artifact: record }, control));
       return shelfCopyOf(record, documentFromPreview(record, previewResult), project);
     }
     throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "workbench.shelf.error.artifact-unreadable" });

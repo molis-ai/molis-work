@@ -1,4 +1,4 @@
-import { definePluginSyncErrors, localizeManifestActions, localizeManifestPermissions, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, isRecord, localizeManifestActions, localizeManifestPermissions, parseJson, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginManifest, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -95,7 +95,7 @@ export const lingguangAggregates: readonly SyncAggregateDefinition[] = [
       for (const m of children.messages!) {
         check(["user", "assistant"].includes(String(m.role)) && typeof m.body === "string"
           && (m.truncated === 0 || (m.truncated === 1 && m.role === "assistant"))
-          && typeof m.created_at === "string" && Number.isFinite(Date.parse(m.created_at)));
+          && isIsoTimestamp(m.created_at));
       }
     },
     // The library is one partition's, so every spark here is that partition's.
@@ -112,7 +112,7 @@ export const lingguangAggregates: readonly SyncAggregateDefinition[] = [
 
 function base(r: SyncPortableRow) {
   check(typeof r.id === "string" && r.id.trim().length > 0);
-  for (const k of ["created_at", "updated_at"]) check(typeof r[k] === "string" && Number.isFinite(Date.parse(String(r[k]))));
+  for (const k of ["created_at", "updated_at"]) check(isIsoTimestamp(r[k]));
 }
 
 function sparkIds(r: SyncPortableRow): string[] {
@@ -125,17 +125,11 @@ function sparkIds(r: SyncPortableRow): string[] {
 }
 
 function validSourceJson(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-    const obj = parsed as Record<string, unknown>;
-    return typeof obj.kind === "string" && obj.kind.trim().length > 0
-      && typeof obj.id === "string" && obj.id.trim().length > 0
-      && (obj.title === undefined || typeof obj.title === "string");
-  } catch {
-    return false;
-  }
+  const parsed = parseJson<unknown>(value, null);
+  if (!isRecord(parsed)) return false;
+  return typeof parsed.kind === "string" && parsed.kind.trim().length > 0
+    && typeof parsed.id === "string" && parsed.id.trim().length > 0
+    && (parsed.title === undefined || typeof parsed.title === "string");
 }
 
 function check(value: unknown): asserts value {

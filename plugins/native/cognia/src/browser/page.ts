@@ -1,7 +1,7 @@
 import type { PluginDirectoryGrant } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import type { UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { dateArg, escapeHtml as esc, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -174,11 +174,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
 }
 
 /** A required element inside another. */
-export function part<T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string): T {
-  const node = root.querySelector<T>(selector);
-  if (!node) throw new Error(`Cognia page is missing ${selector}`);
-  return node;
-}
+export const part = requiredQuery(selector => `Cognia page is missing ${selector}`);
 
 /** A required element of the mounted page. */
 export const q = <T extends HTMLElement = HTMLElement>(page: Pick<CogniaPage, "root">, selector: string): T => part<T>(page.root, selector);

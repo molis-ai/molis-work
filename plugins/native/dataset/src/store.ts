@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { PAGE_REQUEST_PROPERTIES, pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { collectPagesSync, defineErrorCodes, finishCursorPage, isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, mergeUnseenItems, ownPartitionStores, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -34,21 +34,10 @@ export const pageFields = PAGE_REQUEST_PROPERTIES;
 
 const invalidInput = (message: string) => datasetErrors.invalid(message, { key: "common.error.invalid" });
 
-function pageSize(page: PageRequest): number {
-  return Math.min(validatePageSize(page.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
-}
-
-function cursorParts(cursor: string, count: number): string[] {
-  try {
-    const value: unknown = JSON.parse(cursor);
-    if (Array.isArray(value) && value.length === count && value.every(part => typeof part === "string")) return value;
-  } catch { /* invalid cursor */ }
-  throw invalidInput("Invalid dataset page cursor");
-}
-
-function pageOf<T>(rows: T[], size: number, key: (item: T) => string[]): Page<T> {
-  return finishCursorPage(rows, size, last => JSON.stringify(key(last)));
-}
+const failDatasetPage = (reason: "page_size" | "cursor"): never => {
+  if (reason === "cursor") throw invalidInput("Invalid dataset page cursor");
+  throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
+};
 
 /** Full projections, including the workflow picker and the search index, consume every page. */
 function allPages<T>(read: (page: PageRequest) => Page<T>, signal?: AbortSignal): T[] {
@@ -101,7 +90,7 @@ export interface DatasetStores {
 
 /** Reads and writes on a store opened for each run, for tests and maintenance. */
 export function ownDatasetStores(withStore: <T>(run: (store: DatasetStore) => T) => T): DatasetStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return ownPartitionStores(withStore);
 }
 
 /** One partition's tables: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
@@ -118,19 +107,18 @@ export class DatasetStore {
   }
 
   listPage(page: PageRequest): Page<DatasetSummary> {
-    const after = page.cursor == null ? null : cursorParts(page.cursor, 3);
-    const size = pageSize(page);
+    const { size, after } = pageWindow(page, 50, ["string", "string", "string"], failDatasetPage);
     const rows = this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
       created_at, updated_at, version,
       json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
       FROM datasets ${after ? "WHERE updated_at < ? OR (updated_at = ? AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
       ORDER BY updated_at DESC, title COLLATE NOCASE, id LIMIT ?`,
-      after ? [after[0]!, after[0]!, after[1]!, after[2]!, size + 1] : [size + 1]).map(({ column_count, row_count, ...row }) => ({
+      after ? [after[0], after[0], after[1], after[2], size + 1] : [size + 1]);
+    return finishMappedPage(rows, size, row => [row.updated_at, row.title, row.id], ({ column_count, row_count, ...row }) => ({
       ...recordBase(row, this.partition),
       column_count: Number(column_count),
       row_count: Number(row_count),
     }));
-    return pageOf(rows, size, row => [row.updated_at, row.title, row.id]);
   }
 
   get(id: string): DatasetRecord {
@@ -190,7 +178,7 @@ export class DatasetStore {
     const { title, description, columns, rows, created_at, updated_at, version } = current;
     // A move must include child writes which do not advance the parent's edit version.
     const record = { title, description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows), created_at, updated_at, version, versions };
-    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+    const revision = sha256Json(record);
     return { subject: { kind: "dataset", id }, revision, record };
   }
 
@@ -340,18 +328,16 @@ export class DatasetStore {
 
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {
     if (!this.db.get("SELECT id FROM datasets WHERE id = ?", [id])) throw datasetErrors.not_found("Dataset not found", { key: "dataset.error.not-found" });
-    const after = page.cursor == null ? null : cursorParts(page.cursor, 2);
-    const size = pageSize(page);
+    const { size, after } = pageWindow(page, 50, ["string", "string"], failDatasetPage);
     const rows = this.db.all(`SELECT id, dataset_id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ?
       ${after ? "AND (created_at, id) < (?, ?)" : ""} ORDER BY created_at DESC, id DESC LIMIT ?`, [id, ...after ?? [], size + 1]);
-    const versions = rows.map((row) => ({
+    return finishMappedPage(rows, size, row => [String(row.created_at), String(row.id)], (row) => ({
       id: String(row.id),
       dataset_id: String(row.dataset_id),
       note: String(row.note),
       snapshot: JSON.parse(String(row.snapshot_json)) as DatasetRecord,
       created_at: String(row.created_at),
     }));
-    return pageOf(versions, size, version => [version.created_at, version.id]);
   }
 
   rollback(id: string, versionId: string): DatasetRecord {

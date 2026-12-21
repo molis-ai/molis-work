@@ -1,4 +1,4 @@
-import { splitFields, definePluginSyncErrors } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -90,7 +90,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
         record.revision = Math.max(Number(current?.revision ?? 0), high?.revision ?? 0) + 1;
       }
       const values = columns.map(column => record[column] as string | number | null);
-      db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" + columns.map(() => "?").join(",") +
+      db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" + sqlPlaceholders(columns.length) +
         ") ON CONFLICT(" + identity + ") DO UPDATE SET " + columns.filter(column => column !== identity).map(column => column + "=excluded." + column).join(","))
         .run(...values);
       if(kind === "instance") db.prepare("INSERT OR IGNORE INTO workflow_imported_instances(instance_id) VALUES (?)").run(id);
@@ -104,26 +104,16 @@ type WorkflowExtras = {
   project?: Record<string, unknown>;
   record?: Record<string, unknown>;
 };
-function put(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-}
-function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
-  if (!extras) return known;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(extras)) put(out, key, value);
-  for (const [key, value] of Object.entries(known)) put(out, key, value);
-  return out;
-}
 function withExtras(
   value: { format: number; spaceId: string; project: Record<string, unknown>; record: Record<string, unknown> },
   extras: WorkflowExtras | undefined,
 ) {
   if (!extras) return value;
-  return mergeOwn(extras.envelope, {
+  return mergeOwnFields(extras.envelope, {
     format: value.format,
     spaceId: value.spaceId,
-    project: mergeOwn(extras.project, value.project),
-    record: mergeOwn(extras.record, value.record),
+    project: mergeOwnFields(extras.project, value.project),
+    record: mergeOwnFields(extras.record, value.record),
   });
 }
 function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
@@ -162,8 +152,7 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
       return value !== null && typeof value !== "string" && (typeof value !== "number" || !Number.isFinite(value));
     })) invalid();
   if (typeof raw.title !== "string" || raw.title !== raw.title.trim() ||
-    typeof raw.created_at !== "string" || !Number.isFinite(Date.parse(raw.created_at)) ||
-    typeof raw.updated_at !== "string" || !Number.isFinite(Date.parse(raw.updated_at))) invalid();
+    !isIsoTimestamp(raw.created_at) || !isIsoTimestamp(raw.updated_at)) invalid();
   let chain: unknown;
   try { chain = JSON.parse(raw.chain_json as string); } catch { return invalid(); }
   const parsed = parseChain(chain);

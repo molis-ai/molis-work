@@ -10,7 +10,7 @@ import {
 } from "./contract.js";
 import { DATASET_UI_CONTRIBUTION_ID } from "./ui.js";
 import { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS } from "./actions.js";
-import { definePluginSyncErrors, localizeManifestActions, localizeManifestPermissions, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, isRecord, localizeManifestActions, localizeManifestPermissions, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 
 export { DATASET_PLUGIN_ID };
 
@@ -122,12 +122,12 @@ export const datasetAggregates: readonly SyncAggregateDefinition[] = [{
     checkBase(r);
     checkTable(JSON.parse(String(r.columns_json)), JSON.parse(String(r.rows_json)));
     for (const v of children.dataset_versions!) {
-      check(typeof v.note === "string" && typeof v.created_at === "string" && Number.isFinite(Date.parse(v.created_at)) && typeof v.snapshot_json === "string");
+      check(typeof v.note === "string" && isIsoTimestamp(v.created_at) && typeof v.snapshot_json === "string");
       const s = JSON.parse(v.snapshot_json);
-      check(s && typeof s === "object" && !Array.isArray(s));
+      check(isRecord(s));
       check(Object.keys(s).sort().join(",") === "columns,created_at,description,id,project_id,rows,status,title,updated_at,version");
-      check(s.id === r.id && typeof s.project_id === "string" && Number.isSafeInteger(s.version) && s.version > 0);
-      checkBase(s);
+      check(s.id === r.id && typeof s.project_id === "string" && Number.isSafeInteger(s.version) && (s.version as number) > 0);
+      checkBase(s as SyncPortableRow);
       checkTable(s.columns, s.rows);
     }
   },
@@ -136,7 +136,7 @@ export const datasetAggregates: readonly SyncAggregateDefinition[] = [{
 function checkBase(r: SyncPortableRow) {
   for (const k of ["id", "title", "description"]) check(typeof r[k] === "string");
   check(String(r.id).trim().length > 0 && ["draft", "ready"].includes(String(r.status)));
-  for (const k of ["created_at", "updated_at"]) check(typeof r[k] === "string" && Number.isFinite(Date.parse(r[k])));
+  for (const k of ["created_at", "updated_at"]) check(isIsoTimestamp(r[k]));
 }
 
 function checkTable(columns: unknown, rows: unknown) {
@@ -154,7 +154,7 @@ function checkTable(columns: unknown, rows: unknown) {
   for (const r of rows) {
     check(r && stamped(r, ["cells", "id"]) && typeof r.id === "string" && r.id.trim().length > 0 && !rowIds.has(r.id));
     rowIds.add(r.id);
-    check(r.cells && typeof r.cells === "object" && !Array.isArray(r.cells) && Object.keys(r.cells).length === ids.size && Object.entries(r.cells).every(([k, v]) => ids.has(k) && typeof v === "string"));
+    check(isRecord(r.cells) && Object.keys(r.cells).length === ids.size && Object.entries(r.cells).every(([k, v]) => ids.has(k) && typeof v === "string"));
   }
 }
 

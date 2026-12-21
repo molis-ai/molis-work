@@ -1,3 +1,4 @@
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { button, dateLabel, firstCharacters, parseDimensions, text, type GeneratedImage, type ImageJob, type ImagesPage } from "./page.js";
 
@@ -26,7 +27,7 @@ const historyRow = (page: ImagesPage, job: ImageJob): HTMLButtonElement => {
   } else {
     const mark = document.createElement("span");
     mark.className = "images-history-thumb images-history-thumb-placeholder";
-    mark.innerHTML = '<svg aria-hidden="true"><use href="#icon-image"></use></svg>';
+    mark.innerHTML = svgIcon("image");
     node.append(mark);
   }
   const copy = text("span", "", "images-history-copy");

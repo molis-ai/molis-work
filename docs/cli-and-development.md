@@ -20,7 +20,7 @@ Desktop release scripts belong to `apps/desktop/tooling/`, and the root `pnpm de
 
 The implementation of Home install, Runtime integration, the resident Web service and uninstall is unified in `apps/local-host/src/installer/`, and callers use it through the public entry `@molis-ai/molis-work-app-local-host`. The old `src/install/` is removed. Do not copy the preview, confirmation, ownership, rollback and cleanup rules into the CLI or Web.
 
-`installMolisWorkHome` must receive an explicit `sourceDirectory`. Only the product-root CLI fills in a default from its own entry location, so running it from another working directory without `--source` still installs the same product. The uninstaller must be injected with `UninstallProjectAccess`; `apps/local-host/src/local-uninstall.ts` assembles the read-only connection and the existing Demo deletion. The public check of Projects supplies the catalog facts, and the preview does not migrate databases.
+`installMolisWorkHome` must receive an explicit `sourceDirectory`. Only the product-root CLI fills in a default from its own entry location, so running it from another working directory without `--source` still installs the same product. The uninstaller must be injected with `UninstallProjectAccess`; `apps/local-host/src/web-runtime-settings.ts` assembles the read-only connection and the existing Demo deletion. The public check of Projects supplies the catalog facts, and the preview does not migrate databases.
 
 After changing workspace sources you must rebuild. At the end, `pnpm build` calls Local Host's build-record function through `apps/local-host/tooling/write-build-manifest.mjs`, covering root sources, workspace package sources and configuration, and build scripts. Do not generate the record on its own to hide an old build. When you add a workspace level, update the package discovery range and the build list of the installer fingerprint at the same time. The targeted regressions are `tests/install.test.ts`, `tests/service.test.ts`, `tests/uninstall.test.ts` and `tests/uninstall-catalog.test.ts`; real Web/Desktop calls are covered by the matching integration tests. The full DV4 release acceptance is not finished, so these regressions cannot be taken as proof that it can be released.
 
@@ -147,9 +147,8 @@ The only external entry is `molis-work-mcp`: the connection tools, plus every au
 molis-work-mcp
   apps/desktop/launchers/mcp/server.ts     Process entry
   apps/local-host/src/mcp-server.ts        Assembly, live discovery, dispatch by catalog entry
-  apps/local-host/src/mcp-catalog.ts       Platform tools + actions that are authorized and available
-  apps/local-host/src/mcp-client-calls.ts  Asks the Unified Permission Service every time: the client's switch in this space, the allow for a single action
-  apps/local-host/src/mcp-authority.ts     The same gate for list/call
+  apps/local-host/src/mcp-action-client.ts Asks the Unified Permission Service every time: the client's switch in this space, the allow for a single action
+  apps/local-host/src/mcp-authority.ts     Platform tools + actions that are authorized and available; the same gate for list/call
   apps/local-host/src/action-gateway.ts    Actions → the resident Web Host
   apps/mcp                                 Platform schema, protocol, connection tools, management tool dispatch
 ```
@@ -167,7 +166,7 @@ Every `tools/list` and `tools/call` reads the current catalog and grants. A clie
 ### Where to change
 
 - **Adding a business capability**: the plugin declares the action contract and handler and registers them in the same catalog through the SDK/Runtime. If the action's `audiences` include `mcp`, it appears in the authorization list. No MCP master table, no branch by name and no separate MCP registration is needed. Accounts and personal artifacts must still obey the contract of their actual owner.
-- **Authorization and the settings page**: each external client has one switch per space, stored in the Unified Permission Service. While the switch is on, reads and ordinary writes pass on the space default, and an outbound send or a deletion needs the person's allow for that one action. The decision is in `mcp-client-calls.ts`, and the settings route is in `web-mcp-action-settings.ts`. The management entry is the system “Capabilities › External access”. There is no switch by tool name.
+- **Authorization and the settings page**: each external client has one switch per space, stored in the Unified Permission Service. While the switch is on, reads and ordinary writes pass on the space default, and an outbound send or a deletion needs the person's allow for that one action. The decision is in `mcp-action-client.ts`, and the settings route is in `web-mcp-action-settings.ts`. The management entry is the system “Capabilities › External access”. There is no switch by tool name.
 
 `agent.mcp` is an in-plugin Agent calling an external MCP, which is the opposite direction. Do not reuse it.
 

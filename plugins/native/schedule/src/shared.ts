@@ -1,7 +1,6 @@
-import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
+import { finishMappedPage, OFFSET_TIMESTAMP_FORMAT, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { finishCursorPage } from "@molis-ai/molis-work-plugin-sdk";
 import { schedulerErrors } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { SchedulePageRequest } from "./action-schema.js";
 
@@ -140,17 +139,16 @@ export function pageSize(request: SchedulePageRequest): number {
 
 /** The sort key of the last row a page showed, or null for the first page. */
 export function cursorKey(request: SchedulePageRequest): string[] | null {
-  if (request.cursor == null) return null;
-  try {
-    const key: unknown = JSON.parse(request.cursor);
-    if (Array.isArray(key) && key.length > 0 && key.every(part => typeof part === "string")) return key;
-  } catch { /* A malformed cursor is the caller's to fix. */ }
-  throw invalidPage();
+  return parseJsonTupleCursor(
+    request.cursor,
+    key => (Array.isArray(key) && key.length > 0 && key.every((part): part is string => typeof part === "string") ? key : null),
+    () => { throw invalidPage(); },
+  );
 }
 
 /** `rows` holds up to one row past the page: it says whether another page follows. */
 export function finishPage<T>(rows: readonly T[], size: number, key: (row: T) => readonly string[]): Page<T> {
-  return finishCursorPage(rows, size, last => JSON.stringify(key(last)));
+  return finishMappedPage(rows, size, key);
 }
 
 /** Compares two sort keys part by part; `descending` marks the parts sorted from high to low. */

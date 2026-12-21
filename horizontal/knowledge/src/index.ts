@@ -1,4 +1,4 @@
-import { resolveActionSubject, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, resolveActionSubject, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   ActionError,
@@ -475,7 +475,7 @@ function checkWorkspaceAbort(access: KnowledgeAccess, error?: unknown): void {
 
 function availableView(views: readonly ActionView[], definition: { capability_id: string }): ActionReference & { provider_id: string } | null {
   const view = views.find(item => item.capability_id === definition.capability_id && item.availability.available);
-  return view ? { capability_id: view.capability_id, provider_id: view.provider.provider_id } : null;
+  return view ? actionReferenceOf(view) : null;
 }
 
 async function workspaceReader(access: KnowledgeAccess, origin: Origin, target: string | { workspace_id: string; path: string[] } | undefined, subject?: ActionSubject) {

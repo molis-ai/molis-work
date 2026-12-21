@@ -1,6 +1,6 @@
 import { OVERVIEW_TABLE, type OverviewBackgroundTaskRow, type PluginDatabaseTransaction, type PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { defineBackgroundTasksAction, overviewRows, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { defineBackgroundTasksAction, finishMappedPage, overviewRows, parseJsonTupleCursor, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_PAGE_SIZE } from "./constants.js";
 import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageJobStatus } from "./contract.js";
@@ -92,13 +92,12 @@ function writeImagesOverview(db: OverviewRowsWriter, job: ImageJob, now = Date.n
   rows.upsert("background_task", row);
 }
 
+const invalidCursor = (): never => {
+  throw imagesErrors.invalid("Invalid image page cursor", { key: "common.error.invalid" });
+};
+
 export function pagePosition(cursor: string): [string, string] {
-  let position: unknown;
-  try { position = JSON.parse(cursor); } catch { /* Checked below together with the shape. */ }
-  if (!Array.isArray(position) || position.length !== 2 || typeof position[0] !== "string" || typeof position[1] !== "string") {
-    throw imagesErrors.invalid("Invalid image page cursor", { key: "common.error.invalid" });
-  }
-  return [position[0], position[1]];
+  return parseJsonTupleCursor(cursor, ["string", "string"], invalidCursor) ?? invalidCursor();
 }
 
 export function pageCursor(row: { created_at: string; id: string }): string {
@@ -144,9 +143,7 @@ export class ImagesStore {
     const position = cursor == null ? [] : pagePosition(cursor);
     const where = position.length ? "WHERE (created_at, id) < (?, ?)" : "";
     const rows = this.db.all(`SELECT * FROM jobs ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, [...position, Math.min(page_size + 1, Number.MAX_SAFE_INTEGER)]);
-    const items = rows.slice(0, page_size).map(row => this.jobFromRow(row));
-    const last = items.at(-1);
-    return { items, next_cursor: last && rows.length > items.length ? pageCursor(last) : null };
+    return finishMappedPage(rows, page_size, row => [String(row.created_at), String(row.id)], row => this.jobFromRow(row));
   }
 
   /** A job by id alone: a partition's library holds only that partition's jobs. */

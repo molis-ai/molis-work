@@ -1,6 +1,6 @@
 import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
+import { finishCursorPage, type Page, type PageRequest, type InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import { codingErrors, sessionTitleFor } from "./words.js";
 import { createCodingInputs, type CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
@@ -349,31 +349,35 @@ export class CodingSessionStore {
 
   /** The owner's directory one page at a time (50 unless asked); its cursor binds scope, archive choice and the ordering position. */
   page(projectId: string, archived: boolean, request: PageRequest): Page<CodingSessionRecord> {
-    const asked = request.page_size ?? 50;
-    if (!Number.isSafeInteger(asked) || asked < 1) throw codingStoreErrors.session_unknown("Invalid session page size", { key: "common.error.not-found" });
-    // One row past the page says whether another follows; the largest size still leaves room for it.
-    const size = Math.min(asked, Number.MAX_SAFE_INTEGER - 1);
-    let position: [string, string] | undefined;
-    if (request.cursor != null) {
-      try {
-        const value: unknown = JSON.parse(decodeURIComponent(request.cursor));
-        if (!Array.isArray(value) || value.length !== 4 || value[0] !== projectId || value[1] !== archived
-          || typeof value[2] !== "string" || typeof value[3] !== "string" || !value[2] || !value[3]) throw new Error("cursor");
-        position = [value[2], value[3]];
-      } catch { throw codingStoreErrors.session_unknown("Invalid session directory cursor", { key: "common.error.not-found" }); }
+    const invalidPage = (reason: "page_size" | "cursor"): never => {
+      throw codingStoreErrors.session_unknown(
+        reason === "page_size" ? "Invalid session page size" : "Invalid session directory cursor",
+        { key: "common.error.not-found" },
+      );
+    };
+    let decodedCursor: string | null | undefined = request.cursor;
+    if (typeof decodedCursor === "string") {
+      try { decodedCursor = decodeURIComponent(decodedCursor); } catch { invalidPage("cursor"); }
     }
+    const { size, after } = pageWindow(
+      decodedCursor === request.cursor ? request : { ...request, cursor: decodedCursor },
+      50,
+      (raw): [string, string] | null => Array.isArray(raw) && raw.length === 4 && raw[0] === projectId && raw[1] === archived
+        && typeof raw[2] === "string" && typeof raw[3] === "string" && raw[2] && raw[3]
+        ? [raw[2], raw[3]] : null,
+      invalidPage,
+    );
     const rows = this.db.all(`SELECT * FROM coding_sessions WHERE archived = ?
-      ${position ? "AND (updated_at < ? OR (updated_at = ? AND session_id > ?))" : ""}
+      ${after ? "AND (updated_at < ? OR (updated_at = ? AND session_id > ?))" : ""}
       ORDER BY updated_at DESC, session_id LIMIT ?`, [archived ? 1 : 0,
-      ...(position ? [position[0], position[0], position[1]] : []), size + 1]).map(row => mapSession(row, projectId));
-    const items = rows.slice(0, size), last = items.at(-1);
-    return { items, next_cursor: rows.length > size && last ? encodeURIComponent(JSON.stringify([projectId, archived, last.updated_at, last.session_id])) : null };
+      ...(after ? [after[0], after[0], after[1]] : []), size + 1]).map(row => mapSession(row, projectId));
+    return finishCursorPage(rows, size, last => encodeURIComponent(JSON.stringify([projectId, archived, last.updated_at, last.session_id])));
   }
 
   /** The sessions the person may have to come back to, newest first (the Home's background tasks, `home-background.ts`). */
   backgroundSessions(): CodingBackgroundSession[] {
     return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
-      WHERE archived = 0 AND (state IN (${CODING_ACTIVE_STATES.map(() => "?").join(", ")}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)
+      WHERE archived = 0 AND (state IN (${sqlPlaceholders(CODING_ACTIVE_STATES.length)}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)
       ORDER BY updated_at DESC, session_id`, [...CODING_ACTIVE_STATES]));
   }
 

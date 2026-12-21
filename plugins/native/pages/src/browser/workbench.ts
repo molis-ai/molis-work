@@ -4,7 +4,7 @@ import { PAGES_COMMENT_ICON } from "../ui.js";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesImportFile } from "../action-schema.js";
 import { openDocument, readDocuments, save } from "./document.js";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { readFileAsDataUrl, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesVersionChoice, PagesVersionDiffResult } from "../operations.js";
 import { firstCharacters, required, statusOf, withCursor } from "./dom.js";
@@ -268,12 +268,14 @@ function appendImportWarnings(container: HTMLElement, warnings: readonly string[
   container.hidden = !container.childElementCount;
 }
 
-const readImportFile = (_page: PagesPage, file: File) => new Promise<PagesImportFile>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(",")[1] || "" });
-  reader.onerror = () => reject(new Error(uiText.text("pages.import.read-failed")));
-  reader.readAsDataURL(file);
-});
+const readImportFile = async (_page: PagesPage, file: File): Promise<PagesImportFile> => {
+  try {
+    const url = await readFileAsDataUrl(file);
+    return { name: file.name, data: url.split(",")[1] || "" };
+  } catch {
+    throw new Error(uiText.text("pages.import.read-failed"));
+  }
+};
 
 /** The import dialog: choose files, preview what they become, pick which to bring in and where. */
 export function bindImport(page: PagesPage) {

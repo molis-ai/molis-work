@@ -3,7 +3,7 @@ import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/pla
 import type { SyncAggregateDeclaration, SyncAggregateDefinition as AggregateDefinition, SyncAggregateRecords as AggregateRecords, SyncPortableRow as PortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { portableCell, readFields, readRow, splitFields } from '@molis-ai/molis-work-plugin-sdk';
+import { portableCell, readFields, readRow, splitFields, sqlPlaceholders } from '@molis-ai/molis-work-plugin-sdk';
 import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, hasReplicaHistory, initializeReplica, readReplicaExtras, replicaMarkSql, replicaTransaction, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { putProperty } from './replica-primitives.js';
@@ -223,14 +223,14 @@ function createAggregatePortableOwner(db: ReplicaDatabase, definitions: readonly
       // Target editor versions advance independently of remote revisions, invalidating stale forms.
       // SQLite checks NOT NULL on an upsert's insert row before its conflict clause, so an existing row is updated in place.
       const update = columns.filter(k => k !== 'id');
-      if (!current) db.prepare(`INSERT INTO ${d.table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`).run(...values);
+      if (!current) db.prepare(`INSERT INTO ${d.table} (${columns.join(',')}) VALUES (${sqlPlaceholders(columns.length)})`).run(...values);
       else if (update.length) db.prepare(`UPDATE ${d.table} SET ${update.map(k => `${k}=?`).join(',')} WHERE id=?`).run(...update.map(k => values[columns.indexOf(k)]!), id);
       const given = d.children.filter(c => Object.hasOwn(parsed.children, c.table));
       const before = new Map(given.map(c => [c.table, new Map(db.prepare(`SELECT * FROM ${c.table} WHERE ${c.parent}=?`).all(id).map(row => [identityOf(c, row), row] as const))]));
       for (const c of [...given].reverse()) db.prepare(`DELETE FROM ${c.table} WHERE ${c.parent}=?`).run(id);
       for (const c of given) for (const row of parsed.children[c.table]!) {
         const kept = before.get(c.table)!.get(identityOf(c, row)), cols = c.columns.filter(k => Object.hasOwn(row, k) || kept !== undefined && Object.hasOwn(kept, k));
-        db.prepare(`INSERT INTO ${c.table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map(k => Object.hasOwn(row, k) ? row[k]! : kept![k]!));
+        db.prepare(`INSERT INTO ${c.table} (${cols.join(',')}) VALUES (${sqlPlaceholders(cols.length)})`).run(...cols.map(k => Object.hasOwn(row, k) ? row[k]! : kept![k]!));
       }
       // The owner checks the aggregate as it now stands, whole; a refusal rolls the apply back and the copy is held.
       const completed = records(d, id, local(d, id, projectId)!);

@@ -1,7 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import { graphNext, graphQuery } from "../microsoft-graph.js";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, idReceiptSchema as receipt, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "teams", methods: ["oauth", "token"] } as const;
 const channel = objectSchema({ id: str, displayName: str });
@@ -47,7 +47,6 @@ const chatMessages = serviceAction("teams.chat.messages", {
 
 const writer = { ...account, methods: ["oauth", "token"] } as const;
 const body = { ...objectSchema({ content: str }), additionalProperties: false } as const;
-const receipt = objectSchema({ id: str });
 const sendChat = { method: "POST", path: "/v1.0/chats/{chat_id}/messages", definite_failures } as const;
 const sendChannel = { method: "POST", path: "/v1.0/teams/{team_id}/channels/{channel_id}/messages", definite_failures } as const;
 const replyChannel = { ...sendChannel, path: sendChannel.path + "/{message_id}/replies" };

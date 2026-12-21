@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { codeOf, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, createImeGuard, isAbort, pluginRequest, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { changeId, changeTitle, type readChangeId } from "../changes.js";
@@ -12,11 +12,11 @@ const uiText = globalThis.t;
 
 /** The requests Git makes on its own isolated page: Git's routes for itself, and `diff.state` via page actions. */
 export function gitRequests(host: GitFactoryHost): Pick<GitHost, "request" | "diffState"> {
-  const PAGE_ACTIONS = "/api/host/plugin-page-actions";
+  const send = pluginRequest(host, { fallback: () => uiText.text("git.error.workspace-unreadable") });
   const request: GitHost["request"] = (path, method = "GET", body, signal) =>
-    molisWorkRequest(host.pluginRoute(path), { method, body: method === "GET" ? undefined : body ?? {}, signal, fallback: uiText.text("git.error.workspace-unreadable") });
+    send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal);
   const diffState: GitHost["diffState"] = (reference, signal) =>
-    molisWorkRequest(host.route(PAGE_ACTIONS), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, signal });
+    molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, signal });
   return { request, diffState };
 }
 
@@ -326,10 +326,12 @@ export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement
     box.style.top = at.bottom - frame.top + 4 + "px";
     opened();
   };
+  const ime = createImeGuard();
+  ime.bind(box, lifetime.signal);
   lifetime.listen(button, "click", () => toggle(box.hidden));
   lifetime.listen(box, "keydown", event => {
     const key = event as KeyboardEvent, rows = [...box.querySelectorAll<HTMLButtonElement>(choices)], field = box.querySelector<HTMLElement>("input");
-    if (key.isComposing) return;
+    if (ime.isActive(key)) return;
     if (key.key === "Escape") { key.preventDefault(); key.stopPropagation(); toggle(false); }
     else if (key.key === "Enter" && key.target === field) { key.preventDefault(); rows[0]?.click(); }
     else if (key.key === "ArrowDown" || key.key === "ArrowUp") {

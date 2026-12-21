@@ -1,6 +1,6 @@
-import { bindPluginActionRoute, isActionError, projectRouteFields, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, createPartitionStores, createPluginRouteBinder, isActionError, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID, type OutlineDocument } from "./contract.js";
 import { pptManifest } from "./manifest.js";
@@ -26,9 +26,7 @@ export function createPptPlugin(): PluginDefinition {
     if (!partition) throw new ActionError("actions.project_required", "PPT needs a personal or project partition", { text_key: "common.error.invalid" });
     const stores: PptStores = {
       ui: context.services?.ui,
-      read: run => run(new PptStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "Attempted a write during a presentation read", { text_key: "common.error.internal" }); } }, partition)),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
+      ...createPartitionStores(database, db => new PptStore(db, partition), { label: "presentation" }),
     };
     const model = context.services?.model, directory = context.services?.actions?.directory;
     const ports: PptActionPorts = { ...stores, fixed,
@@ -42,10 +40,10 @@ export function createPptPlugin(): PluginDefinition {
           if (!stations.length) throw new ActionError("actions.forbidden", "No document source is readable by the caller", { text_key: "ppt.actions.pages-unavailable" });
           const documents: OutlineDocument[] = [];
           for (const station of stations) {
-            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.execution_signal ?? caller.signal!);
+            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(actionReferenceOf(station.list), request), caller.execution_signal ?? caller.signal!);
             for await (const page of pages) {
               for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at,
-                page_source: refOf(station.read), provider_title: station.read.provider.title });
+                page_source: actionReferenceOf(station.read), provider_title: station.read.provider.title });
             }
           }
           return documents;
@@ -60,7 +58,7 @@ export function createPptPlugin(): PluginDefinition {
             { text_key: "ppt.outline.source-unavailable" });
           if (!station) throw unavailable();
           try {
-            const page = await directory.invoke<WorkflowPayload>(refOf(station.read), { item_id: pageId });
+            const page = await directory.invoke<WorkflowPayload>(actionReferenceOf(station.read), { item_id: pageId });
             return { title: page.title, body: page.body };
           } catch (error) {
             if (isActionError(error, "actions.dependency_missing")) throw unavailable();
@@ -77,13 +75,8 @@ export function createPptPlugin(): PluginDefinition {
 
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pptRoutes(context: PluginStartContext) {
-  const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id)), routeId);
-  const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
-    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
+  const { route, id, identified, page } = createPluginRouteBinder(context, { projectScoped: true });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
-  const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
-  const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
     route(pptActions.list, "ppt.list", page),
     route(pptActions.outlinePages, "ppt.outline_pages", page),
@@ -98,8 +91,6 @@ function pptRoutes(context: PluginStartContext) {
     route(pptActions.outlineAi, "ppt.outline_ai", identified),
   ];
 }
-
-const refOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** Discover readable project content stations implementing the workflow-content `list` + `read` roles (Audit #10). */
 async function discoverContentStations(directory: PluginActionDirectory): Promise<Array<{ id: string; list: ActionView; read: ActionView }>> {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, homeTransaction, sqlPlaceholders, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_LIMITS, type ObservationCoverageState } from "@molis-ai/molis-work-contracts/services/observation";
 import { enforceDiskCap, measureStoredBytes, sweepExpiredRecords } from "./cleanup.js";
 import {
@@ -248,7 +248,7 @@ export class ObservationWriter {
     const evidenceJson = JSON.stringify(resolved.evidence);
     const row = { ...record.row, evidence: evidenceJson };
     const columns = Object.keys(row);
-    const inserted = this.run(db, `INSERT INTO records (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, ...Object.values(row));
+    const inserted = this.run(db, `INSERT INTO records (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`, ...Object.values(row));
     for (const digest of resolved.kept) this.run(db, "INSERT OR IGNORE INTO record_evidence (seq, digest) VALUES (?, ?)", inserted.lastInsertRowid, digest);
     return recordRowBytes(row, evidenceJson) + resolved.stored_blob_bytes;
   }

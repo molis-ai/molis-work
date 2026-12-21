@@ -4,7 +4,7 @@ import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./run-p
 import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS, STOPPED_ROUND } from "./run-prompts.js";
 import { stoppedRoundMaterial } from "./start-materials.js";
 import { randomUUID } from "node:crypto";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
@@ -479,7 +479,7 @@ export class AgentHost implements AgentHostApi {
       const listed = roleSkillsMaterial(roleSkills, resolve.inForce(ROLE_SKILLS_PROMPT.owner_id, ROLE_SKILLS_PROMPT.prompt_id, ROLE_SKILLS_PROMPT), dispatch.tagMaterial);
       resolvedTextMaterials.push(listed.material);
       if (!request.action_gateway) for (const ref of listed.actions) {
-        if (!actionRefs.some(item => item.capability_id === ref.capability_id && item.provider_id === ref.provider_id)) { actionRefs.push(ref); roleSkillReads.push(ref); }
+        if (!actionRefs.some(item => sameActionReference(item, ref))) { actionRefs.push(ref); roleSkillReads.push(ref); }
       }
     }
     assertMaySuggest(characterTools, execution);

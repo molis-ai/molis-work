@@ -2,7 +2,7 @@ import { actionRefOf } from "./prologue-common.js";
 import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { createHash, randomUUID } from "node:crypto";
 import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner, SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -43,7 +43,7 @@ const IDENTITY_HEX = 12;
  * and capability the Host bound to that name.
  */
 export function agentActionToolName(ref: ExactActionReference): string {
-  const digest = createHash("sha256").update(JSON.stringify([ref.provider_id, ref.capability_id])).digest("hex").slice(0, IDENTITY_HEX);
+  const digest = sha256Json([ref.provider_id, ref.capability_id]).slice(0, IDENTITY_HEX);
   // A capability id is an identifier: keep the characters a tool name may hold, so the model still reads which capability it is.
   const readable = ref.capability_id.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, TOOL_NAME_CHARS - ACTION_TOOL_PREFIX.length - 2 - IDENTITY_HEX);
   return `${ACTION_TOOL_PREFIX}${readable}__${digest}`;
@@ -136,7 +136,7 @@ export function prologueActionTools(
   });
   const names = actionToolRefs(tools.map(view => (actionRefOf(view))));
   // Names the round's own suggest and symbol tools: they change with the set of actions they point at, never with their order.
-  const scope = createHash("sha256").update(JSON.stringify({ suggests, symbols, ...(queryGateway && { retry: true }), names: [...names.keys()] })).digest("hex").slice(0, 24);
+  const scope = sha256Json({ suggests, symbols, ...(queryGateway && { retry: true }), names: [...names.keys()] }).slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
   const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {

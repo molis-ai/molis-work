@@ -1,4 +1,5 @@
 import type { SupplementContext } from "../material-instructions.js";
+import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -240,7 +241,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
 function validRunTiming(value: unknown): value is PrologueRunTiming {
   if (!value || typeof value !== "object") return false;
   const timing = value as PrologueRunTiming;
-  const at = (value: unknown) => value === null || typeof value === "string" && Number.isFinite(Date.parse(value));
+  const at = (value: unknown) => value === null || isIsoTimestamp(value);
   const rows = (value: unknown, key: "turn_id" | "call_id") => {
     if (!Array.isArray(value)) return false;
     const ids = new Set<string>();

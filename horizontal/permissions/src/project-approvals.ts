@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ApprovalRuleOwner, ProjectApprovalRule, ProjectApprovalRuleChange, ProjectApprovalRulePage, ProjectApprovalRules, ProjectApprovalRuleScope } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, createSyncConflictState, isRecord, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { assertDecisionReview } from "./project-decisions.js";
@@ -252,7 +252,7 @@ function approvedRows(input: unknown, projectId: string, columns: readonly strin
 }
 
 const prepareInsert = (db: ReplicaDatabase, table: "project_review_decisions" | "project_approval_rules", columns: readonly string[]) =>
-  db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+  db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${sqlPlaceholders(columns.length)})`);
 
 /** Reads one project and merges its approved records without replacing local history or accepting a mutable identity. */
 export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {

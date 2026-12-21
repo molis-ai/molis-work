@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
@@ -53,7 +53,7 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 
 const revision = (value: unknown): boolean => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
-const date = (value: unknown): boolean => text(value) && Number.isFinite(Date.parse(value));
+const date = (value: unknown): boolean => text(value) && isIsoTimestamp(value);
 
 const delegation = (value: unknown): boolean => object(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
 
@@ -286,10 +286,10 @@ interface CommandFacts {
  * command never covers them (S-22); such a command has no `lasting`, and is approved for this once only.
  */
 export function commandPermission(owner: { project_id: string; plugin_id: string }, command: CommandFacts, rulesAllowed: boolean): ReviewPermission {
-  const digest = createHash("sha256").update(JSON.stringify([
+  const digest = sha256Json([
     command.executable, command.argv, command.cwd, command.workspacePath ?? null, command.envAllowlist, command.timeoutMs,
     command.background === true, command.outlivesRun === true, command.escalate, command.grants ?? null,
-  ])).digest("hex").slice(0, 32);
+  ]).slice(0, 32);
   const inBoundary = !command.escalate && command.grants === undefined;
   return {
     scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.exec(`cmd:${digest}`), effect: "exec",

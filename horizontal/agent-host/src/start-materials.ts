@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { citationAnchor, citationHeader, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -338,7 +338,7 @@ function pickId(pick: AgentPickedMaterial, revision: string): string {
   const { subject } = pick.ref, id = `${subject.kind}:${subject.id}@${revision}`;
   // A range or snapshot has its own identity, so distinct revisions stay distinct within the round reader's id limit.
   if (pick.ref.range || pick.ref.pin.mode === "snapshot" || revision.includes("@") || id.length > AGENT_TEXT_MATERIAL_ID_CHARS) {
-    return createHash("sha256").update(JSON.stringify([agentPickedMaterialKey(pick.ref), revision])).digest("hex");
+    return sha256Json([agentPickedMaterialKey(pick.ref), revision]);
   }
   return id;
 }

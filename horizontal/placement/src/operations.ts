@@ -7,6 +7,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   PUSH_REFERENCE_KIND, type PlacedObject, type PlacementAssociation, type PlacementAttachKindView, type PlacementConvertRequest,
@@ -60,7 +61,7 @@ export const identity = (kind: string, id: string): ObjectRef => ({ module: "plu
 export const projectRef = (projectId: string): ObjectRef => ({ module: "projects", id: projectId, version: null, scope: ACCESS.scope, project_id: null });
 export const key = (...parts: string[]) => JSON.stringify(parts);
 export const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
-export const ref = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+export const ref = actionReferenceOf;
 const sameObject = (ref: ObjectRef, kind: string, id: string) => ref.module === "plugins" && ref.object_type === kind && ref.id === id;
 /** Placement's own record that it attached an object in a project, onto one plugin's kind (D2: the target's plugin and kind are on the edge). */
 export const attachedInKey = (pluginId: string, targetKind: string, object: PlacedObject, projectId: string) => key("attached_in", pluginId, targetKind, object.kind, object.id, projectId);
@@ -105,7 +106,7 @@ export async function readPlacementIn(ports: PlacementPorts, object: PlacedObjec
     return { state: "unavailable", reason: state && !state.available ? readerWords(state, unavailable) : unavailable, context: null, plugin };
   }
   try {
-    const context = await scope.client.invoke(scope.caller, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: object.id }) as ActionSubjectContext;
+    const context = await scope.client.invoke(scope.caller, actionReferenceOf(reader), { subject_id: object.id }) as ActionSubjectContext;
     if (context.title && !ports.surfaceSource) { await ports.beforeEffect?.(); ports.titles.set(object.kind, object.id, context.title); }
     return { state: "ok", reason: null, context, plugin };
   } catch (error) {

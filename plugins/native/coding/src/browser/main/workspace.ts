@@ -1,5 +1,5 @@
 import { roundTask } from "../../rounds.js";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { listArg, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { status, api, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -100,7 +100,7 @@ export function showWorkspace(page: Page, path: string | null | undefined, fallb
   // The header says where in two words: the repository's folder and the branch it is on (screen-polish §6.4).
   const readiness = page.s.state.environment_readiness;
   const branch = path && readiness && readiness.status !== "unavailable" && readiness.is_git_repo && readiness.branch && (!readiness.canonical_path || readiness.canonical_path === path) ? readiness.branch : "";
-  label.innerHTML = (path ? `<svg aria-hidden="true"><use href="#icon-${branch ? "git-branch" : "folder"}"></use></svg>` : "") + "<span></span>";
+  label.innerHTML = (path ? svgIcon(branch ? "git-branch" : "folder") : "") + "<span></span>";
   const text = label.lastChild;
   if (text) text.textContent = branch ? name + " · " + branch : name;
   label.title = path || "";
@@ -222,7 +222,7 @@ function drawRow(page: Page, row: HTMLElement, session: SessionRecord, visible: 
     if (!restore) {
       restore = el("button", "", "mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
       restore.type = "button";
-      restore.innerHTML = `<svg aria-hidden="true"><use href="#icon-undo"></use></svg>`;
+      restore.innerHTML = svgIcon("undo");
       restore.dataset.codingRestore = session.session_id;
       row.append(restore);
     }

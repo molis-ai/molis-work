@@ -172,7 +172,7 @@ const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value
 const text=(value:unknown,max=200):value is string=>nonblank(value)&&value.length<=max;
 const stamp=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 function portablePlan(input:string):CodingPlanDraft{
-  const value:unknown=JSON.parse(input);if(!value||typeof value!=='object'||Array.isArray(value))invalid();
+  const value:unknown=JSON.parse(input);if(!isRecord(value))invalid();
   const draft=value as CodingPlanDraft;
   if(!Number.isSafeInteger(draft.revision)||draft.revision<0||!draft.source||typeof draft.source!=='object'
     ||!text(draft.source.session_id)||!text(draft.source.run_id)||!validPlanningInput(draft.source))invalid();

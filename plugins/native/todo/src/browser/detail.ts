@@ -1,22 +1,17 @@
-import { createImeGuard, isAbort, setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort, parseClockTime, setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { showsText } from "../shared.js";
 import { STATUS_RINGS, dateOf, installWorks, paintDraft, renderHistory, renderLinks, renderSources, renderWorks, sourceTitleOf, todayOf } from "./detail-panels.js";
-import { arrive, civil, fitArea, fromLocalInput, isoDay, make, monthDay, pad, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
+import { arrive, civil, fitArea, fromLocalInput, isoDay, make, monthDay, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
 const DATE_NAMES: Record<string, string> = { due: "todo.prop.due", planned: "todo.prop.planned", remind: "todo.prop.remind", follow: "todo.field.follow-up" };
 const plus = (date: string, days: number) => { const at = new Date(`${date}T12:00:00`); at.setDate(at.getDate() + days); return isoDay(at); };
 const nextWeekday = (date: string, day: number, after = false) => plus(date, ((day - new Date(`${date}T12:00:00`).getDay() + 7) % 7) || (after ? 7 : 0));
-const parseClock = (text: string) => {
-  const found = /^(\d{1,2})(?:[:：.]?(\d{2}))?$/.exec(text.trim());
-  if (!found) return null;
-  const hours = Number(found[1]), minutes = Number(found[2] ?? 0);
-  return hours < 24 && minutes < 60 ? `${pad(hours)}:${pad(minutes)}` : null;
-};
+const parseClock = parseClockTime;
 
 function writePopDate(page: TodoPage, name: string, date: string, time: string): void {
   const set = (field: string, value: string, key = field) => { const node = page.field(field); if (node.value !== value) { node.value = value; page.queueSave(key); } };

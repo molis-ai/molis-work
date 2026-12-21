@@ -1,7 +1,7 @@
 import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
-import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishCursorPage, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Todo's own error codes, every one `todo.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -38,14 +38,14 @@ export function isTodoTime(value: unknown): value is string {
 
 /** An instant must carry its offset so "09:00" never silently means another zone's morning. */
 export function isTodoInstant(value: unknown): value is string {
-  return typeof value === "string" && OFFSET.test(value.trim()) && Number.isFinite(Date.parse(value));
+  return isIsoTimestamp(value) && OFFSET.test(value.trim());
 }
 
 /** Today's date and whole-day steps are the SDK's shared calendar helpers: `YYYY-MM-DD` in this computer's time zone. */
 export { addLocalDays as addDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
-export const pageOutput = (item: object) => object({ items: array(item), next_cursor: pageFields.cursor });
+export const pageOutput = (item: object) => pageOutputSchema(item);
 
 /** Read a page plus one lookahead row. Fifty is Todo's default, not a collection limit. */
 export function pageSize(request: PageRequest): number {
@@ -53,17 +53,15 @@ export function pageSize(request: PageRequest): number {
 }
 
 export function cursorKey(request: PageRequest, length?: number): string[] | null {
-  if (request.cursor == null) return null;
-  try {
-    const key: unknown = JSON.parse(request.cursor);
-    if (Array.isArray(key) && key.length && (length === undefined || key.length === length) && key.every(part => typeof part === "string")) return key;
-  } catch { /* Report malformed cursors through the action's normal error channel. */ }
-  throw todoErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
+  return parseJsonTupleCursor(
+    request.cursor,
+    key => (Array.isArray(key) && key.length && (length === undefined || key.length === length) && key.every((part): part is string => typeof part === "string") ? key : null),
+    () => { throw todoErrors.invalid("Invalid page cursor", { key: "common.error.invalid" }); },
+  );
 }
 
 export function finishPage<R, T>(rows: readonly R[], size: number, key: (row: R) => readonly string[], item: (row: R) => T): Page<T> {
-  const page = finishCursorPage(rows, size, last => JSON.stringify(key(last)));
-  return { items: page.items.map(item), next_cursor: page.next_cursor };
+  return finishMappedPage(rows, size, key, item);
 }
 
 export const text = { type: "string" } as const;

@@ -1,6 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Route } from "./dom.js";
 
 export interface DialogsHost {
@@ -375,6 +376,7 @@ export function dialogsClient(host: DialogsHost) {
     });
   };
   const handleGoalDialogEscape = (event: KeyboardEvent) => {
+    if (composing(event)) return;
     if (event.key === "Escape" && dialog?.open) {
       dialog.close();
       void refreshBoard();

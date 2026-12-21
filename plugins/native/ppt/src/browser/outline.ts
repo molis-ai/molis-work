@@ -1,7 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { OutlineDocument } from "../contract.js";
-import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../pagination.js";
+import { DEFAULT_PAGE_SIZE, outlineDocumentKey, type OutlineDocument } from "../contract.js";
 import { deckUrl, pagePath, type Failure, type OutlineAttempt, type Ppt, type PptPage } from "./page.js";
 
 const uiText = globalThis.t;

@@ -8,7 +8,7 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, createSyncConflictState, isRecord, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 import { nonEmpty, splitRequiredFields } from "./replication.js";
@@ -122,7 +122,7 @@ const writeNotes = (input: { reason?: string; confirmation_summary?: string }) =
   confirmation_summary: input.confirmation_summary?.trim() ?? "",
 });
 const insertValuesSql = (table: string, columns: readonly string[]) =>
-  `INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`;
+  `INSERT INTO ${table} (${columns.join(",")}) VALUES (${sqlPlaceholders(columns.length)})`;
 
 function recordTeamGuidanceRevision(db: Pick<ProjectsSqliteDatabase, "prepare">, revisionId: string, projectId: string, actorId: string): void {
   if (actorId !== LOCAL_PERSON_ACTOR_ID) return;

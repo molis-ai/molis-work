@@ -1,7 +1,7 @@
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, pluginRequest, readStoredJson, requiredQuery, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -123,11 +123,6 @@ export function button(label: string, attr: string, value: string, variant = "gh
   return node;
 }
 
-/** A write to this device's storage that cannot be kept still leaves the page working. */
-export function remembered(write: () => void): void {
-  try { write(); } catch { return; }
-}
-
 export function dateLabel(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? "" : uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), "datetime") });
@@ -148,13 +143,10 @@ export const firstCharacters = (value: string, max: number): string => [...value
  * never writes into a view that has moved on; a request with no answer keeps `status` 0 for the caller to say so.
  */
 function imagesRequest(host: ImagesHost, life: Scope): ImagesRequest {
-  return <T>(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> =>
-    molisWorkRequest<T>(host.pluginRoute(path), {
-      method, scope: life, key,
-      fallback: method === "POST" && path === "/jobs" ? uiText.text("images.compose.unconfirmed") : uiText.text("images.error.request"),
-      ...(signal ? { signal } : {}),
-      ...(method === "GET" || body === undefined ? {} : { body }),
-    });
+  return pluginRequest(host, {
+    scope: life,
+    fallback: (method, path) => method === "POST" && path === "/jobs" ? uiText.text("images.compose.unconfirmed") : uiText.text("images.error.request"),
+  });
 }
 
 const elementsOf = (root: HTMLElement): Elements => {
@@ -203,13 +195,13 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     },
     pickedConn: () => s.conns.find((item) => item.id === s.cid),
     saveDraft() {
-      remembered(() => sessionStorage.setItem(`molis-work-images-draft:${s.context}`, JSON.stringify({
+      writeStoredJson(`molis-work-images-draft:${s.context}`, {
         prompt: el.prompt.value, size: el.size.value, aspect_ratio: el.ratio.value, connection_id: s.cid, selected_id: s.jobId, pending: s.pending,
-      })));
+      }, "session");
     },
     restoreDraft() {
-      let draft: Draft = {};
-      try { draft = (JSON.parse(sessionStorage.getItem(`molis-work-images-draft:${s.context}`) || "{}") as Draft | null) || {}; } catch { draft = {}; }
+      const stored = readStoredJson<Draft | null>(`molis-work-images-draft:${s.context}`, null, "session");
+      const draft: Draft = stored && typeof stored === "object" ? stored : {};
       const word = (value: unknown) => (typeof value === "string" ? value : "");
       el.prompt.value = word(draft.prompt);
       el.size.value = word(draft.size);

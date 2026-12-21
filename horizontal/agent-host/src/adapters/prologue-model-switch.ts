@@ -9,7 +9,7 @@ import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { AGENT_INPUT_KEY_PATTERN, type AgentInputsPort, type AgentInputOriginal, type AgentInputRef } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -206,7 +206,7 @@ const invalid = () => agentErrors.capability_unavailable("Original input identit
 function validate(input: AgentOriginalInputDraft): void {
   if (!input || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(input.input_id) || typeof input.text !== "string"
     || !input.text.trim() || !["person", "host"].includes(input.written_by)
-    || typeof input.occurred_at !== "string" || !Number.isFinite(Date.parse(input.occurred_at))) throw invalid();
+    || !isIsoTimestamp(input.occurred_at)) throw invalid();
 }
 
 /** Only the first attempt owns the raw text. References never fall back to an assembled task or a later clock. */

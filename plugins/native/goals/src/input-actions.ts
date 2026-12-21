@@ -1,11 +1,10 @@
 import { goalAction } from "./contract/goal-actions.js";
-import { createHash } from "node:crypto";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, orderedCursor, pageFields, pageSchema, pageSize } from "./pagination.js";
-import { isRecord, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, nullableSchema as nullable, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalPageRequest } from "./action-schema.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalSourceReviewOffer } from "./contract/goal-actions.js";
@@ -238,8 +237,8 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
 
 /** Includes binding history so a file that returns to an earlier version can be reviewed again. */
 function sourceReviewVersion(binding: GoalInputBindingRecord, latest: string): string {
-  return createHash("sha256").update(JSON.stringify([binding.binding_id, binding.goal_id, binding.source_ref,
-    binding.snapshot_digest, binding.reason, latest])).digest("hex");
+  return sha256Json([binding.binding_id, binding.goal_id, binding.source_ref,
+    binding.snapshot_digest, binding.reason, latest]);
 }
 
 interface GoalSourceReviewAudit extends Pick<GoalEventApplication, "recordNote" | "recordTrustedDecision"> {

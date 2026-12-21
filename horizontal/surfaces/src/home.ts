@@ -2,7 +2,7 @@ import { actionReachesAudience, requireSynchronous, type ActionView, type ExactA
 import type { PresentationOverview, PresentationOverviewDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, compareCodeUnits, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposeRead } from "./composition.js";
@@ -42,7 +42,7 @@ const installation = (plugin: HomePlugin): SurfaceInstallationRef => {
   return { scope, install_id, installation_generation, manifest_digest };
 };
 const matchesReference = (target: ExactActionReference, view: ActionView) =>
-  target.capability_id === view.capability_id && target.provider_id === view.provider.provider_id;
+  sameActionReference(target, actionReferenceOf(view));
 const usable = (view: ActionView) => view.availability.available && actionReachesAudience(view.action, "user");
 
 function scopedViews(views: readonly ActionView[], plugin: HomePlugin, ref: string): ActionView[] {

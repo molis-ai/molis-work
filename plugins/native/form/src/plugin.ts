@@ -1,6 +1,6 @@
 import { formAggregates, formManifest } from "./manifest.js";
-import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFormActionHandlers, formActions, type FormActionPorts } from "./actions.js";
 import { createFormContentHandlers } from "./content-actions.js";
@@ -25,13 +25,11 @@ export function createFormPlugin(): PluginDefinition {
     if (!partition) throw new ActionError("actions.project_required", "Form needs a partition", { text_key: "common.error.invalid" });
     const stores: FormStores = {
       ui: context.services?.ui,
-      read: run => run(new FormStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "Attempted a write during a form read", { text_key: "common.error.internal" }); } }, partition)),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new FormStore(transaction, partition))),
+      ...createPartitionStores(database, db => new FormStore(db, partition), { label: "form" }),
     };
     const model = context.services?.model;
     const ports: FormActionPorts = { ...stores, fixed,
-      modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.model_required", reason: "No text model for drafting questions", text_key: "common.error.model-required" },
+      modelAvailability: () => modelAvailabilityOf(model, "No text model for drafting questions"),
       ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => {
         await beforeDispatch();
         return model.complete(prompt, request);
@@ -44,13 +42,8 @@ export function createFormPlugin(): PluginDefinition {
 
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function formRoutes(context: PluginStartContext) {
-  const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id)), routeId);
-  const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
-    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
+  const { route, id, identified, page } = createPluginRouteBinder(context, { projectScoped: true });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
-  const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
-  const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
     route(formActions.list, "form.list", page),
     route(formActions.create, "form.create", fields),

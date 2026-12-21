@@ -1,8 +1,8 @@
-import { isAbort, pluginRequest, requiredQuery, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { appendMoreButton, isAbort, pluginRequest, requiredQuery, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { Dataset, DatasetHost, DatasetPage, DatasetRequest, DatasetState, Elements, Scope } from "./types.js";
 
-export { textCell };
+export { appendMoreButton, textCell };
 
 /** A required element of the mounted page. */
 export const required = requiredQuery(selector => `Dataset page is missing ${selector}`);
@@ -10,26 +10,6 @@ export const required = requiredQuery(selector => `Dataset page is missing ${sel
 export const datasetUrl = (page: DatasetPage, id: string, tail = "") => `${page.api}/${encodeURIComponent(id)}${tail}`;
 
 export const uiText = globalThis.t;
-
-/** Appends a ghost "load more" button that disables itself while loading and re-enables on error. */
-export function appendMoreButton(
-  container: HTMLElement,
-  label: string,
-  load: () => Promise<void>,
-  onError: (error: unknown) => void,
-  datasetKey?: "moreVersions",
-): void {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "mw-btn mw-btn--ghost";
-  if (datasetKey) button.dataset[datasetKey] = "";
-  button.textContent = label;
-  button.addEventListener("click", () => {
-    button.disabled = true;
-    void load().catch(error => { button.disabled = false; onError(error); });
-  });
-  container.append(button);
-}
 
 function appendReply(note: HTMLElement, reply: string | undefined): void {
   if (reply === undefined) return;

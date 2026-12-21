@@ -7,7 +7,7 @@ import { configurationEventHeading, systemEventHeading, workEventHeading } from 
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonValue as canonicalize, setOwnProperty as setOwn } from "@molis-ai/molis-work-plugin-sdk";
 
 export function mapStoredWorkEvent(records: GoalEventFactsRepository, row: StoredWorkEvent): GoalWorkEventRecord {
   if (row.kind === "configuration") return mapConfigurationEvent(records, row);
@@ -347,10 +347,6 @@ export function normalizePayload(
     if (!Object.hasOwn(normalized, field.field_id)) setOwn(normalized, field.field_id, "");
   }
   return normalized;
-}
-
-function setOwn(target: Record<string, string>, key: string, value: string): void {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 export function assertAllowedKeys(

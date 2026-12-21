@@ -1,4 +1,4 @@
-import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, safeJsonScriptLiteral as scriptJson, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn } from "./pagination.js";
 import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
@@ -7,9 +7,6 @@ const localized = (key: string, fallback = key): string => tryUiText(key) ?? fal
 
 /** What an exported fill page writes and `form.answers.import` reads back. */
 export const FORM_ANSWER_FORMAT = "molis.form.answer.v1";
-
-/** JSON that can sit inside a <script> element without ending it. */
-const scriptJson = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
 
 function resolveFillHtmlLang(locale?: string): string {
   const explicit = locale?.trim();

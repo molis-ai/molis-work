@@ -1,6 +1,7 @@
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Everything Schedule tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const schedulePrompts: readonly PromptDeclaration[] = [
@@ -30,17 +31,9 @@ export const scheduleAgentManifest: AgentManifest = {
 
 export const SCHEDULE_UI_CONTRIBUTION_ID = "io.molis.work.native.schedule.ui.v1";
 
-export const scheduleUiDescriptor: UiContributionDeclaration = {
-  contribution_id: SCHEDULE_UI_CONTRIBUTION_ID,
-  kind: "primary-page",
-  label: "Schedule",
-  surfaces: [
-    { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-  ],
-  slots: [],
-};
+export const scheduleUiContribution: UiPageContribution = definePrimaryPageContribution(SCHEDULE_UI_CONTRIBUTION_ID, "Schedule");
 
-export const scheduleUiContribution: UiPageContribution = { descriptor: scheduleUiDescriptor };
+export const scheduleUiDescriptor: UiContributionDeclaration = scheduleUiContribution.descriptor;
 
 export const ACTION_TEXT = {
   "schedule.round.report": ["schedule.actions.round-report.title", "schedule.actions.round-report.description"],

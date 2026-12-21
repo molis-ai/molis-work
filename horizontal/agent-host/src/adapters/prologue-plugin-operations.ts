@@ -7,7 +7,7 @@ import type { AgentReviewQueue } from "../reviews.js";
 import { isPluginOperationReview, pluginOperationOf, type ReviewAuthority, type ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewDecisionControl, ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-checkpoints.js";
 
@@ -171,7 +171,7 @@ const assertHolds = (authority: ReviewAuthority, intent: PluginOperationIntent) 
 
 /** One original operation per installation: two plugins, or two installations, may pick the same operation id. */
 const fingerprint = (input: PluginOperationIntent, owner: { plugin_id: string; install_id: string }) =>
-  createHash("sha256").update(JSON.stringify([input.project_id, owner.plugin_id, owner.install_id, input.operation.kind, input.operation.operation_id])).digest("hex");
+  sha256Json([input.project_id, owner.plugin_id, owner.install_id, input.operation.kind, input.operation.operation_id]);
 
 function requestOf(effect: Effect, saved: StoredReview): AgentReviewRequest {
   if (!effect.pending) throw agentErrors.review_unreadable("Missing original plugin operation pending", { key: "common.error.unavailable" });

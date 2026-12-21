@@ -2,6 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createBriefHandlers, createFixHandlers, createNextHandlers, type BriefPorts } from "./briefs.js";
 import { workBriefManifest } from "./manifest.js";
 import { BRIEF_KIND } from "./model.js";
@@ -11,10 +12,11 @@ import { workBriefUiContribution } from "./ui.js";
 
 /** The partition's library, read on its own connection and written one transaction per call. */
 export function briefStores(database: PluginDatabase, partitionId: string, fixed?: PluginFixedVersionsClient): Pick<BriefPorts, "read" | "write"> {
-  return {
-    read: run => run(new BriefStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) }, partitionId, fixed)),
-    write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new BriefStore(transaction, partitionId, fixed))),
-  };
+  return createPartitionStores(
+    database,
+    (db, readonly) => new BriefStore(readonly ? { get: db.get, all: db.all } : db, partitionId, fixed),
+    { label: "Work Brief" },
+  );
 }
 export const newBriefId = (prefix: string) => `${prefix}-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 

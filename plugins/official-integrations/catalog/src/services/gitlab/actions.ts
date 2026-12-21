@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, segment, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, positiveIntSchema as id, segment, str } from "../action-helpers.js";
 
-const id = { type: "integer", minimum: 1 } as const;
 const account = { service_id: "gitlab", methods: ["oauth", "token"], scopes: ["read_api"] } as const;
 const item = objectSchema({ id, iid: id, title: str, state: str, web_url: str });
 const note = objectSchema({ id, body: { type: "string" }, author: objectSchema({ username: str }) });
@@ -61,7 +60,6 @@ const readFile = serviceAction("gitlab.file.read", {
 });
 
 const send = { method: "POST", path: "/api/graphql", definite_failures: authAndRateFailures } as const;
-const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt, errors: { ...arraySchema(str), maxItems: 0 } }) }) });
 
 const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);

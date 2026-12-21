@@ -1,15 +1,12 @@
+import { parseClockTime } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { addLocalDays, escapeHtml, format, localDate, renderCalendar, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const pad = (value: number) => String(value).padStart(2, "0");
 /** The times offered beside a time box, one press each. */
 const CHOICES = ["09:00", "12:00", "18:00"];
 
 /** 9, 930, 9:30 and 09:30 are all a time of day (the colon may be a full-width one or a dot); anything else is not. */
 export function clock(text: string): string | null {
-  const found = /^(\d{1,2})(?:[:：.]?(\d{2}))?$/u.exec(text.trim());
-  if (!found) return null;
-  const hours = Number(found[1]), minutes = Number(found[2] ?? 0);
-  return hours < 24 && minutes < 60 ? `${pad(hours)}:${pad(minutes)}` : null;
+  return parseClockTime(text);
 }
 
 /**

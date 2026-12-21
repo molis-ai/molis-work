@@ -1,4 +1,5 @@
 import { t as uiText, format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle, el, showFailure, type PagePorts, type Translate } from "./dom.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
@@ -50,11 +51,8 @@ async function refresh(coop: Coop, reading: Reading, force = false) {
   }
 }
 
-const field = <Found extends HTMLElement>(dialog: Dialog, selector: string) => {
-  const found = dialog.node.querySelector<Found>(selector);
-  if (!found) throw new Error("delegation dialog: " + selector);
-  return found;
-};
+const fieldQuery = requiredQuery(selector => "delegation dialog: " + selector);
+const field = <Found extends HTMLElement>(dialog: Dialog, selector: string) => fieldQuery<Found>(dialog.node, selector);
 
 function drawPicks(_coop: Coop, dialog: Dialog) {
   field(dialog, "[data-coding-delegate-outputs]").replaceChildren(...(dialog.picks.length ? dialog.picks.map(pick => el("p", pick.title, "coding-coop-line")) : [el("p", uiText.text("coding.coop.no-materials"), "coding-coop-note")]));

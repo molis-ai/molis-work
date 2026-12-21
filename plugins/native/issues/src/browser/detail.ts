@@ -1,5 +1,5 @@
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
-import { codeOf, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort, readStoredJson, statusOf, stepOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { kindLabel } from "./list.js";
@@ -297,11 +297,6 @@ function offerResume(page: IssuesPage, step: () => Promise<void>): void {
 
 type StoredPending = Omit<Pending, "images">;
 
-/** A write to this device's storage that cannot be kept still leaves the page working. */
-function remembered(write: () => void): void {
-  try { write(); } catch { return; }
-}
-
 // Only a reported page's two fields belong in a draft; never save private module or stylesheet URLs.
 function whereReported(host: IssuesHost): PageReport | null {
   try {
@@ -314,7 +309,8 @@ function whereReported(host: IssuesHost): PageReport | null {
 }
 
 function storedPending(): StoredPending[] {
-  try { return JSON.parse(localStorage.getItem(UNSENT) || "[]") as StoredPending[]; } catch { return []; }
+  const stored = readStoredJson<unknown>(UNSENT, []);
+  return Array.isArray(stored) ? stored as StoredPending[] : [];
 }
 
 function failureNote(error: unknown): IssueNote {
@@ -430,14 +426,14 @@ async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () =>
  */
 export function installCapture(page: IssuesPage): void {
   const { el, state, host } = page;
-  page.remember = () => remembered(() => {
+  page.remember = () => {
     const others = storedPending().filter((entry) => !state.held.has(entry.id));
     state.held = new Set(state.pending.map((item) => item.id));
-    localStorage.setItem(UNSENT, JSON.stringify([...others, ...state.pending.map(({ images, state: _state, failure, ...entry }) => {
+    writeStoredJson(UNSENT, [...others, ...state.pending.map(({ images, state: _state, failure, ...entry }) => {
       const failed = failure as UiRequestFailure | undefined;
       return { ...entry, shots: images.length, failure: failed && { callId: failed.callId, recovery: failed.recovery } };
-    })]));
-  });
+    })]);
+  };
   page.submit = async () => {
     if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
     const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: whereReported(host) };

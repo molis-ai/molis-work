@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { projectCatalogErrors as errors } from "@molis-ai/molis-work-contracts/modules/projects";
 import type {
   AddProjectPluginInput,
@@ -429,7 +429,7 @@ export class ProjectService {
 export function createPluginMembershipService(db: ProjectsSqliteDatabase, records: ProjectService) {
   const readSnapshot = (projectId: string): VersionedProjectPluginMembership => {
     const { membership, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
-    const revision = createHash("sha256").update(JSON.stringify([projectId, [...membership.plugins].sort(), lastEvent])).digest("hex");
+    const revision = sha256Json([projectId, [...membership.plugins].sort(), lastEvent]);
     return { ...membership, revision };
   };
 

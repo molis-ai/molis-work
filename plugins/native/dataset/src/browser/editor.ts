@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { DatasetEditedCell } from "../contract.js";
 import { appendMoreButton, datasetUrl, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
@@ -184,7 +184,7 @@ export function installEditor(page: DatasetPage): void {
   const fit = () => { for (const field of [el.titleInput, el.descInput]) window.molisFit?.(field); };
   const versions = createVersionLoader(page);
   const saver = createSaver(page);
-  scope.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
+  scope.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); });
 
   page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
   page.showSaveFailure = (error) => {
@@ -196,15 +196,14 @@ export function installEditor(page: DatasetPage): void {
   page.queueSave = saver.queueSave;
 
   /** The save line of the table now open. 「重试」 on it sends the same edits again. */
-  const watchSave = () => {
-    s.autosave?.dispose();
-    s.autosave = followSave(el.statusEl, {
-      words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
-        failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
-      save: () => saver.store(),
-      retry: () => void saver.save().catch(page.showSaveFailure),
-    });
-  };
+  const saveWatcher = createSaveWatcher({
+    line: el.statusEl,
+    words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
+      failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
+    save: () => saver.store(),
+    retry: () => void saver.save().catch(page.showSaveFailure),
+  });
+  const watchSave = () => { s.autosave = saveWatcher.watch(); };
 
   page.fillEditor = async (record) => {
     scope.assertCurrent();
@@ -235,7 +234,7 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     s.editorSeq += 1;
     s.selected = s.read = null;
-    s.autosave?.dispose();
+    saveWatcher.dispose();
     s.autosave = null;
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;

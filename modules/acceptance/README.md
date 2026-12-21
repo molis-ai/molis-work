@@ -34,7 +34,7 @@ The person accepts or returns each item in the requirements column (a reason may
 | [src/store.ts](src/store.ts) | Append and read implementation (not exported) and `acceptanceView`, which computes each requirement's state, turn facts and progress (a pure function) |
 | [src/replica.ts](src/replica.ts) | The five append-only platform acceptance tables in the project database and cross-device sync (requirements and deliveries move forward; reports and decisions take the union) |
 
-The contract is in `@molis-ai/molis-work-contracts/modules/acceptance`; the Host assembly is in `apps/local-host/src/acceptance-actions.ts`. In the same transaction of the project database, the Host writes the per-item decisions first and then the `ProjectTrustedDecision` (`apps/local-host/src/acceptance-library.ts`). The view counts only a decision that has a trusted decision record in this database as the person's acceptance.
+The contract is in `@molis-ai/molis-work-contracts/modules/acceptance`; the Host assembly is in `apps/local-host/src/acceptance-review.ts`. In the same transaction of the project database, the Host writes the per-item decisions first and then the `ProjectTrustedDecision` (`apps/local-host/src/acceptance-review.ts`). The view counts only a decision that has a trusted decision record in this database as the person's acceptance.
 
 ## Local development
 

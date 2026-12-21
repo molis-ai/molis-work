@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { actionErrorFromAvailability, defineErrorCodes, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, modelReadsAction, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type BoundActionClient, type DocumentGenerationMode, type ActionSceneBinding, type ActionView, type InferActionInput, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorKind, bindActionHandler, collectPagesSync, compareCodeUnits, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindActionHandler, collectPagesSync, compareCodeUnits, createActionDefinition, sha256Json, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { PAGE_REQUEST_PROPERTIES, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -174,8 +173,8 @@ interface InboxPagesPorts {
 
 /** The identity of a request: the entries and what was asked, not the version of their material (the generation records that). */
 export function inboxPagesRequestHash(input: InboxPagesInput): string {
-  return createHash("sha256").update(JSON.stringify({ entryKeys: [...new Set(input.entry_keys)].sort(),
-    mode: input.instructions ? undefined : input.mode, instructions: input.instructions.trim(), title: input.title.trim() })).digest("hex");
+  return sha256Json({ entryKeys: [...new Set(input.entry_keys)].sort(),
+    mode: input.instructions ? undefined : input.mode, instructions: input.instructions.trim(), title: input.title.trim() });
 }
 
 /**
@@ -195,7 +194,7 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       let material: InboxPagesInputSnapshot;
       try { material = await ports.readMaterial(input.subject.id, caller); }
       catch (error) { caller.signal?.throwIfAborted(); if (error instanceof ActionError) return null; throw error; }
-      return { request_id: `inbox-pages:${createHash("sha256").update(JSON.stringify([input.request_id, input.subject.id])).digest("hex")}`,
+      return { request_id: `inbox-pages:${sha256Json([input.request_id, input.subject.id])}`,
         entry_keys: [material.entry_id], title: "", mode: "compose", instructions: "" };
     },
     pagesResults: async (caller: ActionCallContext) => (await ports.generations(caller))

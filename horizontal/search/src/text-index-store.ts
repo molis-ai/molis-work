@@ -1,4 +1,4 @@
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   foldSearchText, homeSqlitePath, normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, relatedTerms, searchQueryPlan,
@@ -91,7 +91,7 @@ function relatedDocuments(db: DatabaseSync, projectId: string, query: string, li
     WHERE search_fts MATCH ? AND d.project_id = ? ORDER BY bm25(search_fts, 8.0, 1.0) LIMIT ?`).all(plan, projectId, limit) as Row[];
   const terms = relatedTerms(query), texts = new Map<string, string>();
   const first = snippets ? rows.slice(0, RELATED_SNIPPETS).map(row => Number(row.doc_id)) : [];
-  if (first.length) for (const row of prepareFtsStatement(db, `SELECT doc_id, content FROM search_documents WHERE content_policy = 'context' AND doc_id IN (${first.map(() => "?").join(",")})`).all(...first) as Row[]) {
+  if (first.length) for (const row of prepareFtsStatement(db, `SELECT doc_id, content FROM search_documents WHERE content_policy = 'context' AND doc_id IN (${sqlPlaceholders(first.length)})`).all(...first) as Row[]) {
     texts.set(str(row.doc_id), relatedSnippet(str(row.content), terms));
   }
   return rows.map(row => ({ kind: str(row.kind), object_id: str(row.object_id), snippet: texts.get(str(row.doc_id)) ?? "" }));

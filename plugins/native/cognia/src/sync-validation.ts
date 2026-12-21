@@ -1,6 +1,7 @@
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { contentHash, decodeFile, safeRelativePath } from "./content.js";
 import type { StoredDraft } from "./store.js";
 import { COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Material, type Source } from "./types.js";
@@ -9,15 +10,15 @@ export interface KnowledgeVersion { material: Material; data: string }
 export interface KnowledgeGraph { domains: Domain[]; sources: Source[]; materials: Material[]; versions: KnowledgeVersion[]; drafts: { draft: StoredDraft; archived: number }[] }
 
 export function syncObject(value: unknown): Record<string, unknown> {
-  requireCognia(value && typeof value === "object" && !Array.isArray(value), "Expected a knowledge sync object", { key: "common.error.invalid" });
-  return value as Record<string, unknown>;
+  requireCognia(isRecord(value), "Expected a knowledge sync object", { key: "common.error.invalid" });
+  return value;
 }
 function exact(value: Record<string, unknown>, keys: readonly string[]) {
   requireCognia(Object.keys(value).sort().join(",") === [...keys].sort().join(","), "Unexpected fields in a knowledge sync record", { key: "common.error.invalid" });
 }
 const text = (value: unknown, max = 1_000_000) => typeof value === "string" && value.length <= max;
 const id = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
-const stamp = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+const stamp = isIsoTimestamp;
 const strings = (value: unknown) => Array.isArray(value) && value.length <= 10_000 && value.every(v => text(v, 1000));
 function unique<T>(values: T[], identity: (v: T) => string) {
   const keys = values.map(identity);

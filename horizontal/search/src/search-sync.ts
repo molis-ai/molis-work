@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readSubjectContext, pageCaller, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionReferenceOf, pageCaller, readSubjectContext, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, isSharedRefusalTextKey, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE,
   isSearchEntriesSource, platformErrorKind, retainActionAuthority, requireSynchronous,
@@ -50,8 +50,8 @@ const CONTEXT_BATCH = 25;
 const SYNC_RESTARTS = 2;
 export const RETRY_MS = 10_000;
 
-export const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
+export const referenceOf = actionReferenceOf;
+const sameReference = sameActionReference;
 const isReader = (view: ActionView) => view.action.input_type === SUBJECT_REFERENCE_TYPE && view.action.output_type === SUBJECT_CONTEXT_TYPE;
 const entryKey = (kind: string, id: string) => `${kind}\u0000${id}`;
 type SearchFailure = Pick<ActionError, "code" | "text_key" | "text_args">;

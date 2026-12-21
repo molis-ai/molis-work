@@ -3,13 +3,13 @@ import { existsSync } from "node:fs";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { canonicalJsonText, inspectBlueprint, pageCursor, readFields } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeSqlitePath, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase, readKeysetPage, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const namespace = "personal_blueprints";
@@ -151,11 +151,16 @@ type LibraryRow = Record<string, SQLOutputValue>;
 /** One newest-first page of a library list, continued from the rowid its cursor names; the cursor is bound to the reader and the scope. */
 function newestFirst(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, list: "drafts" | "adoptions", cursor: string | null | undefined,
   size: number, selectWhere: string, parameters: readonly SQLInputValue[]): Page<LibraryRow> {
-  const position = pageCursor(["integer"], scope.actor_id, ["blueprints.library", list, scope.project_id]);
-  const after = position.decode(cursor)?.[0];
-  const rows = db.prepare(`${selectWhere}${after === undefined ? "" : " AND rowid < ?"} ORDER BY rowid DESC LIMIT ?`)
-    .all(...parameters, ...(after === undefined ? [] : [after]), BigInt(size) + 1n) as LibraryRow[];
-  return finishCursorPage(rows, size, last => position.encode(Number(last.rowid)));
+  return readKeysetPage<LibraryRow>(db, {
+    request: { cursor, page_size: size },
+    defaultSize: LIBRARY_PAGE_SIZE,
+    selectWhere,
+    parameters,
+    columns: [{ name: "rowid", type: "integer" }],
+    direction: "desc",
+    reader: scope.actor_id,
+    resource: ["blueprints.library", list, scope.project_id],
+  });
 }
 function draftRow(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, draftId: string) {
   const row = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")

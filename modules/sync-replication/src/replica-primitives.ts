@@ -1,4 +1,5 @@
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { setOwnProperty } from '@molis-ai/molis-work-plugin-sdk';
 import { syncError, type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-sync-journal';
 
 const codes = defineErrorCodes('storage', {
@@ -23,9 +24,7 @@ export function replicaError(reason: keyof typeof codes) {
   return codes[reason]('Project replica validation failed: ' + reason, { key });
 }
 
-export function putProperty(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-}
+export const putProperty = setOwnProperty;
 
 // Authority is process-local and comes only from owner-declared installers, never from database contents.
 const definitions = new WeakMap<object, Map<string, string>>();

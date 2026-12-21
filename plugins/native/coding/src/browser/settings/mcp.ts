@@ -1,8 +1,10 @@
 import type { AgentMcpServerView as McpServer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { el, showFailure } from "../dom.js";
+import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 const uiText = globalThis.t;
+const mcpPart = requiredQuery(selector => "mcp settings: " + selector);
 
 type Control = "connect" | "disconnect" | "cancel" | "remove";
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -232,11 +234,7 @@ async function submit(state: Mcp, event: Event) {
 export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTMLElement): void {
   const root = settingsRoot.querySelector<HTMLElement>("[data-coding-mcp-settings]");
   if (!root) return;
-  const q = <Found extends HTMLElement = HTMLElement>(selector: string) => {
-    const found = root.querySelector<Found>(selector);
-    if (!found) throw new Error("mcp settings: " + selector);
-    return found;
-  };
+  const q = <Found extends HTMLElement = HTMLElement>(selector: string) => mcpPart<Found>(root, selector);
   const form = q<HTMLFormElement>("[data-mcp-config]");
   const field = <Kind extends Field = HTMLInputElement>(name: string) => {
     const found = form.elements.namedItem(name);

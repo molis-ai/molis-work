@@ -1,6 +1,5 @@
-import { pageSize as validatePageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { collectPagesSync, defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash } from "node:crypto";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, ownPartitionStores, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -135,15 +134,7 @@ export interface LingguangStores {
 }
 
 export function ownLingguangStores(withStore: <T>(run: (store: LingguangStore) => T) => T): LingguangStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
-}
-
-function sparkCursor(cursor: string): [string, number] {
-  try {
-    const value: unknown = JSON.parse(cursor);
-    if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && Number.isSafeInteger(value[1])) return [value[0], value[1]];
-  } catch { /* invalid cursor */ }
-  throw lingguangErrors.invalid("Spark page cursor is not valid", { key: "common.error.invalid" });
+  return ownPartitionStores(withStore);
 }
 
 /** One partition's sparks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
@@ -160,17 +151,17 @@ export class LingguangStore {
   }
 
   listPage(page: LingguangListInput): Page<LingguangSparkSummary> {
-    const after = page.cursor == null ? null : sparkCursor(page.cursor);
-    const size = Math.min(validatePageSize(page.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
+    const { size, after } = pageWindow(page, 50, ["string", "integer"] as const, reason => {
+      if (reason === "cursor") throw lingguangErrors.invalid("Spark page cursor is not valid", { key: "common.error.invalid" });
+      throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
+    });
     const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, source_json, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
       ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
-    const items = rows.slice(0, size).map(row => {
+    return finishMappedPage(rows, size, row => [row.created_at, row.position], row => {
       const { body, ...spark } = fromSparkRow(row, this.partition);
       return { ...spark, summary: sparkSummaryText(body) };
     });
-    const last = rows[size - 1];
-    return { items, next_cursor: rows.length > size && last ? JSON.stringify([last.created_at, last.position]) : null };
   }
 
   get(id: string): LingguangSpark {
@@ -381,7 +372,6 @@ export class LingguangStore {
 
 const conversationNotFound = () => lingguangErrors.not_found("Spark conversation not found", { key: "lingguang.error.conversation-not-found" });
 const nextTimestamp = (previous: string): string => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
-const sha256Json = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Two hex digits per byte of SHA-256. */
 const FINGERPRINT_LENGTH = 64;
 
@@ -427,15 +417,9 @@ function normalizeSource(value: LingguangSource | undefined): LingguangSource | 
 
 function parseSourceJson(raw: string | null | undefined): LingguangSource | undefined {
   if (!raw) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    const obj = parsed as Record<string, unknown>;
-    if (typeof obj.kind !== "string" || typeof obj.id !== "string") return undefined;
-    return normalizeSource({ kind: obj.kind, id: obj.id, ...(typeof obj.title === "string" ? { title: obj.title } : {}) });
-  } catch {
-    return undefined;
-  }
+  const parsed = parseJson<unknown>(raw, null);
+  if (!isRecord(parsed) || typeof parsed.kind !== "string" || typeof parsed.id !== "string") return undefined;
+  return normalizeSource({ kind: parsed.kind, id: parsed.id, ...(typeof parsed.title === "string" ? { title: parsed.title } : {}) });
 }
 
 function fromSparkRow(row: SparkRow, partition: string): LingguangSpark {

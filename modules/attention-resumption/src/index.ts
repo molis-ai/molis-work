@@ -1,6 +1,6 @@
 import { attentionErrors, isAttentionId } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 
 import type {
   AttentionOwnedEntry,
@@ -111,7 +111,7 @@ export class AttentionDispositions {
 
 /** The digest of what an entry says (its subject, reason, detail and the owner's status), to tell a changed entry at the same revision. */
 export function attentionContentDigest(entry: Pick<AttentionOwnedEntry, "subject_type" | "subject_id" | "reason" | "detail" | "status">): string {
-  return createHash("sha256").update(JSON.stringify([entry.subject_type, entry.subject_id, entry.reason, entry.detail, entry.status])).digest("hex");
+  return sha256Json([entry.subject_type, entry.subject_id, entry.reason, entry.detail, entry.status]);
 }
 
 /**

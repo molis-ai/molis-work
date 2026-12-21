@@ -22,7 +22,11 @@ Two public entries: root [src/index.ts](src/index.ts) and contextual ranking [sr
 | [src/capability-registry.ts](src/capability-registry.ts) | Registration, withdrawal, lookup, availability, dispatch, and declaration metadata |
 | [src/call-scope.ts](src/call-scope.ts) | `call_id` scoping, `expectingRefusal`, invocation scope, and non-blocking call tracking |
 | [src/action-settlement.ts](src/action-settlement.ts) | Single settlement hook (`settled`) per call and `authorship: "session"` / `user_action` provenance checks |
-| [src/action-service.ts](src/action-service.ts) | `ActionService` (`register`, `discover`, `authorize`, `invoke`, `beforeEffect`, scenes) |
+| [src/action-service.ts](src/action-service.ts) | `ActionService` public facade (`register`, `discover`, `authorize`, `invoke`, `beforeEffect`, scenes) |
+| [src/action-service-access.ts](src/action-service-access.ts) | Caller/principal visibility, availability checks, and permission/scope enforcement |
+| [src/action-service-registry.ts](src/action-service-registry.ts) | Provider/action registration, schema compilation, and scene reservation helpers |
+| [src/action-service-execution.ts](src/action-service-execution.ts) | Async/sync dispatch, input/output validation, rate limits, and settlement plumbing |
+| [src/action-service-scenes.ts](src/action-service-scenes.ts) | Consumption scene discovery, binding, read/consume lifecycle, and tail checks |
 | [src/action-execution-context.ts](src/action-execution-context.ts) | Execution context, wait timeout vs. cancellation signals, tail checks, scene execution, and trusted decisions |
 | [src/action-schema.ts](src/action-schema.ts) | Schema compilation and validation |
 | [src/subject-offer-choices.ts](src/subject-offer-choices.ts) | Deriving work-item action options from the catalog |

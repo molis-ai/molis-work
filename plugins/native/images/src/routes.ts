@@ -1,32 +1,27 @@
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_ERROR_CODE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPluginRouteBinder } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { imagesActions } from "./actions.js";
 import { imagesErrors } from "./providers.js";
 
 export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] {
   context = routeContext(context);
-  const body = (request: PluginRouteRequest): Record<string, unknown> => {
-    if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) throw imagesErrors.invalid("Image request body must be a JSON object", { key: "common.error.invalid" });
-    return request.body as Record<string, unknown>;
-  };
-  const route = (action: ActionDefinition, input: (request: PluginRouteRequest) => unknown, routeId = action.capability_id) =>
-    bindPluginActionRoute(context, action, input, routeId);
-  const id = (request: PluginRouteRequest) => ({ id: request.params.id });
-  const imageInput = (request: PluginRouteRequest) => ({ id: request.params.id!, image_id: request.params.image_id! });
-  const image = bindPluginActionRoute(context, imagesActions.image, imageInput);
-  const start = route(imagesActions.start, body);
-  const page = ({ query }: PluginRouteRequest) => ({
-    cursor: query.cursor ?? null, ...(query.page_size === undefined ? {} : { page_size: Number(query.page_size) }),
+  const { route, body, id, page } = createPluginRouteBinder(context, {
+    allowEmptyBody: false,
+    invalidBody: () => imagesErrors.invalid("Image request body must be a JSON object", { key: "common.error.invalid" }),
   });
-  const connections = bindPluginActionRoute(context, imagesActions.connections, page);
+  const imageInput = (request: PluginRouteRequest) => ({ id: request.params.id!, image_id: request.params.image_id! });
+  const image = route(imagesActions.image, imageInput);
+  const start = route(imagesActions.start, body);
+  const paged = (request: PluginRouteRequest) => ({ cursor: null, ...page(request) });
+  const connections = route(imagesActions.connections, paged);
   return [{ ...connections, async handle(request) {
     const result = await connections.handle(request);
     if (result.status !== 200 || request.query.cursor) return result;
     return { ...result, body: { ...result.body as object, templates: context.services!.imageGeneration!.templates() } };
   } }, route(imagesActions.saveConnection, body), route(imagesActions.deleteConnection, id),
-    bindPluginActionRoute(context, imagesActions.list, page), route(imagesActions.get, id), route(imagesActions.cancel, id), route(imagesActions.delete, id),
-    route(imagesActions.editCopy, request => ({ id: request.params.id, prompt: body(request).prompt })),
+    route(imagesActions.list, paged), route(imagesActions.get, id), route(imagesActions.cancel, id), route(imagesActions.delete, id),
+    route(imagesActions.editCopy, (request, input) => ({ id: request.params.id, prompt: input.prompt })),
     { ...start, async handle(request) { const result = await start.handle(request); return result.status === 200 ? { ...result, status: 202 } : result; } },
     { ...image, async handle(request) {
       const result = await image.handle(request);
@@ -35,10 +30,10 @@ export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] 
       return { status: 200, bytes: Buffer.from(file.base64, "base64"), mime: file.mime_type, filename: downloadName(request, file.filename),
         disposition: request.query.download === "1" ? "attachment" as const : "inline" as const };
     } },
-    route(imagesActions.saveCopy, request => {
-      const input = body(request);
-      return { id: request.params.id!, image_id: request.params.image_id!, ...(typeof input.filename === "string" && input.filename.trim() ? { filename: input.filename.trim() } : {}) };
-    }, "images.images.shelf"),
+    route(imagesActions.saveCopy, "images.images.shelf", (request, input) => ({
+      id: request.params.id!, image_id: request.params.image_id!,
+      ...(typeof input.filename === "string" && input.filename.trim() ? { filename: input.filename.trim() } : {}),
+    })),
   ];
 }
 

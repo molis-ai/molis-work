@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiClientScope, UiFailureSteps, UiPageView, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createFailureToast, isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, isAbort, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 /** What the workbench hands Schedule's client: the shared host fields it uses, its stage data and confirm dialog. */
 export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "confirm" | "onRefresh" | "pluginRoute" | "pluginId"> {
@@ -54,11 +54,11 @@ export interface SchedulePage {
 
 /** One POST of a JSON body that must succeed (`path` follows the plugin's route): the answer, or an error that says why in the Host's words. */
 export const post = <T = unknown>(host: ScheduleHost, path: string, body: Record<string, unknown>, fallback: string, scope: UiRequestScope | undefined = host.scope): Promise<T> =>
-  molisWorkRequest<T>(host.pluginRoute(path), { method: "POST", body, fallback, ...(scope ? { scope } : {}) });
+  pluginRequest(host, { fallback, scope })<T>("POST", path, body);
 
 /** One read of a route (`path` follows the plugin's route). */
 export const read = <T>(host: ScheduleHost, path: string, signal?: AbortSignal, scope: UiRequestScope | undefined = host.scope): Promise<T> =>
-  molisWorkRequest<T>(host.pluginRoute(path), { ...(signal ? { signal } : {}), ...(scope ? { scope } : {}) });
+  pluginRequest(host, { fallback: "", scope })<T>("GET", path, undefined, signal);
 
 export const scheduleDate = (at: string) => format.date(at, "month-day-time");
 export const required = requiredQuery(selector => `Schedule page: ${selector} is missing`);

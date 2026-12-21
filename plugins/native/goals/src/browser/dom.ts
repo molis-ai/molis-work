@@ -3,6 +3,7 @@ import type { UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/plat
 import type { FrameAsset, FrameAssetService } from "./frame-blocks.js";
 import { type UiRequest, UI_HOST_CLIENT_CODES, type UiRequestFailure, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { prefixLocalLinks, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { composeGoalsPage } from "../page/composition.js";
 
@@ -267,20 +268,12 @@ export function createFrameAssetService(frameAssets: () => UiPluginClientHost<HT
 }
 
 export function showStoredReceipts(goalMoveReceiptKey: string, showToast: ShowToast, showDecisionReceipt: (message: string, context: never) => void): void {
-  try {
-    const goalMoveReceipt = JSON.parse(sessionStorage.getItem(goalMoveReceiptKey) || "null") as { message?: string } | null;
-    sessionStorage.removeItem(goalMoveReceiptKey);
-    if (goalMoveReceipt?.message) showToast(goalMoveReceipt.message);
-  } catch {
-    try { sessionStorage.removeItem(goalMoveReceiptKey); } catch { /* ignore storage failure */ }
-  }
-  try {
-    const storedDecisionReceipt = JSON.parse(sessionStorage.getItem("molis-work-decision-receipt") || "null") as { message?: string; context?: unknown } | null;
-    sessionStorage.removeItem("molis-work-decision-receipt");
-    if (storedDecisionReceipt?.message) showDecisionReceipt(storedDecisionReceipt.message, storedDecisionReceipt.context as never);
-  } catch {
-    try { sessionStorage.removeItem("molis-work-decision-receipt"); } catch { /* ignore storage failure */ }
-  }
+  const goalMoveReceipt = readStoredJson<{ message?: string } | null>(goalMoveReceiptKey, null, "session");
+  writeStoredText(goalMoveReceiptKey, null, "session");
+  if (goalMoveReceipt?.message) showToast(goalMoveReceipt.message);
+  const storedDecisionReceipt = readStoredJson<{ message?: string; context?: unknown } | null>("molis-work-decision-receipt", null, "session");
+  writeStoredText("molis-work-decision-receipt", null, "session");
+  if (storedDecisionReceipt?.message) showDecisionReceipt(storedDecisionReceipt.message, storedDecisionReceipt.context as never);
 }
 
 export function markSearchHit(root: HTMLElement, needle: string, signal: AbortSignal): boolean {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
-import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type {
   EvaluationExperimentListInput,
   EvaluationExperimentView,
@@ -20,8 +20,8 @@ import type {
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
-import { canonicalJsonText, pageCursor, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { homeSqlitePath, homeTablesExist, homeTransaction, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { homeSqlitePath, homeTablesExist, homeTransaction, readKeysetPage, sqlPlaceholders, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
 import { evaluationErrors, EVALUATION_HOME_TABLES } from "./schema.js";
 
@@ -119,21 +119,21 @@ export function queryCursorPage<Row extends Record<string, SQLOutputValue>>(
     readonly defaultSize: number;
   },
 ): Page<Row> {
-  const size = pageSize(spec.pageSize, spec.defaultSize);
-  const position = pageCursor(["text", "integer"], spec.reader, spec.scope);
-  const after = position.decode(spec.cursor);
-  const clauses = [...(spec.clauses ?? [])];
-  const params: SQLInputValue[] = [...(spec.params ?? [])];
-  if (after) {
-    clauses.push(`(${spec.timeColumn} < ? OR (${spec.timeColumn} = ? AND rowid < ?))`);
-    params.push(after[0], after[0], after[1]);
-  }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  const rows = rowsAs<Row>(
-    db.prepare(`SELECT ${spec.columns}, rowid AS row_position FROM ${spec.table} ${where} ORDER BY ${spec.timeColumn} DESC, rowid DESC LIMIT ?`)
-      .all(...params, BigInt(size) + 1n),
-  );
-  return finishCursorPage(rows, size, last => position.encode(String(last[spec.timeColumn]), Number(last.row_position)));
+  const where = spec.clauses?.length ? ` WHERE ${spec.clauses.join(" AND ")}` : "";
+  return readKeysetPage<Row>(db, {
+    request: { cursor: spec.cursor, page_size: spec.pageSize },
+    defaultSize: spec.defaultSize,
+    selectWhere: `SELECT ${spec.columns}, rowid AS row_position FROM ${spec.table}${where}`,
+    hasWhere: Boolean(spec.clauses?.length),
+    parameters: spec.params,
+    columns: [
+      { name: spec.timeColumn, type: "text" },
+      { name: "rowid", type: "integer", property: "row_position" },
+    ],
+    direction: "desc",
+    reader: spec.reader,
+    resource: spec.scope,
+  });
 }
 
 function redactJsonLike(value: unknown): unknown {
@@ -319,7 +319,7 @@ function reviewsByRunId(db: DatabaseSync, runIds: readonly string[]): (runId: st
   const grouped = new Map<string, StoredReviewRow[]>();
   for (let offset = 0; offset < runIds.length; offset += 400) {
     const chunk = runIds.slice(offset, offset + 400);
-    for (const row of rowsAs<StoredReviewRow>(db.prepare(`SELECT * FROM evaluation_reviews WHERE run_id IN (${chunk.map(() => "?").join(", ")}) ORDER BY created_at ASC, rowid ASC`).all(...chunk))) {
+    for (const row of rowsAs<StoredReviewRow>(db.prepare(`SELECT * FROM evaluation_reviews WHERE run_id IN (${sqlPlaceholders(chunk.length)}) ORDER BY created_at ASC, rowid ASC`).all(...chunk))) {
       const held = grouped.get(row.run_id);
       if (held) held.push(row); else grouped.set(row.run_id, [row]);
     }

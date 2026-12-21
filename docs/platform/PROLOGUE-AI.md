@@ -865,7 +865,7 @@ These rows of the section 9 table concern code only the Host and the Agent Host 
 | Omitting the Node adapter's storage directory or making it relative | `agent.storage_root_invalid` before the SDK or disk is touched | Pass an absolute `storageRoot`; never rely on the SDK's cwd or home default |
 | Node init refused and its cleanup also failed | `AggregateError`, the storage borrow/owner stays held | Keep the init handle from `createPrologueNodeAdapter` and call its `close()` to retry; the Host composition's dispose / next ready reuses it and returns ownership only when everything succeeded |
 | A global hook on Prologue that answers `later` for other sessions | Concurrent builds hang each other | Hooks are always `forSession` |
-| Passing the protocol name straight to Prologue | Every run fails before reaching the model | Map with `prologueProtocolFor` (`horizontal/agent-host/src/model-configuration.ts`) |
+| Passing the protocol name straight to Prologue | Every run fails before reaching the model | Map with `prologueProtocolFor` (`horizontal/agent-host/src/model-dispatch.ts`) |
 | Mocking global `fetch` in tests to intercept models | Models go through Prologue; the test proves nothing | Put the double at `bindPrologueInference(home, client)` or pass `completeText` to the Host |
 
 ### Repository tests

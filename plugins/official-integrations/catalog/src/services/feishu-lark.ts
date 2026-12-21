@@ -2,9 +2,8 @@ import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@mol
 import { externalDocumentErrors, isHost, record, string, type DocumentLocation, type DocumentRequests, type DocumentSourceReading } from "../document-import.js";
 import { catalogFallback } from "../fallback-text.js";
 import type { ServiceActions } from "../service-actions.js";
-import { accessFailures, cursor, segment, str } from "./action-helpers.js";
+import { accessFailures, cursor, jsonContentTypeHeader as headers, segment, str, stringSchema as text } from "./action-helpers.js";
 
-const text = { type: "string" } as const;
 const code = { type: "integer" } as const;
 const chat = objectSchema({ chat_id: str, name: text });
 const message = objectSchema({ message_id: str, msg_type: str, body: objectSchema({ content: text }), create_time: str });
@@ -12,7 +11,6 @@ const content = objectSchema({ content: text });
 const receipt = objectSchema({ message_id: str });
 const document = objectSchema({ document_id: str });
 const fields = { msg_type: { type: "string", const: "text" }, content: str } as const;
-const headers = { "content-type": "application/json" };
 const definite_failures = { ...accessFailures, 99991661: "reauth_required", 99991663: "reauth_required", 99991672: "scope_required", 99991679: "forbidden" } as const;
 const send = { method: "POST", path: "/open-apis/im/v1/messages?receive_id_type=chat_id", definite_failures } as const;
 const reply = { method: "POST", path: "/open-apis/im/v1/messages/{message_id}/reply", definite_failures } as const;

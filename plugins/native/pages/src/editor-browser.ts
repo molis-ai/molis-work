@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { EditorView } from "prosemirror-view";
 import type { NodeView } from "prosemirror-view";
 import { DOMSerializer, Node } from "prosemirror-model";
@@ -391,7 +392,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
   previews.update(view);
   previews.bind(view, openLink, openComment);
   const onPopEscape = (event: KeyboardEvent) => {
-    if (event.isComposing || !popEscape(!pop.hidden, event.key)) return;
+    if (composing(event) || !popEscape(!pop.hidden, event.key)) return;
     event.preventDefault();
     event.stopPropagation();
     hidePop();

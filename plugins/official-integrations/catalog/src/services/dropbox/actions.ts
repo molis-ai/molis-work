@@ -2,7 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { accessFailures, cursor, str } from "../action-helpers.js";
+import { accessFailures, cursor, materialSubjectSchema as material, str } from "../action-helpers.js";
 
 const scopes = ["files.content.write"];
 const account = { service_id: "dropbox", methods: ["oauth", "token"] } as const;
@@ -29,8 +29,6 @@ const search = serviceAction("dropbox.file.search", {
 const origin = "https://content.dropboxapi.com";
 const json_header = "Dropbox-API-Arg";
 const download = { path: "/2/files/download", origin, json_header, fixed: {}, parameters: ["path"] };
-const material = objectSchema({ subject: objectSchema({ kind: str, id: str }),
-  pin: objectSchema({ mode: { type: "string", const: "current" }, read_revision: str }) });
 const read = serviceAction("dropbox.file.read", {
   title: "Read a Dropbox file", description: "Get a Dropbox file as a material by path or file ID.",
   title_text: { key: "dropbox.file.read" }, description_text: { key: "dropbox.file.read.description" },

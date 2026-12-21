@@ -1,6 +1,6 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { AsyncResource } from "node:async_hooks";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createPrologueError, isPrologueError, type ExactRef, type McpRequestGuard, type Runtime, type ToolAbort } from "@prologue/sdk";
 import { realpath } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
@@ -10,7 +10,7 @@ import { mcpReadTrust, type UnifiedPermissionService } from "@molis-ai/molis-wor
 import { mcpToolEffect, type McpToolAnnotations } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectScope } from "../review-decisions.js";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpOperationControl, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
+import { createInFlightCoalescer, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -247,7 +247,7 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
 function projectIdentity(saved: Saved, source?: string) {
   const target = saved.transport === "stdio" ? [saved.directory?.canonical_path, saved.executable, saved.argv]
     : [saved.endpoint_url, saved.auth_connection_id];
-  return createHash("sha256").update(JSON.stringify([saved.project_id, saved.plugin_id, saved.id, saved.transport, target, source])).digest("hex");
+  return sha256Json([saved.project_id, saved.plugin_id, saved.id, saved.transport, target, source]);
 }
 
 function holdMcpTransport(state: McpState, owner: AgentSkillOwner, ref: AgentMcpSourceRef): Promise<McpTransport> {

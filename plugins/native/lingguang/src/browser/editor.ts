@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { LingguangPage, SaveState, Spark } from "./page.js";
 
 const uiText = globalThis.t;
@@ -155,20 +155,21 @@ function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | n
  */
 export function installEditor(page: LingguangPage): void {
   const { life, el, s, request, api } = page;
-  life.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
+  const saveWatcher = createSaveWatcher({
+    line: el.saveStatus,
+    words: { unsaved: uiText.text("lingguang.save.unsaved"), saving: uiText.text("lingguang.save.saving"), saved: uiText.text("lingguang.save.saved"),
+      failed: uiText.text("lingguang.save.failed"), retry: uiText.text("lingguang.save.retry") },
+    save: () => s.writing ?? Promise.resolve(),
+    retry: () => void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed"))),
+  });
+  life.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); s.autosave = null; });
   /** The save line of the spark now open. 「重试」 on it sends the same words again. */
   const watchSave = () => {
-    s.autosave?.dispose();
     s.writing = null;
-    s.autosave = followSave(el.saveStatus, {
-      words: { unsaved: uiText.text("lingguang.save.unsaved"), saving: uiText.text("lingguang.save.saving"), saved: uiText.text("lingguang.save.saved"),
-        failed: uiText.text("lingguang.save.failed"), retry: uiText.text("lingguang.save.retry") },
-      save: () => s.writing ?? Promise.resolve(),
-      retry: () => void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed"))),
-    });
+    s.autosave = saveWatcher.watch();
   };
   /** The save line follows this write; `null` is a write that turned out to have nothing to send. */
-  const follow = (write: Promise<unknown> | null) => { s.writing = write; void s.autosave?.flush(); };
+  const follow = (write: Promise<unknown> | null) => { s.writing = write; void saveWatcher.flush(); };
   /** Returns the save line to quiet/idle without flashing "Saved" when edits were reverted back to the saved copy. */
   const resetSaveLine = () => { clearSaveStatus(el.saveStatus); watchSave(); };
 
@@ -212,7 +213,7 @@ export function installEditor(page: LingguangPage): void {
     s.selected = null;
     s.editorBase = null;
     s.conversation = null;
-    s.autosave?.dispose();
+    saveWatcher.dispose();
     s.autosave = null;
     s.saveState = "saved";
     clearSaveStatus(el.saveStatus);
@@ -243,7 +244,7 @@ export function installEditor(page: LingguangPage): void {
   };
   page.queueSave = () => {
     setEditorSave(page, "unsaved");
-    s.autosave?.markDirty();
+    saveWatcher.markDirty();
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
       void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));

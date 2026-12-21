@@ -16,14 +16,14 @@ Public subpaths are defined by `exports` in [package.json](package.json). Rules 
 | [src/platform/action-types-meta.ts](src/platform/action-types-meta.ts) | `InferActionInput`, `FlatUnion`, `bindActionHandler`, `inputSchemaFor` |
 | [src/platform/action-errors-and-client.ts](src/platform/action-errors-and-client.ts) | `ActionError`, `ACTION_ERROR_KINDS`, `defineErrorCodes`, `platformErrorKind` |
 | [src/platform/plugin.ts](src/platform/plugin.ts), [src/platform/plugin-core-specs.ts](src/platform/plugin-core-specs.ts) | Plugin run protocol, `PluginHostServices`, Manifest declarations, `PluginDatabase`, `PluginOwnerFiles*`, `PluginActionClient` |
-| [src/platform/plugin-routes.ts](src/platform/plugin-routes.ts), [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | Plugin route contracts and `PLUGIN_PACKAGE_FILES` / `CONTENT_PACKAGE_FILES` (no version numbers or runtime signatures) |
+| [src/platform/plugin-capability-specs.ts](src/platform/plugin-capability-specs.ts), [src/platform/plugin-core-specs.ts](src/platform/plugin-core-specs.ts) | Plugin route contracts and `PLUGIN_PACKAGE_FILES` / `CONTENT_PACKAGE_FILES` (no version numbers or runtime signatures) |
 | [src/platform/json.ts](src/platform/json.ts) | `JsonValue` and `JsonSchema` |
 | [src/platform/app-host.ts](src/platform/app-host.ts) | Host client and `HostPluginCaller` (`project_id: string | null`) |
 | [src/platform/loopback.ts](src/platform/loopback.ts) | Single source of loopback and LAN-only hostname checks/constructors (`isLoopbackHostname`, `isLocalOnlyHostname`, `loopbackOrigin`, `DEFAULT_HOST_PORT`) |
 | [src/platform/local-process.ts](src/platform/local-process.ts) | C-06 `launch` / `redirect` environment lists and `hostChildEnvironment` / `inheritableEnvironment` / `absoluteSearchPath` |
 | [src/platform/refresh.ts](src/platform/refresh.ts) | Shared `PageRequest` and `Page<T>` (`next_cursor`, `omitted`) |
-| [src/platform/state-vocabulary.ts](src/platform/state-vocabulary.ts), [src/platform/ui-state-rings.ts](src/platform/ui-state-rings.ts) | Shared state vocabulary and `STATE_RING_FAMILIES` |
-| [src/platform/ui-text.ts](src/platform/ui-text.ts), [src/platform/ui-core-types.ts](src/platform/ui-core-types.ts), [src/platform/ui-environment.ts](src/platform/ui-environment.ts) | `TextRef`, `OwnedTextRef`, appearance/language file types (`UI_FORMAT_VERSIONS`) and UI environment snapshot |
+| [src/platform/state-vocabulary.ts](src/platform/state-vocabulary.ts), [src/platform/ui-core-types.ts](src/platform/ui-core-types.ts) | Shared state vocabulary and `STATE_RING_FAMILIES` |
+| [src/platform/ui-surface-types.ts](src/platform/ui-surface-types.ts), [src/platform/ui-core-types.ts](src/platform/ui-core-types.ts) | `TextRef`, `OwnedTextRef`, appearance/language file types (`UI_FORMAT_VERSIONS`) and UI environment snapshot |
 | [src/platform/presentation.ts](src/platform/presentation.ts), [src/platform/composer.ts](src/platform/composer.ts), [src/platform/kit-report.ts](src/platform/kit-report.ts) | Presentation declarations, unified composer source schemas and AI kit report protocol |
 | [src/platform/settings.ts](src/platform/settings.ts), [src/platform/blueprints.ts](src/platform/blueprints.ts) | Settings read/write contracts and blueprint body types |
 

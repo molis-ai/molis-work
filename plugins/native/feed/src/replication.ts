@@ -1,6 +1,6 @@
 import { ATTENTION_SYNC_COLLECTION, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { definePluginSyncErrors, syncSection, syncSectionsDeclaration, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, isRecord, sqlPlaceholders, syncSection, syncSectionsDeclaration, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PLUGIN_ID } from "./constants.js";
 import { feedContentReplicationDefinition } from "./store/items-model.js";
 import { signalContentReplicationDefinition } from "./store/signals.js";
@@ -25,13 +25,13 @@ function invalid(reason: Parameters<typeof syncError>[1] = "feed.error.sync_rule
   throw syncError("invalid", reason);
 }
 function object(value: unknown): Row {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
-  return value as Row;
+  if (!isRecord(value)) invalid();
+  return value;
 }
 function exact(value: Row, columns: readonly string[]): void {
   if (Object.keys(value).length !== columns.length || columns.some(column => !Object.hasOwn(value, column))) invalid();
 }
-const timestamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
+const timestamp = isIsoTimestamp;
 
 function validateRule(value: unknown, ruleId: string): Row {
   const row = object(value);
@@ -93,7 +93,7 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
           if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId || typeof project.title !== "string" || !project.title.trim()) invalid();
           const rule = validateRule(wire.rule, id);
           const values = COLUMNS.map(column => column === "enabled" ? 0 : rule[column] as string | number | null);
-          db.prepare(`INSERT INTO feed_out_rules (${COLUMNS.join(",")}) VALUES (${COLUMNS.map(() => "?").join(",")})
+          db.prepare(`INSERT INTO feed_out_rules (${COLUMNS.join(",")}) VALUES (${sqlPlaceholders(COLUMNS.length)})
             ON CONFLICT(rule_id) DO UPDATE SET ${COLUMNS.filter(column => column !== "rule_id").map(column => `${column}=excluded.${column}`).join(",")}`).run(...values);
           context.authorize();
         },

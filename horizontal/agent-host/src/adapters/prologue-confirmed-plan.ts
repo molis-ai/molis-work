@@ -1,7 +1,7 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt, composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, PLAN_UPDATE } from "../run-prompts.js";
@@ -249,7 +249,7 @@ function modelReportNote(runtime: Runtime, report: Report, session: string): str
 
 /** Deterministic, collision-resistant fence boundary bound to the complete serialized payload (`S-13` / KV-cache stability). */
 function deterministicBoundary(prefix: string, data: unknown): string {
-  return `${prefix}_${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
+  return `${prefix}_${sha256Json(data)}`;
 }
 
 /** One step formatted for English model-facing plan context. */

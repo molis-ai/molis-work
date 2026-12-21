@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PluginBackgroundClient,
@@ -14,7 +14,7 @@ import type {
   PluginUiClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImageConnectionInput, ImageGenerateInput } from "./actions.js";
 import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
@@ -418,7 +418,7 @@ export class ImagesService {
       connection_id: input.connection_id, prompt: input.prompt.trim(),
       size: optionalText(input.size, "size"), aspect_ratio: optionalText(input.aspect_ratio, "aspect_ratio"),
     };
-    const inputHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+    const inputHash = sha256Json(normalized);
     const existing = this.store.findRequest(requestId, inputHash);
     if (existing) return withInterruption(this.interruptions, existing);
     // An Agent or a workflow may not read the person's services: it starts with the one this instance last read for the person (connections.ts).

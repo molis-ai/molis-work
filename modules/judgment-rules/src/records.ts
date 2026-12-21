@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { isRecord, objectSchema, splitFields, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, isRecord, objectSchema, splitFields, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_REFERENCE_SCHEMA, type DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   AGENT_MCP_DESTINATION_ID, FUNCTIONS_DEFAULT_MODEL, SCORE_LEVEL_SCHEMA, functionOutputKeys, isJudgmentRuleDestinationId,
@@ -233,7 +233,7 @@ export type RuleDefinition = {
 export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version",
   "scene_provider_id", "subject_kinds", "scene_map", "action_map", "created_at"] as const;
 
-const isIsoDate = (value: unknown): value is string => typeof value === "string" && value.length <= 32 && Number.isFinite(Date.parse(value));
+const isIsoDate = (value: unknown): value is string => isIsoTimestamp(value) && value.length <= 32;
 
 const mutableRuleColumns = (record: JudgmentRuleRecord, lastPreviewJson: string | null) => [
   record.name, record.function_key, record.primitive, record.model, record.instructions, JSON.stringify(record.criteria),

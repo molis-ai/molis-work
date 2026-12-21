@@ -1,4 +1,5 @@
 import { mergeDatasetDraftRows } from "../display-title.js";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { required, textCell, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Elements, Row } from "./types.js";
@@ -46,7 +47,7 @@ function headCell(column: Column): HTMLTableCellElement {
     + '<option value="text">' + uiText("dataset.column.type-text") + '</option>'
     + '<option value="number">' + uiText("dataset.column.type-number") + '</option>'
     + '<option value="date">' + uiText("dataset.column.type-date") + '</option>'
-    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button></div>';
+    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '">' + svgIcon("x") + '</button></div>';
   required<HTMLTextAreaElement>(th, "[data-column-name]").value = column.name || "";
   required<HTMLSelectElement>(th, "[data-column-type]").value = column.type || "text";
   return th;
@@ -58,7 +59,7 @@ function tableHead(columns: readonly Column[]): HTMLTableSectionElement {
   columns.forEach((column) => headRow.append(headCell(column)));
   const addColumnCell = document.createElement("th");
   addColumnCell.className = "dataset-add-column-cell";
-  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '"><svg aria-hidden="true"><use href="#icon-plus"></use></svg></button>';
+  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '">' + svgIcon("plus") + '</button>';
   headRow.append(addColumnCell);
   thead.append(headRow);
   return thead;
@@ -74,7 +75,7 @@ function bodyRow(columns: readonly Column[], row: Row): HTMLTableRowElement {
     tr.append(td);
   });
   const remove = document.createElement("td");
-  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button>';
+  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '">' + svgIcon("x") + '</button>';
   tr.append(remove);
   return tr;
 }
@@ -101,7 +102,7 @@ function addRowLine(columns: readonly Column[]): HTMLTableRowElement {
   addRow.className = "dataset-add-row";
   const cell = document.createElement("td");
   cell.colSpan = columns.length + 1;
-  cell.innerHTML = '<button class="mw-btn mw-btn--ghost" type="button" data-dataset-add-row><svg aria-hidden="true"><use href="#icon-plus"></use></svg><span>' + uiText("dataset.row.add") + '</span></button>';
+  cell.innerHTML = '<button class="mw-btn mw-btn--ghost" type="button" data-dataset-add-row>' + svgIcon("plus") + '<span>' + uiText("dataset.row.add") + '</span></button>';
   addRow.append(cell);
   return addRow;
 }

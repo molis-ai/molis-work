@@ -1,3 +1,4 @@
+import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, ownPartitionStores, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -59,48 +60,15 @@ export const WORKFLOWS_DATABASE: PartitionPluginDatabaseDeclaration = { deletion
   read_permission: "workflows:read", write_permission: "workflows:write", schema: WORKFLOWS_SCHEMA };
 
 /** The paging fields of a list action's input, and the page it answers with. */
-export const pageFields = {
-  cursor: { type: ["string", "null"] },
-  page_size: { type: "integer", minimum: 1 },
-} as const;
-export const pageOutput = (item: object) => ({ items: { type: "array", items: item }, next_cursor: pageFields.cursor });
+export const pageFields = PAGE_REQUEST_PROPERTIES;
+export const pageOutput = (item: object) => pageOutputSchema(item).properties;
 
-/** Rows to read for one page. Fifty is Workflows' default, not a limit on the collection. */
-function pageSize(request: PageRequest): number {
-  const size = request.page_size ?? 50;
-  if (!Number.isInteger(size) || size < 1) throw workflowsErrors.invalid("Page size must be a positive integer", { key: "common.error.invalid" });
-  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
-}
-
-function parseCursor<T>(raw: PageRequest["cursor"], message: string, validate: (value: unknown) => value is T): T | null {
-  if (raw == null) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (validate(parsed)) return parsed;
-  } catch { /* Reported below, through the action's own error. */ }
-  throw workflowsErrors.invalid(message, { key: "common.error.invalid" });
-}
-
-/** The sort key of the last row a previous page ended on, or null for the first page. */
-const cursorKey = (request: PageRequest): readonly [string, string] | null =>
-  parseCursor(request.cursor, "Invalid workflow page cursor",
-    (key): key is readonly [string, string] => Array.isArray(key) && key.length === 2 && typeof key[0] === "string" && typeof key[1] === "string");
-
-/** `rows` holds one row past the page when there is more; the cursor is the sort key of the page's last row. */
-function finishPage<R, T>(rows: readonly R[], size: number, key: (row: R) => readonly [string, string], item: (row: R) => T): Page<T> {
-  const more = rows.length > size;
-  return { items: (more ? rows.slice(0, size) : rows).map(item), next_cursor: more ? JSON.stringify(key(rows[size - 1]!)) : null };
-}
-
-function compareTuple(left: readonly (string | number)[], right: readonly (string | number)[]): number {
-  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const a = left[index]!, b = right[index]!;
-    if (typeof a !== typeof b) return typeof a < typeof b ? -1 : 1;
-    if (a < b) return -1;
-    if (a > b) return 1;
-  }
-  return left.length - right.length;
-}
+const failPage = (cursorMessage: string) => (reason: "page_size" | "cursor"): never => {
+  throw workflowsErrors.invalid(
+    reason === "page_size" ? "Page size must be a positive integer" : cursorMessage,
+    { key: "common.error.invalid" },
+  );
+};
 
 /**
  * Cursor-pages a list of choices (station start items, action steps, judgment rules) by a deterministic tuple key.
@@ -112,19 +80,16 @@ export function choicePage<T>(
   keyOf: (value: T) => readonly (string | number)[],
   keyTypes?: readonly ("string" | "number")[],
 ): Page<T> {
-  const size = pageSize(request);
-  const after = parseCursor(request.cursor, "Invalid choice page cursor",
-    (parsed): parsed is readonly (string | number)[] => Array.isArray(parsed) && parsed.length > 0
-      && (keyTypes ? parsed.length === keyTypes.length && parsed.every((part, index) => typeof part === keyTypes[index])
-        : parsed.every(part => typeof part === "string" || typeof part === "number")));
+  const { size, after } = pageWindow(request, 50, raw =>
+    Array.isArray(raw) && raw.length > 0
+      && (keyTypes ? raw.length === keyTypes.length && raw.every((part, index) => typeof part === keyTypes[index])
+        : raw.every(part => typeof part === "string" || typeof part === "number"))
+      ? raw as readonly (string | number)[] : null,
+  failPage("Invalid choice page cursor"));
   const entries = values.map(value => ({ value, key: keyOf(value) }))
-    .filter(entry => after === null || compareTuple(entry.key, after) > 0)
-    .sort((left, right) => compareTuple(left.key, right.key));
-  const more = entries.length > size;
-  return {
-    items: (more ? entries.slice(0, size) : entries).map(entry => entry.value),
-    next_cursor: more ? JSON.stringify(entries[size - 1]!.key) : null,
-  };
+    .filter(entry => after === null || compareTupleKeys(entry.key, after) > 0)
+    .sort((left, right) => compareTupleKeys(left.key, right.key));
+  return finishMappedPage(entries, size, entry => entry.key, entry => entry.value);
 }
 
 interface WorkflowRow {
@@ -170,7 +135,7 @@ export interface WorkflowsStores {
 
 /** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited. */
 export function ownWorkflowsStores(withStore: <T>(run: (store: WorkflowsStore) => T) => T): WorkflowsStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return ownPartitionStores(withStore);
 }
 
 /** One partition's workflows: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
@@ -198,7 +163,7 @@ export class WorkflowsStore {
 
   /** One page of the list, latest change first; the cursor is the last row's (updated_at, workflow_id). */
   listPage(request: PageRequest): Page<WorkflowSummary> {
-    const cursor = cursorKey(request), size = pageSize(request);
+    const { size, after: cursor } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
     type Row = WorkflowRow & { total: number; active: number; last: string | null };
     const rows = this.rows<Row>(`WITH page AS (
       SELECT * FROM workflows WHERE deleted = 0${cursor ? " AND (updated_at, workflow_id) < (?, ?)" : ""}
@@ -206,7 +171,7 @@ export class WorkflowsStore {
       SELECT page.*, COUNT(i.instance_id) AS total, SUM(CASE WHEN i.status = 'active' THEN 1 ELSE 0 END) AS active, MAX(i.updated_at) AS last
       FROM page LEFT JOIN instances i ON i.workflow_id = page.workflow_id GROUP BY page.workflow_id
       ORDER BY page.updated_at DESC, page.workflow_id DESC`, [...cursor ?? [], size + 1]);
-    return finishPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({
+    return finishMappedPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({
       ...fromWorkflowRow(row, this.partition), instance_count: Number(row.total), active_count: Number(row.active), last_activity_at: row.last,
     }));
   }
@@ -263,13 +228,13 @@ export class WorkflowsStore {
    */
   instancesPage(workflowId: string, request: PageRequest): Page<WorkflowInstanceSummary> & { readonly total: number } {
     this.get(workflowId);
-    const cursor = cursorKey(request), size = pageSize(request);
+    const { size, after: cursor } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
     const rows = this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
       (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
       FROM instances WHERE workflow_id = ?${cursor ? " AND (created_at, instance_id) < (?, ?)" : ""} ORDER BY created_at DESC, instance_id DESC LIMIT ?`,
     [workflowId, ...cursor ?? [], size + 1]);
     const total = Number(this.db.get("SELECT COUNT(*) AS total FROM instances WHERE workflow_id = ?", [workflowId])?.total ?? 0);
-    return { ...finishPage(rows, size, row => [row.created_at, row.instance_id], row => fromInstanceRow(row, this.partition)), total };
+    return { ...finishMappedPage(rows, size, row => [row.created_at, row.instance_id], row => fromInstanceRow(row, this.partition)), total };
   }
 
   instance(instanceId: string): WorkflowInstance {

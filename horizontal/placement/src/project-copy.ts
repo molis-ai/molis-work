@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { ProjectCopyAsset, ProjectCopyIdentity, ProjectCopyOwner, ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
-import { canonicalJsonText, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, isRecord as isPlainObject, setOwnProperty } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const errors = defineErrorCodes("placement", {
@@ -21,7 +21,6 @@ const errors = defineErrorCodes("placement", {
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
 const exact = (value: object, keys: readonly string[]) => Object.keys(value).sort().join(",") === [...keys].sort().join(",");
-const isPlainObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const isText = (value: unknown, max = 240): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const isHash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const unique = (values: readonly string[]) => new Set(values).size === values.length;
@@ -160,7 +159,7 @@ function readJournal(raw: string | null, spaceId: string): Journal {
       || !isText(entry.attempt) || !isHash(entry.planHash)
       || !Array.isArray(entry.applied) || !entry.applied.every(a => isText(a, 2500)) || !unique(entry.applied)
       || !Array.isArray(entry.published) || !entry.published.every(p => isText(p, 80)) || !unique(entry.published)
-      || !["copying", "complete"].includes(String(entry.state))) {
+      || (entry.state !== "copying" && entry.state !== "complete")) {
       throw errors.copy_journal_invalid("Invalid copy journal entry", { key: "common.error.invalid" });
     }
     const plan = planValue(entry.plan, spaceId);
@@ -171,10 +170,7 @@ function readJournal(raw: string | null, spaceId: string): Journal {
       || (entry.state === "complete" && entry.published.length !== plan.projects.length)) {
       throw errors.copy_journal_invalid("Copy journal state contradicts the confirmed plan", { key: "common.error.invalid" });
     }
-    Object.defineProperty(operations, id, {
-      value: { plan, planHash: entry.planHash, attempt: entry.attempt, applied: entry.applied, published: entry.published, state: entry.state },
-      enumerable: true, writable: true, configurable: true,
-    });
+    setOwnProperty(operations, id, { plan, planHash: entry.planHash, attempt: entry.attempt, applied: entry.applied, published: entry.published, state: entry.state });
   }
   return { format: 1, spaceId, operations };
 }
@@ -217,7 +213,7 @@ export function createProjectCopyJournal(
           return old;
         }
         const receipt: ProjectCopyReceipt = { plan, planHash: digest, attempt: randomUUID(), applied: [], published: [], state: "copying" };
-        Object.defineProperty(journal.operations, plan.operationId, { value: receipt, enumerable: true, writable: true, configurable: true });
+        setOwnProperty(journal.operations, plan.operationId, receipt);
         pruneCompletedReceipts(journal);
         return receipt;
       });

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -8,6 +7,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/projects";
 import { directoryReadOnly, projectCatalogErrors as errors, projectDirectoryErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { isProjectOutputWorkspaceId, PROJECT_OUTPUT_PATH_PREFIX, projectOutputId, resolveOutputDirectoryPath } from "./project-output.js";
@@ -510,5 +510,5 @@ function revisionOf(
     links: links.map(link => [link.source_workspace_id, link.workspace_id]).sort(),
     instructions,
   };
-  return createHash("sha256").update(JSON.stringify(facts)).digest("hex").slice(0, 32);
+  return sha256Json(facts).slice(0, 32);
 }

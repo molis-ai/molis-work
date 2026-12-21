@@ -1,6 +1,7 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf } from "./dom.js";
+import { readStoredJson, readStoredText, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   blockArticle, containerTabs, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock, fillBody, kindLabel, readAsset, readTransfer,
 } from "./frame-blocks.js";
@@ -86,10 +87,8 @@ export function frameContainerClient(host: FrameContainerHost) {
   const frameOf = (goalId: string): Frame => {
     if (!loadedFrames.has(goalId)) {
       loadedFrames.add(goalId);
-      try {
-        const saved = localStorage.getItem(frameKey(goalId));
-        if (saved) frames[goalId] = JSON.parse(saved) as Frame;
-      } catch { /* An unreadable saved frame starts empty. */ }
+      const saved = readStoredJson<Frame | null>(frameKey(goalId), null);
+      if (saved) frames[goalId] = saved;
       savedFrames.set(goalId, JSON.stringify(frames[goalId]));
     }
     const frame = frames[goalId] ??= { camera: { x: 0, y: 0, z: 1 }, blocks: [], expanded: "" };
@@ -102,21 +101,15 @@ export function frameContainerClient(host: FrameContainerHost) {
     if (!ready || !goalId || boardTab(goalId)) return;
     const serialized = JSON.stringify(frameOf(goalId));
     if (serialized !== savedFrames.get(goalId)) {
-      try {
-        localStorage.setItem(frameKey(goalId), serialized);
-        savedFrames.set(goalId, serialized);
-      } catch { /* A frame that cannot be saved stays as it is on this page. */ }
+      if (writeStoredText(frameKey(goalId), serialized)) savedFrames.set(goalId, serialized);
     }
   };
   const persist = (goalId: string = curTab) => {
     if (!ready) return;
     persistGoal(goalId);
     const layout = JSON.stringify({ openFrames: openIds, lastBoardView: lastBoard });
-    try {
-      sessionStorage.setItem(layoutKey(), layout);
-      localStorage.setItem(storageKey(), layout);
-    }
-    catch { /* The open frames are kept for this page only. */ }
+    writeStoredText(layoutKey(), layout, "session");
+    writeStoredText(storageKey(), layout);
   };
   const prune = () => {
     const known = knownIds();
@@ -451,10 +444,9 @@ export function frameContainerClient(host: FrameContainerHost) {
   });
 
   const restore = () => {
+    const raw = readStoredText(layoutKey(), "session") ?? readStoredText(storageKey());
     let stored: Stored | null = null;
-    try {
-      stored = JSON.parse(sessionStorage.getItem(layoutKey()) ?? localStorage.getItem(storageKey()) ?? "null") as Stored | null;
-    } catch { /* An unreadable layout starts on the list. */ }
+    if (raw) { try { stored = JSON.parse(raw) as Stored | null; } catch { /* An unreadable layout starts on the list. */ } }
     openIds = Array.isArray(stored?.openFrames) ? stored.openFrames.map(String) : [];
     lastBoard = boardTab(stored?.lastBoardView) ? stored.lastBoardView : LIST_TAB;
     // The Host selects an item explicitly. An empty place opens its own board.

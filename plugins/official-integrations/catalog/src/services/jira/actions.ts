@@ -1,13 +1,12 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, nonNegativeIntSchema as count, requestFailures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "jira", methods: ["oauth", "token"] } as const;
 const reader = { ...account, scopes: ["read:jira-work"] };
 const fields = objectSchema({ summary: str, status: objectSchema({ name: str }) });
 const issue = objectSchema({ key: str, fields });
 const task = objectSchema({ key: str, summary: str, status: str });
-const count = { type: "integer", minimum: 0 } as const;
 const comment = objectSchema({ id: str, body: { type: "string" } });
 
 const search = serviceAction("jira.task.search", {

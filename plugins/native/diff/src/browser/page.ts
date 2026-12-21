@@ -1,5 +1,5 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { bindDiffFolds, isAbort, requiredQuery, revealDiffFold } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindDiffFolds, isAbort, pluginRequest, readStoredText, requiredQuery, revealDiffFold, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { escapeHtml, icon, mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -90,12 +90,12 @@ export function diffPage(host: Host): void {
   if (!lifetime) return;
   renderDiffStage(root, host.pluginId);
   const work = createPageWork(root);
+  const request = pluginRequest(host, { fallback: () => uiText.text("diff.error.unreadable") });
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const sources = required(root, "[data-diff-sources]");
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
-  let layout: DiffMode = "unified", shown: StateAnswer | undefined, drawn = "", tools: HTMLElement | undefined;
+  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: StateAnswer | undefined, drawn = "", tools: HTMLElement | undefined;
   const opened = new Set<string>();
-  try { if (localStorage.getItem(LAYOUT_KEY) === "split") layout = "split"; } catch { /* storage refused: start unified */ }
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
   const paintTools = () => {
@@ -135,7 +135,7 @@ export function diffPage(host: Host): void {
     if (!view || !lifetime.visible || view.aborted || refreshSignal?.aborted) return;
     const signal = refreshSignal ? AbortSignal.any([view, refreshSignal]) : view, id = ++read;
     const ask = async (group: DiffInputGroup | undefined, at: number): Promise<StateAnswer | null> => {
-      const answer = await molisWorkRequest<StateAnswer>(host.pluginRoute(`/state?change_index=${at}${group ? `&group=${group}` : ""}`), { signal, fallback: uiText.text("diff.error.unreadable") });
+      const answer = await request<StateAnswer>("GET", `/state?change_index=${at}${group ? `&group=${group}` : ""}`, undefined, signal);
       lifetime.assertCurrent(signal);
       return id === read ? answer : null;
     };
@@ -179,7 +179,7 @@ export function diffPage(host: Host): void {
   const setLayout = (next: DiffMode) => {
     if (next === layout) return;
     layout = next;
-    try { localStorage.setItem(LAYOUT_KEY, layout); } catch { /* storage refused: the choice lasts for this page */ }
+    writeStoredText(LAYOUT_KEY, layout);
     draw();
     tools?.querySelector<HTMLElement>(`[data-diff-layout="${layout}"]`)?.focus({ preventScroll: true });
   };

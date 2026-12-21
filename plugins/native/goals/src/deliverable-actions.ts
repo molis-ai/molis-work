@@ -1,5 +1,4 @@
-import { pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash } from "node:crypto";
+import { pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object , goalAction } from "./contract/goal-actions.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -119,8 +118,8 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
       const source = input.read?.title.trim();
       const made = await create(caller, { title: input.name, outcome: input.read?.excerpt?.trim() || input.name,
         ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}), source_kind: "web",
-        idempotency_key: createHash("sha256").update(JSON.stringify(input.request_id === undefined
-          ? [input.subject.kind, input.subject.id, input.name] : [input.request_id])).digest("hex") }) as { goal: { goal_id: string } };
+        idempotency_key: sha256Json(input.request_id === undefined
+          ? [input.subject.kind, input.subject.id, input.name] : [input.request_id]) }) as { goal: { goal_id: string } };
       await bind(caller, { goal_id: made.goal.goal_id, subject: input.subject, title: source || input.subject.id,
         ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
       return targets(caller, input.subject, made.goal.goal_id);

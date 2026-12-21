@@ -2,7 +2,7 @@
 
 Language servers for one folder. This package starts the server a file type needs, asks it for a symbol's definition and references, formats and checks a proposed write before the person reviews it, and says which languages a folder uses and whether each one's program is here.
 
-Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an internal workspace package. The Agent Host gives a round its lookups and write checks (`horizontal/agent-host/src/adapters/prologue-round-extension.ts`); the Host reads one file's symbols for Coding's `@` picker (`apps/local-host/src/workspace-languages.ts`).
+Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an internal workspace package. The Agent Host gives a round its lookups and write checks (`horizontal/agent-host/src/adapters/prologue-round-extension.ts`); the Host reads one file's symbols for Coding's `@` picker (`apps/local-host/src/project-capabilities.ts`).
 
 ## A typical call
 

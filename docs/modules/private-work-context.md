@@ -24,9 +24,8 @@
 所有业务调用从 `@molis-ai/molis-work-module-private-work-context` 进入：
 
 - `createRuntimeContextModule`：在同一数据库连接里装配绑定、创建并绑定、拒绝建议与清理服务；Repository 不对包外导出。
-- `context-bindings.ts`：Runtime context binding 的身份、控制历史、mapping 和 Repository。
-- `context-binding-references.ts`：当前工作入口到 Project 的 Ledger 适配；通过注入的 Projects Query 校验 Project，不跨 owner 查询表。
-- `project-binding-commands.ts`、`runtime-binding-records.ts`、`project-binding-validation.ts`、`project-resolution.ts`、`project-setup.ts`、`project-suggestions.ts`：绑定命令、校验、解析、创建与建议。
+- `context-bindings.ts`：Runtime context binding 的身份、控制历史、mapping、Repository，以及当前工作入口到 Project 的 Ledger 适配（通过注入的 Projects Query 校验 Project，不跨 owner 查询表）。
+- `index.ts`、`project-binding-commands.ts`、`project-binding-validation.ts`、`project-resolution.ts`：入口与创建重放、绑定命令与记录、校验、解析与建议。
 
 Project Catalog 编排选择 Project，不直接保存 Runtime binding SQL；Host MCP 与 Project 通过公开 Contracts 接入。
 

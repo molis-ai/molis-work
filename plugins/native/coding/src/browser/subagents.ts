@@ -1,7 +1,7 @@
 import { type FailureFacts, codingComposerLabels } from "../words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t as uiText, t, renderInteractionQuestion, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentActivityKind, AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
@@ -176,7 +176,7 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
         : { action, notes, expected_revision: child.verdict?.revision ?? 0 };
     await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(group.run_id) + "/subagents/" + encodeURIComponent(child.subagent_id), "POST", payload);
     if (action === "accepted" || action === "needs-work") {
-      try { sessionStorage.removeItem(draftKey(child.subagent_id)); } catch { /* storage closed: nothing was kept */ }
+      writeStoredText(draftKey(child.subagent_id), null, "session");
     }
     if (action === "needs-work" && child.task) await ports.prepareRework(id, group.run_id, child, notes);
     if (current() === id) {
@@ -200,9 +200,9 @@ const feedback = (panel: Panel, child: Child) => {
   input.className = "mw-input";
   input.rows = 2;
   input.dataset.feedback = child.subagent_id;
-  try { input.value = sessionStorage.getItem(draftKey(child.subagent_id)) ?? ""; } catch { /* storage closed: start empty */ }
+  input.value = readStoredText(draftKey(child.subagent_id), "session") ?? "";
   panel.ports.lifetime.listen(input, "input", () => {
-    try { sessionStorage.setItem(draftKey(child.subagent_id), input.value); } catch { /* storage closed: the words stay in the box */ }
+    writeStoredText(draftKey(child.subagent_id), input.value, "session");
   });
   label.append(input);
   return { label, input };

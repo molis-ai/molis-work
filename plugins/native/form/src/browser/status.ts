@@ -1,10 +1,12 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { isAbort, pluginRequest, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import {
+  compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
+  type DirectoryState as BaseDirectoryState,
+} from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createPageWork, type PageWork, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiPluginClientHost, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { comparePageKeys, DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
+import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
 import type { formDraft } from "./draft.js";
 
@@ -21,19 +23,11 @@ export type FormAnswer = { form: FormRecord };
 /** Only the directory holds the ordinal. Editing the draft leaves its current directory label in place. */
 export type DirectoryEntry = FormRecord & { fixed_ordinal?: number };
 
-export { textCell };
-export const icon = (id: string) => `<svg aria-hidden=true><use href="#${id}"></use></svg>`;
+export { createElement as make, textCell };
 export const formPath = (id: string, tail = "") => "/" + encodeURIComponent(id) + tail;
 export const formTitle = (record: { readonly title: string }) => record.title || uiText.text("form.untitled");
 export const pagePath = (path: string, size: number, cursor: string | null) =>
   path + "?page_size=" + size + (cursor === null ? "" : "&cursor=" + encodeURIComponent(cursor));
-
-export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 
 /** Requests to this project's Forms routes; `path` follows `/forms`. */
 export function formRequest(host: FormClientHost): FormRequest {
@@ -54,50 +48,14 @@ export function formRequest(host: FormClientHost): FormRequest {
 }
 
 /** The visible prefix and its continuation. Serialize page reads with targeted updates so neither can undo the other. */
-export interface DirectoryState {
-  records: DirectoryEntry[];
-  depth: number;
-  next: string | null;
-  pending: Promise<void>;
-}
+export type DirectoryState = BaseDirectoryState<DirectoryEntry>;
 
-const entryKey = (row: FormRecord) => [row.updated_at, row.id] as const;
-
-export const createDirectory = (): DirectoryState => ({
-  records: [], depth: DEFAULT_PAGE_SIZE, next: null, pending: Promise.resolve(),
+export const createDirectory = (): DirectoryState => createDirectoryState<DirectoryEntry>({
+  pageSize: DEFAULT_PAGE_SIZE,
+  idOf: row => row.id,
+  keyOf: row => [row.updated_at, row.id] as const,
+  compare: (left, right) => compareTupleKeys(left, right, true),
 });
-
-export function readDirectory(dir: DirectoryState, run: () => Promise<void>): Promise<void> {
-  const result = dir.pending.then(run);
-  dir.pending = result.catch(() => { /* The caller reports the failure. The next read can retry. */ });
-  return result;
-}
-
-export function applyDirectoryPage(dir: DirectoryState, page: Page<DirectoryEntry>, more: boolean): void {
-  if (more) {
-    const records = new Map(dir.records.map(row => [row.id, row]));
-    for (const row of page.items) records.set(row.id, row);
-    dir.records = [...records.values()].sort((a, b) => comparePageKeys(entryKey(a), entryKey(b)));
-    dir.depth += DEFAULT_PAGE_SIZE;
-  } else {
-    dir.records = [...page.items];
-  }
-  dir.next = page.next_cursor;
-}
-
-export function applyDirectoryChanges(dir: DirectoryState, changes: ReadonlyMap<string, DirectoryEntry | null>): void {
-  const records = new Map(dir.records.map(row => [row.id, row]));
-  const boundary: [string, string] | null = dir.next === null ? null : JSON.parse(dir.next);
-  for (const [id, row] of changes) {
-    if (row && (!boundary || comparePageKeys(entryKey(row), boundary) <= 0)) records.set(id, { ...records.get(id), ...row });
-    else records.delete(id);
-  }
-  dir.records = [...records.values()].sort((a, b) => comparePageKeys(entryKey(a), entryKey(b)));
-  if (dir.records.length > dir.depth) {
-    dir.records.length = dir.depth;
-    dir.next = JSON.stringify(entryKey(dir.records[dir.depth - 1]!));
-  }
-}
 
 /**
  * One Forms page: its host, the nodes it paints and what it remembers between events. Every part of the client
@@ -136,8 +94,8 @@ export interface FormPage {
   savePromise: Promise<FormRecord | null> | null;
   saveError: FormFailure | null;
   editorSeq: number;
-  /** The save line beside the title (`window.molisAutosave`), for the open form. */
-  autosave: AutosaveController | null;
+  /** The save line beside the title (`createSaveWatcher`), for the open form. */
+  autosave: SaveWatcher | null;
   readonly work: PageWork;
   aiAvailable: boolean;
   aiUnavailableReason: string;

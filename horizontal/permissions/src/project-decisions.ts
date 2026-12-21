@@ -4,7 +4,7 @@ import type { PluginSyncCollection, SyncApprovalOutcomeDeclaration } from "@moli
 import type { ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { OwnedTextRef, ReviewDecisionReference, ReviewEvidence, ReviewRequirement, ReviewRequest, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ApprovalRuleOwner, ProjectReviewCoverage, ProjectTrustedDecision, ReviewPresentation, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 
@@ -153,7 +153,7 @@ export function projectReviewPresentation(value: unknown, owner: ReviewOwner, fr
   if (!isRecord(value) || typeof value.summary !== "string" || !value.summary.trim() || value.summary.length > 20_000
     || !Array.isArray(value.choices) || !value.choices.length || value.choices.length > 30
     || !isRecord(value.approver) || value.approver.kind !== "person" || value.approver.actor_id !== undefined && !key(value.approver.actor_id)
-    || value.expires_at !== null && (typeof value.expires_at !== "string" || !Number.isFinite(Date.parse(value.expires_at)))) throw invalidReview();
+    || value.expires_at !== null && !isIsoTimestamp(value.expires_at)) throw invalidReview();
   const requirements = readRequirements(value.requirements, owner, read, actorId);
   const ids = new Set(requirements.map(row => row.id));
   const choices = value.choices.map(row => reviewChoice(row, owner, fresh?.words ?? null));

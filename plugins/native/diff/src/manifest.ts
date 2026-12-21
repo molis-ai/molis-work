@@ -11,7 +11,7 @@ import {
   FILE_SNAPSHOT_TYPE,
   type TextDiff,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, definePrimaryPageContribution, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX, type DiffSource, type DiffView } from "./comparison.js";
 
 export { DIFF_PLUGIN_ID };
@@ -27,18 +27,14 @@ export const DIFF_GIT_GROUP = "git-change-set";
 
 export const DIFF_UI_CONTRIBUTION_ID = "io.molis.work.native.diff.ui.v1";
 
-export const diffUiDescriptor: UiContributionDeclaration = {
-  contribution_id: DIFF_UI_CONTRIBUTION_ID,
-  kind: "primary-page",
-  label: "Diff",
+export const diffUiContribution: UiPageContribution = definePrimaryPageContribution(DIFF_UI_CONTRIBUTION_ID, "Diff", {
   surfaces: [
     { surface_id: "comparison", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
-  slots: [],
-};
+});
 
-export const diffUiContribution: UiPageContribution = { descriptor: diffUiDescriptor };
+export const diffUiDescriptor: UiContributionDeclaration = diffUiContribution.descriptor;
 
 const text = { type: "string" } as const, version = { type: "integer", minimum: 1 }, count = { type: "integer", minimum: 0 } as const, boolean = { type: "boolean" };
 const groupOf = { enum: ["snapshots", "change-set", "git-change-set"] } as const;

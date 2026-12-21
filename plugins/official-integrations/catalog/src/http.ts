@@ -1,7 +1,7 @@
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
 
@@ -122,7 +122,7 @@ export function bearer(ctx: CatalogAuthContext, extra: Record<string, string> = 
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  return isRecord(value) ? value : null;
 }
 
 export function asList(value: unknown): unknown[] {

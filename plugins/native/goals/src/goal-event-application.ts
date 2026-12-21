@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
   goalEventWorkStatuses,
   type ApplyGoalConcernInput,
@@ -352,7 +352,7 @@ function uniqueIds(values: string[] | undefined): string[] {
 }
 
 function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition): string {
-  return createHash("sha256").update(JSON.stringify({
+  return sha256Json({
     project_id: input.project_id,
     title: input.title,
     outcome: input.outcome ?? "",
@@ -365,7 +365,7 @@ function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition)
     definition,
     requirements: input.requirements ?? [],
     source_kind: input.source_kind ?? "web",
-  })).digest("hex");
+  });
 }
 
 function canRecord(goal: GoalRecord, owned: boolean): boolean {

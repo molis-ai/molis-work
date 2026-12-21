@@ -1,7 +1,7 @@
 import type { PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { definePluginSyncErrors, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, linkKind, outcome, relation, todoErrors } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem } from "./contract.js";
@@ -29,7 +29,7 @@ const changeColumns = [
 const requestColumns = ["request_id", "item_id", "created_at"] as const;
 const CHANGE_KINDS = ["create", "update", "status", "archive", "unarchive", "link", "source", "revert"];
 
-const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const record = isRecord;
 const named = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const validSubject = (value: unknown) => record(value) && text(value.kind, 80) && text(value.id, 200);
 const destination = (value: unknown) => value === null || (record(value) && typeof value.surface === "string"
@@ -37,7 +37,7 @@ const destination = (value: unknown) => value === null || (record(value) && type
 const validWaiting = (value: unknown) => value === null || (record(value) && typeof value.who === "string" && typeof value.what === "string"
   && (value.follow_up_on === null || isTodoDate(value.follow_up_on)));
 const optional = (value: unknown, check: (value: unknown) => boolean) => value === null || check(value);
-const stamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
+const stamp = isIsoTimestamp;
 
 function validSource(value: unknown) {
   if (!record(value) || !named(value.source_id) || !named(value.plugin_id)) return false;
@@ -204,7 +204,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
           db.prepare("DELETE FROM todo_requests WHERE item_id=?").run(id);
           upsert(db, "todo_items", itemColumns, "id", { ...wire.item, revision });
           for (const change of wire.changes) insert(db, "todo_changes", changeColumns, { ...change, revision_after: Number(change.revision_after) + offset });
-          const insertRequest = db.prepare("INSERT OR IGNORE INTO todo_requests (" + requestColumns.join(",") + ") VALUES (" + requestColumns.map(() => "?").join(",") + ")");
+          const insertRequest = db.prepare("INSERT OR IGNORE INTO todo_requests (" + requestColumns.join(",") + ") VALUES (" + sqlPlaceholders(requestColumns.length) + ")");
           for (const request of wire.requests) insertRequest.run(...requestColumns.map(column => request[column] as string | number | null));
           writeTodoOverview(overview, { ...wire.decoded, revision });
         },
@@ -215,21 +215,12 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
 
 type SyncWireValue = { format: number; spaceId: string; item: Record<string, unknown>; changes: Record<string, unknown>[]; requests: Record<string, unknown>[] };
 type TodoExtras = { envelope?: Record<string, unknown>; item?: Record<string, unknown>; changes?: Record<string, Record<string, unknown>>; requests?: Record<string, Record<string, unknown>> };
-const put = (target: Record<string, unknown>, key: string, value: unknown) => Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
-  if (!extras) return known;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(extras)) put(out, key, value);
-  for (const [key, value] of Object.entries(known)) put(out, key, value);
-  return out;
-}
 function withExtras(value: SyncWireValue, extras: TodoExtras | undefined) {
   if (!extras) return value;
-  const mergeRows = (rows: Record<string, unknown>[], idKey: string, map?: Record<string, Record<string, unknown>>) =>
-    rows.map(row => { const key = String(row[idKey]); return mergeOwn(map && Object.hasOwn(map, key) ? map[key] : undefined, row); });
-  return mergeOwn(extras.envelope, {
-    format: value.format, spaceId: value.spaceId, item: mergeOwn(extras.item, value.item),
-    changes: mergeRows(value.changes, "change_id", extras.changes), requests: mergeRows(value.requests, "request_id", extras.requests),
+  return mergeOwnFields(extras.envelope, {
+    format: value.format, spaceId: value.spaceId, item: mergeOwnFields(extras.item, value.item),
+    changes: mergeRowExtras(value.changes, row => String(row.change_id), extras.changes),
+    requests: mergeRowExtras(value.requests, row => String(row.request_id), extras.requests),
   });
 }
 function requiredSplit<F extends string>(value: unknown, columns: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
@@ -254,7 +245,7 @@ function validate(value: unknown, id: string, spaceId: string) {
     if (!validChangeMeta(change, Number(item.revision)) || seenChanges.has(String(change.change_id)) || change.item_id !== id
       || !stamp(change.at) || (change.before_json !== null && !validTodoPatch(parse(change.before_json))) || !validTodoPatch(parse(change.after_json))) invalid();
     seenChanges.add(String(change.change_id));
-    if (Object.keys(split.rest).length) put(changeExtras, String(change.change_id), split.rest);
+    if (Object.keys(split.rest).length) setOwnProperty(changeExtras, String(change.change_id), split.rest);
     return change;
   });
   const requestExtras: Record<string, Record<string, unknown>> = {};
@@ -263,7 +254,7 @@ function validate(value: unknown, id: string, spaceId: string) {
     const request = split.fields as Row;
     if (typeof request.request_id !== "string" || !request.request_id || seenRequests.has(request.request_id) || request.item_id !== id || !stamp(request.created_at)) invalid();
     seenRequests.add(request.request_id);
-    if (Object.keys(split.rest).length) put(requestExtras, request.request_id, split.rest);
+    if (Object.keys(split.rest).length) setOwnProperty(requestExtras, request.request_id, split.rest);
     return request;
   });
   const extras: TodoExtras = {
@@ -275,9 +266,9 @@ function validate(value: unknown, id: string, spaceId: string) {
   return { item, decoded, changes, requests, extras: Object.keys(extras).length ? extras : undefined };
 }
 const insert = (db: PluginSyncBusinessDatabase, table: string, columns: readonly string[], row: Row) =>
-  db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`).run(...columns.map(column => row[column] as string | number | null));
+  db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${sqlPlaceholders(columns.length)})`).run(...columns.map(column => row[column] as string | number | null));
 const upsert = (db: PluginSyncBusinessDatabase, table: string, columns: readonly string[], identity: string, row: Row) =>
-  db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")}) ON CONFLICT(${identity}) DO UPDATE SET ${columns.filter(column => column !== identity).map(column => `${column}=excluded.${column}`).join(",")}`)
+  db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${sqlPlaceholders(columns.length)}) ON CONFLICT(${identity}) DO UPDATE SET ${columns.filter(column => column !== identity).map(column => `${column}=excluded.${column}`).join(",")}`)
     .run(...columns.map(column => row[column] as string | number | null));
 const parse = (value: unknown): unknown => { if (typeof value !== "string") return invalid(); try { return JSON.parse(value); } catch { return invalid(); } };
 function invalid(reason: Parameters<typeof syncError>[1] = "todo.error.sync_record_invalid", code: Parameters<typeof syncError>[0] = "invalid"): never { throw syncError(code, reason); }

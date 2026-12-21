@@ -1,6 +1,7 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { ownPartitionStores, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./actions.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
@@ -49,23 +50,18 @@ export interface CogniaStores {
 
 /** Connections owned by tests or maintenance use the same write boundary as the Runtime. */
 export function ownCogniaStores(withStore: <T>(run: (store: CogniaStore) => T) => T): CogniaStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return ownPartitionStores(withStore);
 }
 
-function decodeCursor(cursor: string, count: number): (string | null)[] {
-  try {
-    const parts: unknown = JSON.parse(cursor);
-    if (Array.isArray(parts) && parts.length === count && parts.every(v => v === null || typeof v === "string")) return parts;
-  } catch { /* invalid cursor */ }
-  throw cogniaErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
-}
+const invalidCursor = (message = "Invalid page cursor"): never => {
+  throw cogniaErrors.invalid(message, { key: "common.error.invalid" });
+};
 
 /** SQLite's lower() is ASCII-only. Match the original Unicode search in bounded batches, before counting matches. */
 function queryMaterialPage(db: CogniaSql, filters: Filters, page: PageRequest): Page<Material> {
   const terms = (filters.query ?? "").toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
   const size = sizeOf(page), batch = Math.min(size + 1, 100);
-  let after = page.cursor == null ? null : decodeCursor(page.cursor, 2);
-  requireCognia(!after || after.every(value => typeof value === "string"), "Invalid material cursor", { key: "common.error.invalid" });
+  let after: [string, string] | null = parseJsonTupleCursor(page.cursor, ["string", "string"], () => invalidCursor("Invalid material cursor"));
   const items: Material[] = [];
   for (;;) {
     const where: string[] = [], args: CogniaSqlValue[] = [];
@@ -102,7 +98,7 @@ function sidePage<T>(db: CogniaSql, sql: string, cursor: string | null | undefin
 
 /** Each directory advances independently. A finished directory stays exhausted while another still has pages. */
 function queryWorkspacePage(db: CogniaSql, filters: Filters, request: PageRequest) {
-  const cursors = request.cursor == null ? [] : decodeCursor(request.cursor, 4);
+  const cursors = parseJsonTupleCursor(request.cursor, ["nullableString", "nullableString", "nullableString", "nullableString"], () => invalidCursor()) ?? [];
   const size = sizeOf(request);
   const materials = cursors[0] === null ? { items: [], next_cursor: null } : queryMaterialPage(db, filters, { page_size: size, cursor: cursors[0] });
   const domains = sidePage<Domain>(db, `SELECT id, name, name AS position FROM cognia_domains

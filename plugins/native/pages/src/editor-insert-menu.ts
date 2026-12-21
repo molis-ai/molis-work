@@ -1,7 +1,7 @@
 import type { Node } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { followScroll, placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, followScroll, placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { applySlash, dismissedMenuRange, hoverMenuIndex, menuKey, slashSession } from "./commands.js";
 import { dsIcon, keepFocus, keepSelectedVisible, overlayRoot, ownPagesTransient, readPagesImage, t } from "./editor-ui.js";
 import type { PagesEditorMountOptions, PagesListItem, Translate } from "./editor-ui.js";
@@ -153,7 +153,7 @@ export function slashPlugin(translate: Translate | undefined) {
     },
     props: {
       handleKeyDown(view, event) {
-        if (view.composing || event.isComposing) return false;
+        if (view.composing || composing(event)) return false;
         const value = slashKey.getState(view.state);
         if (!value?.open) return false;
         const items = slashItems(translate).filter((item) => matchSlash(item, value.query));
@@ -284,7 +284,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
     },
     props: {
       handleKeyDown(view, event) {
-        if (view.composing || event.isComposing) return false;
+        if (view.composing || composing(event)) return false;
         const value = mentionKey.getState(view.state);
         if (!value?.open) return false;
         const items = filterPages(options.pages?.() ?? [], value.query);

@@ -9,7 +9,7 @@ import {
   type ActionProviderRegistration,
   type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
@@ -74,9 +74,7 @@ export interface EvaluationServiceOptions {
 }
 
 function assertPersonCaller(caller: ActionCallContext): void {
-  if (!isDirectLocalPerson(caller)) {
-    throw evaluationErrors.forbidden("Evaluation requires the direct user", { key: "workbench.evaluation.error.person-only" });
-  }
+  assertDirectLocalPerson(caller, () => evaluationErrors.forbidden("Evaluation requires the direct user", { key: "workbench.evaluation.error.person-only" }));
 }
 
 /** A write: the person, still present, and asked again right before any DB write or child-process launch (`C-09`). */

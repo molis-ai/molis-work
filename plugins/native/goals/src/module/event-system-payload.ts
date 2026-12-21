@@ -6,6 +6,7 @@ import type { GoalEventFactsRepository } from "./event-facts-records.js";
 import { systemEventHeading } from "../event-history-map.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { withinCharacters } from "../goal-state-copy.js";
 
 /**
@@ -277,7 +278,7 @@ function asWorkStatus(value: unknown, fallback: GoalEventWorkStatus): GoalEventW
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return isRecord(value) ? value : {};
 }
 
 function asAcknowledgementTreatment(value: unknown): GoalEventAcknowledgementTreatment {
@@ -305,7 +306,7 @@ function asSourceKind(value: unknown): "web" | "onboarding" | "feed" | "runtime"
 
 /** A progress report's source is optional; one that does not hold up creates no navigation. */
 export function parseGoalProgressSource(raw: unknown): GoalProgressArtifactSource | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  if (!isRecord(raw)) return undefined;
   const source = raw as Partial<GoalProgressArtifactSource>;
   if (!isUuid(source.version_uuid) || typeof source.title !== "string" || !source.title.trim() || !withinCharacters(source.title, 1000)
     || !source.origin || typeof source.origin.plugin_id !== "string" || !isPluginUuid(source.origin.plugin_id)

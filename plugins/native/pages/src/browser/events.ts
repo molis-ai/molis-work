@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { openVersionDiff } from "./workbench.js";
 import { clearPicked, closeCreate, closeMore, closeMove, loadGoals, openMove, pickedRecords, reportFocus, toggleCreate, toggleMore, togglePicked } from "./context.js";
 import { assertReadable, closeEditor, createPage, draftOf, exportDocument, loadList, openDocument, persist, printDocument, publishPage, queueSave, readDocuments, remember, saveOpen, storeDocument, toggleStar } from "./document.js";
@@ -323,7 +324,7 @@ function bindFields(page: PagesPage) {
     queueSave(page);
   });
   titleInput.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || composing(event)) return;
     if (!page.editor) return;
     event.preventDefault();
     page.Editor.focusStart(page.editor);

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, requireSynchronous, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,6 +7,7 @@ import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-
 import type { PushDerivedFrom, PushPreview, PushPublication, PushPublished, PushPublishInput, PushPublishResult, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
+import { actionReferenceOf, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { PlacementScope } from "./operations.js";
 
 /**
@@ -67,7 +67,7 @@ export interface PublishingDatabase {
   };
 }
 
-const digest = (...parts: string[]) => uuidFromDigest(createHash("sha256").update(JSON.stringify(parts)).digest("hex"));
+const digest = (...parts: string[]) => uuidFromDigest(sha256Json(parts));
 /** Names an original without saying which it is: worked out the same on each of the person's devices, whose personal space is one space. */
 export const lineageIdOf = (spaceId: string, object: { readonly owner: string; readonly kind: string; readonly id: string }) =>
   digest("push-lineage", spaceId, object.owner, object.kind, object.id);
@@ -188,7 +188,7 @@ export type PublishingRow = Record<string, string | null>;
 export const PUSH_TARGET_COLUMNS = ["partition_id", "version_uuid", "lineage_id", "owner", "object_kind", "snapshot_json", "published_at", "published_by", "withdrawn_at"] as const;
 export const PUSH_REFERENCE_COLUMNS = ["reference_id", "lineage_id", "owner", "object_kind", "version_uuid", "chosen_at"] as const;
 export const PUSH_VERSION_COLUMNS = ["version_uuid", "snapshot_json", "published_at", "withdrawn_at"] as const;
-const marks = (columns: readonly string[]) => columns.map(() => "?").join(", ");
+const marks = (columns: readonly string[]) => sqlPlaceholders(columns.length);
 
 /** The records as they are kept. A write that says the same changes nothing, so it is not sent on again; `settled` is this device's own. */
 export function publishingRows(db: PublishingDatabase) {
@@ -356,7 +356,7 @@ function waitingTargets(ports: PublishingPorts): PushTarget[] {
 async function ownerAction(ports: PublishingPorts, partitionId: string, publisher: PublishingPlugin, capabilityId: string) {
   const { client, caller } = await ports.scope(partitionId);
   const view = (await client.discover(caller)).find(item => item.capability_id === capabilityId && item.provider.plugin_id === publisher.plugin_uuid && item.availability.available);
-  return view ? { client, caller, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } } : null;
+  return view ? { client, caller, action: actionReferenceOf(view) } : null;
 }
 
 async function sentOf(ports: PublishingPorts, object: ActionSubject, publisher: PublishingPlugin): Promise<{ targets: PushTarget[]; changed: boolean | null }> {

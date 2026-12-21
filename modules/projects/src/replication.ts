@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import type { PartitionEnablementEntry } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import type { ProjectsSqliteDatabase } from "./sqlite.js";
@@ -46,7 +46,7 @@ function packExtras<K extends string>(topRest: Record<string, unknown>, nestedKe
   return { ...(top ? { top } : {}), ...(nested ? { [nestedKey]: nested } : {}) } as ExtrasPair<K>;
 }
 
-const isIsoDate = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
+const isIsoDate = (v: unknown): v is string => isIsoTimestamp(v) && new Date(v).toISOString() === v;
 const isSyncId = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u.test(v);
 const projectDataClassOf = (db: ProjectsSqliteDatabase, projectId: string) =>
   db.prepare("SELECT data_class FROM projects WHERE project_id=?").get(projectId) as { data_class: string } | undefined;

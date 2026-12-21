@@ -2,6 +2,8 @@ import type { GoalListItem, GoalNavigation, GoalCollection, GoalsPageData, Route
 import type { InvalidateTopic, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReadGoalView } from "./dom.js";
+import { writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface RefreshHost {
   readonly treeScroll: HTMLElement | null;
@@ -248,7 +250,7 @@ export function pageRefresh(context: RefreshContext) {
       }
     }
     page.state = nextState;
-    goalData.textContent = JSON.stringify(page.state).replaceAll("<", "\\u003c");
+    goalData.textContent = safeJsonScriptLiteral(page.state);
     if (!applyCollectionOnly) {
       page.selected = goalRefresh.nextSelected;
       if (page.selected) p.applySelection(page.selected, false);
@@ -324,8 +326,7 @@ export function pageRefresh(context: RefreshContext) {
     const projection = parts().prepareGoalRefresh(parsed, nextState, parts().visibleGoals(nextState), selected, collectionPath, onlyCollection, follow);
     if (projection.move) {
       const { path, message } = projection.move;
-      try { sessionStorage.setItem(goalMoveReceiptKey, JSON.stringify({ goalId: selected, message })); }
-      catch { /* the destination still opens without a receipt */ }
+      writeStoredJson(goalMoveReceiptKey, { goalId: selected, message }, "session");
       saveUiState();
       replaceLocation(route(path));
       return "reloading";
@@ -405,14 +406,10 @@ export function pageRefresh(context: RefreshContext) {
   };
 
   const refreshBoardWithDecisionReceipt = async (message: string, receiptCtx: unknown) => {
-    try {
-      sessionStorage.setItem("molis-work-decision-receipt", JSON.stringify({ message, context: receiptCtx }));
-    } catch { /* without storage the notice is shown without the reload */ }
+    writeStoredJson("molis-work-decision-receipt", { message, context: receiptCtx }, "session");
     const refreshResult = await refreshBoard(true);
     if (refreshResult === "reloading") return;
-    try {
-      sessionStorage.removeItem("molis-work-decision-receipt");
-    } catch { /* a notice left behind is shown once more at most */ }
+    writeStoredText("molis-work-decision-receipt", null, "session");
     showDecisionReceipt(message, receiptCtx as ReceiptContext | null);
   };
 

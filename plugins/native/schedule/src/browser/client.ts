@@ -1,4 +1,4 @@
-import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, readStoredText, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { onWorkbenchClick, wireForm, wireOperation } from "./controllers.js";
 import { wireClocks, wireReschedule } from "./pickers.js";
 import { detailOf, required, type ScheduleHost, type SchedulePage } from "./shared.js";
@@ -107,9 +107,9 @@ export function scheduleClient(host: ScheduleHost): void {
     pendingTask = { id: itemId, quiet, markRead: !quiet && detail?.intent !== "restore" };
     reveal();
   }, { signal: page.scope.signal });
-  const pending = sessionStorage.getItem(OPEN_KEY);
+  const pending = readStoredText(OPEN_KEY, "session");
   if (pending) {
-    sessionStorage.removeItem(OPEN_KEY);
+    writeStoredText(OPEN_KEY, null, "session");
     // Tab restore collapses the stage in the same initialization turn; a microtask lets a task just created or paused stay open on its conversation.
     queueMicrotask(() => select(page, pending, "task"));
   }

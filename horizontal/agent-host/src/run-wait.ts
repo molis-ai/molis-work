@@ -1,6 +1,6 @@
 import { agentErrors } from "./errors.js";
 import type { AgentRunRef, AgentRunView, AgentRuntimeAdapter, AgentSubagentConversation, AgentSubagentsCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * A cheap, stable mark of what a surface would draw differently: phase, text growth, tool progress, questions, usage,
@@ -58,7 +58,7 @@ export async function waitForSubagentChange(port: AgentSubagentsCapability, run:
         try {
           const view = await port.conversation!(run, id);
           if (finished) return;
-          const version = createHash("sha256").update(JSON.stringify(view)).digest("hex");
+          const version = sha256Json(view);
           if (version !== since || expired) { cleanup(); resolve({ version, view }); }
         } catch (error) { if (!finished) { cleanup(); reject(error); } }
         finally { reading = false; if (!finished && (dirty || expired)) wake(); }

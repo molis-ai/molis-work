@@ -6,7 +6,7 @@ import {
   type PluginRouteBinding,
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindPluginActionRoute, chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { chunkedJsonRoute, createPluginRouteBinder, routePageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { gitActions } from "./action-definitions.js";
 import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } from "./events.js";
 import { gitManifest, gitUiContribution } from "./manifest.js";
@@ -18,28 +18,28 @@ const named = (request: { query?: Record<string, string | undefined> }) =>
 
 /** A list read's cursor and page size, as the page sent them; the record filters (`review_id`, `operation_id`) come along. */
 const paged = (request: { query?: Record<string, string | undefined> }, filter?: "review_id" | "operation_id") => {
-  const query = request.query ?? {}, value = filter && query[filter];
+  const value = filter && request.query?.[filter];
   return {
     ...named(request),
-    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
-    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}),
+    ...routePageQuery(request.query),
     ...(filter && value !== undefined ? { [filter]: value } : {}),
   };
 };
 
 function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
+  const { route } = createPluginRouteBinder(context);
   return [
-    bindPluginActionRoute(context, gitActions.state, request => paged(request)),
-    bindPluginActionRoute(context, gitActions.results, request => paged(request, "review_id")),
-    bindPluginActionRoute(context, gitActions.selectDiff, request => request.body),
-    bindPluginActionRoute(context, gitActions.prepareIndex, request => request.body),
-    bindPluginActionRoute(context, gitActions.saveResult, request => request.body),
+    route(gitActions.state, request => paged(request)),
+    route(gitActions.results, request => paged(request, "review_id")),
+    route(gitActions.selectDiff, request => request.body),
+    route(gitActions.prepareIndex, request => request.body),
+    route(gitActions.saveResult, request => request.body),
     // Source control: the repository's state, whether a PR can be opened, the operations asked for, and a new one.
-    bindPluginActionRoute(context, gitActions.summary, named),
-    bindPluginActionRoute(context, gitActions.prSupport, named),
-    bindPluginActionRoute(context, gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
-    bindPluginActionRoute(context, gitActions.operations, request => paged(request, "operation_id")),
-    chunkedJsonRoute(bindPluginActionRoute(context, gitActions.prepareOperation, request => request.body)),
+    route(gitActions.summary, named),
+    route(gitActions.prSupport, named),
+    route(gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
+    route(gitActions.operations, request => paged(request, "operation_id")),
+    chunkedJsonRoute(route(gitActions.prepareOperation, request => request.body)),
   ];
 }
 

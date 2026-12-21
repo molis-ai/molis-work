@@ -9,10 +9,10 @@ import type {
   ProjectReplicaDefinition,
   ProjectReplicaRows,
 } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
+import { checkAttentionEntry, isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 
 const statuses = ["open", "in_progress", "done", "dismissed"];
-const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+const date = isIsoTimestamp;
 
 /**
  * The partition's Attention handling between devices (`attention_dispositions`, batch 113 item 20). Each owner plugin keeps and syncs its

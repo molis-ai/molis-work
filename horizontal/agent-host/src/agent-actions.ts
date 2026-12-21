@@ -1,7 +1,8 @@
+import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
 import { checkOrigin, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
-import { ActionError, actionErrorFromAvailability, exactBoundActionView, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, exactBoundActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, agentHostCapabilities, type AgentSessionView, type AgentReviewRequest, agentWriteCheckerActions, type AgentWriteChecker, type SavedAgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -32,7 +33,7 @@ interface SessionActionPorts<C extends Call> {
   actions(call: C, runtimeId: string, session: AgentSessionRef): Promise<AgentActionClient | undefined>;
 }
 
-const sameReference = (a: ExactActionReference, b: ExactActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
+const sameReference = sameActionReference;
 
 /**
  * The Agent Host's unified actions about a session's rounds: what its sessions wait for and how they go on, and what a

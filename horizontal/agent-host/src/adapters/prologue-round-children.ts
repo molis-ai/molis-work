@@ -13,6 +13,7 @@ import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { AGENT_TOOLS, assertChildRoleTools } from "../tool-catalog.js";
@@ -380,7 +381,7 @@ export function inlineMethods(runtime: Runtime, registered: Map<string, Skill>, 
   const characterTools = roleTools.map(toolName);
   return skills.map((definition, index) => {
     const tools = definition.tools.filter(tool => roleTools.includes(tool)).map(toolName);
-    const digest = createHash("sha256").update(JSON.stringify([definition.ref, definition.body, definition.name, tools])).digest("hex");
+    const digest = sha256Json([definition.ref, definition.body, definition.name, tools]);
     let skill = registered.get(digest);
     if (!skill) {
       skill = runtime.skills.register({ id: `molis-skill-${digest.slice(0, 48)}`, label: definition.name,

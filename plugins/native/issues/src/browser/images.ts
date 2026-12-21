@@ -1,4 +1,4 @@
-import { isAbort, reflow, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, readFileAsDataUrl, reflow, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IssueImage, IssuesPage, MediaZoom } from "./types.js";
 
@@ -17,12 +17,6 @@ const DRAFT_KEY = "issue-draft-pictures";
 /** The first bytes a file of each accepted type starts with: a renamed file decodes in the browser, yet its declared type must match. */
 const SIGNATURES: Record<string, string> = { "image/png": "137,80,78", "image/jpeg": "255,216,255", "image/webp": "82,73,70" };
 
-const dataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(blob);
-});
 const bytes = (items: IssueImage[]) => items.reduce((sum, image) => sum + atob(image.data_url.split(",")[1] ?? "").length, 0);
 const sameImage = (a: IssueImage, b: IssueImage) => a.name === b.name && a.data_url === b.data_url;
 const tipBox = (form: HTMLFormElement) => required<HTMLElement>(form, "[data-issue-tip]");
@@ -46,7 +40,7 @@ async function imageInput(file: File): Promise<IssueImage> {
       blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
     }
     if (!blob || blob.size > MAX_ONE_BYTES) throw new Error(t.text("issues.shots.still-large"));
-    return { name: file.name.trim() ? file.name : "image.png", data_url: await dataUrl(blob) };
+    return { name: file.name.trim() ? file.name : "image.png", data_url: await readFileAsDataUrl(blob) };
   } finally { bitmap.close(); }
 }
 

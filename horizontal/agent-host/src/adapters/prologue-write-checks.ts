@@ -1,5 +1,6 @@
 import { savedRefusal } from "./prologue-refusals.js";
 import { GATEWAY_FEEDBACK, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
@@ -179,7 +180,7 @@ export function afterWriteResolver(round: AfterWriteRound): ResolveCheck {
 const KIND = "molis-write-checkers";
 
 /** One record per project and workspace. */
-const recordId = (projectId: string, workspaceId: string) => createHash("sha256").update(JSON.stringify([projectId, workspaceId])).digest("hex");
+const recordId = (projectId: string, workspaceId: string) => sha256Json([projectId, workspaceId]);
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
 

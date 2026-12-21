@@ -1,10 +1,9 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const properties = { type: "object", additionalProperties: { type: "string" }, minProperties: 1 } as const;
 const record = objectSchema({ id: str, properties: objectSchema({}) });
-const receipt = objectSchema({ id: str });
 const total = { type: "integer", minimum: 0 } as const;
 const page = objectSchema({ total, results: arraySchema(record), paging: objectSchema({ next: objectSchema({ after: str }) }) },
   ["total", "results"]);

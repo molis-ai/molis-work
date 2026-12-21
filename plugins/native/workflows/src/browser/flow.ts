@@ -1,4 +1,4 @@
-import { isAbort, setHtmlIfChanged, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, readStoredJson, setHtmlIfChanged, stepOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -113,11 +113,11 @@ export function drawList(page: WorkflowsPage) {
 /** The place the person was in, kept for this tab so a reload comes back to it. */
 export function remember(page: WorkflowsPage) {
   const { ui } = page;
-  try { sessionStorage.setItem(stateKey(page), JSON.stringify({ workflow: ui.workflow?.workflow_id || null, instance: ui.instance?.instance_id || null, step: ui.step })); } catch { /* A tab that cannot keep it simply opens on the list. */ }
+  writeStoredJson(stateKey(page), { workflow: ui.workflow?.workflow_id || null, instance: ui.instance?.instance_id || null, step: ui.step }, "session");
 }
 
 export function recalled(page: WorkflowsPage): { workflow?: string | null; instance?: string | null; step?: number } | null {
-  try { return JSON.parse(sessionStorage.getItem(stateKey(page)) || "null"); } catch { return null; }
+  return readStoredJson<{ workflow?: string | null; instance?: string | null; step?: number } | null>(stateKey(page), null, "session");
 }
 
 /** What the Assistant is told this page shows: the open workflow, or the one a run belongs to. */
@@ -328,20 +328,16 @@ const applyPatch = (flow: Flow, patch: { chain?: Chain; title?: string }) => Obj
 
 /** Keeps what is not saved yet in this tab, so a reload does not lose it. */
 function retain(page: WorkflowsPage) {
-  try {
-    const drafts = [...page.edits].filter(([, edit]) => Object.keys(edit.patch).length);
-    sessionStorage.setItem(draftId(page), JSON.stringify(drafts.map(([id, { flow, patch, error }]) => [
-      id, { flow, patch, error: { callId: (error as { callId?: string } | null)?.callId, recovery: stepOf(error) } },
-    ])));
-  }
-  catch { /* The live editor still retains its draft if session storage is unavailable. */ }
+  const drafts = [...page.edits].filter(([, edit]) => Object.keys(edit.patch).length);
+  writeStoredJson(draftId(page), drafts.map(([id, { flow, patch, error }]) => [
+    id, { flow, patch, error: { callId: (error as { callId?: string } | null)?.callId, recovery: stepOf(error) } },
+  ]), "session");
 }
 
 export function restoreDrafts(page: WorkflowsPage) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(draftId(page)) || "[]") as [string, Pick<Edit, "flow" | "patch" | "error">][];
-    for (const [id, edit] of saved) page.edits.set(id, { ...edit, pending: 0 });
-  } catch { /* An unreadable saved draft does not prevent opening the stored workflow. */ }
+  const saved = readStoredJson<unknown>(draftId(page), null, "session");
+  if (!Array.isArray(saved)) return;
+  for (const [id, edit] of saved as [string, Pick<Edit, "flow" | "patch" | "error">][]) page.edits.set(id, { ...edit, pending: 0 });
 }
 
 function draftOf(page: WorkflowsPage, flow: Flow): Edit {

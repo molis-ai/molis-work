@@ -8,7 +8,7 @@ import {
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { actionErrorKind, bindDirectoryListHandler, bindSearchEntriesHandler, subjectContextPage, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
@@ -24,14 +24,10 @@ export const feedArtifactPreviewHandler = (kept: KeptVersionReader) => bindArtif
   if (typeof payload.summary === "string" && payload.summary.trim()) lines.push("", payload.summary.trim());
   const source = typeof payload.source?.source_label === "string" ? payload.source.source_label : "";
   if (source) lines.push("", tryUiText("feed.preview.source", { source }) ?? `Source: ${source}`);
-  if (typeof payload.url === "string") {
-    try {
-      const parsed = new URL(payload.url);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        const safeHref = parsed.href.replaceAll("(", "%28").replaceAll(")", "%29").replaceAll("<", "%3C").replaceAll(">", "%3E");
-        lines.push("", `[${tryUiText("feed.preview.open-original") ?? "Open original"}](${safeHref})`);
-      }
-    } catch { /* Malformed external URLs are omitted from preview links. */ }
+  const external = safeExternalHref(payload.url);
+  if (external) {
+    const safeHref = external.replaceAll("(", "%28").replaceAll(")", "%29").replaceAll("<", "%3C").replaceAll(">", "%3E");
+    lines.push("", `[${tryUiText("feed.preview.open-original") ?? "Open original"}](${safeHref})`);
   }
   return { media_type: "text/markdown", text: `${lines.join("\n")}\n` };
 }, kept);

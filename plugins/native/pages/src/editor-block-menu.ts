@@ -5,7 +5,7 @@ import type { EditorView } from "prosemirror-view";
 import { addColumn, blockMenuKey, deleteBlock, deleteRow, deleteSelectedBlock, deleteSpan, duplicateBlock, duplicateRow, duplicateSpan, hoverMenuIndex, setRowsTone, spanIsGroup, turnSpanInto, unwrapColumns } from "./commands.js";
 import { dragRows, nudgeSpan, spanRoots, spanRows } from "./reorder.js";
 import { addTableColumn, addTableRow, deleteTableColumn, deleteTableRow, moveTableRow, tableHit, toggleHeaderRow } from "./table-edit.js";
-import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { PAGES_COMMENT_ICON } from "./ui.js";
 import { PAGES_TONES } from "./schema-attrs.js";
 import { dsIcon, keepFocus, keepSelectedVisible, t } from "./editor-ui.js";
@@ -367,7 +367,7 @@ export class PagesBlockMenu {
     placeOverlay(this.dom, rect, "beside");
   }
   handleKey(event: KeyboardEvent): void {
-    if (this.dom.hidden || event.isComposing)
+    if (this.dom.hidden || composing(event))
       return;
     const items = [...this.dom.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
     const index = items.findIndex((button) => button.classList.contains("is-on"));

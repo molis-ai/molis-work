@@ -1,6 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../active-steps.js";
 import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./dom.js";
@@ -156,11 +157,9 @@ function values(editor: Editor): CodingPlanContent {
 function remember(state: Plans) {
   const { editor } = state;
   if (!editor) return;
-  try {
-    const now = values(editor);
-    if (shape(now) === editor.base) sessionStorage.removeItem(storedKey(editor.id));
-    else sessionStorage.setItem(storedKey(editor.id), JSON.stringify({ revision: editor.revision, content: now }));
-  } catch { /* storage closed: the edits stay in the dialog */ }
+  const now = values(editor);
+  if (shape(now) === editor.base) writeStoredText(storedKey(editor.id), null, "session");
+  else writeStoredJson(storedKey(editor.id), { revision: editor.revision, content: now }, "session");
 }
 
 // Reordering or removing steps renumbers them; every typed wait and parent follows its step, and a removed or later parent is dropped.
@@ -178,12 +177,10 @@ function renumber(editor: Editor, map: (n: number) => number | null) {
 
 /** What an editor left in the window for this session, when it holds a plan. */
 function savedEditor(id: string): { revision: number; content: CodingPlanContent } | null {
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(storedKey(id)) || "null");
-    if (saved && typeof saved === "object" && "revision" in saved && "content" in saved && typeof saved.revision === "number" && saved.content && typeof saved.content === "object" && "steps" in saved.content) {
-      return { revision: saved.revision, content: saved.content as CodingPlanContent };
-    }
-  } catch { /* nothing kept, or storage closed */ }
+  const saved = readStoredJson<unknown>(storedKey(id), null, "session");
+  if (saved && typeof saved === "object" && "revision" in saved && "content" in saved && typeof saved.revision === "number" && saved.content && typeof saved.content === "object" && "steps" in saved.content) {
+    return { revision: saved.revision, content: saved.content as CodingPlanContent };
+  }
   return null;
 }
 
@@ -252,7 +249,7 @@ function edit(state: Plans) {
     comparison.append(el("summary", uiText.text("coding.plan.saved-version", { revision: plan.revision })));
     describe(comparison, content);
     body.append(comparison, button(state, uiText.text("coding.plan.discard", { revision: plan.revision }), () => {
-      try { sessionStorage.removeItem(storedKey(state.owner)); } catch { /* storage closed: nothing was kept */ }
+      writeStoredText(storedKey(state.owner), null, "session");
       edit(state);
     }));
   }
@@ -415,7 +412,7 @@ async function save(state: Plans, event: Event) {
   submit.disabled = true;
   try {
     const data = await api<{ plan: PlanDraft }>("/sessions/" + encodeURIComponent(draft.id) + "/plan", "POST", { content: values(draft) });
-    try { sessionStorage.removeItem(storedKey(draft.id)); } catch { /* storage closed: nothing was kept */ }
+    writeStoredText(storedKey(draft.id), null, "session");
     if (draft.id === current()) {
       state.plan = data.plan;
       dialog.close();

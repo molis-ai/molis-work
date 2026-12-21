@@ -1,10 +1,9 @@
-import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isAbort, pluginRequest, requiredQuery, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { compareTupleKeys, createDirectoryState, isAbort, pluginRequest, requiredQuery, textCell, type DirectoryState } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { PptRecord, PptSlide } from "../contract.js";
-import { comparePageKeys, DEFAULT_PAGE_SIZE } from "../pagination.js";
+import { DEFAULT_PAGE_SIZE, type PptRecord, type PptSlide } from "../contract.js";
 
 const uiText = globalThis.t;
 
@@ -23,14 +22,7 @@ export type PptRequest = <T>(method: "GET" | "POST", path: string, body?: Record
 /** The fixed ordinal is a directory projection. A local edit only replaces deck fields. */
 export type DirectoryEntry = PptRecord & { fixed_ordinal?: number };
 
-export interface Directory {
-  records: DirectoryEntry[];
-  depth: number;
-  next: string | null;
-  read(run: () => Promise<void>): Promise<void>;
-  applyPage(page: Page<DirectoryEntry>, more: boolean): void;
-  applyChanges(changes: ReadonlyMap<string, DirectoryEntry | null>): void;
-}
+export type Directory = DirectoryState<DirectoryEntry>;
 
 /** Mounted elements. Optional controls are `null` when absent. */
 export interface Elements {
@@ -178,40 +170,12 @@ const keyOf = (row: PptRecord) => [row.updated_at, row.id] as const;
 
 /** The visible prefix and its continuation. Serialize page reads with targeted updates so neither can undo the other. */
 function createDirectory(): Directory {
-  let pending = Promise.resolve();
-  const directory: Directory = {
-    records: [],
-    depth: DEFAULT_PAGE_SIZE,
-    next: null,
-    read(run) {
-      const result = pending.then(run);
-      pending = result.catch(() => { /* The caller reports the failure. The next read can retry. */ });
-      return result;
-    },
-    applyPage(page, more) {
-      if (more) {
-        const records = new Map(directory.records.map(row => [row.id, row]));
-        for (const row of page.items) records.set(row.id, row);
-        directory.records = [...records.values()].sort((a, b) => comparePageKeys(keyOf(a), keyOf(b)));
-        directory.depth += DEFAULT_PAGE_SIZE;
-      } else directory.records = [...page.items];
-      directory.next = page.next_cursor;
-    },
-    applyChanges(changes) {
-      const records = new Map(directory.records.map(row => [row.id, row]));
-      const boundary: [string, string] | null = directory.next === null ? null : JSON.parse(directory.next);
-      for (const [id, row] of changes) {
-        if (row && (!boundary || comparePageKeys(keyOf(row), boundary) <= 0)) records.set(id, { ...records.get(id), ...row });
-        else records.delete(id);
-      }
-      directory.records = [...records.values()].sort((a, b) => comparePageKeys(keyOf(a), keyOf(b)));
-      if (directory.records.length > directory.depth) {
-        directory.records.length = directory.depth;
-        directory.next = JSON.stringify(keyOf(directory.records[directory.depth - 1]!));
-      }
-    },
-  };
-  return directory;
+  return createDirectoryState<DirectoryEntry>({
+    pageSize: DEFAULT_PAGE_SIZE,
+    idOf: row => row.id,
+    keyOf,
+    compare: (a, b) => compareTupleKeys(a, b, true),
+  });
 }
 
 /** PPT's routes carry the current project and accept an individual generation request's abort signal. */

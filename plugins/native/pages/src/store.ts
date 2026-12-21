@@ -4,13 +4,13 @@ import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComment
 import type { PendingGenerationSave, RecordChange } from "./store-support.js";
 import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
 import type { StampedBody } from "./document.js";
-import { isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, isActionError, ownPartitionStores, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
-import { createHash, randomBytes } from "node:crypto";
+import type { PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 
@@ -34,8 +34,23 @@ export interface PagesStores {
 
 /** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited, and the Store's own `atomically` still wraps each business operation. */
 export function ownPagesStores(withStore: <T>(run: (store: PagesStore) => T) => T): PagesStores {
-  return { pendingSaves: new Map(), read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return { pendingSaves: new Map(), ...ownPartitionStores(withStore) };
 }
+
+const PAGE_CREATION_TOKENS = createCreationTokenStore({
+  table: "page_creations",
+  idColumn: "page_id",
+  versionColumn: "created_version",
+  errors: {
+    invalidToken: () => pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" }),
+    edited: () => pagesErrors.conflict("Document changed after creation", { key: "pages.error.discard-changed" }),
+  },
+});
+
+const tokenDb = (db: PagesSql) => ({
+  get: (sql: string, parameters?: readonly PagesSqlValue[]) => (db.get(sql, parameters) ?? null) as PluginSqlRow | null,
+  run: (sql: string, parameters?: readonly PagesSqlValue[]) => db.run(sql, parameters),
+});
 
 type DocumentPatch = Omit<PagesUpdate, "id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 
@@ -249,7 +264,7 @@ export class PagesStore extends PagesGenerationStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): PagesRecord {
     const carried = carriedDocument(record);
     if (targetId === undefined) {
-      return this.importDocuments({ request_id: "copy:" + requestId, request_hash: "copy:" + createHash("sha256").update(JSON.stringify(record)).digest("hex"),
+      return this.importDocuments({ request_id: "copy:" + requestId, request_hash: "copy:" + sha256Json(record),
         documents: [{ title: carried.title, body: carried.body, starred: carried.starred }] })[0]!;
     }
     return this.atomically(() => {
@@ -304,12 +319,7 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Record a one-time creation token so only the call that made this document can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   keepCreation(document: Pick<PagesRecord, "id" | "version">): string {
-    const token = randomBytes(32).toString("base64url");
-    this.db.run(
-      "INSERT INTO page_creations (token, page_id, created_version, created_at) VALUES (?, ?, ?, ?)",
-      [token, document.id, document.version, new Date().toISOString()],
-    );
-    return token;
+    return PAGE_CREATION_TOKENS.keep(this.db, document.id, document.version);
   }
 
   /** Keep what an edit replaced, so it can be taken back while nothing changed since; returns the change's id. */
@@ -334,24 +344,20 @@ export class PagesStore extends PagesGenerationStore {
   /** Take back a document just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discard(id: string, creationToken: string): void {
     this.atomically(() => {
-      const row = this.db.get("SELECT page_id, created_version FROM page_creations WHERE token = ?", [creationToken]);
-      if (!row || String(row.page_id) !== id) {
-        throw pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" });
-      }
-      const current = this.get(id);
-      const createdVersion = Number(row.created_version);
-      if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
-        throw pagesErrors.conflict("Cannot discard a document with comments", { key: "pages.error.discard-comments" });
-      }
-      if (current.version !== createdVersion) {
-        throw pagesErrors.conflict("Document changed after creation", {
-          key: "pages.error.discard-changed", args: { title: pagesDisplayTitle(current), version: current.version },
-        });
-      }
-      const consumed = this.db.run("DELETE FROM page_creations WHERE token = ? AND page_id = ?", [creationToken, id]);
-      if (consumed.changes !== 1) {
-        throw pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" });
-      }
+      const createdVersion = PAGE_CREATION_TOKENS.consume(tokenDb(this.db), id, creationToken, {
+        readCurrentVersion: created => {
+          const current = this.get(id);
+          if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
+            throw pagesErrors.conflict("Cannot discard a document with comments", { key: "pages.error.discard-comments" });
+          }
+          if (current.version !== created) {
+            throw pagesErrors.conflict("Document changed after creation", {
+              key: "pages.error.discard-changed", args: { title: pagesDisplayTitle(current), version: current.version },
+            });
+          }
+          return current.version;
+        },
+      });
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
       if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
@@ -417,7 +423,7 @@ export class PagesStore extends PagesGenerationStore {
 
 function clearPageLedgers(db: PagesSql, id: string, includeEditorVersion: boolean): void {
   db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
-  db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
+  PAGE_CREATION_TOKENS.clear(db, id);
   if (includeEditorVersion) db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
 }
 

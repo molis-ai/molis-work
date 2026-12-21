@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
 import { parseCharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SyncConflictState, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { isIsoTimestamp, isRecord, mergeOwnFields, setOwnProperty } from "@molis-ai/molis-work-plugin-sdk";
 import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaExtras,
   replicaMarkSql, replicaTransaction, queueReplicaChange, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
@@ -29,8 +30,8 @@ const RECORD_OPTIONAL = ["action_tools", "skills", "import_snapshot"] as const;
 
 function invalid(): never { throw syncError("invalid", "sync.character_draft_invalid"); }
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) invalid();
+  return value;
 }
 /** Tolerates and extracts unknown future fields (#105) while requiring every declared mandatory key. */
 function splitKnown(
@@ -42,7 +43,7 @@ function splitKnown(
   const known = new Set([...required, ...optional]);
   const rest: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (!known.has(key)) Object.defineProperty(rest, key, { value: entry, enumerable: true, writable: true, configurable: true });
+    if (!known.has(key)) setOwnProperty(rest, key, entry);
   }
   return { rest: Object.keys(rest).length ? rest : undefined };
 }
@@ -51,8 +52,7 @@ function parseRecord(value: unknown, id: string, actorId: string): { record: Cha
   const { rest: extraRecord } = splitKnown(x, RECORD_REQUIRED, RECORD_OPTIONAL);
   if (x.character_id !== id || x.owner_actor_id !== actorId
     || !["active", "disabled", "tombstoned"].includes(String(x.state))
-    || typeof x.created_at !== "string" || !Number.isFinite(Date.parse(x.created_at))
-    || typeof x.updated_at !== "string" || !Number.isFinite(Date.parse(x.updated_at))) invalid();
+    || !isIsoTimestamp(x.created_at) || !isIsoTimestamp(x.updated_at)) invalid();
   let parsed: ReturnType<typeof parseCharacterContent>;
   try { parsed = parseCharacterContent(x); } catch { invalid(); }
   return {
@@ -72,7 +72,11 @@ function mergeCharacterExtras(
   extras: CharacterExtras | undefined,
 ): Record<string, unknown> {
   if (!extras) return envelope;
-  return { ...extras.envelope, format: envelope.format, spaceId: envelope.spaceId, record: { ...extras.record, ...envelope.record } };
+  return mergeOwnFields(extras.envelope, {
+    format: envelope.format,
+    spaceId: envelope.spaceId,
+    record: mergeOwnFields(extras.record, envelope.record as unknown as Record<string, unknown>),
+  });
 }
 
 /** The baseline owns every trigger. A local store has no active replica state, so its writes do not enqueue uploads. */

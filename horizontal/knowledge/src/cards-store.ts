@@ -4,7 +4,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
   normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, rollbackPreservingError, searchQueryPlan, searchTokens,
-  withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
+  sqlPlaceholders, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 
 /**
@@ -59,7 +59,7 @@ function cardPage(db: DatabaseSync, projectId: string, query: KnowledgeCardsRequ
     clauses.push("(kind, object_id) IN (SELECT json_extract(value, '$.kind'), json_extract(value, '$.id') FROM json_each(?))");
     values.push(JSON.stringify(query.subjects));
   }
-  if (query.states?.length) { clauses.push(`json_extract(body, '$.state') IN (${query.states.map(() => "?").join(",")})`); values.push(...query.states); }
+  if (query.states?.length) { clauses.push(`json_extract(body, '$.state') IN (${sqlPlaceholders(query.states.length)})`); values.push(...query.states); }
   const where = clauses.join(" AND ");
   const total = Number((db.prepare(`SELECT COUNT(*) AS n FROM knowledge_cards WHERE ${where}`).get(...values) as Row).n);
   const rows = db.prepare(`SELECT body FROM knowledge_cards WHERE ${where} ORDER BY card_id LIMIT ? OFFSET ?`)

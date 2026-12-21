@@ -50,7 +50,7 @@ Wired in so far: Images, Coding and its sub-panels, the Git companion panel and 
 - The code prefix `ui_host.*` belongs to this package: `cross_origin`, `unreachable`, `outcome_unknown`, `invalid_response`, `uncoded`.
 
 The workbench gets the write request headers from the same helper through `molisWorkControlHeaders()`. A plugin page uses the granted request capability only through ports and cannot get the workbench's credentials.
-The [page terminal](../../apps/workbench/src/terminal/page-terminal.ts) connection is managed by the shell. A plugin mounts a terminal view through `host.terminal.mount`.
+The [page terminal](../../apps/workbench/src/terminal/index.ts) connection is managed by the shell. A plugin mounts a terminal view through `host.terminal.mount`.
 
 ## Local development
 

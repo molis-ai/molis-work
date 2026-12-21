@@ -1,6 +1,6 @@
 import {
   SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, openHomeSqliteFile, readDatabaseSpace, readSnapshotFile, readStorageSpace,
-  rollbackPreservingError, snapshotFileStat, type HomeTables, type SqliteBaseline, type StorageOwner,
+  rollbackPreservingError, snapshotFileStat, sqlPlaceholders, type HomeTables, type SqliteBaseline, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import {
   isMemoryActor, memoryPreferenceMarkerPrefix,
@@ -188,7 +188,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       // Stay below SQLite's binding limit; every identity participates, including accepted ones.
       for (let offset = 0; offset < identities.length; offset += 128) {
         const batch = identities.slice(offset, offset + 128);
-        for (const row of db.prepare(`SELECT key FROM memory_markers WHERE actor_id='' AND key IN (${batch.map(() => "?").join(",")})`)
+        for (const row of db.prepare(`SELECT key FROM memory_markers WHERE actor_id='' AND key IN (${sqlPlaceholders(batch.length)})`)
           .all(...batch.map(forgottenKey))) forgotten.add(String(row.key).slice(FORGOTTEN_MARKER_PREFIX.length));
       }
       return forgotten;

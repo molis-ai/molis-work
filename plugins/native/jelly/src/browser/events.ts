@@ -1,4 +1,4 @@
-import type { ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing as isComposingEvent, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blankNote, call, TONE_COLORS, toneOf, type Draft, type JellyHost, type JellyOccurrence, type JellyState, type NoteEditor, type Tone } from "./util.js";
 import { period } from "./views.js";
@@ -196,7 +196,7 @@ function handleInput(page: JellyPage, event: Event): void {
     }
     return;
   }
-  if (composing.has(target) || (event as InputEvent).isComposing) return;
+  if (composing.has(target) || isComposingEvent(event as InputEvent)) return;
   if (applySearch(page, target as HTMLInputElement)) return;
   if (target.matches("[data-jelly-note-body]")) {
     const editor = editorOf(state, target);

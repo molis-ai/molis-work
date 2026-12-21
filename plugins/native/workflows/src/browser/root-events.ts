@@ -1,4 +1,4 @@
-import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_PRESET } from "../template-fields.js";
 import {
@@ -289,7 +289,7 @@ export function wireRoot(page: WorkflowsPage) {
     if (!el || pop.contains(el)) return;
     const title = el.closest<HTMLInputElement>("[data-wf-title]");
     if (title) {
-      if (titleComposing || (event as InputEvent).isComposing) return;
+      if (titleComposing || composing(event as InputEvent)) return;
       if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() }, "title", 600);
       return;
     }

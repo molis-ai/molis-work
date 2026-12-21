@@ -1,6 +1,7 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
+import { assertDirectLocalPerson, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { observationErrors } from "./queries.js";
 import { usesViewOf, type StoredObservationSettings } from "./management-state.js";
 import type { ObservationEnvironment } from "./records.js";
@@ -11,9 +12,7 @@ export function isPersonCaller(caller: ActionCallContext): boolean {
 
 /** Assert the caller is the local person themselves (never delegated, never a scene or runtime audience). */
 export function assertPersonCaller(caller: ActionCallContext): void {
-  if (!isPersonCaller(caller)) {
-    throw observationErrors.forbidden("Observation management requires the direct user", { key: "workbench.observation.error.manage-person-only" });
-  }
+  assertDirectLocalPerson(caller, () => observationErrors.forbidden("Observation management requires the direct user", { key: "workbench.observation.error.manage-person-only" }));
 }
 
 /**
@@ -140,7 +139,7 @@ function projectScopeSql(scope: AuthorizedProjectScope, homeSql: string, include
       return { sql: "", params: [] };
     case "projects_and_home":
       if (scope.project_ids.length === 0) return { sql: homeSql, params: [] };
-      return { sql: `(${homeSql} OR project_id IN (${scope.project_ids.map(() => "?").join(", ")}))`, params: scope.project_ids };
+      return { sql: `(${homeSql} OR project_id IN (${sqlPlaceholders(scope.project_ids.length)}))`, params: scope.project_ids };
   }
 }
 

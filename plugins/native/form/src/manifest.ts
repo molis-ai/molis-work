@@ -1,7 +1,7 @@
 import type { PluginManifest, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { definePluginSyncErrors, localizeManifestActions, localizeManifestPermissions, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, isRecord, localizeManifestActions, localizeManifestPermissions, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { FORM_ARTIFACT_SCHEMA_VERSION, FORM_ARTIFACT_TYPE_ID, FORM_PLUGIN_ID } from "./contract.js";
 import { isValidCalendarDate, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions } from "./pagination.js";
 import { FORM_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -80,17 +80,17 @@ function validateSyncQuestions(value: unknown): string[] {
   const ids = new Set<string>();
   const allowedKeys = ["id", "type", "title", "required", "order", "options", "added_at_version", "changed_at_version", "copy_of"];
   value.forEach((q, i) => {
-    check(q && typeof q === "object" && !Array.isArray(q) && Object.keys(q).every(k => allowedKeys.includes(k)));
-    for (const k of ["added_at_version", "changed_at_version"]) check(q[k] === undefined || (Number.isSafeInteger(q[k]) && q[k] >= 0));
+    check(isRecord(q) && Object.keys(q).every(k => allowedKeys.includes(k)));
+    for (const k of ["added_at_version", "changed_at_version"]) check(q[k] === undefined || (Number.isSafeInteger(q[k]) && (q[k] as number) >= 0));
     check(q.copy_of === undefined || (typeof q.copy_of === "string" && q.copy_of.length > 0));
     check(typeof q.id === "string" && q.id.length > 0 && !ids.has(q.id));
     ids.add(q.id);
-    check((QUESTION_TYPES as readonly string[]).includes(q.type) && typeof q.title === "string" && q.title.trim().length > 0 && typeof q.required === "boolean" && q.order === i + 1);
+    check(typeof q.type === "string" && (QUESTION_TYPES as readonly string[]).includes(q.type) && typeof q.title === "string" && q.title.trim().length > 0 && typeof q.required === "boolean" && q.order === i + 1);
     if (usesOptions(q.type)) {
       check(Array.isArray(q.options));
       const options = new Set<string>();
       for (const o of q.options) {
-        check(o && Object.keys(o).sort().join(",") === "id,label" && typeof o.id === "string" && o.id.length > 0 && !options.has(o.id) && typeof o.label === "string");
+        check(isRecord(o) && Object.keys(o).sort().join(",") === "id,label" && typeof o.id === "string" && o.id.length > 0 && !options.has(o.id) && typeof o.label === "string");
         options.add(o.id);
       }
     } else check(q.options === undefined);
@@ -106,18 +106,18 @@ export const formAggregates: readonly SyncAggregateDefinition[] = [{
     for (const k of ["id", "title", "description", "questions_json"]) check(typeof r[k] === "string");
     check(r.source_text === null || typeof r.source_text === "string");
     check(["draft", "published", "closed"].includes(String(r.status)) && (r.share_id === null || typeof r.share_id === "string"));
-    for (const k of ["created_at", "updated_at"]) check(typeof r[k] === "string" && Number.isFinite(Date.parse(r[k])));
+    for (const k of ["created_at", "updated_at"]) check(isIsoTimestamp(r[k]));
     validateSyncQuestions(JSON.parse(String(r.questions_json)));
     const requests = new Set<string>();
     for (const s of children.submissions!) {
       check((SUBMISSION_SOURCES as readonly string[]).includes(String(s.source)));
-      check(typeof s.answers_json === "string" && typeof s.submitted_at === "string" && Number.isFinite(Date.parse(s.submitted_at)));
+      check(typeof s.answers_json === "string" && isIsoTimestamp(s.submitted_at));
       check(s.form_version === null || (Number.isSafeInteger(s.form_version) && Number(s.form_version) > 0));
       check(s.request_id === null || (typeof s.request_id === "string" && s.request_id.length > 0 && !requests.has(s.request_id)));
       if (s.request_id) requests.add(String(s.request_id));
       check(s.questions_json === null || typeof s.questions_json === "string");
       const answers: unknown = JSON.parse(s.answers_json);
-      check(answers && typeof answers === "object" && !Array.isArray(answers) && Object.values(answers).every(v => typeof v === "string"));
+      check(isRecord(answers) && Object.values(answers).every(v => typeof v === "string"));
       // Submissions without a captured question snapshot keep their original question IDs when no snapshot exists.
       if (s.questions_json !== null) {
         const captured = JSON.parse(String(s.questions_json)), qs = validateSyncQuestions(captured);

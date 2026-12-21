@@ -4,7 +4,7 @@ import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type Mate
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { readFields } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { PROMPT_EDITS_NAMESPACE, PROMPT_RECORD_BYTES, isPromptEditBody, promptRecord, promptSyncBlock, readPromptEdit, writePromptEdit, type PromptEdit } from "./storage.js";
@@ -470,8 +470,8 @@ function readReplicaKey(key: string): [string, string] {
 
 function portableOverride(value: unknown, key: string): PromptOverridesFile {
   const file = readFields(value, ["format", "format_version", "exported_at", "overrides"], refuseReplica);
-  if (file.format !== "molis.prompt-overrides" || file.format_version !== 1 || typeof file.exported_at !== "string"
-    || file.exported_at.length > 64 || !Number.isFinite(Date.parse(file.exported_at))
+  if (file.format !== "molis.prompt-overrides" || file.format_version !== 1 || !isIsoTimestamp(file.exported_at)
+    || file.exported_at.length > 64
     || !Array.isArray(file.overrides) || file.overrides.length !== 1) throw invalidReplica();
   const row = readFields(file.overrides[0], ["owner_id", "prompt_id", "title", "base_hash", "body"], refuseReplica);
   const [owner, prompt] = readReplicaKey(key);

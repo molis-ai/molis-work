@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ArtifactIdentityRecord, ArtifactVersionRecord, FixedVersionRecord, ProcessItemRecord, RecordFixedVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, mergeOwnFields, mergeRowExtras, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactContentDigest, artifactContentSize, canonicalArtifactJson, isLibraryKeptVersion, normalizeArtifactMetadata, normalizeArtifactPayload } from "./library-bodies.js";
 import { isOwnerKeptVersion, isUnavailablePlaceholderVersion, normalizedDigest, normalizeRegistration, UNAVAILABLE_CONTENT_PREFIX } from "./registration.js";
 import { ARTIFACT_TABLES, ArtifactsRepository, PROCESS_ITEM_TABLES, type ArtifactsSqliteDatabase, type VersionStoreTables } from "./repository.js";
@@ -61,7 +61,7 @@ function canonicalDigest(value: unknown): boolean {
   try { return normalizedDigest(value, "content_digest") === value; } catch { return false; }
 }
 function timestamp(value: unknown): void {
-  if (typeof value !== "string" || value.length > 40 || !Number.isFinite(Date.parse(value))) fail("Invalid fixed version timestamp");
+  if (!isIsoTimestamp(value) || value.length > 40) fail("Invalid fixed version timestamp");
 }
 
 function fixedVersionRegistration(version: Omit<FixedVersionRecord, "project_id">, projectId: string, library: boolean) {
@@ -152,14 +152,9 @@ export function mergeFixedVersionExtras<R extends FixedVersionRecord>(
   extras: FixedVersionExtras | undefined,
 ): PortableVersionBundle<R> {
   if (!extras) return bundle;
-  const identity = extras.identity ? { ...extras.identity, ...bundle.identity } : bundle.identity;
-  const versions = extras.versions
-    ? bundle.versions.map(version => {
-      const extra = extras.versions?.[String(version.version)];
-      return extra ? { ...extra, ...version } : version;
-    })
-    : bundle.versions;
-  return { ...(extras.bundle ?? {}), ...bundle, identity, versions } as PortableVersionBundle<R>;
+  const identity = mergeOwnFields(extras.identity, bundle.identity);
+  const versions = mergeRowExtras(bundle.versions, version => String(version.version), extras.versions);
+  return mergeOwnFields(extras.bundle, { ...bundle, identity, versions }) as unknown as PortableVersionBundle<R>;
 }
 
 /** Exactly one current shape per store. The library's presentation fields never turn process items into library entries. */

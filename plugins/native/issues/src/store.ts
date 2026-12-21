@@ -1,12 +1,11 @@
 import { Buffer } from "node:buffer";
-import { randomBytes } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration, PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { createSyncJsonContent, definePluginSyncErrors, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, createSyncJsonContent, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, objectSchema as object, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
@@ -138,6 +137,17 @@ function checkFields(input: Partial<IssueCreate>): void {
   if (input.images !== undefined) validateIssueImages(input.images);
 }
 
+const ISSUE_CREATION_TOKENS = createCreationTokenStore({
+  table: "issue_creations",
+  idColumn: "issue_id",
+  versionColumn: "created_version",
+  scopeColumn: "submitter_id",
+  errors: {
+    invalidToken: () => new ActionError("actions.missing", "Issue creation token is missing or does not match", { text_key: "issues.error.undo-token-invalid" }),
+    edited: () => new ActionError("actions.conflict", "Issue changed since creation", { text_key: "issues.error.undo-edited" }),
+  },
+});
+
 /** Business SQL stays with Issue; this object cannot select a Home or open a database. */
 export class IssueStore {
   constructor(private readonly db: PluginDatabase, private readonly owner: string) {
@@ -155,18 +165,19 @@ export class IssueStore {
     const clauses = ["submitter_id = ?"], parameters: PluginSqlValue[] = [this.owner];
     if (input.type) { clauses.push("type = ?"); parameters.push(input.type); }
     if (input.id !== undefined) { checkId(input.id); clauses.push("id = ?"); parameters.push(input.id); }
-    if (input.cursor != null) {
-      let key: unknown;
-      try { key = JSON.parse(input.cursor); } catch { throw new ActionError("actions.input_invalid", "Issue page cursor is not JSON", { text_key: "common.error.invalid" }); }
-      if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || !key[0].trim()) throw new ActionError("actions.input_invalid", "Invalid issue page cursor", { text_key: "common.error.invalid" });
-      const [createdAt, issueId] = key;
-      checkId(issueId, "Invalid issue ID in page cursor");
-      clauses.push("(created_at, id) < (?, ?)"); parameters.push(createdAt, issueId);
-    }
+    const after = parseJsonTupleCursor(
+      input.cursor,
+      raw => {
+        if (!Array.isArray(raw) || raw.length !== 2 || typeof raw[0] !== "string" || !raw[0].trim()) return null;
+        checkId(raw[1], "Invalid issue ID in page cursor");
+        return [raw[0], raw[1]] as const;
+      },
+      () => { throw new ActionError("actions.input_invalid", "Invalid issue page cursor", { text_key: "common.error.invalid" }); },
+    );
+    if (after) { clauses.push("(created_at, id) < (?, ?)"); parameters.push(after[0], after[1]); }
     const rows = this.db.all(`SELECT id,title,type,description,context_json,submitter_id,entered_via,created_at,updated_at,version,
-      json_array_length(images_json) AS image_count FROM issues WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC,id DESC LIMIT ?`, [...parameters, limit + 1]).map(decodeRow);
-    const items = rows.slice(0, limit), last = items.at(-1);
-    return { items, next_cursor: rows.length > limit && last ? JSON.stringify([last.created_at, last.id]) : null };
+      json_array_length(images_json) AS image_count FROM issues WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC,id DESC LIMIT ?`, [...parameters, limit + 1]);
+    return finishMappedPage(rows, limit, row => [String(row.created_at), String(row.id)], decodeRow);
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
   async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
@@ -180,9 +191,7 @@ export class IssueStore {
       const entered = caller.audience === "mcp" ? "mcp" : caller.audience === "agent" || capture?.named ? "assistant" : "manual";
       db.run("INSERT INTO issues (id,title,type,description,context_json,images_json,submitter_id,entered_via,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,1)",
         [issueId, input.title, input.type, input.description, JSON.stringify(context), JSON.stringify(input.images ?? []), this.owner, entered, now, now]);
-      const creation_token = randomBytes(32).toString("base64url");
-      db.run("INSERT INTO issue_creations (token, issue_id, submitter_id, created_version, created_at) VALUES (?,?,?,?,?)",
-        [creation_token, issueId, this.owner, 1, now]);
+      const creation_token = ISSUE_CREATION_TOKENS.keep(db, issueId, 1, { scope: this.owner, createdAt: now });
       return { ...this.read(issueId, db), creation_token };
     });
   }
@@ -201,19 +210,10 @@ export class IssueStore {
   async discard(input: IssueDiscard, caller: ActionExecutionContext): Promise<{ id: string; discarded: true }> {
     checkId(input.id);
     return this.db.transaction(caller.beforeEffect, db => {
-      const row = db.get("SELECT issue_id, submitter_id, created_version FROM issue_creations WHERE token = ?", [input.creation_token]);
-      if (!row || String(row.issue_id) !== input.id || String(row.submitter_id) !== this.owner) {
-        throw new ActionError("actions.missing", "Issue creation token is missing or does not match", { text_key: "issues.error.undo-token-invalid" });
-      }
-      const current = this.read(input.id, db);
-      const createdVersion = Number(row.created_version);
-      if (current.version !== createdVersion) {
-        throw new ActionError("actions.conflict", "Issue changed since creation", { text_key: "issues.error.undo-edited" });
-      }
-      const consumed = db.run("DELETE FROM issue_creations WHERE token = ? AND issue_id = ? AND submitter_id = ?", [input.creation_token, input.id, this.owner]);
-      if (Number(consumed.changes) !== 1) {
-        throw new ActionError("actions.missing", "Issue creation token could not be consumed", { text_key: "issues.error.undo-token-invalid" });
-      }
+      const createdVersion = ISSUE_CREATION_TOKENS.consume(db, input.id, input.creation_token, {
+        scope: this.owner,
+        readCurrentVersion: () => this.read(input.id, db).version,
+      });
       if (Number(db.run("DELETE FROM issues WHERE id=? AND submitter_id=? AND version=?", [input.id, this.owner, createdVersion]).changes) !== 1) {
         throw new ActionError("actions.conflict", "Issue no longer matches its creation version", { text_key: "issues.error.undo-edited" });
       }
@@ -224,7 +224,7 @@ export class IssueStore {
     checkId(input.id);
     return this.db.transaction(caller.beforeEffect, db => {
       this.read(input.id, db);
-      db.run("DELETE FROM issue_creations WHERE issue_id=? AND submitter_id=?", [input.id, this.owner]);
+      ISSUE_CREATION_TOKENS.clear(db, input.id, this.owner);
       db.run("DELETE FROM issues WHERE id=? AND submitter_id=?", [input.id, this.owner]);
       return { id: input.id, deleted: true };
     });
@@ -251,8 +251,8 @@ function syncInvalid(reason: Parameters<typeof syncError>[1] = "issues.error.syn
   throw syncError(code, reason);
 }
 function syncObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) syncInvalid();
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) syncInvalid();
+  return value;
 }
 function syncExact(row: Record<string, unknown>, keys: readonly string[]): void {
   if (Object.keys(row).length !== keys.length || keys.some(key => !Object.hasOwn(row, key))) syncInvalid();
@@ -261,7 +261,6 @@ function syncParse(value: unknown): unknown {
   if (typeof value !== "string") syncInvalid();
   try { return JSON.parse(value); } catch { return syncInvalid(); }
 }
-const isStamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
 
 function validateSyncRow(value: unknown, issueId: string, owner: string, spaceId: string): SyncRow {
   const envelope = syncObject(value);
@@ -273,10 +272,10 @@ function validateSyncRow(value: unknown, issueId: string, owner: string, spaceId
     || !row.title.trim() || typeof row.description !== "string" || !(ISSUE_TYPES as readonly string[]).includes(String(row.type))
     || !(ENTERED_VIA as readonly string[]).includes(String(row.entered_via))
     || !Number.isSafeInteger(row.version) || Number(row.version) < 1
-    || !isStamp(row.created_at) || !isStamp(row.updated_at)) syncInvalid();
+    || !isIsoTimestamp(row.created_at) || !isIsoTimestamp(row.updated_at)) syncInvalid();
   const context = syncObject(syncParse(row.context_json));
   syncExact(context, ["recorded_at", "page", "caller"]);
-  if (!isStamp(context.recorded_at)) syncInvalid();
+  if (!isIsoTimestamp(context.recorded_at)) syncInvalid();
   const actor = syncObject(context.caller);
   syncExact(actor, ["actor_id", "audience"]);
   if (typeof actor.actor_id !== "string" || !actor.actor_id || actor.actor_id.length > 200
@@ -335,7 +334,7 @@ export function issuesCollection(projectId: string): PluginSyncCollectionDefinit
           if (current && current.submitter_id !== owner) syncInvalid("issues.error.scope_other_user", "scope");
           const high = db.prepare("SELECT version FROM issue_editor_versions WHERE id=?").get(issueId) as { version: number } | undefined;
           row.version = Math.max(Number(row.version), current?.version ?? 0, high?.version ?? 0) + 1;
-          db.prepare("INSERT INTO issues (" + SYNC_COLUMNS.join(",") + ") VALUES (" + SYNC_COLUMNS.map(() => "?").join(",")
+          db.prepare("INSERT INTO issues (" + SYNC_COLUMNS.join(",") + ") VALUES (" + sqlPlaceholders(SYNC_COLUMNS.length)
             + ") ON CONFLICT(id) DO UPDATE SET " + SYNC_COLUMNS.filter(column => column !== "id").map(column => column + "=excluded." + column).join(","))
             .run(...SYNC_COLUMNS.map(column => row[column] as string | number | null));
         },

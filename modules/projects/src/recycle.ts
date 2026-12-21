@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { assertOrdinaryPartition, projectDatabasePath } from "./project-paths.js";
 import { withTransaction, type ProjectsSqliteDatabase } from "./sqlite.js";
 
@@ -59,7 +60,7 @@ export class ProjectRecycle {
       database_path: projectDatabasePath(this.projectsDirectory, projectId),
       recycled: lifecycle?.recycled === 1,
       generation: lifecycle?.generation ?? 0,
-      state: createHash("sha256").update(JSON.stringify(facts)).digest("hex"),
+      state: sha256Json(facts),
     };
   }
 

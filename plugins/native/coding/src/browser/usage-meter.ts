@@ -1,6 +1,7 @@
 import { HISTORY_DIGEST_RATIO, type HistoryDigestReason } from "../history-digest.js";
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createElement as el } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PagePorts } from "./dom.js";
 
 /** What the session read says about spending (src/usage.ts, routes-sessions.ts write it). */
@@ -29,12 +30,6 @@ interface MeterView { readonly data: UsageData; readonly run: MeterRun | null | 
 
 const RING = 2 * Math.PI * 8;
 
-const el = <Tag extends keyof HTMLElementTagNameMap>(tag: Tag, cls?: string, text?: string): HTMLElementTagNameMap[Tag] => {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
 const n = (value: unknown) => format.number(Number(value));
 const short = (value: number) => format.number(value, "compact");
 

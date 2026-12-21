@@ -1,6 +1,7 @@
 import { renderCodingContent } from "../../page/page-content.js";
 import type { CodingSessionEntry } from "../../projection.js";
 import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_SESSION_MARKS, codingUsageSummary } from "../../words.js";
 import { roleNames, subagentGroups } from "../subagents.js";
 import { changeTally, useProjectWorkspace } from "./workspace.js";
@@ -95,11 +96,7 @@ export function createPage(host: CodingHost): Page | null {
   });
   const directory = root.querySelector<HTMLElement>("[data-coding-directory]");
   if (!directory) throw new Error("Coding directory missing from page");
-  const readText = uiText.text, q: Page["q"] = <Found extends Element = HTMLElement>(selector: string) => {
-    const found = root.querySelector<Found>(selector);
-    if (!found) throw new Error("missing part: " + selector);
-    return found;
-  };
+  const readText = uiText.text, q: Page["q"] = <Found extends Element = HTMLElement>(selector: string) => part<Found>(root, selector);
   const s = emptyState(readText) as State, refs = {} as Refs;
   const page: Page = { host, readText, root, directory, lifetime, q, turns: q("[data-coding-turns]"), input: q<HTMLTextAreaElement>("[data-coding-input] .mw-composer__input"), s, refs };
   if (typeof host.surfaceFor === "function" && !host.surfaceFor("goal")) {
@@ -200,11 +197,7 @@ async function saveProgress(page: Page) {
     if (s.progressView === view && view.preview) {
       view.preview.recorded = recorded;
       view.preview.current = null;
-      try {
-        sessionStorage.removeItem(progressDraftKey(page, view.id, view.runId));
-      } catch {
-        // The browser keeps no session storage here: nothing was kept to remove.
-      }
+      writeStoredText(progressDraftKey(page, view.id, view.runId), null, "session");
     }
   } catch (error) {
     if (!lifetime.alive) return;
@@ -488,12 +481,7 @@ export function mountInputEditor(page: Page) {
   const localQuestions = (id: string): Record<string, unknown> | undefined => {
     if (s.questionDrafts.has(id)) return s.questionDrafts.get(id);
     const key = draftKey(page, id) + ":questions";
-    let raw: string | null = null;
-    try {
-      raw = sessionStorage.getItem(key);
-    } catch {
-      return undefined;
-    }
+    const raw = readStoredText(key, "session");
     if (raw === null) return undefined;
     try {
       const value: unknown = JSON.parse(raw);
@@ -518,10 +506,8 @@ export function mountInputEditor(page: Page) {
       const changed = JSON.stringify(localQuestions(id)) !== JSON.stringify(value.question_drafts);
       refs.draft.adopt(id, value.draft);
       s.questionDrafts.set(id, value.question_drafts);
-      try {
-        const key = draftKey(page, id) + ":questions";
-        if (!unreadable.has(key) || sessionStorage.getItem(key) !== unreadable.get(key)) sessionStorage.setItem(key, JSON.stringify(value.question_drafts));
-      } catch { /* The window still holds its copy. */ }
+      const key = draftKey(page, id) + ":questions";
+      if (!unreadable.has(key) || readStoredText(key, "session") !== unreadable.get(key)) writeStoredJson(key, value.question_drafts, "session");
       if (id === s.current && refs.draft.owns(id)) {
         input.value = value.draft;
         window.molisFit?.(input);

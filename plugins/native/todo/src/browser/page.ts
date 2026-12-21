@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isAbort, pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 // The workbench's page helpers on `window` (molisFit …): types only.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoCandidate, type TodoChange, type TodoItem } from "../contract.js";
@@ -80,12 +80,9 @@ const STATUS_KEYS: Record<string, string> = {
 const WEEKDAY_KEYS = ["todo.week.sun", "todo.week.mon", "todo.week.tue", "todo.week.wed", "todo.week.thu", "todo.week.fri", "todo.week.sat"] as const;
 
 export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
+  return createElement(tag, className, text);
 }
-export const iconSvg = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+export const iconSvg = (name: string) => svgIcon(name);
 export function arrive(node: HTMLElement | null): void {
   if (!node) return;
   node.classList.remove("is-arriving");
@@ -143,12 +140,10 @@ export async function readTodoPages<T>(request: TodoRequest, path: string, signa
   return items;
 }
 
+const requireTodoElement = requiredQuery(selector => `Todo page is missing ${selector}`);
+
 function collectElements(bench: HTMLElement): { $: TodoPage["$"]; el: TodoElements } {
-  const $ = <T extends Element = HTMLElement>(selector: string): T => {
-    const node = bench.querySelector<T>(selector);
-    if (!node) throw new Error(`Todo page is missing ${selector}`);
-    return node;
-  };
+  const $ = <T extends Element = HTMLElement>(selector: string): T => requireTodoElement<T>(bench, selector);
   return { $, el: {
     bench, list: $("[data-todo=directory]"), rowsEl: $("[data-todo-rows]"), empty: $("[data-todo-empty]"), loading: $("[data-todo-loading]"),
     summary: $("[data-todo-summary]"), remindersBox: $("[data-todo-reminders]"), note: $("[data-todo-note]"), noteText: $("[data-todo-note-text]"),

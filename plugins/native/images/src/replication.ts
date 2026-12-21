@@ -5,7 +5,7 @@ import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/pla
 import type { PluginSyncBusinessReader, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ProjectCopyAsset, ProjectCopyIdentity, ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
-import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncJsonContent, isIsoTimestamp, isRecord, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_PLUGIN_ID, type GeneratedImage, type ImageJob } from "./contract.js";
 import { IMAGES_ASSETS } from "./declarations.js";
 import { checkedImage, imagesErrors } from "./providers.js";
@@ -64,8 +64,8 @@ export function portableImageBytes(value: PortableImage): Buffer {
 }
 
 function asObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw imagesErrors.invalid("Image sync record must be an object", { key: "common.error.invalid" });
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw imagesErrors.invalid("Image sync record must be an object", { key: "common.error.invalid" });
+  return value;
 }
 
 function validateImageValue(value: unknown, spaceId: string, projectId: string, id: string): PortableImageRecord {
@@ -82,8 +82,8 @@ function validateImageValue(value: unknown, spaceId: string, projectId: string, 
     || (row.status === "saved"
       ? row.api_format !== "" || row.model !== "" || row.connection_name !== "" || row.finished_at !== null || row.error !== ""
       : !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status)) || !isImageModelApiFormat(row.api_format))
-    || !String(row.prompt).trim() || !Number.isFinite(Date.parse(String(row.created_at)))
-    || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
+    || !String(row.prompt).trim() || !isIsoTimestamp(row.created_at)
+    || (row.finished_at !== null && !isIsoTimestamp(row.finished_at))
     || !Array.isArray(wire.images) || wire.images.length > (row.status === "saved" ? 1 : 100)) {
     throw imagesErrors.invalid("Invalid fields in synced image job", { key: "common.error.invalid" });
   }
@@ -115,7 +115,7 @@ export function readPortableImage(
 }
 
 function imageReference(jobId: string, image: PortableImage, bytes: Buffer): GeneratedImage {
-  const filename = `${sha256(JSON.stringify([jobId, image.id, sha256(bytes)]))}.${imageExtensions[image.mime_type]}`;
+  const filename = `${sha256Json([jobId, image.id, sha256(bytes)])}.${imageExtensions[image.mime_type]}`;
   return { id: image.id, mime_type: image.mime_type, byte_length: image.byte_length, filename };
 }
 
@@ -273,10 +273,10 @@ export function imagesCollection(files: PluginOwnerFilesReader, partition: strin
           db.prepare(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind='background_task' AND row_id=?`).run(id);
           if (value === null) { db.prepare("DELETE FROM jobs WHERE id=?").run(id); return; }
           const wire = validateImageValue(value, context.spaceId, projectId, id), images = preparedImages(files, id, wire.images);
-          const saved = { ...wire.record, request_id: `sync:${id}`, input_hash: sha256(JSON.stringify(wire.record)), connection_id: "", runner_id: null, images_json: JSON.stringify(images) };
+          const saved = { ...wire.record, request_id: `sync:${id}`, input_hash: sha256Json(wire.record), connection_id: "", runner_id: null, images_json: JSON.stringify(images) };
           // The record names its partition for the wire; the row does not keep it (the library is the partition's).
           const fields = [...portableColumns.filter(column => column !== "project_id"), "request_id", "input_hash", "connection_id", "runner_id", "images_json"] as const;
-          db.prepare(`INSERT INTO jobs (${fields.join(",")}) VALUES (${fields.map(() => "?").join(",")}) ON CONFLICT(id) DO UPDATE SET ${fields.filter(column => column !== "id").map(column => `${column}=excluded.${column}`).join(",")}`)
+          db.prepare(`INSERT INTO jobs (${fields.join(",")}) VALUES (${sqlPlaceholders(fields.length)}) ON CONFLICT(id) DO UPDATE SET ${fields.filter(column => column !== "id").map(column => `${column}=excluded.${column}`).join(",")}`)
             .run(...fields.map(column => saved[column]));
         },
       };

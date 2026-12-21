@@ -1,4 +1,5 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
+import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -19,17 +20,9 @@ export const GIT_RESULT_OUTPUT_PORT = "result";
 
 export const GIT_UI_CONTRIBUTION_ID = "io.molis.work.native.git.ui.v1";
 
-export const gitUiDescriptor: UiContributionDeclaration = {
-  contribution_id: GIT_UI_CONTRIBUTION_ID,
-  kind: "primary-page",
-  label: "Git",
-  surfaces: [
-    { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-  ],
-  slots: [],
-};
+export const gitUiContribution: UiPageContribution = definePrimaryPageContribution(GIT_UI_CONTRIBUTION_ID, "Git");
 
-export const gitUiContribution: UiPageContribution = { descriptor: gitUiDescriptor };
+export const gitUiDescriptor: UiContributionDeclaration = gitUiContribution.descriptor;
 
 /**
  * Git: what is in the working tree, and what a Run wants put there.

@@ -1,4 +1,4 @@
-import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, isCraftStill, motionDuration, reflow, svgIcon, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { focusFallback, inView, isActive, keyOf, titleOf, type InboxPage } from "./page.js";
 
@@ -21,7 +21,7 @@ const reportFailure = (page: InboxPage, error: unknown) => {
 const paintMark = (row: HTMLElement, mark: HTMLElement, status: AttentionStatus) => {
   const active = isActive(status);
   mark.classList.toggle("is-done", status === "done");
-  mark.innerHTML = `<svg aria-hidden="true"><use href="#icon-${active ? "circle" : status === "done" ? "check" : "x"}"></use></svg>`;
+  mark.innerHTML = svgIcon(active ? "circle" : status === "done" ? "check" : "x");
   const label = uiText.text(active ? "inbox.row.mark-handled" : "inbox.row.reopen", { title: titleOf(row) });
   mark.setAttribute("aria-label", label);
   mark.title = label;

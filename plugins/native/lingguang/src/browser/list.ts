@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
-import { isAbort, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, svgIcon, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindListboxSelection, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sparkSummaryText } from "../contract.js";
 import type { Failure, LingguangPage, Spark, SparkSummary } from "./page.js";
@@ -147,7 +147,7 @@ export function installLoad(page: LingguangPage): void {
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");
-    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p>';
+    box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
     const hint = box.querySelector("p")!;
     box.querySelector("strong")!.textContent = uiText.text("lingguang.list.failed-title");
     const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("lingguang.list.failed-hint"), { retry });

@@ -1,16 +1,14 @@
-import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createElement, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesBody, PagesFolder, PagesRecord } from "../contract.js";
 import type * as EditorModule from "../editor-browser.js";
 
 /** The icon sprite entry the design system draws (`#icon-<name>`). */
-export const ICON = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+export const ICON = (name: string) => svgIcon(name);
 
 export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  return node;
+  return createElement(tag, className);
 }
 
 /** The first `limit` whole characters of `value`: never half of one (an emoji is one character, two UTF-16 units), and reads no further than that. */

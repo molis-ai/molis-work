@@ -1,4 +1,5 @@
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { feedErrors, type FeedItemRecord, type FeedMaterialRecord } from "../contract/feed.js";
 import type { SourceSyncKind } from "../contract/sources.js";
 import { categoryForSource, type ServiceCategoryMap } from "../helpers.js";
@@ -16,7 +17,7 @@ function readInChunks<T>(ids: readonly string[], query: (chunk: string[], placeh
   const rows: T[] = [];
   for (let i = 0; i < unique.length; i += SQL_CHUNK) {
     const chunk = unique.slice(i, i + SQL_CHUNK);
-    rows.push(...query(chunk, chunk.map(() => "?").join(", ")));
+    rows.push(...query(chunk, sqlPlaceholders(chunk.length)));
   }
   return rows;
 }

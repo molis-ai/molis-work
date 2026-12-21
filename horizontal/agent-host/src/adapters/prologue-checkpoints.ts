@@ -3,8 +3,8 @@ import type { NodeHost, RoundState } from "./prologue-node-kit.js";
 import { ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 import { isGatewayChange } from "./prologue-action-gateway.js";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createHash, randomUUID } from "node:crypto";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { randomUUID } from "node:crypto";
+import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentCheckpoint, AgentCheckpointsCapability, AgentReviewDecisionInput, AgentReviewReceipt, AgentReviewRequest, AgentRewindReviewDocument, AgentWorkingDirectory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionCommit } from "../review-helpers.js";
@@ -181,7 +181,7 @@ function rewindContext(queue: AgentReviewQueue, projectId: string, sessionId: st
     result: item.receipt?.effect_settled ? "restored" : item.receipt?.effect_error ? "failed"
       : item.receipt?.effect_uncertain ? "unknown" : item.receipt?.status ?? "pending" }));
   const payload = { source: "manual-rewinds", total: operations.length, recent };
-  const boundary = `REWIND_${createHash("sha256").update(JSON.stringify(payload)).digest("hex")}`;
+  const boundary = `REWIND_${sha256Json(payload)}`;
   return fencedMaterials(payload, boundary);
 }
 

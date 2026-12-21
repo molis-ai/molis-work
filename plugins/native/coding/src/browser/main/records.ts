@@ -1,6 +1,7 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderRecordPath, renderRecordTabs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle } from "../dom.js";
 import { subtaskRecord } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
@@ -182,6 +183,6 @@ export function mountRecords(page: Page) {
   });
   lifetime.listen(root, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (s.record && key.key === "Escape" && !key.defaultPrevented && !key.isComposing && !document.querySelector("dialog[open]")) { key.preventDefault(); closeRecord(page, s.record); }
+    if (s.record && key.key === "Escape" && !key.defaultPrevented && !composing(key) && !document.querySelector("dialog[open]")) { key.preventDefault(); closeRecord(page, s.record); }
   });
 }

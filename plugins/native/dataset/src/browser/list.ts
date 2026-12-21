@@ -1,6 +1,6 @@
 import { datasetDisplayTitle } from "../display-title.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { appendMoreButton, textCell, uiText } from "./page.js";
 import type { DatasetPage, Summary } from "./types.js";
@@ -8,16 +8,8 @@ import type { DatasetPage, Summary } from "./types.js";
 const firstLine = (value: string) => value.trim().split("\n")[0]!.trim();
 
 // The directory reads the ordinal from the owner's fixed versions, independently of the draft.
-function fixedCell(record: Summary): HTMLSpanElement {
-  const node = document.createElement("span");
-  node.className = "mw-status mw-status--plain mw-entry-status";
-  if (record.fixed_ordinal) {
-    node.dataset.mwState = "saved";
-    node.classList.add("mw-status--done");
-    node.textContent = uiText.text("dataset.fixed.label", { version: record.fixed_ordinal });
-  } else node.setAttribute("aria-hidden", "true");
-  return node;
-}
+const fixedCell = (record: Summary): HTMLSpanElement =>
+  fixedVersionCell(record.fixed_ordinal, record.fixed_ordinal ? uiText.text("dataset.fixed.label", { version: record.fixed_ordinal }) : "");
 
 function listRow(record: Summary, selectedId: string | undefined): HTMLElement {
   const selected = selectedId === record.id;
@@ -131,7 +123,7 @@ export function installList(page: DatasetPage): void {
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");
-    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p>';
+    box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
     const hint = box.querySelector("p")!;
     box.querySelector("strong")!.textContent = uiText.text("dataset.list.failed-title");
     const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("dataset.list.failed-hint"), { retry });

@@ -1,6 +1,6 @@
-import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindPluginActionRoute, createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, createPluginRouteBinder, createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaActions, createCogniaActionHandlers } from "./actions.js";
 import type { CogniaAiPorts } from "./ai.js";
 import { scanCogniaDirectory } from "./content.js";
@@ -8,32 +8,27 @@ import { cogniaManifest } from "./manifest.js";
 import { promptBodies } from "./native-markdown.js";
 import { CogniaStore, type CogniaStores } from "./store.js";
 import { cogniaCollection, cogniaSyncProjection } from "./sync-validation.js";
-import { requireCognia } from "./types.js";
+import { cogniaErrors, requireCognia } from "./types.js";
 import { cogniaUiContribution } from "./ui.js";
 
 /** HTTP maps to the same actions as MCP and onboarding; no separate business path. */
 function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] {
-  const body = (request: PluginRouteRequest): Record<string, unknown> => {
-    const value = request.body ?? {};
-    requireCognia(value && typeof value === "object" && !Array.isArray(value), "Request body must be a JSON object", { key: "common.error.invalid" });
-    return value as Record<string, unknown>;
-  };
-  const route = (action: ActionDefinition, routeId: string, input: (request: PluginRouteRequest) => unknown) =>
-    bindPluginActionRoute(context, action, input, routeId);
-  const id = (request: PluginRouteRequest) => ({ id: request.params.id });
-  const identified = (request: PluginRouteRequest) => ({ ...body(request), ...id(request) });
+  const { route, body, id, identified, page } = createPluginRouteBinder(context, {
+    invalidBody: () => cogniaErrors.invalid("Request body must be a JSON object", { key: "common.error.invalid" }),
+  });
   const read = (request: PluginRouteRequest) => ({ ...id(request), ...(request.query.revision !== undefined ? { revision: Number(request.query.revision) } : {}) });
   const upload = route(cogniaActions.preview, "cognia.preview", body), directory = route(cogniaActions.previewDirectory, "cognia.preview", body);
-  const synthesis = route(cogniaActions.synthesize, "cognia.ai", request => {
-    const input = body(request);
-    return { ...(input.material_refs !== undefined ? { material_refs: input.material_refs } : {}), ...(input.material_ids !== undefined ? { material_ids: input.material_ids } : {}), ...(input.question ? { question: input.question } : {}) };
-  });
-  const question = route(cogniaActions.query, "cognia.ai", request => {
-    const input = body(request); return { question: input.question, ...(input.domain_id !== undefined ? { domain_id: input.domain_id } : {}) };
-  });
-  const download = bindPluginActionRoute(context, cogniaActions.download, read, "cognia.download");
+  const synthesis = route(cogniaActions.synthesize, "cognia.ai", (_, input) => ({
+    ...(input.material_refs !== undefined ? { material_refs: input.material_refs } : {}),
+    ...(input.material_ids !== undefined ? { material_ids: input.material_ids } : {}),
+    ...(input.question ? { question: input.question } : {}),
+  }));
+  const question = route(cogniaActions.query, "cognia.ai", (_, input) => ({
+    question: input.question, ...(input.domain_id !== undefined ? { domain_id: input.domain_id } : {}),
+  }));
+  const download = route(cogniaActions.download, "cognia.download", read);
   return [
-    route(cogniaActions.workspace, "cognia.workspace", ({ query }) => ({ cursor: query.cursor ?? null, ...(query.page_size === undefined ? {} : { page_size: Number(query.page_size) }), query: query.q ?? "", domain_id: query.domain_id ?? "", source_id: query.source_id ?? "" })),
+    route(cogniaActions.workspace, "cognia.workspace", request => ({ cursor: null, ...page(request), query: request.query.q ?? "", domain_id: request.query.domain_id ?? "", source_id: request.query.source_id ?? "" })),
     route(cogniaActions.createDomain, "cognia.domain.create", body), route(cogniaActions.updateDomain, "cognia.domain.update", identified), route(cogniaActions.deleteDomain, "cognia.domain.delete", identified),
     route(cogniaActions.updateSource, "cognia.source.update", identified), route(cogniaActions.deleteSource, "cognia.source.delete", identified),
     route(cogniaActions.createMaterial, "cognia.material.create", body), route(cogniaActions.updateMaterial, "cognia.material.update", identified), route(cogniaActions.deleteMaterial, "cognia.material.delete", identified),
@@ -64,11 +59,7 @@ export function createCogniaPlugin(): PluginDefinition {
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "Cognia needs its plugin database", { text_key: "common.error.unavailable" });
     if (!actions) throw new ActionError("actions.unredeemed", "Cognia needs the action service", { text_key: "common.error.unavailable" });
-    const stores: CogniaStores = {
-      read: run => run(new CogniaStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "Write attempted through a read-only Cognia store", { text_key: "common.error.internal" }); } })),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new CogniaStore(transaction))),
-    };
+    const stores: CogniaStores = createPartitionStores(database, db => new CogniaStore(db), { label: "Cognia" });
     const model = (): CogniaAiPorts => {
       const service = context.services?.model, availability = service?.availability();
       return availability?.available ? { availability,

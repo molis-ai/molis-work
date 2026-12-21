@@ -1,5 +1,6 @@
 import type { PluginSyncProjection, PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_CONTENT_REPLICA_ID } from "./contract/feed.js";
 import { SIGNAL_CONTENT_REPLICA_ID } from "./contract/signals.js";
 import { isFeedBodyRef } from "./constants.js";
@@ -20,24 +21,13 @@ interface FeedSyncHooks {
   onSourcesApplied?(): void;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
 function asRows(value: unknown): readonly Record<string, unknown>[] {
-  return Array.isArray(value) ? value.map(asRecord).filter((row): row is Record<string, unknown> => row !== null) : [];
+  return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
 function parseStringArray(raw: unknown): string[] {
-  if (typeof raw !== "string") return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
+  const parsed = parseJson<unknown>(raw, null);
+  return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
 }
 
 function addRef(byHolder: Map<string, Set<string>>, sourceId: unknown, ref: unknown): void {
@@ -53,12 +43,11 @@ function addRef(byHolder: Map<string, Set<string>>, sourceId: unknown, ref: unkn
 
 /** Extracts all evidence body references grouped by holder source_id from a decoded `project_feed` payload. */
 function extractMessageBodyGroups(value: unknown): FeedSyncBodyGroup[] {
-  const wire = asRecord(value);
-  const facts = asRecord(wire?.facts);
-  if (!facts) return [];
+  if (!isRecord(value) || !isRecord(value.facts)) return [];
+  const { facts } = value;
   const byHolder = new Map<string, Set<string>>();
 
-  const feedContent = asRecord(facts[FEED_CONTENT_REPLICA_ID]);
+  const feedContent = isRecord(facts[FEED_CONTENT_REPLICA_ID]) ? facts[FEED_CONTENT_REPLICA_ID] : null;
   if (feedContent) {
     const itemSource = new Map<string, unknown>();
     for (const item of asRows(feedContent.feed_items)) {
@@ -72,7 +61,7 @@ function extractMessageBodyGroups(value: unknown): FeedSyncBodyGroup[] {
     }
   }
 
-  const signalContent = asRecord(facts[SIGNAL_CONTENT_REPLICA_ID]);
+  const signalContent = isRecord(facts[SIGNAL_CONTENT_REPLICA_ID]) ? facts[SIGNAL_CONTENT_REPLICA_ID] : null;
   if (signalContent) {
     const signalSource = new Map<string, unknown>();
     for (const signal of asRows(signalContent.signals)) {
@@ -84,18 +73,13 @@ function extractMessageBodyGroups(value: unknown): FeedSyncBodyGroup[] {
       }
     }
     for (const revision of asRows(signalContent.signal_revisions)) {
-      if (typeof revision.draft_json !== "string") continue;
-      try {
-        const draft = asRecord(JSON.parse(revision.draft_json));
-        if (!draft || !Array.isArray(draft.content_refs)) continue;
-        const sourceId = typeof revision.signal_id === "string"
-          ? (signalSource.get(revision.signal_id) ?? draft.source_id)
-          : draft.source_id;
-        for (const ref of draft.content_refs) {
-          addRef(byHolder, sourceId, ref);
-        }
-      } catch {
-        // Invalid drafts are rejected by the section validator before this point.
+      const draft = parseJson<unknown>(revision.draft_json, null);
+      if (!isRecord(draft) || !Array.isArray(draft.content_refs)) continue;
+      const sourceId = typeof revision.signal_id === "string"
+        ? (signalSource.get(revision.signal_id) ?? draft.source_id)
+        : draft.source_id;
+      for (const ref of draft.content_refs) {
+        addRef(byHolder, sourceId, ref);
       }
     }
   }

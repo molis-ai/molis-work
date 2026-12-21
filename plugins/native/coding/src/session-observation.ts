@@ -8,7 +8,7 @@ import type { CodingWaitView } from "./waits.js";
 import { codingRefusalText } from "./words.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Queries return current projections. Only the activation's observation job persists them (SYS-15-Q1/Q2). */
@@ -109,5 +109,5 @@ export function codingSavedHistoryPage(execution:CodingExecution,projectId:strin
  const archives=execution.sessions.savedHistory(projectId,sessionId);if(archives.length&&!execution.savedHistoryView)throw errors.history_unavailable("Saved history reader is missing", { key: "common.error.unavailable" });
  const runs=archives.flatMap(json=>execution.savedHistoryView!(json).runs),end=before===undefined?runs.length:before===''?Number.NaN:Number(before);
  if(!Number.isSafeInteger(end)||end<0||end>runs.length||!Number.isSafeInteger(limit)||limit<1||limit>50)throw errors.history_unavailable("Invalid saved history range", { key: "common.error.unavailable" });
- return {state:createHash('sha256').update(JSON.stringify(archives)).digest('hex'),runs:runs.slice(Math.max(0,end-limit),end),offset:Math.max(0,end-limit),total:runs.length};
+ return {state:sha256Json(archives),runs:runs.slice(Math.max(0,end-limit),end),offset:Math.max(0,end-limit),total:runs.length};
 }

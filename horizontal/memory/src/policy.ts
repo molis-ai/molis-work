@@ -4,6 +4,7 @@ import {
   type MemoryBasis, type MemoryChangeRequest, type MemoryClassRestriction, type MemoryEvidenceInput,
   type MemoryKind, type MemoryPrefs, type MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors, type MemoryBackendCandidate, type MemoryCaller } from "./support.js";
 
@@ -24,7 +25,7 @@ export const memoryUpkeepRuleText = (): string =>
 /** Read-side unknown facts cannot enter formation as asserted evidence. */
 export function assertFormationFacts(basis: MemoryBasis, evidence: readonly MemoryEvidenceInput[] = []): void {
   if (!["explicit", "repeated", "inferred"].includes(basis) || evidence.some(item => !item
-    || !["said", "object", "work", "signal"].includes(item.kind) || typeof item.at !== "string" || !Number.isFinite(Date.parse(item.at))
+    || !["said", "object", "work", "signal"].includes(item.kind) || !isIsoTimestamp(item.at)
     || item.ref !== undefined && (!item.ref || typeof item.ref !== "object" || typeof item.ref.kind !== "string" || typeof item.ref.id !== "string")))
     throw memoryErrors.invalid("Invalid basis or missing evidence type or timestamp", { key: "common.error.invalid" });
 }

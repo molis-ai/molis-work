@@ -1,12 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type OverviewEventRow, type PartitionPluginDatabaseDeclaration, type PluginDatabaseTransaction, type PluginDueClient, type PluginDueOutcome, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { definePluginSyncErrors, definePublishedKind, instantIn, localDate, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, instantIn, isIsoTimestamp, isRecord, localDate, overviewRows, parseJsonTupleCursor, sqlPlaceholders, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellyNotesRequest } from "./actions.js";
-import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, cursorFields, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds, type OccurrenceOrder } from "./calendar.js";
+import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
 import { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./ui.js";
 
@@ -163,7 +163,7 @@ export function validateJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows
     jellyAssert(typeof note.title === "string" && typeof note.body === "string" && (note.other_title === null || typeof note.other_title === "string"), "jelly.error.note-text-invalid");
     jellyAssert(Array.isArray(note.body_marks) && note.body_marks.every(mark => Number.isSafeInteger(mark?.start) && mark.start >= 0 && typeof mark.text === "string"), "jelly.error.note-marks-invalid");
     if (note.day !== null) jellyDate(note.day);
-    jellyAssert(Number.isSafeInteger(note.revision) && note.revision >= 1 && Number.isFinite(Date.parse(note.created_at)) && Number.isFinite(Date.parse(note.updated_at)), "jelly.error.note-revision-invalid");
+    jellyAssert(Number.isSafeInteger(note.revision) && note.revision >= 1 && isIsoTimestamp(note.created_at) && isIsoTimestamp(note.updated_at), "jelly.error.note-revision-invalid");
   }
 }
 
@@ -186,6 +186,21 @@ export function updateJellyOverview<K extends JellyRowKind>(db: OverviewRowsWrit
     if (row) writeJellySeriesOverview(db, row as JellySeries); else removeJellySeriesOverview(db, id);
   }
 }
+
+const JELLY_ITEM_CREATION_TOKENS = createCreationTokenStore({
+  table: "jelly_item_creations",
+  idColumn: "item_id",
+  versionColumn: "created_revision",
+  errors: {
+    missingToken: () => jellyErrors.invalid("jelly.error.undo-token-missing", { key: "jelly.error.undo-token-missing" }),
+    invalidToken: () => jellyErrors.not_found("jelly.error.undo-token-invalid", { key: "jelly.error.undo-token-invalid" }),
+    edited: () => jellyErrors.conflict("jelly.error.undo-edited", { key: "jelly.error.undo-edited" }),
+  },
+});
+
+const invalidJellyCursor = (): never => {
+  throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" });
+};
 
 /** Reads and writes rows. A write names the revision it was made on; a row that moved on since is a conflict for that row alone. */
 export class JellyStore {
@@ -218,13 +233,7 @@ export class JellyStore {
   calendarPage(start: string, end: string, request: PageRequest): Page<JellyOccurrence> {
     assertJellyDateRange(start, end);
     const size = pageSize(request);
-    let after: OccurrenceOrder | undefined;
-    if (request.cursor != null) {
-      const fields = cursorFields(request.cursor), [singleDay, minute, date, created, id] = fields;
-      jellyAssert(fields.length === 5 && typeof singleDay === "number" && typeof minute === "number" &&
-        typeof date === "string" && typeof created === "string" && typeof id === "string", "jelly.error.cursor-invalid");
-      after = [singleDay, minute, date, created, id];
-    }
+    const after = parseJsonTupleCursor(request.cursor, ["number", "number", "string", "string", "string"] as const, invalidJellyCursor);
     const order = "(start_date = end_date), coalesce(start_time, -1), start_date, created_at, id";
     const single = this.many("item", `SELECT * FROM jelly_items WHERE start_date <= ? AND end_date >= ?
       ${after ? `AND (${order}) > (?, ?, ?, ?, ?)` : ""} ORDER BY ${order} LIMIT ?`, [end, start, ...(after ?? []), size + 1]);
@@ -244,7 +253,7 @@ export class JellyStore {
       if (series.length < JELLY_PAGE_SIZE) break;
       seriesCursor = series[series.length - 1]!.id;
     }
-    return pageOf(items, size, row => JSON.stringify(occurrenceOrder(row)));
+    return finishMappedPage(items, size, occurrenceOrder);
   }
   itemsInCategory(id: string): JellyItem[] { return this.many("item", "SELECT * FROM jelly_items WHERE category_id = ?", [id]); }
   seriesInCategory(id: string): JellySeries[] {
@@ -267,11 +276,10 @@ export class JellyStore {
     const where: string[] = [], parameters: unknown[] = [];
     if (filter.day !== undefined) { where.push(filter.day === null ? "day IS NULL" : "day = ?"); if (filter.day !== null) parameters.push(filter.day); }
     const needle = filter.query?.trim().toLowerCase();
-    if (filter.cursor != null) {
-      const fields = cursorFields(filter.cursor), [stamp, id] = fields;
-      jellyAssert(fields.length === 2 && typeof stamp === "string" && typeof id === "string", "jelly.error.cursor-invalid");
+    const cursorPos = parseJsonTupleCursor(filter.cursor, ["string", "string"] as const, invalidJellyCursor);
+    if (cursorPos) {
       where.push("(updated_at < ? OR (updated_at = ? AND id > ?))");
-      parameters.push(stamp, stamp, id);
+      parameters.push(cursorPos[0], cursorPos[0], cursorPos[1]);
     }
     const size = pageSize(filter);
     // SQLite lower() only folds ASCII. Read bounded keyset pages and compare both sides with the same Unicode mapping.
@@ -286,7 +294,7 @@ export class JellyStore {
       if (batch.length < take) break;
       after = batch.at(-1);
     } while (notes.length < take);
-    return pageOf(notes, size, note => JSON.stringify([note.updated_at, note.id]));
+    return finishMappedPage(notes, size, note => [note.updated_at, note.id]);
   }
   /** The index token covers all identities and revisions. Only the requested page needs the corresponding bodies. */
   searchKeys() {
@@ -301,7 +309,7 @@ export class JellyStore {
     const exists = (table: JellyRowKind) => this.db.get(`SELECT 1 FROM ${JELLY_TABLES[table]} WHERE id = ?`, [row.id]);
     jellyAssert(!exists(kind) && !(other && exists(other)), "jelly.error.id-taken");
     const columns = COLUMNS[kind];
-    this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, encodeJellyRow(kind, row));
+    this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`, encodeJellyRow(kind, row));
     updateJellyOverview(this.db, kind, row.id, row);
     return row;
   }
@@ -329,25 +337,23 @@ export class JellyStore {
   }
   /** Record a one-time creation token so only the call that made this item can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   keepItemCreation(item: Pick<JellyItem, "id" | "revision">): string {
-    const token = randomBytes(32).toString("base64url");
-    this.db.run("INSERT INTO jelly_item_creations (token, item_id, created_revision, created_at) VALUES (?, ?, ?, ?)", [token, item.id, item.revision, new Date().toISOString()]);
-    return token;
+    return JELLY_ITEM_CREATION_TOKENS.keep(this.db, item.id, item.revision);
   }
   /** Take back a single entry just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discardItem(id: string, creationToken: string): void {
-    if (typeof creationToken !== "string" || !creationToken.trim()) throw jellyErrors.invalid("jelly.error.undo-token-missing", { key: "jelly.error.undo-token-missing" });
-    const row = this.db.get("SELECT item_id, created_revision FROM jelly_item_creations WHERE token = ?", [creationToken]);
-    if (!row || String(row.item_id) !== id) throw jellyErrors.not_found("jelly.error.undo-token-invalid", { key: "jelly.error.undo-token-invalid" });
-    const before = this.require("item", id), createdRevision = Number(row.created_revision);
-    jellyAssert(before.revision === createdRevision, "jelly.error.undo-edited", jellyErrors.conflict, { title: before.title });
-    const consumed = this.db.run("DELETE FROM jelly_item_creations WHERE token = ? AND item_id = ?", [creationToken, id]);
-    if (consumed.changes !== 1) throw jellyErrors.not_found("jelly.error.undo-token-invalid", { key: "jelly.error.undo-token-invalid" });
-    this.delete("item", before.id, createdRevision);
+    const createdRevision = JELLY_ITEM_CREATION_TOKENS.consume(this.db, id, creationToken, {
+      readCurrentVersion: created => {
+        const before = this.require("item", id);
+        jellyAssert(before.revision === created, "jelly.error.undo-edited", jellyErrors.conflict, { title: before.title });
+        return before.revision;
+      },
+    });
+    this.delete("item", id, createdRevision);
   }
   delete(kind: JellyRowKind, id: string, expected: number): void {
     const changed = this.db.run(`DELETE FROM ${JELLY_TABLES[kind]} WHERE id = ? AND revision = ?`, [id, expected]);
     if (changed.changes !== 1) this.conflict(kind, id);
-    if (kind === "item") this.db.run("DELETE FROM jelly_item_creations WHERE item_id = ?", [id]);
+    if (kind === "item") JELLY_ITEM_CREATION_TOKENS.clear(this.db, id);
     updateJellyOverview(this.db, kind, id, null);
   }
   /** The row is gone or moved on: say which, and its revision now, so the page can reload that one row. */
@@ -404,8 +410,8 @@ export function jellyCollection(projectId: string): PluginSyncCollectionDefiniti
             return;
           }
           if (Buffer.byteLength(JSON.stringify(value)) > SYNC_LIMIT) syncInvalid("jelly.error.sync_limit", "limit");
-          if (!value || typeof value !== "object" || Array.isArray(value)) syncInvalid();
-          const wire = value as Record<string, unknown>;
+          if (!isRecord(value)) syncInvalid();
+          const wire = value;
           if (Object.keys(wire).sort().join(",") !== "format,kind,record,spaceId" || wire.format !== 1 || wire.kind !== kind) syncInvalid();
           if (wire.spaceId !== context.spaceId) syncInvalid("jelly.error.sync_scope", "scope");
           const record = wire.record as JellyRows[typeof kind], columns = jellyRowColumns(kind);
@@ -414,7 +420,7 @@ export function jellyCollection(projectId: string): PluginSyncCollectionDefiniti
           const other = otherEntryKind(kind);
           if (other && local(other, id)) syncInvalid("jelly.error.sync_record_invalid");
           const previous = local(kind, id), revision = Math.max(Number(previous?.revision ?? 0), record.revision) + 1;
-          db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")}) ON CONFLICT(id) DO UPDATE SET ${columns.filter(column => column !== "id").map(column => `${column} = excluded.${column}`).join(", ")}`).run(...encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]));
+          db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)}) ON CONFLICT(id) DO UPDATE SET ${columns.filter(column => column !== "id").map(column => `${column} = excluded.${column}`).join(", ")}`).run(...encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]));
           const stored = local(kind, id);
           if (stored) updateJellyOverview(overview, kind, id, decodeJellyRow(kind, stored));
         },

@@ -14,7 +14,7 @@ The person opens “AI kits”. The Host's `kit.catalog.list` (`system.kit`) han
 | --- | --- |
 | [src/index.ts](src/index.ts) | `gatherKit`, `KIT_SYSTEM_REPORTERS` (who may speak for another's source and kit), stamping, kit assembly and kit status |
 
-The contracts are in `@molis-ai/molis-work-contracts/platform/kit-report` (the reporting protocol and entry shapes) and `@molis-ai/molis-work-contracts/services/kit` (`kit.catalog.list`, kits and export files). The Host wiring and the Host's own reporters are in [apps/local-host/src/kit-actions.ts](../../apps/local-host/src/kit-actions.ts), [apps/local-host/src/kit-mcp-reports.ts](../../apps/local-host/src/kit-mcp-reports.ts) and [apps/local-host/src/agent-definitions/kit-report.ts](../../apps/local-host/src/agent-definitions/kit-report.ts).
+The contracts are in `@molis-ai/molis-work-contracts/platform/kit-report` (the reporting protocol and entry shapes) and `@molis-ai/molis-work-contracts/services/kit` (`kit.catalog.list`, kits and export files). The Host wiring and the Host's own reporters are in [apps/local-host/src/kit-actions.ts](../../apps/local-host/src/kit-actions.ts) and [apps/local-host/src/agent-definitions/kit-report.ts](../../apps/local-host/src/agent-definitions/kit-report.ts).
 
 Each reporter owns its list of entries, roles, tools, places and descriptions. The catalog carries the complete declaration and checks that sources and management links belong to the reporting authority.
 

@@ -1,4 +1,5 @@
 import type { GoalEventWorkStatus } from "../contract/goals.js";
+import { sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { knownLibraryPartition } from "./command-support.js";
 import { rowText, type GoalsSqliteDatabase } from "./repository.js";
 
@@ -73,7 +74,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
         : "";
       for (let index = 0; index < unique.length; index += SQL_CHUNK_SIZE) {
         const chunk = unique.slice(index, index + SQL_CHUNK_SIZE);
-        const placeholders = chunk.map(() => "?").join(", ");
+        const placeholders = sqlPlaceholders(chunk.length);
         const rows = db.prepare(`
           SELECT
             g.goal_id,
@@ -124,7 +125,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
       if (!unique.length) return result;
       for (let index = 0; index < unique.length; index += SQL_CHUNK_SIZE) {
         const chunk = unique.slice(index, index + SQL_CHUNK_SIZE);
-        const placeholders = chunk.map(() => "?").join(", ");
+        const placeholders = sqlPlaceholders(chunk.length);
         const rows = db.prepare(`
           SELECT
             g.goal_id,
@@ -164,7 +165,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
       if (!unique.length) return result;
       for (let index = 0; index < unique.length; index += SQL_CHUNK_SIZE) {
         const chunk = unique.slice(index, index + SQL_CHUNK_SIZE);
-        const placeholders = chunk.map(() => "?").join(", ");
+        const placeholders = sqlPlaceholders(chunk.length);
         const rows = db.prepare(`
           SELECT
             base.goal_id,

@@ -1,5 +1,5 @@
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isCraftStill, readStoredJson, reflow, waitForMotion, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FEED_PAGE_SIZE, GOALS_PLUGIN_ID } from "../constants.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedStageData, FeedReaderData } from "../query-actions.js";
@@ -98,8 +98,7 @@ export function feedStage(page: FeedPage) {
     }
   };
   const restoreFilters = () => {
-    try { setFilters(JSON.parse(sessionStorage.getItem(preferences) || "null")); }
-    catch { setFilters(); }
+    setFilters(readStoredJson<{ quick?: string; fields?: Record<string, string> } | undefined>(preferences, undefined, "session") ?? undefined);
   };
   restoreFilters();
   const value = (name: string, fallback: string) => q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]")?.value || fallback;
@@ -212,7 +211,7 @@ export function feedStage(page: FeedPage) {
     if (badge) { badge.textContent = String(activeCount); badge.hidden = activeCount === 0; } if (reset) reset.disabled = activeCount === 0;
     const clear = q("[data-feed-clear-filters]"); if (clear) clear.hidden = !query && activeCount === 0 && quick === "all";
     q("[data-feed-filter-trigger]")?.classList.toggle("is-active", activeCount > 0);
-    if (q("[data-feed-list]") && host.scope.alive && host.scope.visible) try { sessionStorage.setItem(preferences, JSON.stringify({ quick, fields: { search: value("search", ""), "source-filter": source, "type-filter": provider, "time-filter": time, "status-filter": status, sort } })); } catch { /* Keep the current controls even when storage is unavailable. */ }
+    if (q("[data-feed-list]") && host.scope.alive && host.scope.visible) writeStoredJson(preferences, { quick, fields: { search: value("search", ""), "source-filter": source, "type-filter": provider, "time-filter": time, "status-filter": status, sort } }, "session");
   };
   const queryInput = (): Record<string, string> => {
     if (focusedItem) return { filter: JSON.stringify({ item_id: focusedItem, status: "all" }) };
@@ -229,12 +228,12 @@ export function feedStage(page: FeedPage) {
   const reload = () => { focusedItem = ""; depth = FEED_PAGE_SIZE; page.change(); filter(); void page.refresh().catch(page.error); };
   // Search reads the list once typing pauses, not on every key (UXP-21); a composition (Chinese input) counts once it ends. What
   // was typed is kept for this place at once, so leaving within the pause loses nothing.
-  let composing = false, searchTimer = 0;
+  let inComposition = false, searchTimer = 0;
   const searchSoon = () => { filter(); clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { searchTimer = 0; if (host.scope.alive) reload(); }, SEARCH_PAUSE_MS); };
   host.scope.own(() => { clearTimeout(searchTimer); searchTimer = 0; });
-  page.listen("compositionstart", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) composing = true; });
-  page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { composing = false; searchSoon(); } });
-  page.listen("input", event => { if (!composing && !(event instanceof InputEvent && event.isComposing) && event.target instanceof Element && event.target.matches("[data-feed-search]")) searchSoon(); });
+  page.listen("compositionstart", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) inComposition = true; });
+  page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { inComposition = false; searchSoon(); } });
+  page.listen("input", event => { if (!inComposition && !(event instanceof InputEvent && composing(event)) && event.target instanceof Element && event.target.matches("[data-feed-search]")) searchSoon(); });
   page.listen("change", event => { if (event.target instanceof Element && event.target.matches(FILTER_FIELDS)) reload(); });
   page.listen("scroll", event => { if (event.target instanceof HTMLElement && event.target.matches(".feed-stage-item-detail")) event.target.toggleAttribute("data-scrolled", event.target.scrollTop > 4); });
   const rowOf = (itemId: string) => all(ENTRY).find(node => (node.dataset.feedItemId || node.dataset.feedEntryId) === itemId);
@@ -343,7 +342,7 @@ export function feedStage(page: FeedPage) {
   };
   page.listen("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !composing(event)) {
       const panel = q("[data-feed-filter-panel]");
       if (panel && !panel.hidden) { panel.hidden = true; q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
       const sourcesDialog = q("[data-feed-sources-dialog]");

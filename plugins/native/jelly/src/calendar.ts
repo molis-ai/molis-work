@@ -1,6 +1,6 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { finishCursorPage, isTimeZone } from "@molis-ai/molis-work-plugin-sdk";
+import { finishCursorPage, isIsoTimestamp, isTimeZone, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellySeriesPatch } from "./actions.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
 
@@ -46,10 +46,11 @@ export function pageOf<T>(rows: T[], size: number, cursorOf: (row: T) => string)
 }
 
 export function cursorFields(cursor: string): unknown[] {
-  let value: unknown;
-  try { value = JSON.parse(cursor); } catch { throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" }); }
-  jellyAssert(Array.isArray(value), "jelly.error.cursor-invalid");
-  return value;
+  return parseJsonTupleCursor(
+    cursor,
+    raw => (Array.isArray(raw) ? raw : null),
+    () => { throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" }); },
+  ) ?? [];
 }
 
 /** The one category that is always there and cannot be renamed or deleted; entries of a deleted category move to it. */
@@ -80,7 +81,6 @@ function validateSchedule(schedule: JellySchedule): void {
   jellyAssert(before == null || (Number.isInteger(before) && before >= 0 && before <= 10_080), "jelly.error.reminder-week");
   jellyAssert(typeof schedule.time_zone === "string" && isTimeZone(schedule.time_zone), "jelly.error.time-zone-invalid");
 }
-const stamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
 /** The category ids an entry may name; sync, where a category may arrive after its entries, passes one that has every id. */
 export type JellyCategoryIds = Pick<ReadonlySet<string>, "has">;
 /** What every entry and every occurrence must be. `categories` are the ids that exist. */
@@ -90,7 +90,7 @@ export function validateJellyEntry(entry: Omit<JellyItem, "completed_at"> & { co
   jellyAssert(entry.kind === "task" || entry.kind === "event", "jelly.error.entry-kind-invalid");
   jellyAssert(categories.has(entry.category_id), "jelly.error.category-missing");
   jellyAssert(typeof entry.notes === "string", "jelly.error.entry-notes-invalid");
-  jellyAssert((entry.completed_at === undefined || entry.completed_at === null || stamp(entry.completed_at)) && stamp(entry.created_at) && stamp(entry.updated_at), "jelly.error.entry-timestamp-invalid");
+  jellyAssert((entry.completed_at === undefined || entry.completed_at === null || isIsoTimestamp(entry.completed_at)) && isIsoTimestamp(entry.created_at) && isIsoTimestamp(entry.updated_at), "jelly.error.entry-timestamp-invalid");
   jellyAssert(Number.isSafeInteger(entry.revision) && entry.revision >= 1, "jelly.error.entry-revision-invalid");
   validateSchedule(entry);
 }
@@ -112,7 +112,7 @@ export function validateJellySeries(series: JellySeries, categories: JellyCatego
     jellyAssert(exception && (exception.deleted === true) !== !!exception.patch, "jelly.error.exception-invalid");
     if (exception.patch) validateJellyEntry({ ...occurrenceOf(series, date), id: series.id }, categories);
   }
-  for (const [date, completed] of Object.entries(series.completions)) jellyAssert(jellyOccurs(series, jellyDate(date)) && stamp(completed), "jelly.error.completion-orphan");
+  for (const [date, completed] of Object.entries(series.completions)) jellyAssert(jellyOccurs(series, jellyDate(date)) && isIsoTimestamp(completed), "jelly.error.completion-orphan");
 }
 
 /** One occurrence of a series as the calendar shows it. Its id is `<series id>@<original date>`. */

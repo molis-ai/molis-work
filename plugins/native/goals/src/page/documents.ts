@@ -6,7 +6,7 @@ import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui"
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { GOAL_INPUT_REVIEW_CHANGE, GOAL_MATERIAL_SNAPSHOT_SOURCE } from "../contract/goal-event-state.js";
-import { t as uiText, icon, type PluginIconName, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon, type PluginIconName, escapeHtml, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { findGoalsFragmentItem, goalsReadCollection, type GoalsFragmentItem, type GoalsPageCollections, type GoalDocumentCollection } from "../document-routes.js";
 import { GOAL_DISPLAY_STATUSES } from "../goal-state-copy.js";
 import { createGoalStateExplainer } from "../goal-state-copy.js";
@@ -313,7 +313,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
       trashed_goals: summarize(view.trashed_goals),
     };
   }
-  const dataJson = (view: TView): string => JSON.stringify(clientData(view)).replaceAll("<", "\\u003c");
+  const dataJson = (view: TView): string => safeJsonScriptLiteral(clientData(view));
 
   const goalsFactorsRenderer = createFactorsRenderer({ translate: readText, escapeHtml, icon, renderFocusSectionDeck });
 

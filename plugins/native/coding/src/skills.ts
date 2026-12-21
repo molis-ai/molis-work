@@ -8,6 +8,7 @@ import type { PluginActionClient, PluginExecutionControl, PluginStartContext } f
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_EXCERPT_CHARS, skillCatalogActions, type SkillUnavailableReason } from "@molis-ai/molis-work-contracts/services/skills";
 import type { CodingActivation } from "./route-activation.js";
+import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Authored product methods; Skills are versionless and always use the latest copy. */
 export const codingSkills: readonly AgentSkillDefinition[] = [
@@ -83,18 +84,14 @@ export const codingPrompts: readonly PromptDeclaration[] = [
 export const CODING_UI_CONTRIBUTION_ID = "io.molis.work.native.coding.ui.v1";
 export const CODING_SETTINGS_UI_CONTRIBUTION_ID = "io.molis.work.native.coding.settings.v1";
 
-export const codingUiDescriptor: UiContributionDeclaration = {
-  contribution_id: CODING_UI_CONTRIBUTION_ID,
-  kind: "primary-page",
-  label: "Coding",
+export const codingUiContribution: UiPageContribution = definePrimaryPageContribution(CODING_UI_CONTRIBUTION_ID, "Coding", {
   surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "tasks", target_slot_id: "workbench.side", format: "declarative-html" },
   ],
-  slots: [],
-};
+});
 
-export const codingUiContribution: UiPageContribution = { descriptor: codingUiDescriptor };
+export const codingUiDescriptor: UiContributionDeclaration = codingUiContribution.descriptor;
 
 export const codingSettingsDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,

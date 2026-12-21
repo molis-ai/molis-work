@@ -1,17 +1,8 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_UI_CONTRIBUTION_ID } from "./manifest.js";
 
-export const imagesUiContribution: UiPageContribution = {
-  descriptor: {
-    contribution_id: IMAGES_UI_CONTRIBUTION_ID,
-    kind: "primary-page",
-    label: "图片",
-    surfaces: [
-      { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-    ],
-    slots: [],
-  },
-};
+export const imagesUiContribution: UiPageContribution = definePrimaryPageContribution(IMAGES_UI_CONTRIBUTION_ID, "图片");
 
 export const IMAGES_STYLES = `
   [data-images=workbench] { --plugin-tint: var(--ink); }

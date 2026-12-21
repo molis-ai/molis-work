@@ -1,13 +1,13 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, sameItemOrder } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, usesOptions } from "../pagination.js";
 import type { FormOption, FormQuestion, FormQuestionInput, FormRecord } from "../contract.js";
 import {
-  applyDirectoryChanges, applyDirectoryPage, ask, formPath, formTitle, hasUnsaved, icon, make,
-  pagePath, paintStatus, publishContext, readDirectory, showFailure, showNote, textCell,
+  ask, formPath, formTitle, hasUnsaved, make,
+  pagePath, paintStatus, publishContext, showFailure, showNote, textCell,
   type DirectoryEntry, type FormAnswer, type FormFailure, type FormList, type FormPage,
 } from "./status.js";
 import { loadResults, renderPreview } from "./results.js";
@@ -99,7 +99,7 @@ export const addOptionRow = (_page: FormPage, container: Element, option?: Parti
   remove.type = "button";
   remove.dataset.optionRemove = "true";
   remove.setAttribute("aria-label", uiText.text("form.option.remove"));
-  remove.innerHTML = icon("icon-x");
+  remove.innerHTML = svgIcon("x");
   row.append(input, remove);
   container.append(row);
 };
@@ -132,9 +132,9 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
     + '</select>'
     + '<label class="mw-check-row"><input class="mw-check" type="checkbox" data-question-required><span>' + uiText("form.question.required") + '</span></label>'
     + '<span class="form-question-move">'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="-1" aria-label="' + uiText("form.question.up") + '" title="' + uiText("form.question.up") + '">' + icon("icon-chevron-up") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="1" aria-label="' + uiText("form.question.down") + '" title="' + uiText("form.question.down") + '">' + icon("icon-chevron-down") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText("form.question.remove") + '" title="' + uiText("form.question.remove") + '">' + icon("icon-x") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="-1" aria-label="' + uiText("form.question.up") + '" title="' + uiText("form.question.up") + '">' + svgIcon("chevron-up") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="1" aria-label="' + uiText("form.question.down") + '" title="' + uiText("form.question.down") + '">' + svgIcon("chevron-down") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText("form.question.remove") + '" title="' + uiText("form.question.remove") + '">' + svgIcon("x") + '</button>'
     + '</span>'
     + '<div class="form-question-options" data-question-options></div>';
   const title = row.querySelector<HTMLInputElement>("[data-question-title]")!;
@@ -160,17 +160,8 @@ const renderQuestions = (page: FormPage, questions: readonly FormQuestion[] | un
 
 // --- Directory list & editor lifecycle ---
 
-const fixedCell = (record: DirectoryEntry) => {
-  const node = make("span", "mw-status mw-status--plain mw-entry-status");
-  if (record.fixed_ordinal) {
-    node.dataset.mwState = "saved";
-    node.classList.add("mw-status--done");
-    node.textContent = uiText.text("form.fixed.label", { version: record.fixed_ordinal });
-  } else {
-    node.setAttribute("aria-hidden", "true");
-  }
-  return node;
-};
+const fixedCell = (record: DirectoryEntry) =>
+  fixedVersionCell(record.fixed_ordinal, record.fixed_ordinal ? uiText.text("form.fixed.label", { version: record.fixed_ordinal }) : "");
 
 const listRow = (page: FormPage, record: DirectoryEntry) => {
   const item = make("article", "mw-stage-item creative-artifact-row");
@@ -274,7 +265,7 @@ export const closeEditor = (page: FormPage) => {
 /** The open form changed (saved, published, versioned): keep it in the list and repaint; `redraw` refills the editor too. */
 const remember = (page: FormPage, record: FormRecord, redraw: boolean) => {
   page.sel = record;
-  applyDirectoryChanges(page.directory, new Map([[record.id, record]]));
+  page.directory.applyChanges(new Map([[record.id, record]]));
   renderList(page);
   page.titleEl.textContent = formTitle(record);
   paintStatus(page, record);
@@ -287,13 +278,13 @@ const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
   if (signal.aborted || (more && directory.next === null)) return;
   const payload = await page.request<FormList>("GET", pagePath("", more ? DEFAULT_PAGE_SIZE : directory.depth, more ? directory.next : null), undefined, signal);
   if (signal.aborted) return;
-  applyDirectoryPage(directory, payload, more);
+  directory.applyPage(payload, more);
   renderList(page);
   paintModel(page, payload.ai_available === true, payload.ai_unavailable_reason);
 };
 
 export const loadList = (page: FormPage, more = false) =>
-  readDirectory(page.directory, () => readList(page, more, page.host.scope.signal));
+  page.directory.read(() => readList(page, more, page.host.scope.signal));
 
 const readRecord = async (page: FormPage, id: string, signal: AbortSignal) => {
   try {
@@ -305,7 +296,7 @@ const readRecord = async (page: FormPage, id: string, signal: AbortSignal) => {
   }
 };
 
-export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) => readDirectory(page.directory, async () => {
+export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) => page.directory.read(async () => {
   if (signal.aborted) return;
   const opened = page.sel;
   let fresh: FormRecord | null | undefined;
@@ -318,7 +309,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
       changes.set(id, row);
     }
     if (!changes.size) return;
-    applyDirectoryChanges(page.directory, changes);
+    page.directory.applyChanges(changes);
     if (opened) fresh = changes.get(opened.id);
     renderList(page);
   } else {
@@ -332,7 +323,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
     if (page.savePromise) {
       await page.savePromise.catch(() => {});
       if (signal.aborted) return;
-      applyDirectoryChanges(page.directory, new Map([[opened.id, null]]));
+      page.directory.applyChanges(new Map([[opened.id, null]]));
       renderList(page);
     }
     if (page.sel?.id === opened.id && !hasUnsaved(page)) closeEditor(page);
@@ -366,7 +357,7 @@ export const listFailed = (page: FormPage, error: unknown) => {
   if (page.empty) page.empty.hidden = true;
   const box = make("div", "mw-empty mw-empty--error");
   box.setAttribute("role", "alert");
-  box.innerHTML = '<span class="mw-empty__mark">' + icon("icon-circle-alert") + '</span><strong></strong><p></p>';
+  box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
   box.querySelector("strong")!.textContent = uiText.text("form.list.failed-title");
   const text = box.querySelector("p")!;
   const show = (failure: unknown) => molisWorkRequest.show(text, failure, uiText.text("form.list.failed-hint"), { retry });
@@ -472,8 +463,8 @@ export const save = (page: FormPage) => {
 
 /** The save line beside the title, for the form now open. 「重试」 on it sends the same edits again. */
 export const watchSave = (page: FormPage) => {
-  page.autosave?.dispose();
-  page.autosave = followSave(page.statusEl, {
+  page.autosave ??= createSaveWatcher({
+    line: page.statusEl,
     words: { unsaved: uiText.text("form.save.unsaved"), saving: uiText.text("form.save.saving"), saved: uiText.text("form.save.saved"),
       failed: uiText.text("form.save.failed"), retry: uiText.text("form.save.retry") },
     save: () => store(page),
@@ -482,6 +473,7 @@ export const watchSave = (page: FormPage) => {
       void save(page).catch((error: unknown) => showSaveFailure(page, error));
     },
   });
+  page.autosave.watch();
 };
 
 export const queueSave = (page: FormPage) => {

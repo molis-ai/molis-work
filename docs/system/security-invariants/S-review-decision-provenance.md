@@ -1,6 +1,6 @@
 # S-review-decision-provenance
 
-A manual Git check passes the current web page, account and request controls to the original evidence commit in `prologue-git-recovery.ts`. If a cancel or revocation happens before the commit, the original result still awaits checking. After the original evidence is written successfully, the SDK settles by the same original dispatch record. The regression 「APR-08/13: Git recovery revocation at the evidence commit leaves the original receipt uncertain」 in `tests/agent-review-provenance-node.test.ts` verifies the real Node storage, the original state after a restart, and checking again.
+A manual Git check passes the current web page, account and request controls to the original evidence commit in `prologue-plugin-operations.ts`. If a cancel or revocation happens before the commit, the original result still awaits checking. After the original evidence is written successfully, the SDK settles by the same original dispatch record. The regression 「APR-08/13: Git recovery revocation at the evidence commit leaves the original receipt uncertain」 in `tests/agent-review-provenance-node.test.ts` verifies the real Node storage, the original state after a restart, and checking again.
 
 | ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |
 | --- | --- | --- | --- | --- |

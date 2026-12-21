@@ -5,6 +5,7 @@ import { bindActionClient, judgmentViewForCaller, modelReadsAction, ActionError,
 import { HOME_DOCK_SCENE_ID, ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PartitionPluginDatabaseDeclaration, PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID, INBOX_PLUGIN_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./identity.js";
 import { inboxActions, inboxErrors, type InboxActionPorts, type InboxJudgment } from "./actions.js";
@@ -284,7 +285,7 @@ const subjectOf = (entry: InboxSceneEntry, item: InboxFeedContent | null): Inbox
 const findInboxUsage = (usages: Awaited<ReturnType<PluginSceneClient["usages"]>>, projectId: string) =>
   usages.find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
 const publishedRulesOf = (actions: readonly ActionView[]): InboxSceneRule[] => actions.flatMap(view => {
-  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const reference = actionReferenceOf(view);
   const function_key = ruleFunctionKey(reference);
   return function_key ? [{ function_key, name: view.action.title, reference }] : [];
 });

@@ -1,4 +1,4 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeId, readChangeId } from "../changes.js";
@@ -100,10 +100,12 @@ export async function openPullRequest(page: GitPage, source?: HTMLElement | null
 
 export function installPullRequest(page: GitPage): void {
   const { lifetime, q } = page, title = q<HTMLTextAreaElement>("[data-git-pr-title]"), body = q<HTMLTextAreaElement>("[data-git-pr-body]");
+  const titleIme = createImeGuard();
+  titleIme.bind(title, lifetime.signal);
   lifetime.listen(q("[data-git-pr-open]"), "click", event => void openPullRequest(page, event.currentTarget as HTMLElement));
   lifetime.listen(q("[data-git-pr-check]"), "click", () => void checkPrSupport(page));
   lifetime.listen(title, "input", () => paintPullRequest(page));
-  lifetime.listen(title, "keydown", event => { const key = event as KeyboardEvent; if (key.key === "Enter" && !key.isComposing) { key.preventDefault(); body.focus(); } });
+  lifetime.listen(title, "keydown", event => { const key = event as KeyboardEvent; if (key.key === "Enter" && !titleIme.isActive(key)) { key.preventDefault(); body.focus(); } });
   lifetime.listen(q("[data-git-pr-create]"), "click", event => void prepare(page, {
     action: "pr-create", base: q<HTMLSelectElement>("[data-git-pr-base]").value, title: title.value, body: body.value, draft: q<HTMLInputElement>("[data-git-pr-draft]").checked,
   }, uiText.text("git.op.pr-create"), event.currentTarget as HTMLElement));
@@ -418,11 +420,13 @@ export function installSource(page: GitPage): void {
     const staged = page.summary?.staged.length ?? 0;
     void prepare(page, { action: "commit", message: message.value }, page.summary?.merging ? uiText.text("git.commit.merge") : uiText.text("git.commit.staged", { count: staged }), source);
   };
+  const messageIme = createImeGuard();
+  messageIme.bind(message, lifetime.signal);
   lifetime.listen(q("[data-git-commit]"), "click", event => commit(asButton(event)));
   lifetime.listen(message, "input", () => paintFoot(page));
   lifetime.listen(message, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Enter" || !(key.metaKey || key.ctrlKey) || key.isComposing) return;
+    if (key.key !== "Enter" || !(key.metaKey || key.ctrlKey) || messageIme.isActive(key)) return;
     key.preventDefault();
     const button = q<HTMLButtonElement>("[data-git-commit]");
     if (!button.disabled) commit(button);

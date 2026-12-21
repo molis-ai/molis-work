@@ -2,7 +2,7 @@ import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from
 import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
 import type { AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -118,7 +118,7 @@ function commandResult(result: StoredCommandResult): AgentSubagentRequestResult 
   return { ...receipt, reason: savedRefusalWords(failure) };
 }
 
-const requestKey = (run: AgentRunRef, id: string, request: string, actor: string) => `molis-child-${createHash("sha256").update(JSON.stringify([run.session_id, run.run_id, id, actor, request])).digest("hex")}`;
+const requestKey = (run: AgentRunRef, id: string, request: string, actor: string) => `molis-child-${sha256Json([run.session_id, run.run_id, id, actor, request])}`;
 
 /** SAI-03/04/05/08/09: no Host message ledger, no speculative retry and no selection-dependent late writes. */
 function subagentConversation(
@@ -191,9 +191,9 @@ function subagentConversation(
         throw agentErrors.capability_unavailable("Missing proof of original subtask input", { key: "common.error.invalid" });
       }
       const result = await runtime.idempotent<StoredCommandResult>({ command: commandName, key,
-        fingerprint: createHash("sha256").update(JSON.stringify([input.kind, input.child_run.session_id, input.child_run.run_id,
+        fingerprint: sha256Json([input.kind, input.child_run.session_id, input.child_run.run_id,
           "text" in input ? input.text : null, "pending_id" in input ? input.pending_id : null, "pending_revision" in input ? input.pending_revision : null, input.kind === "answer" ? input.answers : null, "attempts" in input ? input.attempts : null,
-          input.kind === "retry" ? input.source ?? "user-requested" : null, input.kind === "retry" ? input.reason ?? null : null])).digest("hex") }, async () => {
+          input.kind === "retry" ? input.source ?? "user-requested" : null, input.kind === "retry" ? input.reason ?? null : null]) }, async () => {
         let current = owned(run, id);
         if (current.session.id !== input.child_run.session_id || current.run.id !== input.child_run.run_id) return { state: "not-applied", failure: { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.subtask-changed" } };
         const reason = subagentAuthorityProblem(runtime, current);

@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, showFailure, type PagePorts } from "./dom.js";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { readStoredJson, setContentHtml, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { drawIntegration } from "./change-view.js";
 import { hunks, take, type Side } from "./conflict-hunks.js";
 
@@ -75,9 +75,7 @@ interface Dialog {
 const draftKey = (state: Dialog) => "molis-coding-writer-draft:" + state.owner + ":" + state.parent;
 const path = (state: Dialog) => "/workspaces/" + encodeURIComponent(state.parent) + "/writers";
 
-const remember = (state: Dialog) => {
-  try { sessionStorage.setItem(draftKey(state), JSON.stringify([...state.assignments])); } catch { /* storage closed: the split stays in the dialog */ }
-};
+const remember = (state: Dialog) => { writeStoredJson(draftKey(state), [...state.assignments], "session"); };
 
 const button = (label: string) => {
   const node = el("button", label, "mw-btn");
@@ -245,10 +243,8 @@ function open(state: Dialog) {
   state.parent = next;
   state.owner = ports.current();
   state.assignments = new Map(ports.assignments().map(row => [row.worktree_id, { task: row.task, selected: true }]));
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(draftKey(state)) || "null");
-    if (Array.isArray(saved)) state.assignments = new Map(saved);
-  } catch { /* nothing typed before, or storage closed: start from the saved split */ }
+  const saved = readStoredJson<unknown>(draftKey(state), null, "session");
+  if (Array.isArray(saved)) state.assignments = new Map(saved);
   state.ticket++;
   state.renderKey = "";
   list.replaceChildren();
@@ -271,9 +267,7 @@ async function saveSplit(state: Dialog, save: HTMLButtonElement) {
   const key = draftKey(state), snapshot = JSON.stringify([...state.assignments]);
   try {
     await ports.saveAssignments(state.owner, state.parent, [...state.assignments].filter(([, row]) => row.selected).map(([worktree_id, row]) => ({ worktree_id, task: row.task })));
-    if (snapshot === JSON.stringify([...state.assignments])) {
-      try { sessionStorage.removeItem(key); } catch { /* storage closed: nothing was kept */ }
-    }
+    if (snapshot === JSON.stringify([...state.assignments])) writeStoredText(key, null, "session");
     message.textContent = uiText.text("coding.writers.saved");
   } catch (error) {
     if (!ports.lifetime.alive) return;
@@ -412,9 +406,7 @@ interface Integration {
 
 const lines = (text: string) => text ? text.replace(/\n$/, "").split("\n").length : 0;
 
-const rememberIntegration = (state: Integration) => {
-  try { sessionStorage.setItem(state.draft, JSON.stringify([...state.selection])); } catch { /* storage closed: the choice stays in the dialog */ }
-};
+const rememberIntegration = (state: Integration) => { writeStoredJson(state.draft, [...state.selection], "session"); };
 const update = (state: Integration) => {
   state.prepare.disabled = state.busy || state.reading || ![...state.selection.values()].some(Boolean);
 };
@@ -643,10 +635,8 @@ async function openIntegration(state: Integration, endpoint: string) {
   state.resolutions = new Map();
   state.draft = "coding-integration:" + location.pathname + ":" + state.endpoint;
   state.selection = new Map();
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(state.draft) || "null");
-    if (Array.isArray(saved)) state.selection = new Map(saved);
-  } catch { /* nothing chosen before, or storage closed: start with nothing chosen */ }
+  const saved = readStoredJson<unknown>(state.draft, null, "session");
+  if (Array.isArray(saved)) state.selection = new Map(saved);
   state.ticket++;
   state.workspace = "";
   state.view = null;

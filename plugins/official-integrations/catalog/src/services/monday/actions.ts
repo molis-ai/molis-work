@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const account = { service_id: "monday", methods: ["oauth", "token"] } as const;
 const item = objectSchema({ id: str, name: str });
@@ -48,7 +48,6 @@ const read = serviceAction("monday.task.read", {
 });
 
 const send = { method: "POST", path: "/v2", definite_failures: authAndRateFailures } as const;
-const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: receipt }) });
 
 const deliver = deliverMutation(send.path, response, data => data.data.result.id);

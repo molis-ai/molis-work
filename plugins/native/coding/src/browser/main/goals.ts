@@ -1,5 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { listArg, t as uiText, format, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readFileAsDataUrl, readStoredJson, svgIcon, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle, el, showFailure } from "../dom.js";
 import { codingGoalVersionLabel } from "../../words.js";
 import type { Page } from "./page.js";
@@ -61,7 +62,7 @@ function goalRow(_page: Page, row: GoalSummary, selected: boolean): HTMLElement 
   button.classList.toggle("is-selected", selected);
   button.setAttribute("aria-pressed", String(selected));
   const mark = el("span", "", "mw-dir-row__icon");
-  mark.innerHTML = '<svg aria-hidden="true"><use href="#icon-target"></use></svg>';
+  mark.innerHTML = svgIcon("target");
   const copy = el("span", "", "mw-dir-row__copy"), headline = el("span", "", "mw-dir-row__headline");
   headline.append(el("strong", row.title));
   if (row.work_status === "completed" || row.work_status === "cancelled") {
@@ -183,7 +184,7 @@ function artifactRow(page: Page, item: ArtifactRow): HTMLElement {
   row.setAttribute("aria-current", String(open));
   row.classList.toggle("is-selected", open);
   const icon = el("span", "", "mw-dir-row__icon");
-  icon.innerHTML = '<svg aria-hidden="true"><use href="#icon-' + (item.kind === "changeset" ? "git-compare" : "file") + '"></use></svg>';
+  icon.innerHTML = svgIcon(item.kind === "changeset" ? "git-compare" : "file");
   const copy = el("span", "", "mw-dir-row__copy"), headline = el("span", "", "mw-dir-row__headline"), when = el("span", stamp(item.saved_at), "mw-dir-row__count");
   when.title = format.date(item.saved_at, "datetime-with-seconds");
   const kind = item.kind === "changeset" ? uiText.text("coding.artifacts.changeset", { count: item.file_count ?? 0 }) : uiText.text("coding.report.label");
@@ -249,12 +250,7 @@ export interface CodingImages {
   waiting(composer: ComposerHandle): string | null;
 }
 
-const readBase64 = (file: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(file);
-});
+const readBase64 = (file: Blob) => readFileAsDataUrl(file).then(url => url.split(",")[1] || "");
 
 /** A copy under the limit: encoded again at the same size first, then smaller, a few times at most. */
 async function shrink(file: File): Promise<File | null> {
@@ -353,11 +349,7 @@ export const progressDraftKey = (page: Page, id: string, runId: string) => draft
 export function rememberProgressDraft(page: Page) {
   const { q } = page, view = page.s.progressView;
   if (!view || view.preview?.recorded) return;
-  try {
-    sessionStorage.setItem(progressDraftKey(page, view.id, view.runId), JSON.stringify({ summary: q<HTMLTextAreaElement>("[data-coding-progress-summary]").value, next_step: q<HTMLTextAreaElement>("[data-coding-progress-next]").value }));
-  } catch {
-    // The browser keeps no session storage here: the words are kept in the dialog only.
-  }
+  writeStoredJson(progressDraftKey(page, view.id, view.runId), { summary: q<HTMLTextAreaElement>("[data-coding-progress-summary]").value, next_step: q<HTMLTextAreaElement>("[data-coding-progress-next]").value }, "session");
 }
 
 type ProgressGoal = NonNullable<ProgressPreview["current"]>["goal"];
@@ -421,12 +413,7 @@ export function renderProgress(page: Page) {
 
 /** The saved words for the record, when the person wrote some before. */
 function savedDraft(page: Page, id: string, runId: string): { summary?: string; next_step?: string } | null {
-  try {
-    return JSON.parse(sessionStorage.getItem(progressDraftKey(page, id, runId)) || "null");
-  } catch {
-    // Nothing readable was kept: the dialog starts empty.
-    return null;
-  }
+  return readStoredJson<{ summary?: string; next_step?: string } | null>(progressDraftKey(page, id, runId), null, "session");
 }
 
 /** Opens the progress dialog for the report on show: the person's own words first, then the preview of what the record rests on. */

@@ -6,7 +6,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { activeUiLocale, escapeHtml, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, escapeHtml, safeJsonScriptLiteral, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 import { effectiveStudioSettings, PLUGIN_STUDIO_ROLE_ID, studioStandardsText, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings, type StudioAgentPort } from "./settings.js";
@@ -70,8 +70,7 @@ export interface SandboxPreviewSrcdocOptions {
 }
 
 /** Escapes `</script` and `<!--` inside inline script JSON literals so authored data cannot break out of `<script>`. */
-const safeJson = (value: unknown): string =>
-  JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+const safeJson = safeJsonScriptLiteral;
 
 /**
  * Pure HTML builder for the Isolated Test Sandbox live preview iframe (C-01 / C-10):

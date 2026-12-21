@@ -3,10 +3,9 @@ import { sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type
 import type { PartitionPluginDatabaseDeclaration, PluginSyncDeclaration, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, isRecord, mergeUnseenItems, objectSchema as object, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, ownPartitionStores, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { finishPage, pageWindow } from "./pagination.js";
-import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
+import { DEFAULT_PAGE_SIZE, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 
 /**
  * PPT's own error codes, every one `ppt.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -76,15 +75,15 @@ export const pptAggregates: readonly SyncAggregateDefinition[] = [{
   validate({ record: r }) {
     for (const k of ["id", "title", "description", "slides_json"]) checkSync(typeof r[k] === "string");
     checkSync(String(r.id).trim().length > 0);
-    for (const k of ["created_at", "updated_at"]) checkSync(typeof r[k] === "string" && Number.isFinite(Date.parse(r[k])));
+    for (const k of ["created_at", "updated_at"]) checkSync(isIsoTimestamp(r[k]));
     for (const k of ["color_primary", "color_background", "color_text"]) checkSync(typeof r[k] === "string" && /^#[0-9a-f]{6}$/i.test(r[k]));
     const slides: unknown = JSON.parse(String(r.slides_json)); checkSync(Array.isArray(slides) && slides.length > 0);
     const ids = new Set<string>();
     slides.forEach((s, i) => {
       // Decision 105: keep unknown extra fields on synced slide objects so newer versions' slide properties survive round-trip.
-      checkSync(s && typeof s === "object" && !Array.isArray(s) && ["bullets", "id", "notes", "order", "title"].every(k => Object.hasOwn(s, k)));
+      checkSync(isRecord(s) && ["bullets", "id", "notes", "order", "title"].every(k => Object.hasOwn(s, k)));
       // The merge stamps (packages/plugin-sdk item-merge) and the mark on a copy kept from a save both sides changed.
-      for (const k of ["added_at_version", "changed_at_version"]) checkSync(s[k] === undefined || (Number.isSafeInteger(s[k]) && s[k] >= 0));
+      for (const k of ["added_at_version", "changed_at_version"]) checkSync(s[k] === undefined || (typeof s[k] === "number" && Number.isSafeInteger(s[k]) && s[k] >= 0));
       checkSync(s.copy_of === undefined || (typeof s.copy_of === "string" && s.copy_of.length > 0));
       checkSync(typeof s.id === "string" && s.id.trim().length > 0 && !exceedsCharacters(s.id, 80) && !ids.has(s.id)); ids.add(s.id);
       checkSync(s.order === i + 1 && typeof s.title === "string" && typeof s.notes === "string");
@@ -137,7 +136,7 @@ export interface PptStores {
 
 /** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited, and the Store's own `atomically` still wraps each business operation. */
 export function ownPptStores(withStore: <T>(run: (store: PptStore) => T) => T): PptStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return ownPartitionStores(withStore);
 }
 
 /** One partition's decks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
@@ -157,10 +156,12 @@ export class PptStore {
   }
 
   listPage(request: PageRequest): Page<PptRecord> {
-    const { size, after } = pageWindow(request, pptErrors.invalid);
+    const { size, after } = pageWindow(request, DEFAULT_PAGE_SIZE, ["string", "string"] as const, reason => {
+      throw pptErrors.invalid(reason === "page_size" ? "Page size is not a safe integer" : "Page cursor is not valid", { key: "common.error.invalid" });
+    });
     const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
     const rows = this.rows(`SELECT * FROM presentations ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
-    return finishPage(rows.map(row => fromRow(row, this.partition)), size, row => [row.updated_at, row.id]);
+    return finishMappedPage(rows, size, row => [row.updated_at, row.id], row => fromRow(row, this.partition));
   }
 
   get(id: string): PptRecord {

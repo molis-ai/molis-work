@@ -1,4 +1,4 @@
-import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,22 +15,33 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const uiText = globalThis.t;
 
+const saveWatchers = new WeakMap<PagesPage, SaveWatcher>();
+
+function saveWatcherOf(page: PagesPage): SaveWatcher {
+  let watcher = saveWatchers.get(page);
+  if (!watcher) {
+    watcher = createSaveWatcher({
+      line: page.statusEl,
+      words: { unsaved: uiText.text("pages.status.unsaved"), saving: uiText.text("pages.status.saving"), saved: uiText.text("pages.status.saved"),
+        failed: uiText.text("pages.error.save"), retry: uiText.text("pages.action.retry") },
+      save: () => page.writing ?? Promise.resolve(),
+      retry: () => saveQuietly(page),
+    });
+    saveWatchers.set(page, watcher);
+  }
+  return watcher;
+}
+
 /** The save line beside the title, for the document now open. 「重试」 on it sends the same draft again. */
 export function watchSave(page: PagesPage) {
-  page.autosave?.dispose();
   page.writing = null;
-  page.autosave = followSave(page.statusEl, {
-    words: { unsaved: uiText.text("pages.status.unsaved"), saving: uiText.text("pages.status.saving"), saved: uiText.text("pages.status.saved"),
-      failed: uiText.text("pages.error.save"), retry: uiText.text("pages.action.retry") },
-    save: () => page.writing ?? Promise.resolve(),
-    retry: () => saveQuietly(page),
-  });
+  page.autosave = saveWatcherOf(page).watch();
 }
 
 /** The save line follows this write until it is stored or refused. */
 export function followWrite(page: PagesPage, write: Promise<unknown>) {
   page.writing = write;
-  void page.autosave?.flush();
+  void saveWatchers.get(page)?.flush();
 }
 
 /** The room takes no edits from here now: the line says so in place of how the last save went. */
@@ -42,7 +53,7 @@ export function sayReadOnly(page: PagesPage) {
 }
 
 export function unwatchSave(page: PagesPage) {
-  page.autosave?.dispose();
+  saveWatchers.get(page)?.dispose();
   page.autosave = null;
   page.writing = null;
 }

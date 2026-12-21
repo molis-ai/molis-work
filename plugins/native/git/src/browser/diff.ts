@@ -1,4 +1,4 @@
-import { bindDiffFolds, codeOf, isAbort, revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindDiffFolds, codeOf, composing, isAbort, readStoredText, revealDiffFold, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderDiff, unifiedPatch, type DiffMode, type DiffView, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeId } from "../changes.js";
@@ -156,13 +156,13 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
 
 export function installDiff(page: GitPage): void {
   const { lifetime } = page;
-  try { if (localStorage.getItem(LAYOUT_KEY) === "split") page.layout = "split"; } catch { /* storage refused: start unified */ }
+  if (readStoredText(LAYOUT_KEY) === "split") page.layout = "split";
   bindDiffFolds(page.q("[data-git-diff]"), { signal: lifetime.signal, onReveal: fold => opened.get(page)?.add(fold) });
   lifetime.listen(page.q("[data-git-layouts]"), "click", event => {
     const mode = (event.target as Element).closest<HTMLElement>("[data-git-layout]")?.dataset.gitLayout;
     if (mode !== "unified" && mode !== "split") return;
     page.layout = mode;
-    try { localStorage.setItem(LAYOUT_KEY, mode); } catch { /* storage refused: the choice lasts for this page */ }
+    writeStoredText(LAYOUT_KEY, mode);
     draw(page);
   });
   lifetime.listen(window, "resize", () => draw(page));
@@ -181,7 +181,7 @@ export function installDiff(page: GitPage): void {
   lifetime.listen(page.q("[data-git-close]"), "click", () => closeResult(page));
   lifetime.listen(page.detail, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key === "Escape" && !key.isComposing && !key.defaultPrevented && !(key.target as Element).matches("textarea, input, select")) closeResult(page);
+    if (key.key === "Escape" && !composing(key) && !key.defaultPrevented && !(key.target as Element).matches("textarea, input, select")) closeResult(page);
   });
 }
 

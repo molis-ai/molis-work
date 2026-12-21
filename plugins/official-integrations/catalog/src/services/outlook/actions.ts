@@ -1,11 +1,10 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { graphNext, graphQuery } from "../microsoft-graph.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "outlook", methods: ["oauth", "token"] } as const;
 const mail = { ...account, scopes: ["Mail.Read"] };
-const text = { type: "string" } as const;
 const timestamp = { ...str, format: "date-time" } as const;
 const message = objectSchema({ id: str, conversationId: str, subject: text, receivedDateTime: str });
 const search = serviceAction("outlook.message.search", {

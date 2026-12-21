@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { canonicalJsonText, isRecord, extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, canonicalJsonText, isRecord, extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDelegationEffect, requireSynchronous, type ActionView, type ActionDelegationExtraction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationOperationScope, AgentDelegationTargetOwner, AgentExactDelegationScope, AgentDelegationMode, AgentDelegationSelection, AgentDelegationState, AgentDelegationSubject, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
@@ -284,7 +284,7 @@ function prepareActionDelegation(proposal: WorkActionProposal, control: ReviewDe
   const originalCheck = control.assertCurrent.bind(control), before = control.beforeEffect.bind(control);
   const assertCurrent = () => { requireSynchronous(originalCheck()); };
   const beforeEffect = async () => { assertCurrent(); await before(); assertCurrent(); };
-  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const reference = actionReferenceOf(view);
   const owners = Object.fromEntries(ownerEntries);
   const inputVersion = reviewProposalVersion(input);
   return { beforeEffect, decide(permission: WorkDelegationPermission) {

@@ -1,0 +1,1393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>助理 · Molis Work 交互原型</title>
+<style>html,body{margin:0;height:100%;overflow:hidden} body #mw-flight{height:100%;height:100dvh;}</style>
+</head>
+<body>
+<div id="mw-flight" lang="zh-CN" data-rail data-start aria-label="Molis Work · 助理工作区">
+  <style>
+  #mw-flight {
+  --mw-bg: light-dark(#fff,#191a1c);
+  --mw-surface: light-dark(#fff,#242529);
+  --mw-raised: light-dark(#fff,#2b2c30);
+  --mw-soft: light-dark(#f4f5f7,#292a2e);
+  --mw-ink: light-dark(#16171a,#f2f3f5);
+  --mw-secondary: light-dark(#4e525b,#c8c9d1);
+  --mw-muted: light-dark(#707580,#a8abb8);
+  --mw-hint: light-dark(#858995,#9a9da7);
+  --mw-line: light-dark(#e7e8eb,#38393f);
+  --mw-ghost: color-mix(in srgb,var(--mw-ink) 4.3%, transparent);
+  --mw-blue:light-dark(#3259d5,#98b2ff);
+  --mw-wash:light-dark(#edf2ff,#293249);
+  --mw-amber:light-dark(#9d5808,#ffbe70);
+  --mw-action:light-dark(#1c1d21,#f3f4f7);
+  --mw-text:light-dark(#fff,#1a1a1a);
+  --mw-error:light-dark(#ba4829,#ffad8b);
+  --mw-shadow:light-dark(#131927,#000);
+  --mw-edge:color-mix(in srgb,var(--mw-shadow) 11%, transparent);
+  --mw-glow:color-mix(in srgb,var(--mw-shadow) 7%, transparent);
+  --mw-rise: 0 0 0 .6px var(--mw-edge), 0 2px 4px -2px var(--mw-edge),0 5px 14px -6px var(--mw-glow);
+  --mw-float: 0 0 0 .6px var(--mw-edge),0 3px 10px -3px var(--mw-edge),0 14px 46px -8px color-mix(in srgb,var(--mw-shadow) 16%,transparent);
+  --mw-speed: 280ms cubic-bezier(.22,.78,.18,1);
+  --mw-measure:704px;
+  --mw-titlebar:54px;
+  --mw-lw:clamp(196px,18.25cqw,252px);
+  --mw-rw:clamp(242px,21cqw,310px);
+  --mw-left:0px;
+  --mw-right:0px;
+  --mw-pad:clamp(22px,3.6cqw,58px);
+  --mw-hit:34px;
+  --mw-foot:22px;
+  position:relative; isolation:isolate; display:block; width:100%; height:704px; min-height:0; overflow:hidden; container:flight / size;
+  background:var(--mw-bg); color:var(--mw-ink); font:400 14px/1.5 -apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased; text-align:left; letter-spacing:normal; text-autospace:normal; -webkit-tap-highlight-color:transparent;
+}
+#mw-flight * { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--mw-ink) 14%,transparent) transparent }
+#mw-flight [hidden]{display:none!important}
+#mw-flight :is(h1,h2,h3,h4,p,ul,ol,blockquote){margin:0; padding:0; color:inherit; letter-spacing:inherit}
+#mw-flight button,#mw-flight input,#mw-flight textarea {appearance:none; border:0; box-shadow:none; padding:0; margin:0; border-radius:0; color:inherit; background:none; font:inherit; min-width:0; letter-spacing:inherit}
+#mw-flight button {display:inline-flex; flex:none; gap:8px; min-height:var(--mw-hit); align-items:center; justify-content:center; text-align:left; cursor:pointer; border-radius:9px; transition:background .14s,color .14s,opacity .14s,transform .14s; user-select:none}
+#mw-flight button:not(:disabled):hover {background:var(--mw-ghost); color:var(--mw-ink)}
+#mw-flight button:not(:disabled):active {transform:scale(.975)}
+#mw-flight button:disabled {opacity:.33; cursor:default}
+#mw-flight :is(button,input,textarea):focus-visible {outline:2px solid var(--mw-blue); outline-offset:1px}
+#mw-flight ::selection {background:color-mix(in srgb,var(--mw-blue) 22%,transparent)}
+#mw-flight svg {display:block; flex:none}
+#mw-flight .mi {width:17px;height:17px;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;overflow:visible}
+#mw-flight .iconbutton, #mw-flight .roundbutton {width:var(--mw-hit); height:var(--mw-hit); color:var(--mw-secondary); position:relative}
+#mw-flight .fill {flex:1 1 0; min-width:0}
+#mw-flight .bar {height:var(--mw-titlebar); padding:0 14px 0 18px; display:flex; align-items:center; gap:5px; font-size:13px; color:var(--mw-secondary); user-select:none; position:relative; z-index:3}
+#mw-flight .signals {display:flex; gap:9px; margin-right:10px; align-items:center}
+#mw-flight .signals i {display:block; height:13px; width:13px; border-radius:50%; background:#ff605c; box-shadow:inset 0 0 0 .5px #16171916}
+#mw-flight .signals i:nth-child(2){background:#ffbd44}
+#mw-flight .signals i:nth-child(3){background:#22c93e}
+#mw-flight :is(.historybuttons,.apptabs){display:flex; align-items:center;gap:2px}
+#mw-flight .historybuttons {gap:0; margin-right:5px}
+#mw-flight .historybuttons .mi {width:16px}
+#mw-flight .apptab, #mw-flight .returnbtn {padding:0 10px; gap:8px; white-space:nowrap; max-height:var(--mw-hit)}
+#mw-flight .apptab .mi {width:15px;height:15px}
+#mw-flight .chosen, #mw-flight[data-behind="pages"] [data-do=pages].apptab,#mw-flight[data-behind="home"] [data-do=home].apptab {box-shadow:var(--mw-rise);color:var(--mw-ink);background:var(--mw-surface);font-weight:550}
+#mw-flight .chosen .mi:last-child {width:12px; height:12px; color:var(--mw-muted)}
+#mw-flight .bar :is(.mobileScene,.barcreate,.returnbtn),#mw-flight:not([data-behind]) :is(.floatExpand,.floatClose){display:none}
+#mw-flight .bar [aria-expanded=true] {background:var(--mw-ghost);color:var(--mw-ink)}
+#mw-flight:not([data-rail]) .bar .barcreate {display:inline-flex}
+#mw-flight .stage {position:absolute;inset:var(--mw-titlebar) 0 0}
+#mw-flight .rail {position:absolute; inset:7px auto 74px 0; width:var(--mw-lw);display:flex;flex-direction:column;padding:0 11px 0 15px; z-index:6;user-select:none;background:var(--mw-bg);animation:mw-arrive var(--mw-speed)}
+#mw-flight:not([data-rail]) .rail {display:none}
+#mw-flight .railtools {display:flex; align-items:center; gap:5px;margin:0 1px 8px}
+#mw-flight .railtools .newchat {flex:1;justify-content:start;padding:0 10px;font-weight:550;gap:10px;min-height:max(40px,var(--mw-hit))}
+#mw-flight .railtools .mi {width:16px; height:16px}
+#mw-flight .historylist {flex:1;overflow:auto;overscroll-behavior:contain;padding:0 2px 16px; scroll-padding-block:24px}
+#mw-flight .historylist h3 {margin:24px 10px 7px;font-size:12px;line-height:20px;font-weight:500;color:var(--mw-muted)}
+#mw-flight .historylist h3:first-child {margin-top:13px}
+#mw-flight .histrow {display:flex; align-items:center; position:relative; min-height:max(37px,var(--mw-hit));gap:2px;border-radius:9px; color:var(--mw-secondary)}
+#mw-flight .histrow:hover {background:var(--mw-ghost)}
+#mw-flight .histrow button:hover {background:none}
+#mw-flight .histrow .pick {flex:1 1 auto;justify-content:flex-start;min-width:0;padding:0 3px 0 10px;min-height:inherit;gap:7px}
+#mw-flight .histrow .pick>span:first-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mw-flight .histrow .pick[aria-current=true] {color:var(--mw-ink);font-weight:600}
+#mw-flight .histrow .pick[aria-current=true]::before {content:""; position:absolute;left:0;width:5px;height:5px;background:var(--mw-blue);border-radius:100%}
+#mw-flight .histrow .iconbutton {color:var(--mw-muted);opacity:0}
+#mw-flight .histrow .iconbutton .mi {width:15px}
+#mw-flight .histrow:is(:hover,:focus-within) .iconbutton,#mw-flight .pick[aria-current=true]+button {opacity:1}
+#mw-flight .histrow small {font-size:11px;font-weight:400;color:var(--mw-muted);flex:none}
+#mw-flight .histrow .pinmark {width:13px;color:var(--mw-amber)}
+#mw-flight .finder {display:flex;align-items:center;padding:0 2px 0 10px;gap:7px;background:var(--mw-soft); min-height:max(40px,var(--mw-hit));border-radius:10px;margin-bottom:8px;color:var(--mw-muted)}
+#mw-flight .finder input {flex:1;width:0;color:var(--mw-ink)}
+#mw-flight .finder .mi {width:15px}
+#mw-flight :is(.finder,.composer):focus-within input:focus-visible,#mw-flight .composer textarea:focus-visible{outline:none}
+#mw-flight .finder:focus-within {box-shadow:0 0 0 1.5px var(--mw-blue)}
+#mw-flight .emptyhistory {font-size:13px; color:var(--mw-muted);padding:15px 10px}
+#mw-flight .archive {margin:8px 0 2px 2px;justify-content:start;padding:0 10px;font-size:13px;color:var(--mw-muted); gap:9px}
+#mw-flight .archive .mi {width:16px}
+#mw-flight .leftdock,#mw-flight .rightdock {position:absolute;bottom:18px;display:flex;align-items:center;gap:9px;z-index:3}
+#mw-flight .leftdock {left:24px}
+#mw-flight .roundbutton {border-radius:100%; width:max(36px,var(--mw-hit));height:max(36px,var(--mw-hit));box-shadow:var(--mw-rise);background:var(--mw-surface)}
+#mw-flight .roundbutton:hover {box-shadow:var(--mw-float)}
+#mw-flight .rightdock {right:20px;gap:2px}
+#mw-flight .divider {width:1px;height:14px;margin:0 6px;background:var(--mw-line)}
+#mw-flight .prototype {color:var(--mw-muted);padding:0 6px;font-size:12px;gap:6px}
+#mw-flight .prototype .mi:first-child {width:15px}
+#mw-flight .prototype .mi:last-child {width:12px}
+#mw-flight[data-rail]:not([data-narrow]):not([data-behind]) {--mw-left:var(--mw-lw)}
+#mw-flight[data-side]:not([data-overlay]):not([data-behind]) {--mw-right:var(--mw-rw)}
+#mw-flight .focuswrap {
+  position:absolute;inset:0 var(--mw-right) 0 var(--mw-left);
+  --mw-space:calc(100cqw - var(--mw-left) - var(--mw-right) - var(--mw-measure) - 2 * var(--mw-pad));
+  padding-left:calc(var(--mw-pad) + max(0px,min(var(--mw-space),(var(--mw-right) - var(--mw-left)) * .74)));
+  padding-right:calc(var(--mw-pad) + max(0px,min(var(--mw-space),(var(--mw-left) - var(--mw-right)) * .74)));
+  transition:left var(--mw-speed),right var(--mw-speed),padding var(--mw-speed);
+}
+#mw-flight .column {display:flex; flex-direction:column; width:100%;max-width:var(--mw-measure);height:100%;margin:auto; position:relative; z-index:1}
+#mw-flight[data-start]:not([data-behind]) .column {justify-content:center; padding-bottom:clamp(20px,10cqh,132px)}
+#mw-flight .entry {position:relative; flex:none; width:100%; padding-bottom:var(--mw-foot)}
+#mw-flight[data-start]:not([data-behind]) .entry {padding-bottom:0}
+#mw-flight .salute {display:grid;justify-items:center;margin:0 auto 32px;text-align:center;gap:11px}
+#mw-flight .flight {width:190px;height:auto; overflow:visible}
+#mw-flight .salute h1 {font-weight:570; font-size:clamp(25px,2.2cqw,31px);line-height:1.35;letter-spacing:0}
+#mw-flight .composer {border-radius:24px; padding:16px 14px 12px; width:100%;background:var(--mw-surface);position:relative;box-shadow:0 0 0 .85px var(--mw-edge),0 2px 4px -2px var(--mw-glow),0 6px 18px -7px var(--mw-edge),0 16px 44px -15px var(--mw-edge);transition:box-shadow .2s}
+#mw-flight .composer:focus-within {box-shadow:0 0 0 1px color-mix(in srgb,var(--mw-blue) 37%,var(--mw-line)),0 3px 10px -3px var(--mw-glow),0 14px 40px -11px var(--mw-edge)}
+#mw-flight .composer textarea {display:block; width:100%; resize:none; max-height:min(154px,21cqh); overflow-y:auto; font-size:16px;line-height:25px;min-height:27px;padding:0 6px; caret-color:var(--mw-blue); overscroll-behavior:contain}
+#mw-flight .composer textarea::placeholder {color:var(--mw-hint);opacity:1}
+#mw-flight .actions {display:flex;align-items:center;gap:4px;margin-top:11px;user-select:none}
+#mw-flight .add {margin-left:-3px}
+#mw-flight .add .mi {width:21px;height:21px}
+#mw-flight .permission {gap:6px;padding:0 9px;color:var(--mw-secondary);font-size:13px}
+#mw-flight .permission .mi:first-child {width:16px}
+#mw-flight .permission .mi:last-child {width:13px}
+#mw-flight .mic {margin-right:3px}
+#mw-flight .mic .mi {width:18px;height:18px}
+#mw-flight .submitpair,#mw-flight .stop {display:flex;align-items:center; background:var(--mw-action);color:var(--mw-text);border-radius:40px;font-weight:540;font-size:13px}
+#mw-flight .submitpair button {min-height:max(36px,var(--mw-hit));border-radius:24px}
+#mw-flight .submitpair .send {padding:0 14px 0 18px;border-radius:20px 0 0 20px;min-width:var(--mw-hit)}
+#mw-flight .submitpair .sendchoices {width:var(--mw-hit);border-radius:0 20px 20px 0;position:relative;padding-right:2px}
+#mw-flight .sendchoices .mi {width:14px}
+#mw-flight .sendchoices:before {content:""; position:absolute; width:1px; height:15px; left:0; background:currentColor;opacity:.24}
+#mw-flight .submitpair button:not(:disabled):hover, #mw-flight .stop:not(:disabled):hover,#mw-flight button.primary:not(:disabled):hover {color:var(--mw-text);background:color-mix(in srgb,var(--mw-text) 15%,var(--mw-action))}
+#mw-flight .stop {padding:0 15px}
+#mw-flight .stop .mi {width:11px;height:11px;fill:currentColor}
+#mw-flight .starter {display:flex;align-items:center;justify-content:center;gap:clamp(6px,1.3cqw,20px);margin-top:18px;font-size:13px;color:var(--mw-muted)}
+#mw-flight .starter button {padding:0 11px;gap:7px}
+#mw-flight .starter .mi {width:15px;height:15px}
+#mw-flight .starter button:hover .mi {color:var(--mw-blue)}
+#mw-flight .chips {display:flex;gap:7px;flex-wrap:wrap;padding:0 4px 11px;max-height:min(125px,18cqh);overflow:auto}
+#mw-flight .chip {display:flex;align-items:center; gap:5px;border-radius:9px; background:var(--mw-soft);font-size:12px;max-width:100%;padding-left:9px}
+#mw-flight .chip span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#mw-flight .chip .mi {width:14px}
+#mw-flight .chip .iconbutton {width:max(26px,var(--mw-hit)); min-height:28px;height:30px}
+#mw-flight .notice {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 6px;margin-top:14px;font-size:13px;color:var(--mw-secondary)}
+#mw-flight .noticeicon {color:var(--mw-error);width:22px}
+#mw-flight .noticeicon .mi {width:16px}
+#mw-flight .inlineaction {color:var(--mw-blue);font-weight:500;gap:3px;padding:0 5px}
+#mw-flight .inlineaction .mi {width:14px}
+#mw-flight .chatname {display:flex;align-items:center;gap:5px;min-height:55px;position:relative;z-index:2;flex:none}
+#mw-flight .headline {font-size:17px;font-weight:600;flex:0 1 auto;min-width:0;padding:0 8px;margin-left:-8px}
+#mw-flight .headline span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#mw-flight .headline .mi {width:14px; color:var(--mw-muted)}
+#mw-flight .status {padding:0 8px; gap:6px;font-size:12px;color:var(--mw-secondary)}
+#mw-flight .status .mi {width:14px}
+#mw-flight .status::before {content:"";width:6px;height:6px;background:var(--mw-blue);border-radius:99px;flex:none}
+#mw-flight .status[data-tone=wait]::before{background:#e5a135}
+#mw-flight .status[data-tone=done]::before{background:#42a674}
+#mw-flight .scroll {flex:1; min-height:0;overflow:auto;overscroll-behavior:contain; margin:0 calc(-1 * var(--mw-pad)); padding:0 var(--mw-pad); scrollbar-width:none; mask-image:linear-gradient(to bottom,transparent,#000 15px,#000 calc(100% - 17px),transparent)}
+#mw-flight .scroll::-webkit-scrollbar {display:none}
+#mw-flight .messages {display:flex; flex-direction:column; gap:27px;padding:22px 0 26px;min-height:100%;font-size:15.5px;line-height:1.82;overflow-wrap:anywhere}
+#mw-flight .mine {align-self:flex-end; display:flex;flex-direction:column; gap:7px; align-items:flex-end;max-width:86%}
+#mw-flight .bubble {background:var(--mw-soft);border-radius:19px;white-space:pre-wrap; padding:10px 17px;line-height:1.68;max-width:100%;min-width:43px}
+#mw-flight .filetag {gap:6px;color:var(--mw-muted);font-size:12px;max-width:100%;overflow-wrap:anywhere;padding:0 7px}
+#mw-flight .filetag .mi {width:14px}
+#mw-flight .answer {position:relative;min-width:0;white-space:normal;max-width:100%}
+#mw-flight .answer p {white-space:pre-wrap}
+#mw-flight .answer :is(p,blockquote,h3)+:is(p,h3,blockquote,ul) {margin-top:12px}
+#mw-flight .answer h3 {font-size:16px;font-weight:600}
+#mw-flight .answer strong {font-weight:600}
+#mw-flight .answer blockquote {border-left:2px solid var(--mw-line);padding-left:15px;color:var(--mw-secondary)}
+#mw-flight .answer .miniplane {position:absolute; top:2px;left:-33px; width:23px; height:23px}
+#mw-flight .replytools {display:flex; gap:2px;margin:7px 0 -5px -6px}
+#mw-flight .replytools .iconbutton {width:max(29px,calc(var(--mw-hit) - 4px));height:30px;min-height:30px;color:var(--mw-muted)}
+#mw-flight .replytools .mi {width:15px;height:15px}
+#mw-flight .replytools .filetag {min-height:30px}
+#mw-flight .decision {margin-top:16px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#mw-flight :is(.primary,.secondary) {font-size:13px; padding:0 14px;font-weight:500; border-radius:10px;min-height:max(var(--mw-hit),35px)}
+#mw-flight .primary {background:var(--mw-action);color:var(--mw-text)}
+#mw-flight .secondary {background:var(--mw-soft);color:var(--mw-secondary)}
+#mw-flight .decision .mi {width:15px}
+#mw-flight .result {display:flex;gap:10px;align-items:center;font-size:14px;font-weight:520;padding:12px 15px;max-width:100%;background:var(--mw-soft);border-radius:13px;margin-top:14px}
+#mw-flight .result .mi:first-child {color:var(--mw-blue)}
+#mw-flight .result .mi:last-child {color:var(--mw-muted);width:14px}
+#mw-flight .pending {color:var(--mw-muted);font-size:14px;display:flex;align-items:center;gap:10px}
+#mw-flight .dotspin {height:13px;width:13px;border-radius:50%;border:1.5px solid var(--mw-line);border-top-color:var(--mw-blue);display:inline-block;animation:mw-spin 1s linear infinite}
+#mw-flight .latest {border-radius:100%;width:var(--mw-hit);height:var(--mw-hit);box-shadow:var(--mw-rise);background:var(--mw-raised);position:absolute;top:calc(-14px - var(--mw-hit));left:calc(50% - var(--mw-hit)/2);z-index:4}
+#mw-flight .latest:hover {background:var(--mw-raised)}
+#mw-flight .inspector {position:absolute;right:0;top:10px;bottom:69px;width:var(--mw-rw);background:var(--mw-bg);padding:0 24px 24px 18px;overflow:auto;overscroll-behavior:contain;z-index:6;animation:mw-open var(--mw-speed)}
+#mw-flight .sectiontitle {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:38px;margin-bottom:7px}
+#mw-flight .sectiontitle h2 {font-size:13.5px;font-weight:600}
+#mw-flight .sectiontitle .iconbutton {margin-right:-7px;color:var(--mw-muted)}
+#mw-flight .sectiontitle .mi {width:16px}
+#mw-flight .inspector section+section {margin-top:23px}
+#mw-flight .taskline,#mw-flight .docline {display:flex; justify-content:flex-start;gap:10px;padding:6px 7px; margin:0 -7px; width:calc(100% + 14px); overflow-wrap:anywhere;font-size:13.5px; line-height:1.55;min-height:max(37px,var(--mw-hit));color:var(--mw-secondary)}
+#mw-flight .taskline .mi, #mw-flight .docline .mi {width:16px;height:16px;color:var(--mw-muted)}
+#mw-flight .docline .mi:last-child:not(:first-child){width:13px;margin-left:auto}
+#mw-flight .taskline[data-phase=done] .mi {color:var(--mw-blue)}
+#mw-flight .taskline[data-phase=todo] {color:var(--mw-muted)}
+#mw-flight .taskline[data-phase=wait] .mi {color:var(--mw-amber)}
+#mw-flight .taskline[data-phase=wait] {color:var(--mw-ink);font-weight:550}
+#mw-flight .dimline {font-size:13px;line-height:1.7;color:var(--mw-muted)}
+#mw-flight .reader {padding-top:8px;line-height:1.85;font-size:14px;overflow-wrap:anywhere}
+#mw-flight .reader h2 {font-size:17px;line-height:1.5;font-weight:600;margin-bottom:15px}
+#mw-flight .reader p {margin-bottom:14px;white-space:pre-wrap}
+#mw-flight .reader .secondary {margin:6px 6px 6px 0}
+#mw-flight .readerback {margin-left:-7px;padding:0 6px; font-size:13px;color:var(--mw-muted)}
+#mw-flight .readerback .mi {width:15px}
+#mw-flight .veiled {pointer-events:none}
+#mw-flight .veil {position:absolute;inset:0;width:100%;height:100%;z-index:5;backdrop-filter:blur(13px);background:color-mix(in srgb,var(--mw-bg) 72%,transparent);border-radius:0}
+#mw-flight .veil:not(:disabled):is(:active,:hover){background:color-mix(in srgb,var(--mw-bg) 72%,transparent);transform:none}
+
+#mw-flight .popup,#mw-flight .modal {background:var(--mw-raised);border-radius:15px;box-shadow:var(--mw-float);overflow:auto;overscroll-behavior:contain;line-height:1.5}
+#mw-flight .popup {position:absolute;z-index:12; width:235px;max-width:calc(100% - 20px);padding:6px; font-size:13.5px;max-height:calc(100% - 20px); animation:mw-pop .15s ease-out}
+#mw-flight .popup button:not(.primary) {width:100%;justify-content:start;gap:10px;padding:6px 10px;min-height:max(var(--mw-hit),36px)}
+#mw-flight .popup button .mi {width:16px;color:var(--mw-secondary)}
+#mw-flight .popup button span:not(.fill) {overflow-wrap:anywhere}
+#mw-flight .popup .checked .mi:last-child {margin-left:auto;color:var(--mw-blue)}
+#mw-flight .popup h3 {font-size:12px;font-weight:500;color:var(--mw-muted);padding:7px 10px 5px}
+#mw-flight .popup hr {border:0;border-top:1px solid var(--mw-line);margin:5px 6px}
+#mw-flight .popup p {padding:9px 10px;line-height:1.65;color:var(--mw-secondary);font-size:13px;overflow-wrap:anywhere}
+#mw-flight .popup p.caption {font-size:12px; color:var(--mw-muted)}
+#mw-flight .backdrop {position:absolute; inset:0; z-index:14;display:grid;place-items:center;padding:16px; background:color-mix(in srgb,var(--mw-shadow) 15%,transparent); backdrop-filter:blur(4px)}
+#mw-flight .modal {width:min(390px,100%); max-height:100%;padding:22px 24px; animation:mw-arrive .18s ease-out;overflow-wrap:anywhere}
+#mw-flight .modal h2 {font-size:17px; font-weight:600;margin-bottom:16px}
+#mw-flight .modal p {color:var(--mw-secondary);line-height:1.7;margin:12px 0}
+#mw-flight .modal input {width:100%;padding:9px 12px;background:var(--mw-soft);border-radius:10px}
+#mw-flight .modal .endrow {display:flex; justify-content:flex-end;gap:8px; margin-top:20px}
+#mw-flight .modal .modeloption {display:flex;justify-content:flex-start;align-items:center; padding:9px 12px;min-height:48px;width:100%;font-weight:500;gap:11px}
+#mw-flight .modeloption[aria-pressed=true] {color:var(--mw-blue); background:var(--mw-wash)}
+#mw-flight .toast,#mw-flight .tooltip {position:absolute;left:50%;bottom:24px;z-index:25;display:flex;gap:14px;align-items:center; max-width:calc(100% - 24px);padding:11px 18px; background:var(--mw-action);color:var(--mw-text);font-size:13px;line-height:1.5;border-radius:14px;box-shadow:var(--mw-rise)}
+#mw-flight .toast {transform:translateX(-50%); overflow-wrap:anywhere; width:max-content}
+#mw-flight .toast button {min-height:20px;font-weight:600; text-decoration:underline;text-underline-offset:4px}
+#mw-flight .toast button:hover {color:var(--mw-text)}
+#mw-flight .tooltip {bottom:auto;left:auto;max-width:min(260px,85%);padding:6px 9px;font-size:12px;border-radius:7px;pointer-events:none;overflow-wrap:anywhere}
+#mw-flight .live {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+#mw-flight .backpage {max-width:745px; width:100%;height:100%;position:relative;overflow:auto; margin:auto; padding:50px 28px 160px;font-size:16px;line-height:1.9;color:var(--mw-secondary)}
+#mw-flight .backpage h1 {font-size:29px;font-weight:600; margin:8px 0 16px;color:var(--mw-ink)}
+#mw-flight .backpage h2 {font-size:19px;font-weight:600;margin:28px 0 10px;color:var(--mw-ink)}
+#mw-flight .backpage p {margin:12px 0}
+#mw-flight .backpage .docline {font-size:15px;padding:12px}
+#mw-flight[data-behind] .bar :is(.chosen,.barcreate,[data-do="rail"],[data-do="inspector"],[data-do="collapse"],.historybuttons),#mw-flight[data-behind] :is(.rail,.inspector,.salute,.starter,.status,.latest,#mw-resources) {display:none}
+#mw-flight[data-behind] .bar .returnbtn {display:flex; background:var(--mw-soft);color:var(--mw-ink)}
+#mw-flight[data-behind] .focuswrap {padding:0; inset:auto max(14px, (100% - var(--mw-measure)) / 2) 16px; z-index:5}
+#mw-flight[data-behind] .column {height:auto}
+#mw-flight[data-behind] .chatname {background:var(--mw-surface);border-radius:21px 21px 0 0; padding:0 16px 0 22px;min-height:49px;box-shadow:0 -7px 24px -8px var(--mw-edge)}
+#mw-flight[data-behind] .headline {font-size:15px}
+#mw-flight[data-behind] .scroll {height:min(41cqh,324px);flex:auto;mask-image:none;margin:0 0 10px; background:var(--mw-surface); box-shadow:var(--mw-float);border-radius:0 0 21px 21px;padding:0 24px}
+#mw-flight[data-behind] .messages {padding-top:10px; font-size:14.5px;gap:20px}
+#mw-flight[data-behind] .answer .miniplane {display:none}
+#mw-flight[data-behind] .entry {padding:0}
+#mw-flight[data-folded] :is(.chatname,.scroll) {display:none}
+#mw-flight[data-behind][data-folded] .composer:has(.chips[hidden]) {display:flex;align-items:center;gap:8px; border-radius:28px;padding:10px 10px 10px 14px}
+#mw-flight[data-folded] .composer:has(.chips[hidden]) .actions {margin:0}
+#mw-flight[data-folded] .composer:has(.chips[hidden]) :is(.permission,.mic) {display:none}
+#mw-flight[data-drawer="directory"] .rail {top:0;bottom:12px;width:min(310px,90%);background:transparent;padding-right:8px}
+#mw-flight[data-drawer="resources"] .inspector {top:0;bottom:0;width:min(330px,94%); padding:12px 21px 24px; border-radius:18px 0 0 0;box-shadow:var(--mw-float)}
+#mw-flight[data-drawer] :is(.leftdock,.rightdock){visibility:hidden}
+#mw-flight[data-drawer="directory"] .bar>:not([data-do=rail],.signals),#mw-flight[data-drawer="resources"] .bar>:not([data-do=inspector],.signals) {visibility:hidden}
+#mw-flight[data-chrome=compact]:not([data-start]) :is(.leftdock,.rightdock),#mw-flight[data-chrome=compact][data-behind] :is(.leftdock,.rightdock) {display:none}
+#mw-flight[data-chrome=compact]:not([data-start]) .bar .mobileScene,#mw-flight[data-chrome=compact][data-behind] .bar .mobileScene {display:flex}
+#mw-flight[data-chrome=compact] .inspector {bottom:14px}
+#mw-flight[data-chrome=compact] .rail {bottom:15px}
+#mw-flight[data-chrome=compact][data-start]:not([data-behind]) .rail {bottom:70px}
+#mw-flight[data-noentryactions] .starter {visibility:hidden}
+#mw-flight[data-failure] .starter {display:none}
+#mw-flight[data-side] [data-do="inspector"] {color:var(--mw-blue)}
+#mw-flight[data-busy] .status::before {animation:mw-pulse 1.2s ease-in-out infinite}
+@keyframes mw-pulse {50%{opacity:.35}}
+@keyframes mw-spin {to{transform:rotate(1turn)}}
+@keyframes mw-pop {from{opacity:0; transform:translateY(3px)}}
+@keyframes mw-open {from{transform:translateX(10px);opacity:0}}
+@keyframes mw-arrive {from{opacity:0;transform:translateY(7px)}}
+@media (pointer:coarse) {
+  #mw-flight {--mw-hit:44px}
+  #mw-flight .histrow .iconbutton {opacity:.8}
+  #mw-flight .histrow small {font-size:10px}
+  #mw-flight :is(.finder input,.modal input) {font-size:16px}
+  #mw-flight .replytools :is(.iconbutton,.filetag),#mw-flight .chip .iconbutton,#mw-flight .noticeicon,#mw-flight .toast button {min-width:44px;min-height:44px}
+}
+@media (prefers-reduced-motion:reduce) {
+  #mw-flight *, #mw-flight *::before {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@container flight (max-width:1150px) {
+  #mw-flight .bar {gap:3px}
+  #mw-flight .messages .answer .miniplane {display:none}
+  #mw-flight .inspector {padding-left:12px;padding-right:20px}
+  #mw-flight .rail {padding-left:11px;padding-right:7px}
+  #mw-flight .histrow {font-size:13.5px}
+}
+@container flight (max-width:870px) {
+  #mw-flight .bar .historybuttons {display:none}
+  #mw-flight .bar {padding:0 10px;gap:4px}
+  #mw-flight .salute {margin-bottom:26px;gap:8px}
+  #mw-flight .flight {width:168px}
+  #mw-flight .starter {gap:6px}
+  #mw-flight .starter button {padding:0 7px}
+  #mw-flight .leftdock {left:18px}
+  #mw-flight .rightdock {right:14px}
+}
+@container flight (max-width:705px) {
+  #mw-flight .bar .apptabs {display:none}
+  #mw-flight .bar .signals {gap:7px;margin-right:5px}
+  #mw-flight .bar .signals i {width:11px;height:11px}
+  #mw-flight .focuswrap {--mw-pad:18px;--mw-foot:16px}
+  #mw-flight .messages {font-size:15px;gap:21px}
+  #mw-flight .mine {max-width:92%}
+  #mw-flight .composer {border-radius:21px;padding:13px 11px 10px}
+  #mw-flight .actions {margin-top:9px;gap:2px}
+  #mw-flight .entry .permission {padding:0 5px}
+  #mw-flight .entry .permission .mi:first-child {display:none}
+  #mw-flight .starter {gap:3px;font-size:12.5px}
+  #mw-flight .starter button {gap:5px;padding:0 5px}
+  #mw-flight .starter .mi {width:14px}
+  #mw-flight .notice {font-size:12px;gap:0 3px}
+}
+@container flight (max-width:530px) {
+  #mw-flight .bar .signals, #mw-flight :is(.leftdock,.rightdock) {display:none}
+  #mw-flight .bar .mobileScene {display:inline-flex}
+  #mw-flight .bar {gap:1px;padding:0 8px}
+  #mw-flight .apptab {padding:0 8px}
+  #mw-flight .chatname {min-height:47px}
+  #mw-flight .salute {margin-bottom:24px}
+  #mw-flight .headline {font-size:16px}
+  #mw-flight .actions .mic {margin:0}
+  #mw-flight .submitpair .send {padding:0 10px 0 14px}
+  #mw-flight .status {padding:0 3px;gap:4px}
+  #mw-flight .status .mi {display:none}
+  #mw-flight .salute h1{font-size:24px}
+  #mw-flight .rail .histrow {font-size:14px}
+  #mw-flight .backpage {padding:24px 19px 160px}
+}
+@container flight (max-width:374px) {
+  #mw-flight .bar :is([data-do=collapse],.chosen .mi:last-child), #mw-flight .mic {display:none}
+  #mw-flight .starter button {font-size:12px}
+  #mw-flight .starter .mi {display:none}
+  #mw-flight .notice .noticeicon {display:none}
+  #mw-flight .focuswrap {--mw-pad:13px}
+}
+@container flight (max-height:565px) {
+  #mw-flight .flight {width:115px}
+  #mw-flight .salute {gap:6px;margin-bottom:16px}
+  #mw-flight .salute h1 {font-size:23px}
+  #mw-flight .starter {margin-top:7px}
+  #mw-flight .entry .composer{padding-block:10px}
+  #mw-flight .focuswrap .column .entry .composer .actions {margin-top:5px}
+  #mw-flight[data-start]:not([data-behind]) .column{padding-bottom:28px}
+  #mw-flight .focuswrap .column .entry .composer .chips {max-height:54px}
+  #mw-flight .notice {margin-top:6px}
+  #mw-flight .focuswrap .composer textarea {max-height:60px}
+}
+@container flight (max-height:455px) {
+  #mw-flight :is(.salute .flight,.leftdock,.rightdock) {display:none}
+  #mw-flight .bar .mobileScene {display:flex}
+  #mw-flight .focuswrap .column .entry {--mw-foot:8px}
+  #mw-flight .stage .rail {bottom:8px}
+  #mw-flight[data-start]:not([data-behind]) .column{padding-bottom:5px}
+}
+@container flight (max-height:359px) {
+  #mw-flight :is(.salute,.starter){display:none}
+}
+
+#mw-flight .entry[data-single] .composer {display:flex;align-items:center;gap:8px;border-radius:30px;padding:10px 10px 10px 15px}
+#mw-flight .entry[data-single] .actions {margin:0;gap:2px;flex:none}
+#mw-flight .actions .submitpair {flex:none}
+#mw-flight .entry[data-single] textarea {flex:1 1 0;width:0}
+#mw-flight .entry[data-single] .permission {display:none}
+#mw-flight .entry[data-single] textarea {font-size:15px;padding-top:1px}
+#mw-flight .entry[data-single] .mic {margin-right:6px}
+#mw-flight .entry[data-single] .add {margin:0}
+#mw-flight:not([data-start]) .toast, #mw-flight[data-behind] .toast {top:var(--notice-top);bottom:auto}
+#mw-flight .toast:not(:has(button)){pointer-events:none}
+#mw-flight .histrow .pinmark .mi {width:13px;height:13px}
+#mw-flight .histrow .pinmark {flex:none}
+#mw-flight .historylist .histrow .iconbutton {width:30px}
+#mw-flight .rail .histrow .pick {gap:6px}
+#mw-flight .modeloption .mi:last-child:not(:first-child) {margin-left:auto}
+#mw-flight .answer .miniplane {width:22px;height:22px;left:-34px;top:3px}
+#mw-flight .bar .apptab.chosen .mi:last-child {stroke-width:2}
+#mw-flight .bar .iconbutton[aria-expanded=true] {color:var(--mw-ink)}
+#mw-flight .inspector .sectiontitle {margin-bottom:4px}
+#mw-flight .inspector section+section {margin-top:22px}
+#mw-flight[data-drawer="resources"] .inspector {bottom:0}
+#mw-flight .popup>button[aria-pressed=true] {color:var(--mw-blue)}
+#mw-flight .modal .modeloption[aria-pressed=true]:hover {background:var(--mw-wash);color:var(--mw-blue)}
+#mw-flight button[data-open] {background:var(--mw-ghost)}
+#mw-flight .submitpair button[data-open] {background:color-mix(in srgb,var(--mw-text) 12%,var(--mw-action))}
+#mw-flight .composer:has(button[data-open]) {box-shadow:0 0 0 1px var(--mw-edge),0 8px 42px -9px var(--mw-edge)}
+#mw-flight .inspector .docline:has(.mi) span {min-width:0;overflow-wrap:anywhere}
+#mw-flight .backpage .docline {align-items:center}
+#mw-flight .chatname .headline {line-height:1.45}
+@container flight (min-width:706px) and (max-width:1120px){
+  #mw-flight .focuswrap {--mw-pad:clamp(19px,2.55cqw,28px)}
+  #mw-flight .messages {gap:21px;font-size:15px;line-height:1.75}
+  #mw-flight .answer :is(p,blockquote,h3)+:is(p,h3,blockquote) {margin-top:10px}
+  #mw-flight .answer h3 {font-size:15.5px}
+  #mw-flight .inspector .taskline,#mw-flight .inspector .docline {font-size:13px}
+  #mw-flight .stage .rail {padding-left:9px;padding-right:7px}
+  #mw-flight .historylist .histrow {font-size:13px}
+}
+@container flight (max-width:705px){
+  #mw-flight:not([data-behind]) .scroll {margin:0;padding:0 3px}
+  #mw-flight .replytools {margin-left:0}
+  #mw-flight .entry[data-single] .composer {padding:7px 7px 7px 11px; gap:3px}
+  #mw-flight .entry[data-single] .actions {gap:0}
+  #mw-flight .entry[data-single] textarea {font-size:16px}
+  #mw-flight[data-drawer="directory"] .rail {bottom:10px}
+}
+@container flight (max-width:408px) {
+  #mw-flight .entry[data-single] .mic {display:none}
+  #mw-flight .entry[data-single] .composer {border-radius:28px}
+  #mw-flight .entry[data-single] .actions {gap:2px}
+  #mw-flight .entry[data-single] .add {margin-right:1px}
+}
+@media (pointer:coarse){
+  #mw-flight .historylist .histrow .iconbutton {width:44px;height:44px}
+  #mw-flight .entry[data-single] textarea {font-size:16px}
+}
+
+  </style>
+  <!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+<svg aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden"><defs><symbol id="mwic-PanelLeft" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+<symbol id="mwic-ArrowLeft" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+<symbol id="mwic-ArrowRight" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="mwic-House" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="mwic-FileText" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+<symbol id="mwic-Plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="mwic-Sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol>
+<symbol id="mwic-X" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="mwic-CirclePlay" viewBox="0 0 24 24"><path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/><circle cx="12" cy="12" r="10"/></symbol>
+<symbol id="mwic-SquarePen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+<symbol id="mwic-Minimize2" viewBox="0 0 24 24"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></symbol>
+<symbol id="mwic-PanelRight" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+<symbol id="mwic-Maximize2" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></symbol>
+<symbol id="mwic-ChevronDown" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="mwic-ArrowDown" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+<symbol id="mwic-ShieldCheck" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="mwic-Mic" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+<symbol id="mwic-Square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+<symbol id="mwic-Files" viewBox="0 0 24 24"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/></symbol>
+<symbol id="mwic-Feather" viewBox="0 0 24 24"><path d="M14.086 18.412A2 2 0 0112.67 19H5v-7.672a2 2 0 01.586-1.414L11.75 3.75a6 6 0 118.49 8.49z"/><path d="M16 8 2 22"/><path d="M17.488 15H9"/></symbol>
+<symbol id="mwic-CalendarDays" viewBox="0 0 24 24"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></symbol>
+<symbol id="mwic-CircleAlert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+<symbol id="mwic-ArrowUpRight" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+<symbol id="mwic-Search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="mwic-Archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+<symbol id="mwic-UserRound" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+<symbol id="mwic-LayoutGrid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="mwic-Library" viewBox="0 0 24 24"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></symbol>
+<symbol id="mwic-Folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="mwic-ChevronUp" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+<symbol id="mwic-ArchiveRestore" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><path d="m9 15 3-3 3 3"/><path d="M12 12v9"/></symbol>
+<symbol id="mwic-Pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+<symbol id="mwic-Pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+<symbol id="mwic-PinOff" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></symbol>
+<symbol id="mwic-Ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="mwic-CircleCheck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="mwic-CircleDot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="mwic-CircleDashed" viewBox="0 0 24 24"><path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/></symbol>
+<symbol id="mwic-Circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></symbol>
+<symbol id="mwic-ChevronRight" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="mwic-Check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="mwic-FileSpreadsheet" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></symbol>
+<symbol id="mwic-Copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="mwic-RotateCcw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+<symbol id="mwic-Paperclip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></symbol>
+<symbol id="mwic-Clock3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6h4"/></symbol>
+<symbol id="mwic-MessageSquareText" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></symbol>
+<symbol id="mwic-SquareCheckBig" viewBox="0 0 24 24"><path d="M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"/><path d="m9 11 3 3L22 4"/></symbol>
+<symbol id="mwic-File" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+<symbol id="mwic-BookOpen" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></symbol>
+<symbol id="mwic-FilePenLine" viewBox="0 0 24 24"><path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z"/><path d="M14.487 7.858A1 1 0 0 1 14 7V2"/><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516"/><path d="M8 18h1"/></symbol>
+<symbol id="mwic-ListChecks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+<symbol id="mwic-Forward" viewBox="0 0 24 24"><path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></symbol>
+<symbol id="mwic-Globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+<symbol id="mwic-Moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="mwic-RefreshCw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="mwic-Play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+<symbol id="mwic-Pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
+<symbol id="mwic-FilePlus2" viewBox="0 0 24 24"><path d="M11.35 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M14 19h6"/><path d="M17 16v6"/></symbol>
+<symbol id="mwic-AtSign" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+<symbol id="mwic-FileStack" viewBox="0 0 24 24"><path d="M11 21a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1"/><path d="M16 16a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1"/><path d="M21 6a2 2 0 0 0-.586-1.414l-2-2A2 2 0 0 0 17 2h-3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1z"/></symbol>
+<symbol id="mwic-CircleStop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+<symbol id="mwic-BadgeCheck" viewBox="0 0 24 24"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="mwic-Hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+<symbol id="mwic-PencilLine" viewBox="0 0 24 24"><path d="M13 21h8"/><path d="m15 5 4 4"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+<symbol id="mwic-AudioLines" viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></symbol>
+<symbol id="mwic-KeyRound" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+<symbol id="mwic-MousePointer2" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></symbol>
+<symbol id="mwic-ArrowUpDown" viewBox="0 0 24 24"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></symbol>
+<symbol id="mwic-CornerDownLeft" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></symbol>
+<symbol id="mwic-FileSearch" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/></symbol>
+<symbol id="mwic-ScrollText" viewBox="0 0 24 24"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></symbol>
+<symbol id="mwic-NotebookPen" viewBox="0 0 24 24"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></symbol></defs></svg>
+  <header class="bar" aria-label="工作台">
+    <span class="signals" aria-hidden="true"><i></i><i></i><i></i></span>
+    <button class="iconbutton" data-do="rail" aria-label="对话目录" aria-controls="mw-directory" aria-expanded="true" data-tip="对话目录"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-PanelLeft"></use></svg></button>
+    <span class="historybuttons">
+      <button class="iconbutton" data-do="back" data-tip="后退" aria-label="后退" disabled><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ArrowLeft"></use></svg></button>
+      <button class="iconbutton" data-do="forward" data-tip="前进" aria-label="前进" disabled><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ArrowRight"></use></svg></button>
+    </span>
+    <nav class="apptabs" aria-label="工作台标签">
+      <button class="apptab" data-do="home"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-House"></use></svg><span>项目主页</span></button>
+      <button class="apptab" data-do="pages"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-FileText"></use></svg><span>Pages</span></button>
+      <button class="iconbutton" data-do="plugins" aria-label="打开页面" data-tip="打开页面"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Plus"></use></svg></button>
+    </nav>
+    <button class="apptab chosen" data-do="restore" data-tip="还原为浮窗" aria-label="还原为浮窗"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Sparkles"></use></svg><span>助理</span><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-X"></use></svg></button>
+    <span class="fill"></span>
+    <button class="iconbutton mobileScene" data-do="scenes" data-tip="演示场景" aria-label="演示场景"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-CirclePlay"></use></svg></button>
+    <button class="iconbutton barcreate" data-do="new" data-tip="新对话" aria-label="新对话"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-SquarePen"></use></svg></button>
+    <button class="iconbutton" data-do="collapse" data-tip="收起对话" aria-label="收起对话"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Minimize2"></use></svg></button>
+    <button class="iconbutton" data-do="inspector" data-tip="任务、资料与上下文" aria-label="任务、资料与上下文" aria-expanded="false" aria-controls="mw-resources"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-PanelRight"></use></svg></button>
+    <button class="returnbtn" data-do="expand"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Sparkles"></use></svg><span>返回助理</span><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Maximize2"></use></svg></button>
+  </header>
+  <div class="stage">
+    <article class="backpage" hidden></article>
+    <div class="focuswrap">
+      <main class="column" aria-label="对话">
+        <header class="chatname" hidden>
+          <button class="headline" data-do="activeOptions"><span></span><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ChevronDown"></use></svg></button>
+          <span class="fill"></span>
+          <button class="status" data-do="inspectTask" hidden></button>
+          <button class="iconbutton floatExpand" data-do="expand" aria-label="最大化" data-tip="最大化"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Maximize2"></use></svg></button>
+          <button class="iconbutton floatClose" data-do="collapse" aria-label="收起" data-tip="收起"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ChevronDown"></use></svg></button>
+        </header>
+        <section class="scroll" aria-label="消息记录" hidden><div class="messages"></div></section>
+        <div class="entry">
+          <div class="salute">
+            <svg class="flight" viewBox="0 0 240 96" aria-hidden="true">
+              <defs>
+                <linearGradient id="mw-sky" x1="0" y1="0.2" x2="0.82" y2="0.67"><stop stop-color="#8bbaff"/><stop offset=".48" stop-color="#507cf8"/><stop offset="1" stop-color="#294de7"/></linearGradient>
+                <linearGradient id="mw-blue" x1=".85" y1=".06" x2=".36" y2="1"><stop stop-color="#3760ee"/><stop offset="1" stop-color="#1c32ae"/></linearGradient>
+                <linearGradient id="mw-crease" x1="0" y1="0" x2="1" y2=".35"><stop stop-color="#dce9ff"/><stop offset=".75" stop-color="#84a9ff"/><stop offset="1" stop-color="#5278ed"/></linearGradient>
+                <linearGradient id="mw-trail" x1="0" y1=".2" x2="1" y2=".3"><stop stop-color="#507cf8" stop-opacity="0"/><stop offset="1" stop-color="#4166ed"/></linearGradient>
+              </defs>
+              <path class="trace" d="M4 67C30 80 70 80 77 62C83 45 53 51 64 70C74 88 104 79 120 57" fill="none" stroke="url(#mw-trail)" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="3.4 5.3"/>
+              <g class="plane">
+                <path d="M86 37 167 10 111 48Z" fill="url(#mw-crease)"/>
+                <path d="M111 48 167 10 114 71Z" fill="url(#mw-blue)"/>
+                <path d="M114 71 123 52 167 10Z" fill="url(#mw-crease)"/>
+                <path d="M119 51 167 10 145 67Z" fill="url(#mw-sky)"/>
+                <path d="M119 51 167 10 111 48 86 37" fill="none" stroke="#ffffff" stroke-width="1" stroke-opacity=".72" stroke-linejoin="round"/>
+                <path d="M145 67 119 51" fill="none" stroke="#334fc9" stroke-width=".75"/>
+              </g>
+              <g class="glints">
+                <path fill="#547bf4" d="M179 39c.9 7.8 2.1 9 9.5 10-7.4.9-8.6 2.1-9.5 10-.9-7.9-2.1-9.1-9.5-10 7.4-1 8.6-2.2 9.5-10Z"/>
+                <path fill="#93acfa" d="M94 10c.6 5.8 1.6 6.6 7 7.4-5.4.8-6.4 1.7-7 7.4-.7-5.7-1.6-6.6-7-7.4 5.4-.8 6.3-1.6 7-7.4Z"/>
+                <circle cx="159" cy="72" r="2" fill="#a6bffd"/><circle cx="194" cy="36" r="1.8" fill="#5676ee"/>
+              </g>
+            </svg>
+            <h1></h1>
+          </div>
+          <button class="latest" data-do="latest" aria-label="回到最新消息" data-tip="回到最新消息" hidden><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ArrowDown"></use></svg></button>
+          <div class="composer">
+            <div class="chips" hidden></div>
+            <textarea rows="1" aria-label="消息" placeholder="发消息，或输入 @ 引用资料" spellcheck="false"></textarea>
+            <div class="actions">
+              <button class="iconbutton add" data-do="add" aria-label="添加文件或引用资料" data-tip="添加文件或引用资料"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Plus"></use></svg></button>
+              <button class="permission" data-do="permission" aria-label="工作权限"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ShieldCheck"></use></svg><span>工作权限</span><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ChevronDown"></use></svg></button>
+              <span class="fill"></span>
+              <button class="iconbutton mic" data-do="voice" aria-label="模拟语音输入" data-tip="语音输入 · 模拟"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Mic"></use></svg></button>
+              <div class="submitpair">
+                <button class="send" data-do="send" aria-label="发送">发送</button>
+                <button class="sendchoices" data-do="sendchoices" aria-label="发送选项" data-tip="发送选项"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ChevronDown"></use></svg></button>
+              </div>
+              <button class="stop" data-do="stop" aria-label="停止生成" hidden><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Square"></use></svg><span>停止</span></button>
+            </div>
+          </div>
+          <div class="starter" aria-label="试试这些示例">
+            <button data-do="prompt" data-key="interview"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Files"></use></svg><span>整理访谈</span></button>
+            <button data-do="prompt" data-key="podcast"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Feather"></use></svg><span>写一段开场白</span></button>
+            <button data-do="prompt" data-key="plan"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-CalendarDays"></use></svg><span>安排今天</span></button>
+          </div>
+          <div class="notice" role="alert" hidden>
+            <button class="noticeicon" data-do="diagnosis" aria-label="查看诊断详情" data-tip="查看诊断详情"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-CircleAlert"></use></svg></button>
+            <span>还没有可用的文字模型，草稿已保留。</span>
+            <button class="inlineaction" data-do="models">选择模型 <svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ArrowUpRight"></use></svg></button>
+          </div>
+        </div>
+      </main>
+    </div>
+    <button class="veil" data-do="veil" aria-label="收起侧栏" hidden></button>
+    <nav class="rail" id="mw-directory" aria-label="会话目录">
+      <div class="railtools">
+        <button class="newchat" data-do="new"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-SquarePen"></use></svg><span>新对话</span></button>
+        <button class="iconbutton" data-do="search" data-tip="搜索对话" aria-label="搜索对话"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Search"></use></svg></button>
+      </div>
+      <div class="finder" hidden><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Search"></use></svg><input type="text" aria-label="搜索对话" placeholder="搜索对话" autocomplete="off"><button class="iconbutton" data-do="cancelSearch" aria-label="关闭搜索"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-X"></use></svg></button></div>
+      <div class="historylist"></div>
+      <button class="archive" data-do="archiveView"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Archive"></use></svg><span>已归档</span></button>
+    </nav>
+    <aside class="inspector" id="mw-resources" aria-label="任务、资料与上下文" hidden></aside>
+  </div>
+  <footer class="leftdock">
+    <button class="roundbutton" data-do="profile" data-tip="个人空间" aria-label="个人空间"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-UserRound"></use></svg></button>
+    <button class="roundbutton" data-do="project" data-tip="项目" aria-label="项目"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-House"></use></svg></button>
+    <button class="roundbutton" data-do="plugins" data-tip="应用" aria-label="应用"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-LayoutGrid"></use></svg></button>
+  </footer>
+  <footer class="rightdock">
+    <button class="iconbutton" data-do="shelf" data-tip="置物架" aria-label="置物架"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Library"></use></svg></button>
+    <button class="iconbutton" data-do="docs" data-tip="资料" aria-label="资料"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-Folder"></use></svg></button>
+    <span class="divider"></span>
+    <button class="prototype" data-do="scenes" aria-label="演示场景"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-CirclePlay"></use></svg><span>演示场景</span><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-ChevronUp"></use></svg></button>
+  </footer>
+  <input class="filepick" type="file" multiple hidden>
+  <div class="popup" hidden></div>
+  <div class="backdrop" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="mw-dialog-title"></section></div>
+  <div class="toast" role="status" hidden></div>
+  <div class="tooltip" aria-hidden="true" hidden></div>
+  <span class="live" role="status" aria-live="polite"></span>
+</div>
+<script>
+(() => {
+"use strict";
+const root = document.getElementById("mw-flight");
+const $ = s=>root.querySelector(s), all = s=>[...root.querySelectorAll(s)];
+const $a = key=>$('[data-do="'+key+'"]');
+const esc = s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const icon = name=>`<svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><use href="#mwic-${name}"></use></svg>`;
+const btn = (action,label,symbol="",key="",style="",extra="")=>`<button class="${style}" data-do="${action}" data-key="${esc(key)}" ${extra}>${symbol?icon(symbol):""}<span>${esc(label)}</span></button>`;
+const ib = (action,label,symbol,key="")=>`<button class="iconbutton" aria-label="${esc(label)}" data-tip="${esc(label)}" data-do="${action}" data-key="${esc(key)}">${icon(symbol)}</button>`;
+const prose = t=>t.split("\n\n").map(s=>"<p>"+esc(s)+"</p>").join("");
+const editor=$(".composer textarea"), scroller=$(".scroll"), list=$(".historylist"), query=$(".finder input"), side=$(".inspector"), pop=$(".popup"), modal=$(".modal"), entry=$(".entry");
+const hours=new Date().getHours();
+$(".salute h1").textContent=(hours<5?"夜深了":hours<11?"早上好":hours<14?"中午好":hours<18?"下午好":"晚上好")+"，一骏";
+const docs={
+  interview:{name:"用户访谈摘录",type:"Pages",body:"林晓 · 设计师\n「我昨天改到一半，今天一打开，又得去找那一页。如果能接着昨天的地方就好了。」\n\n阿岚 · 播客制作人\n「发出去闪了一下，没看清。再按一次又怕发了两遍。」\n\n小宇 · 产品经理\n「我想知道助理看了哪些东西，有时我只想让它读选中的那一段。」"},
+  report:{name:"内测反馈明细.csv",type:"表格",body:"本周收到 12 份反馈，允许同一人提及多个问题。\n\n7 人　重新进入项目后找不到上次的位置\n4 人　发送失败时不确定原文还在不在\n3 人　希望看清助理引用了哪些资料\n2 人　想用快捷键切换页面\n\n整理方式　按反馈人去重，同一人多次描述同一问题只保留一条。"},
+  podcast:{name:"墨问西东 · 选题笔记",type:"Pages",body:"本期话题\n为什么小时候的夏天那么长？\n\n开场想从家里的一件小事讲起。不要先讲心理学原理，让听众想起自己的暑假。\n\n可以提到的声音\n老式电扇、巷口修车铺的打气筒、傍晚关掉电视的咔哒声。"},
+  agenda:{name:"今天的日程",type:"日历",body:"09:30 — 10:00　产品例会\n11:30 — 12:00　设计走查\n15:00 — 16:00　内测复盘\n\n今天要完成\n改完播客开场白，整理复盘材料，给小组留出半小时讨论。"}
+};
+const prompts={
+  interview:{title:"访谈里最值得改的两件事",text:"帮我整理这份访谈，找出最值得优先改的两个问题。",files:["interview"],reply:"最值得先改的是「回来时找不到位置」和「发送后不知道有没有成功」。这两件事都让人不得不重复刚做过的动作。\n\n先让项目记住上次停在哪一页，再让发送失败的消息留在原处。下一次访谈可以直接请对方关掉再打开，看看能不能接上刚才的工作。"},
+  podcast:{title:"从一台老电扇说起",text:"给这期播客写一段 30 秒的开场白，从一个生活里的小细节讲起。",files:["podcast"],reply:"小时候，我总爱盯着家里的落地扇。它从左边转到右边，再转回来，风吹到脸上，我就知道，刚才那一小段时间过去了。\n\n那个时候，一个下午好像怎么也过不完。现在呢，一抬头，夏天都快过完了。\n\n欢迎收听《墨问西东》。今天想和你聊聊，为什么我们长大以后，时间好像走得越来越快了。"},
+  plan:{title:"今天的时间安排",text:"看一下今天的日程，把需要专心写东西的时间单独留出来。",files:["agenda"],reply:"我会把上午 10 点到 11 点半留给写作。例会刚结束，这段时间没有其他安排，可以完整地过一遍播客开场。\n\n下午 1 点半到 2 点半整理内测材料，留半小时缓冲，再参加 3 点的复盘。会后先别排新工作，给小组留半小时决定下一步。\n\n这些还是建议，日历没有改动。"}
+};
+const topics=[
+  {title:"重新打开项目，回到上次的位置",body:"12 人里有 7 人提到，第二天回来要重新找昨天的页面。先记住最后打开的标签和阅读位置。",quote:"“我昨天改到一半，今天一打开，又得去找那一页。”"},
+  {title:"发送失败时，保留原文",body:"4 人不确定消息究竟有没有发出去。把原文留在输入框里，在旁边说明原因，修好后由本人重发。",quote:"“再按一次又怕发了两遍。”"}
+];
+const people=(text,files=[])=>({who:"me",text,files});
+const answer=(text,files=[])=>({who:"ai",text,files});
+const fresh=(id,title="",group="今天",messages=[],extra={})=>({id,title,group,messages,draft:"",attachments:[],files:[],mode:"工作权限",offset:null,show:null,...extra});
+const examples=()=>[
+  fresh("review","内测反馈复盘","今天",[people("把这周的内测反馈和访谈放在一起看，挑两件最值得先改的事。"),{who:"review"}],{pinned:true,files:["interview","report"],phase:"wait",reverse:false}),
+  fresh("show","播客开场白","今天",[people("这期想聊聊，为什么小时候的夏天特别长。帮我想一个开头，别太像主持稿。"),answer("可以从一个小动作开始，让人先想起自己的夏天。"),people("用老式电扇试试，像在跟一个朋友说话。"),answer(prompts.podcast.reply)]),
+  fresh("hello","你好","今天",[],{draft:"你好",failure:true}),
+  fresh("brief","给第一批内测用户的信","昨天",[people("帮我给最早那批内测用户写封短信。提一下这周改了什么。"),answer("谢谢你这周把 Molis Work 用进了自己的日常。\n\n有人说，早上打开电脑，最想先看到昨天没写完的那一页。这周我们把它放回了你离开时的地方，连读到哪一行也一起记住。\n\n如果你愿意，明天再试一次。还有哪一步需要你从头来过，也请告诉我。")]),
+  fresh("walk","京都的半日散步路线","昨天",[people("周六下午想在京都随便走走，找家书店坐一会儿。"),answer("可以把半天都留给鸭川东边。\n\n午饭后从出町柳慢慢往南走，在河边坐一阵，再穿过巷子去惠文社一乘寺店。书店和河边之间有一段路，走累了就从出町柳坐叡山电车到一乘寺。\n\n不用再塞进一个景点。挑一本书，留一小时翻完几章，比赶路舒服。")]),
+  fresh("writing","产品手记的三个标题","过去 7 天",[people("想写一篇关于产品里为什么要留白的文章。取几个标题。"),answer("我会先试试《把空出来的地方还给人》。适合从一个具体页面写起。\n\n如果想更日常一点，可以叫《删掉那一栏之后》。如果想直接说出设计判断，就用《没用到的工具，先收起来》。")]),
+  fresh("reading","十二月阅读笔记","过去 7 天",[people("把这个月读书时反复想到的那句话记下来。"),answer("「我喜欢那些翻到一半放下，过了很久还能从那里接着读的书。」\n\n可以把这句话放在十二月笔记的开头，等下次再读时，看看自己会先想起哪本书。")]),
+  fresh("old","杭州书店走访","更早",[people("把书店的走访问题收一下。"),answer("保留两个问题就够了。\n\n最近一次把书推荐给一个陌生人是什么时候？那天有什么特别的地方？")],{archived:true})
+];
+let chats=examples(), current=fresh("new"), historyIds=["new"], spot=0, next=1;
+let blank=current;
+let railWanted=true, railOpen=false, sideDrawer=false, isSmall=false, isOverlay=false;
+let searching=false, archived=false, behind="", folded=false, reading=null, menu="", anchor=null, ovKey="", dialog="", dialogFrom=null, model="", voice=false, composing=false;
+let toastTimer, tipTimer, voiceTimer, activeMotion;
+const room=()=>root.clientWidth;
+const byId=k=>k==="new"?blank:chats.find(x=>x.id===k);
+const isStart=()=>!current.messages.length&&!current.run;
+const showRight=()=>!behind && (isOverlay?sideDrawer:current.show??!!current.phase);
+const showLeft=()=>!behind && (isSmall?railOpen:railWanted);
+const exists=(k)=>docs[k]!=null;
+const docName=k=>docs[k]?.name||"未命名资料";
+const docIcon=k=>docs[k]?.type==="表格"?"FileSpreadsheet":docs[k]?.type==="日历"?"CalendarDays":"FileText";
+const ordered=c=>c.reverse?[topics[1],topics[0]]:topics;
+const summary=c=>ordered(c).map((t,i)=>(i+1)+"  "+t.title+"\n"+t.body+"\n"+t.quote).join("\n\n");
+function drawList(){
+  const v=query.value.trim().toLocaleLowerCase();
+  const matches=chats.filter(c=>!!c.archived===archived&&(!v||[c.title,...c.messages.map(m=>m.text??"")].join(" ").toLocaleLowerCase().includes(v)));
+  const groups=archived?["已归档"]:["置顶","今天","昨天","过去 7 天","更早"];
+  list.innerHTML=groups.map(g=>{
+    const section=matches.filter(c=>archived||g===(c.pinned?"置顶":c.group));
+    return section.length?`<h3>${g}</h3>`+section.map(c=>{
+      const selected=c===current;
+      const mark=c.run?'<i class="dotspin"></i>':c.phase==="wait"?'<span class="pinmark" aria-label="等你确认">'+icon("CircleDot")+'</span>':!selected&&(c.draft||c.attachments.length)?"<small>草稿</small>":"";
+      return `<div class="histrow"><button class="pick" data-do="pick" data-key="${c.id}" aria-current="${selected}" aria-label="${esc(c.title)}"><span>${esc(c.title)}</span>${mark}</button>${ib("options",c.title+"的操作","Ellipsis",c.id)}</div>`;
+    }).join(""):"";
+  }).join("")||'<div class="emptyhistory">'+(v?"没找到相关对话":"还没有归档的对话")+'</div>';
+  all(".pick").forEach(b=>{if(b.firstElementChild.scrollWidth>b.firstElementChild.clientWidth)b.dataset.tip=b.getAttribute("aria-label")});
+  $(".archive span").textContent=archived?"返回对话":"已归档";
+  $(".archive .mi use").setAttribute("href","#mwic-"+(archived?"ArrowLeft":"Archive"));
+  $(".railtools").hidden=searching;
+  $(".finder").hidden=!searching;
+}
+drawList()
+
+const mark=`<svg class="miniplane" viewBox="83 6 88 72" aria-hidden="true"><path fill="#99bafe" d="M86 37 167 10 111 48Z"/><path fill="#2547b9" d="M111 48 167 10 114 71Z"/><path fill="#84a6fe" d="M114 71 123 52 167 10Z"/><path fill="#4d74f2" d="M119 51 167 10 145 67Z"/></svg>`;
+const bottom=()=>{scroller.scrollTop=scroller.scrollHeight;$(".latest").hidden=true};
+const gap=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight;
+scroller.addEventListener("scroll",()=>{$(".latest").hidden=gap()<100||isStart()||!!behind});
+function sizeInput(){
+  const stick=gap()<45;
+  const single=(!isStart()||folded)&&!current.attachments.length&&!editor.value.includes("\n");
+  entry.toggleAttribute("data-single",single);
+  editor.style.height="auto";
+  if(single&&editor.scrollHeight>32)entry.removeAttribute("data-single");
+  editor.style.height=editor.scrollHeight+"px";
+  if(stick)bottom();
+}
+function chips(){
+  $(".chips").hidden=!current.attachments.length;
+  $(".chips").innerHTML=current.attachments.map(k=>`<div class="chip">${icon(docIcon(k))}<span>${esc(docName(k))}</span>${ib("detach","移除 "+docName(k),"X",k)}</div>`).join("");
+  root.toggleAttribute("data-noentryactions",!!current.draft.trim()||!!current.attachments.length);
+  sizeInput()
+}
+function renderEntry() {
+  if(editor.value!==current.draft) editor.value=current.draft;
+  const busy=!!current.run,start=isStart();
+  root.toggleAttribute("data-start",start);
+  root.toggleAttribute("data-busy",busy);
+  root.toggleAttribute("data-failure",!!current.failure);
+  $(".salute").hidden=!start;
+  $(".starter").hidden=!start;
+  $(".notice").hidden=!current.failure;
+  $(".stop").hidden=!busy;
+  $(".submitpair").hidden=busy;
+  $(".mic").hidden=busy;
+  $(".permission span").textContent=current.mode;
+  $(".permission").setAttribute("aria-label",current.mode+"，查看权限");
+  $(".send").textContent=current.when==="draft"?"预览":"发送";
+  $(".send").setAttribute("aria-label",current.when==="draft"?"预览":"发送");
+  editor.placeholder=busy?"可以先写下一条消息":start?"发消息，或输入 @ 引用资料":"继续对话…";
+  chips()
+}
+function renderMessage(m,i){
+  const files=(m.files||[]).map(k=>btn("doc",docName(k),docIcon(k),k,"filetag")).join("");
+  if(m.who==="me") return `<div class="mine">${files}${m.text?'<div class="bubble">'+esc(m.text)+'</div>':""}</div>`;
+  if(m.who==="stopped")return `<div class="dimline">已停止生成。${btn("retry","继续生成","Play",i,"inlineaction")}</div>`;
+  const review=m.who==="review";
+  let content=prose(m.text||"");
+  if(review) {
+    content="<p>看完 12 份反馈，我建议先改这两件事。</p>"+
+      ordered(current).map((a,n)=>`<h3>${n+1}. ${a.title}</h3><p>${a.body}</p><blockquote>${a.quote}</blockquote>`).join("");
+    if(current.phase==="wait")content+=`<p>按这个顺序写成一页复盘吗？</p><div class="decision">${btn("approve","生成复盘","FilePenLine","","primary")}${btn("reverse","调整顺序","ArrowUpDown","","secondary")}</div>`;
+  }
+  if(m.result)content+=`<button class="result" data-do="doc" data-key="${m.result}">${icon("FileText")}${esc(docName(m.result))}${icon("ArrowUpRight")}</button>`;
+  return `<article class="answer" aria-label="助理">${mark}<div class="answertext">${content}</div><div class="replytools">${ib("copy","复制回答","Copy",i)}${review?btn("doc","访谈摘录","Paperclip","interview","filetag"):m.result?"":ib("retry","重新生成","RotateCcw",i)}${files}</div></article>`
+}
+function renderMessages(){
+  const start=isStart(), hasTask=current.phase;
+  $(".chatname").hidden=start&&!behind;
+  $(".headline span").textContent=current.title||"新对话";
+  $(".headline").dataset.tip=current.title||"对话操作";
+  const status=$(".status");
+  status.hidden=!hasTask;
+  status.dataset.tone=hasTask||"";
+  status.innerHTML=({wait:"等你确认",running:"正在整理",done:"复盘已完成",paused:"已暂停"})[hasTask]+icon("ChevronRight");
+  scroller.hidden=start&&!behind;
+  $(".messages").innerHTML=current.messages.map(renderMessage).join("")+(current.run?`<div class="answer pending">${mark}<i class="dotspin"></i>${current.run.result?"正在整理复盘草稿…":current.run.files.length?"正在整理参考资料…":"正在思考…"}</div>`:"")+(start&&behind?'<div class="dimline">在下方输入消息，或把这页加入对话。</div>':"");
+}
+const taskTitle=["核对 12 份内测反馈","对照用户访谈原话","确认改进顺序","生成一页复盘"];
+const taskInfo=[
+  "已按反馈人去重。12 人中，有 7 人希望恢复上次的位置，4 人担心发送失败后原文丢失。同一人可能提到多个问题。",
+  "林晓和阿岚的描述与前两类问题一致。我把原话留在结论旁，便于你核对。",
+  "可以在对话里调整两项改进的先后顺序。确认之后，助理会在这里生成一份草稿。",
+  "草稿只在当前演示中生成，不会写入真实项目。"
+];
+function taskState(i){
+  if(i<2||current.phase==="done"||i===2&&(current.phase==="running"||current.phase==="paused"))return "done";
+  if(i===2)return "wait";
+  return current.phase==="wait"?"todo":current.phase
+}
+function renderSide(){
+  if(!showRight())return;
+  const top=(title,action="",actionTitle="")=>`<div class="sectiontitle"><h2>${title}</h2>${action?ib(action,actionTitle,"Plus"):""}</div>`;
+  const reader=(title,body,cta="")=>`<div class="sectiontitle">${btn("backInfo","对话详情","ArrowLeft","","readerback")}${ib("inspector","收起侧栏","X")}</div><div class="reader"><h2>${esc(title)}</h2>${body}${cta}</div>`;
+  if(reading?.doc&&exists(reading.doc)){
+    const d=docs[reading.doc];
+    side.innerHTML=reader(d.name,prose(d.body),btn("attach","引用到输入框","AtSign",reading.doc,"secondary"));
+  }else if(reading?.task!=null&&current.phase){
+    const i=reading.task;
+    const ctrl=i===0?btn("doc","查看反馈明细","FileSpreadsheet","report","secondary"):i===1?btn("doc","查看访谈摘录","FileText","interview","secondary"):current.phase==="done"?btn("doc","阅读复盘","FileText","out-"+current.id,"secondary"):current.phase==="wait"?btn("locate","回到确认位置","ArrowLeft","","secondary"):current.phase==="paused"?btn("resume","继续整理","Play","","secondary"):btn("pause","暂停整理","Pause","","secondary");
+    side.innerHTML=reader(taskTitle[i],prose(i===2?ordered(current).map((o,j)=>(j+1)+". "+o.title).join("\n")+"\n\n"+(current.phase==="wait"?taskInfo[i]:"已按此顺序确认。"):taskInfo[i]),ctrl)
+  }else{
+    const task=current.phase?`<section>${top("任务")}${taskTitle.map((t,i)=>{
+      const p=taskState(i),sym={done:"CircleCheck",todo:"CircleDashed",wait:"CircleDot",paused:"Pause",running:"Clock3"}[p];
+      return btn("task",t,sym,i,"taskline",'data-phase="'+p+'" aria-label="'+t+'，'+{done:"已完成",todo:"待开始",wait:"待确认",running:"进行中",paused:"暂停"}[p]+'"')
+    }).join("")}${current.phase==="paused"?btn("resume","继续整理","Play","","inlineaction"):current.phase==="running"?btn("pause","暂停整理","Pause","","inlineaction"):""}</section>`:"";
+    const rows=current.files.map(k=>btn("doc",docName(k),docIcon(k),k,"docline")).join("");
+    side.innerHTML=task+`<section>${top("参考资料","add","添加参考资料")}${rows||btn("add","添加文件或 Pages 页面","Paperclip","","docline")}</section><section>${top("上下文")}${btn("permission","个人空间 · "+current.mode,"ShieldCheck","","docline")}${btn("models",current.failure?"选择文字模型":current.model||"默认文字模型","Sparkles","","docline")}</section>`;
+  }
+}
+function renderBehind(){
+  const article=$(".backpage");
+  article.hidden=!behind;
+  if(!behind){delete root.dataset.behind;return}
+  root.dataset.behind=behind;
+  article.innerHTML=behind==="pages"?`<div class="dimline">Pages　 /　产品研究</div><h1>用户访谈摘录</h1><p>这周我们找了三位内测用户，听他们讲了讲工作中被打断的时刻。</p>${docs.interview.body.split("\n\n").map(s=>{const [who,quote]=s.split("\n");return "<h2>"+who+"</h2><p>"+quote+"</p>"}).join("")}${btn("citePage","在助理中引用此页","Paperclip","","secondary")}`:`<div class="dimline">项目主页</div><h1>Molis Work</h1><h2>最近打开</h2>${btn("pages","用户访谈摘录","FileText","","docline")}${btn("pick","内测反馈复盘","ListChecks","review","docline")}${btn("pick","给第一批内测用户的信","FileText","brief","docline")}`;
+}
+function layout(){
+  const w=room(),n=w<706,o=w<978;
+  if(n!==isSmall)railOpen=false;
+  if(o!==isOverlay)sideDrawer=false;
+  isSmall=n;isOverlay=o;
+  const L=showLeft(),R=showRight(),drawer=L&&n?"directory":R&&o?"resources":"";
+  root.toggleAttribute("data-rail",L); root.toggleAttribute("data-side",R);
+  root.toggleAttribute("data-narrow",n); root.toggleAttribute("data-overlay",o);
+  root.toggleAttribute("data-folded",folded&&!!behind);
+  root.dataset.chrome=(w<1150||w<Number(styleOptions.measure)+438||w<1224&&!L&&R||matchMedia("(pointer:coarse)").matches&&w<1280)?"compact":"full";
+  if(drawer)root.dataset.drawer=drawer; else delete root.dataset.drawer;
+  $(".veil").hidden=!drawer;
+  side.hidden=!R;
+  $(".rail").inert=!L||drawer==="resources";
+  $(".focuswrap").inert=!!drawer;
+  $a("rail").setAttribute("aria-expanded",L);
+  $a("inspector").setAttribute("aria-expanded",R);
+  $a("back").disabled=spot<=0;
+  $a("forward").disabled=spot>=historyIds.length-1;
+  sizeInput()
+}
+const styleOptions={measure:704,plane:true};
+function paint(move=true){
+  const keep=gap();
+  renderBehind();layout();renderMessages();renderEntry();drawList();renderSide();
+  if(move)bottom();else scroller.scrollTop=scroller.scrollHeight-scroller.clientHeight-keep;
+  if(!move&&gap()<30)bottom();
+}
+function dismissDrawers(){sideDrawer=false;railOpen=false}
+function changeRail(){
+  if(isSmall){railOpen=!railOpen;sideDrawer=false}
+  else railWanted=!railWanted;
+  layout();
+  if(railOpen)$(".newchat").focus();
+  if(!showLeft()&&searching)endSearch()
+}
+function openRight(value,what=null){
+  if(behind){behind="";folded=false;renderBehind();renderMessages();renderEntry()}
+  if(isOverlay)sideDrawer=value;else current.show=value;
+  if(railOpen)railOpen=false;
+  reading=what;
+  const stick=gap()<32;
+  layout();renderSide();side.scrollTop=0;
+  if(stick)bottom();
+  if(isOverlay){if(value)side.querySelector("button")?.focus({preventScroll:true});else $a("inspector").focus()}
+}
+function selectChat(c,remember=true){
+  if(!c)return;
+  $(".toast").hidden=true;
+  if(c!==current&&current===blank&&(blank.draft||blank.attachments.length))promote(blank,"未发送的草稿");
+  stopVoice();clearPopup();endSearch(); archived=false;
+  current.offset=gap()<35?null:scroller.scrollTop;
+  const changed=c!==current; current=c;
+  if(c.archived)c.archived=false;
+  behind="";folded=false;dismissDrawers();reading=null;
+  if(remember&&historyIds[spot]!==c.id){historyIds.splice(spot+1);historyIds.push(c.id);spot++}
+  paint();
+  if(current.offset!==null)scroller.scrollTop=current.offset;
+  list.querySelector('[aria-current=true]')?.scrollIntoView({block:"nearest"});
+  if(changed&&c.phase==="wait"&&c.offset===null&&gap()<1&&scroller.scrollTop<120)scroller.scrollTop=0;
+  if(changed&&!reduce())$(".messages").animate([{opacity:.2,transform:"translateY(5px)"},{opacity:1,transform:"none"}],{duration:185,easing:"ease-out"});
+  if((c===blank||c.draft||c.attachments.length)&&!matchMedia("(pointer:coarse)").matches)editor.focus({preventScroll:true})
+}
+function freshChat(){
+  if(blank.draft||blank.attachments.length)promote(blank,"未发送的草稿");
+  selectChat(blank);
+}
+function promote(c,title){
+  if(c!==blank)return;
+  c.id="mine-"+(next++); c.title=title||"新对话";chats.unshift(c);
+  historyIds=historyIds.map(i=>i==="new"?c.id:i);
+  blank=fresh("new")
+}
+function reduce(){return matchMedia("(prefers-reduced-motion: reduce)").matches}
+function settle(){
+  const start=entry.getBoundingClientRect();
+  return ()=>{
+    if(reduce()||!entry.animate)return;
+    const now=entry.getBoundingClientRect(),dy=start.top-now.top,dx=start.left-now.left;
+    if(Math.abs(dy)<6&&Math.abs(dx)<6)return;
+    activeMotion?.cancel();
+    activeMotion=entry.animate([{transform:"translate("+dx+"px,"+dy+"px)"},{transform:"translate(0,0)"}],{duration:390,easing:"cubic-bezier(.22,.78,.18,1)"})
+  }
+}
+let localChoice=false;
+function saveUI(){
+  localChoice=true;
+  if(!window.openai?.setWidgetState)return;
+  const id=["review","show","hello","brief","walk","writing","reading"].includes(current.id)?current.id:"new";
+  window.openai.setWidgetState({modelContent:null,privateContent:{example:id,rail:railWanted,side:current.show}})?.catch(()=>{})
+}
+function applyUI(state){
+  if(localChoice)return;
+  const s=state?.privateContent;
+  if(!s||!byId(s.example)||current.run||current.draft&&current.id!=="hello")return;
+  if(typeof s.rail==="boolean")railWanted=s.rail;
+  const target=byId(s.example);
+  if(typeof s.side==="boolean")target.show=s.side;
+  if(current!==target)selectChat(target); else layout()
+}
+
+function notify(text,extra=""){
+  clearTimeout(toastTimer);
+  const el=$(".toast");el.hidden=false;
+  el.style.setProperty("--notice-top",Math.min(root.clientHeight-82,Math.max(56,entry.getBoundingClientRect().top-root.getBoundingClientRect().top-61))+"px");
+  el.innerHTML="<span>"+esc(text)+"</span>"+extra;
+  toastTimer=setTimeout(()=>el.hidden=true,extra?4700:2250);
+}
+function clearPopup(focus=false){
+  const old=anchor;
+  if(old&&old.isConnected)old.removeAttribute("data-open");
+  pop.hidden=true; pop.replaceChildren();menu="";anchor=null;
+  if(focus&&old?.isConnected)old.focus({preventScroll:true});
+}
+function placePopup(){
+  if(pop.hidden||!anchor)return;
+  const q=anchor.getBoundingClientRect(),p=root.getBoundingClientRect();
+  const pt=q.top-p.top,pl=q.left-p.left;
+  const below=p.height-(q.bottom-p.top)-17,above=pt-17;
+  pop.style.maxHeight=(Math.max(above,below))+"px";
+  const w=pop.offsetWidth,h=pop.offsetHeight, bottom=below>=h||below>=above;
+  const x=pl+w>p.width-10?q.right-p.left-w:pl;
+  pop.style.left=Math.max(10,Math.min(x,p.width-w-10))+"px";
+  pop.style.top=Math.max(8,bottom?pt+q.height+6:pt-6-h)+"px"
+}
+function popup(target,key,content,width=233,focus=true){
+  clearPopup();anchor=target;menu=key;
+  target.setAttribute("data-open","true");
+  pop.style.width=width+"px";pop.innerHTML=content;pop.hidden=false;
+  placePopup();pop.scrollTop=0;
+  if(focus)pop.querySelector("button")?.focus({preventScroll:true})
+}
+function openDialog(type,from,title,content,footer=""){
+  clearPopup();
+  dialog=type;dialogFrom=from;
+  modal.innerHTML='<h2 id="mw-dialog-title">'+esc(title)+'</h2>'+content+'<div class="endrow">'+btn("cancel",footer?"取消":"知道了","","","secondary")+footer+"</div>";
+  $(".backdrop").hidden=false;
+  for(const el of all(".bar,.stage,.leftdock,.rightdock"))el.inert=true;
+  const first=modal.querySelector("input,button");
+  first?.focus(); if(first?.tagName==="INPUT")first.select()
+}
+function closeDialog(focus=true){
+  dialog="";$(".backdrop").hidden=true;modal.replaceChildren();
+  for(const el of all(".bar,.stage,.leftdock,.rightdock"))el.inert=false;
+  if(focus)(dialogFrom?.isConnected?dialogFrom:editor).focus({preventScroll:true});
+}
+const titleRow=t=>"<h3>"+esc(t)+"</h3>";
+const choice=(key,name,sym,k,selected)=>`<button data-do="${key}" data-key="${esc(k)}" class="${selected?"checked":""}">${icon(sym)}<span>${esc(name)}</span>${selected?icon("Check"):""}</button>`;
+function chooser(from){
+  model=current.failure?"":current.model||"日常对话";
+  openDialog("model",from,"选择文字模型",'<p>这里用示例回复演示发送流程，选择只在这段对话里生效。</p>'+["日常对话","深入分析"].map(t=>btn("chooseModel",t,t==="日常对话"?"MessageSquareText":"ListChecks",t,"modeloption",'aria-pressed="'+(model===t)+'"')).join(""),btn("confirmModel","使用这个模型","","","primary",model?"":"disabled"));
+  updateModels()
+}
+function updateModels(){
+  all(".modeloption").forEach(b=>{b.querySelector(".mi:last-child:not(:first-child)")?.remove();const yes=b.dataset.key===model;b.setAttribute("aria-pressed",yes);if(yes)b.insertAdjacentHTML("beforeend",icon("Check"))});
+  $a("confirmModel").disabled=!model;
+}
+function optionsFor(button,k){
+  const c=byId(k);
+  if(!c||c===blank){popup(button,"newActions",btn("new","新对话","SquarePen")+btn("restore","还原为浮窗","PanelRight"));return}
+  ovKey=c.id;
+  popup(button,"options",c.archived?btn("unarchive","恢复对话","ArchiveRestore",k):btn("pin",c.pinned?"取消置顶":"置顶",c.pinned?"PinOff":"Pin",k)+btn("rename","重命名","Pencil",k)+"<hr>"+btn("archive","归档对话","Archive",k),177)
+}
+function archiveChat(c){
+  if(c.run){notify("请先停止生成，再归档这段对话");return}
+  c.archived=true;
+  if(c===current)selectChat(blank);
+  historyIds=historyIds.filter(id=>id!==c.id);
+  spot=Math.max(0,historyIds.lastIndexOf(current.id));
+  drawList();layout();
+  notify("对话已归档",btn("unarchive","撤销","",c.id));
+}
+function showSearch(){
+  if(behind){behind="";folded=false;paint()}
+  if(!showLeft())changeRail();
+  searching=true;query.value="";drawList();query.focus()
+}
+function endSearch(){
+  if(!searching)return;
+  searching=false;query.value="";drawList();$a("search").focus({preventScroll:true})
+}
+function docPicker(b,k){
+  const items=(k==="shelf"?["podcast","interview"]:Object.keys(docs)).filter(j=>!j.startsWith("local-")&&!j.startsWith("out-")||current.files.includes(j));
+  const add=k!=="docs"&&k!=="shelf";
+  const files=items.map(j=>btn(add?"attach":"doc",docName(j),docIcon(j),j)).join("");
+  popup(b,k,(k==="add"?btn("files","添加本地文件","Paperclip")+"<hr>":"")+titleRow(k==="shelf"?"置物架":k==="docs"?"查看资料":"引用到这条消息")+files+(k==="add"?'<hr>'+btn("permissionsMore",current.mode,"ShieldCheck"):""),246,k!=="at");
+}
+function attach(k,focus=true){
+  if(!exists(k))return;
+  if(!current.attachments.includes(k))current.attachments.push(k);
+  if(isOverlay&&sideDrawer)openRight(false);
+  if(behind&&folded)folded=false;
+  layout();chips();drawList();
+  if(focus)editor.focus({preventScroll:true})
+}
+function changed(){
+  current.draft=editor.value;
+  if(current.sample&&current.draft!==prompts[current.sample].text)delete current.sample;
+  root.toggleAttribute("data-noentryactions",!!current.draft.trim()||!!current.attachments.length);
+  sizeInput();if(current!==blank)drawList()
+}
+function fillPrompt(key){
+  const sample=prompts[key];
+  if(!sample)return;
+  stopVoice();current.sample=key;current.draft=sample.text;
+  current.attachments=[...new Set([...current.attachments,...sample.files])];
+  renderEntry();editor.focus();editor.setSelectionRange(editor.value.length,editor.value.length)
+}
+function stopVoice(){
+  clearTimeout(voiceTimer);voice=false;
+  $(".mic").innerHTML=icon("Mic");$(".mic").setAttribute("aria-label","模拟语音输入");$(".mic").dataset.tip="语音输入 · 模拟";
+  if($(".toast").dataset.voice){$(".toast").hidden=true;delete $(".toast").dataset.voice}
+}
+function toggleVoice(){
+  if(voice){stopVoice();return}
+  voice=true;
+  $(".mic").innerHTML=icon("AudioLines");$(".mic").setAttribute("aria-label","取消语音示例");$(".mic").dataset.tip="取消语音示例";
+  notify("正在演示听写，未使用麦克风");$(".toast").dataset.voice="1";
+  voiceTimer=setTimeout(()=>{
+    stopVoice();
+    if(!editor.value)fillPrompt("plan");
+    else {editor.setRangeText("先列出要点。",editor.selectionStart,editor.selectionEnd,"end");changed();editor.focus()}
+  },1450)
+}
+function sampleAnswer(c,request){
+  const key=request.sample;
+  if(key&&prompts[key])return answer(prompts[key].reply,request.files.slice(0,1));
+  if(c.id==="hello"&&c.messages.length===1)return answer("你好，一骏。现在可以正常对话了。今天想先做点什么？");
+  if(c.id==="show")return answer("再收短一点，可以从这里开始。\n\n「电扇转到另一边去了。我等着，看它什么时候再把风送回来。小时候的夏天，好像就是这么一小段、一小段地过，怎么也过不完。」");
+  if(c.id==="review")return answer("可以把复盘的重点落在一个动作上。请大家先关掉项目，再重新打开，看看能不能回到刚才停下来的地方。然后断开连接发一条消息，看看能不能找到原文。");
+  if(request.files.length)return answer("我会把引用的资料放在手边，先理清最重要的结论，再列出需要你确认的地方。\n\n这里是交互演示，只展示资料名称，不会上传或读取本地文件。",request.files.slice(0,1));
+  if(c.messages.length>2)return answer("这条补充也在当前对话里。你可以接着写，或者从左侧打开「内测反馈复盘」，试试如何确认任务和查看原文。");
+  return answer("收到。这是一个本地交互原型，消息只留在这次预览里。\n\n如果想看完整的回答，可以从「新对话」里选择一个示例，也可以打开「内测反馈复盘」，试着调整顺序，再生成一份草稿。")
+}
+function finish(c,job){
+  if(c.run!==job)return;
+  delete c.run;
+  if(job.result){
+    const k="out-"+c.id;
+    docs[k]={name:"内测反馈复盘 · 草稿",type:"Pages",body:"本周回看了 12 份反馈。我建议先处理两处打断工作的问题。\n\n"+summary(c)+"\n\n下周验证\n请三位内测用户重新打开昨天的工作，再模拟一次消息发送失败，观察他们能否独立接着做。"};
+    c.files=[k,...c.files.filter(x=>x!==k)];c.phase="done";
+    c.messages.push({who:"ai",text:"按你确认的顺序整理好了。每个问题都保留了访谈原话，最后附了下周可以直接试的验证步骤。",result:k})
+  }else{
+    const m=sampleAnswer(c,job);
+    if(job.index!=null)c.messages[job.index]=m;
+    else c.messages.push(m)
+  }
+  if(current===c){
+    const near=gap()<90,y=scroller.scrollTop;
+    renderMessages();renderEntry();renderSide();layout();
+    if(near)bottom();else scroller.scrollTop=y;
+    $(".live").textContent=job.result?"复盘已生成":"助理已回复";
+    if(!reduce())$(".messages").lastElementChild?.animate([{opacity:.25,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:220})
+  }
+  drawList()
+}
+function run(c,job){
+  if(c.run)return;
+  c.run=job;
+  job.timer=setTimeout(()=>finish(c,job),job.result?3100:1220);
+  paint()
+}
+function cancelJob(c){
+  const job=c.run;if(!job)return;
+  clearTimeout(job.timer);delete c.run;
+  if(job.result)c.phase="paused";
+  else if(job.index==null)c.messages.push({who:"stopped"});
+  paint();$(".live").textContent=job.result?"已暂停整理":"已停止生成"
+}
+function send(confirm=false){
+  if(current.run||composing)return;
+  if(current.failure){chooser(editor);return}
+  if(!current.draft.trim()&&!current.attachments.length){editor.focus();notify(isStart()?"先写一句话，或用下方示例开始":"先写一句话，或添加一份资料");return}
+  if(current.when==="draft"&&!confirm){
+    openDialog("preview",editor,"发送前预览",`<p style="white-space:pre-wrap">${esc(current.draft)}</p><p>${current.attachments.map(k=>esc(docName(k))).join("、")}</p>`,btn("reallySend","发送","","","primary"));return
+  }
+  const settleEntry=isStart()?settle():()=>{};
+  stopVoice();clearPopup();folded=false;$(".toast").hidden=true;
+  const c=current;
+  const request=people(c.draft,[...c.attachments]);
+  request.sample=c.sample;
+  const title=prompts[c.sample]?.title||c.attachments.map(docName)[0]||"新对话";
+  if(c.title==="未发送的草稿")c.title=title;
+  promote(c,title);
+  c.messages.push(request);
+  c.files=[...new Set([...c.files,...c.attachments])];
+  c.attachments=[];c.draft="";c.sample=null;c.when=null;
+  c.group="今天";chats=[c,...chats.filter(x=>x!==c)];
+  run(c,{sample:request.sample,files:request.files});
+  settleEntry();editor.focus({preventScroll:true})
+}
+function approve(){
+  if(current.run||!["wait","paused"].includes(current.phase))return;
+  if(current.phase==="wait")current.messages.push(people("按这个顺序生成复盘。"));
+  current.phase="running";reading=null;
+  run(current,{result:true,files:[]})
+}
+async function copyAnswer(i){
+  const m=current.messages[i],value=m.who==="review"?summary(current):m.text;
+  try{await navigator.clipboard.writeText(value);notify("已复制回答")}
+  catch {
+    openDialog("copy",null,"复制回答",'<p class="copyvalue" style="white-space:pre-wrap;user-select:text">'+esc(value)+'</p>');
+    const r=document.createRange();r.selectNodeContents($(".copyvalue"));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r)
+  }
+}
+function pickScene(id){
+  $(".toast").hidden=true;
+  if(id==="new"){freshChat();return}
+  let c=byId(id);
+  if(!c)return;
+  if((id==="review"&&c.phase!=="wait")||(id==="hello"&&!c.failure)){
+    const template=examples().find(x=>x.id===id);
+    if(!template)return;
+    const savedId="saved-"+next++;
+    if(c.phase==="done"){
+      docs["out-"+savedId]=docs["out-"+id];
+      c.files=c.files.map(x=>x==="out-"+id?"out-"+savedId:x);
+      for(const m of c.messages)if(m.result)m.result="out-"+savedId;
+    }
+    c.id=savedId;c.pinned=false;
+    historyIds=historyIds.map(h=>h===id?savedId:h);
+    chats.unshift(template);c=template
+  }
+  c.show=null; c.offset=null;
+  selectChat(c)
+}
+
+function background(name,fold=false){
+  behind=name||"pages";folded=fold;dismissDrawers();reading=null;
+  endSearch();paint();
+}
+function dispatch(action,b,k){
+  switch(action){
+    case "pick":
+      if(byId(k)?.archived){optionsFor(b,k);break}
+      selectChat(byId(k));break;
+    case "rail":changeRail();break;
+    case "veil":if(sideDrawer)openRight(false);else{changeRail();$a("rail").focus()}break;
+    case "new":freshChat();break;
+    case "back":case "forward":{
+      const j=spot+(action==="back"?-1:1);
+      if(historyIds[j]!=null){spot=j;selectChat(byId(historyIds[j]),false)}
+      break
+    }
+    case "search":showSearch();break;
+    case "cancelSearch":endSearch();break;
+    case "archiveView":archived=!archived;endSearch();drawList();list.scrollTop=0;break;
+    case "options":optionsFor(b,k);break;
+    case "activeOptions":optionsFor(b,current.id);break;
+    case "pin":{const c=byId(k);c.pinned=!c.pinned;drawList();notify(c.pinned?"对话已置顶":"已取消置顶");break}
+    case "rename":{
+      ovKey=k;openDialog("rename",editor,"重命名对话",'<input autofocus aria-label="对话标题" value="'+esc(byId(k).title)+'">',btn("applyTitle","完成","","","primary"));break
+    }
+    case "applyTitle":{
+      const name=$(".modal input").value.trim();if(!name){$(".modal input").focus();return}
+      byId(ovKey).title=name;closeDialog();drawList();$(".headline span").textContent=current.title||"新对话";$(".headline").dataset.tip=current.title;break
+    }
+    case "archive":archiveChat(byId(k));break;
+    case "unarchive":$(".toast").hidden=true;byId(k).archived=false;selectChat(byId(k));break;
+    case "inspector":openRight(!showRight());break;
+    case "inspectTask":openRight(true);break;
+    case "doc":openRight(true,{doc:k});break;
+    case "task":openRight(true,{task:Number(k)});break;
+    case "backInfo":openRight(true);break;
+    case "locate":if(isOverlay)openRight(false);else openRight(true);$a("approve")?.scrollIntoView({block:"center"});$a("approve")?.focus();break;
+    case "reverse":{
+      if(current.run){notify("请等当前回复完成");break}
+      current.reverse=!current.reverse;const prev=scroller.scrollTop;renderMessages();renderSide();scroller.scrollTop=prev;
+      if(!reduce())$(".answertext")?.animate([{opacity:.3},{opacity:1}],{duration:250});
+      $(".live").textContent="已调整两项改进的先后顺序";$a("reverse")?.focus({preventScroll:true});break
+    }
+    case "approve":case "resume":approve();break;
+    case "stop":case "pause":cancelJob(current);break;
+    case "retry":{
+      if(current.run){notify("请等当前回复完成");break}
+      const i=Number(k);const prev=current.messages.slice(0,i).reverse().find(m=>m.who==="me");
+      run(current,{sample:prev?.sample,files:prev?.files||[],index:i});break
+    }
+    case "copy":copyAnswer(Number(k));break;
+    case "prompt":fillPrompt(k);break;
+    case "voice":toggleVoice();break;
+    case "send":send();break;
+    case "reallySend":closeDialog(false);send(true);break;
+    case "sendchoices":popup(b,action,titleRow("这条消息")+choice("when","直接发送","CornerDownLeft","now",current.when!=="draft")+choice("when","先预览再发送","FileSearch","draft",current.when==="draft")+"<hr>"+btn("new","新对话","SquarePen"),202);break;
+    case "when":current.when=k;renderEntry();editor.focus();break;
+    case "permissionsMore":dispatch("permission",$a("add"),"");break;
+    case "permission":popup(b,action,titleRow("个人空间 · 当前对话")+choice("mode","工作权限","ShieldCheck","工作权限",current.mode==="工作权限")+choice("mode","只读","BookOpen","只读",current.mode==="只读")+'<p class="caption">'+(current.mode==="只读"?"可以阅读和回答，不改动资料。":"可整理资料和起草内容。对外发送前仍会询问你。")+"</p><hr>"+btn("models","文字模型","Sparkles"),240);break;
+    case "mode":current.mode=k;renderEntry();renderSide();notify("当前对话已设为"+k+" · 模拟");break;
+    case "diagnosis":popup(b,action,titleRow("发送未开始")+'<p>没有启用文字模型。这条消息仍在输入框中，选择模型后可手动发送。</p><p class="caption">诊断编号　demo-042 · 示例</p>',250);break;
+    case "models":chooser(b);break;
+    case "chooseModel":model=k;updateModels();break;
+    case "confirmModel":{
+      const failed=current.failure; current.failure=false;current.model=model;closeDialog(false);renderEntry();renderSide();
+      if(sideDrawer)openRight(false);
+      if(failed){notify("模型已选好，原文还在，点发送即可");editor.focus()}
+      else notify("当前对话使用「"+model+"」 · 模拟");break
+    }
+    case "cancel":closeDialog();break;
+    case "shelf":case "docs":case "add":docPicker(b,action);break;
+    case "files":$(".filepick").click();break;
+    case "attach":attach(k);break;
+    case "detach":current.attachments=current.attachments.filter(x=>x!==k);delete current.sample;chips();drawList();editor.focus();break;
+    case "restore":background("pages",false);break;
+    case "home":background("home",true);break;
+    case "pages":background("pages",true);break;
+    case "collapse":background(behind||"pages",true);break;
+    case "expand":selectChat(current);break;
+    case "citePage":selectChat(current);attach("interview");break;
+    case "profile":popup(b,action,titleRow("一骏 · 个人空间")+btn("models","文字模型","Sparkles")+btn("scenes","演示场景","Play"),188);break;
+    case "plugins":popup(b,action,titleRow("应用")+btn("pages","Pages","FileText")+btn("expand","助理","Sparkles")+btn("docsMenu","项目资料","Folder"),175);break;
+    case "docsMenu":docPicker($a("plugins"),"docs");break;
+    case "project":popup(b,action,titleRow("Molis Work")+btn("home","项目主页","House")+btn("pick","内测反馈复盘","ListChecks","review"),202);break;
+    case "scenes":{
+      const origin=root.contains(b)?b:all('[data-do="scenes"]').find(x=>x.offsetWidth);
+      popup(origin,"scenes",titleRow("演示场景")+btn("scene","新对话","SquarePen","new")+btn("scene","日常聊天","MessageSquareText","show")+btn("scene","多步任务","ListChecks","review")+btn("scene","模型未配置","CircleAlert","hello")+"<hr>"+btn(behind?"expand":"restore",behind?"返回全屏":"还原为浮窗","PanelRight")+'<p class="caption">回复、任务和设置均为模拟。输入只保留在当前页面，刷新后重置。</p>',225);break
+    }
+    case "scene":pickScene(k);break;
+    case "latest":bottom();break;
+  }
+}
+function noTip(){clearTimeout(tipTimer);$(".tooltip").hidden=true}
+root.addEventListener("pointerover",e=>{
+  if(e.pointerType!=="mouse")return;
+  const target=e.target.closest("[data-tip]");
+  if(!target||target.contains(e.relatedTarget)||target.disabled||!pop.hidden)return;
+  noTip();
+  tipTimer=setTimeout(()=>{
+    if(!target.isConnected||!target.matches(":hover"))return;
+    const tip=$(".tooltip");
+    tip.textContent=target.dataset.tip;tip.hidden=false;
+    const r=root.getBoundingClientRect(),t=target.getBoundingClientRect();
+    tip.style.left=Math.max(6,Math.min(r.width-tip.offsetWidth-6,t.left-r.left+(t.width-tip.offsetWidth)*.5))+"px";
+    tip.style.top=(t.top-r.top>tip.offsetHeight+14?t.top-r.top-tip.offsetHeight-8:t.bottom-r.top+8)+"px"
+  },550)
+});
+root.addEventListener("pointerout",e=>{const t=e.target.closest("[data-tip]");if(t&&!t.contains(e.relatedTarget))noTip()});
+root.addEventListener("scroll",noTip,true);
+root.addEventListener("pointerdown",e=>{
+  noTip();
+  if(!$(".toast").contains(e.target))$(".toast").hidden=true;
+  if(!pop.hidden&&!pop.contains(e.target)&&!anchor?.contains(e.target))clearPopup();
+});
+root.addEventListener("click",e=>{
+  if(e.target===$(".backdrop")){closeDialog();return}
+  const b=e.target.closest("button[data-do]");
+  if(!b||b.disabled)return;
+  const action=b.dataset.do,k=b.dataset.key||"";
+  const prior=menu;
+  if(!pop.hidden){const same=anchor===b;clearPopup();if(same&&prior!=="at")return}
+  if(action==="attach"&&prior==="at"){
+    const at=editor.selectionStart;
+    if(at&&editor.value[at-1]==="@"){editor.setRangeText("",at-1,at,"end");changed()}
+  }
+  dispatch(action,b,k);
+  saveUI()
+});
+$(".filepick").addEventListener("change",e=>{
+  const files=[...e.target.files];
+  if(!files.length)return;
+  files.forEach(f=>{
+    const key="local-"+next++;
+    docs[key]={name:f.name,type:"文件",body:"原型只展示本地文件名，不读取或上传文件内容。"};
+    attach(key,false)
+  });e.target.value="";editor.focus();notify("已添加文件名，未读取或上传文件")
+});
+query.addEventListener("input",drawList);
+editor.addEventListener("compositionstart",()=>{composing=true});
+editor.addEventListener("compositionend",()=>{composing=false;changed()});
+editor.addEventListener("input",e=>{
+  changed();
+  if(!composing&&e.data==="@"&&e.inputType==="insertText")docPicker(editor,"at");
+  else if(menu==="at")clearPopup();
+});
+editor.addEventListener("keydown",e=>{
+  if(e.isComposing||composing||e.keyCode===229)return;
+  if(e.key==="Enter"&&!e.shiftKey){
+    e.preventDefault();if(e.repeat)return;
+    if(menu==="at"){pop.querySelector("button")?.click();return}
+    send();saveUI()
+  }
+  if(e.key==="ArrowDown"&&menu==="at"){e.preventDefault();pop.querySelector("button")?.focus()}
+});
+document.addEventListener("keydown",e=>{
+  if(!root.contains(e.target)&&e.target!==document.body)return;
+  if(e.isComposing||composing||e.keyCode===229)return;
+  if(e.key==="Escape"){
+    e.preventDefault();e.stopPropagation();
+    if(dialog)closeDialog();
+    else if(!pop.hidden)clearPopup(true);
+    else if(voice)stopVoice();
+    else if(searching)endSearch();
+    else if(railOpen){changeRail();$a("rail").focus()}
+    else if(reading)openRight(true);
+    else if(sideDrawer)openRight(false);
+    else if(behind){if(!folded)background(behind,true);else selectChat(current)}
+    else background("pages",false);
+    saveUI();return
+  }
+  if(dialog==="rename"&&e.key==="Enter"){e.preventDefault();$a("applyTitle").click();return}
+  if((e.metaKey||e.ctrlKey)&&!dialog&&e.key.toLowerCase()==="k"){e.preventDefault();clearPopup();showSearch();return}
+  const layer=dialog?modal:!pop.hidden?pop:root.dataset.drawer==="directory"?$(".rail"):root.dataset.drawer==="resources"?side:null;
+  if(layer&&["Tab","ArrowUp","ArrowDown"].includes(e.key)&&!(menu==="at"&&e.target===editor)){
+    if(e.key!=="Tab"&&layer!==pop)return;
+    const buttons=[...layer.querySelectorAll("button:not(:disabled),input")].filter(x=>x.getClientRects().length);
+    const focus=buttons.indexOf(document.activeElement);
+    const delta=e.shiftKey||e.key==="ArrowUp"?-1:1;
+    if(buttons.length&&(e.key!=="Tab"||focus<0||focus+delta<0||focus+delta>=buttons.length)){
+      e.preventDefault();buttons[(focus<0?0:focus+delta+buttons.length)%buttons.length].focus()
+    }
+  }
+});
+function restyle(){
+  root.style.setProperty("--mw-measure",styleOptions.measure+"px");
+  $(".flight").hidden=!styleOptions.plane;
+  layout()
+}
+paint();
+applyUI(window.openai?.widgetState);
+window.addEventListener("openai:set_globals",e=>applyUI(e.detail?.globals?.widgetState));
+const observer=new ResizeObserver(()=>{
+  const was=showRight();
+  const prev=gap();
+  layout();
+  if(was!==showRight())renderSide();
+  if(prev<40)bottom();
+  if(!pop.hidden)placePopup()
+});
+observer.observe(root);
+$(".focuswrap").addEventListener("transitionend",e=>{if(e.target===$(".focuswrap"))sizeInput()});
+if(globalThis.Tweak){
+  const ui=new Tweak({container:root,onChange:restyle});
+  ui.addSlider(styleOptions,"measure",{label:"对话宽度",min:600,max:816,step:8,unit:"px"});
+  ui.addToggle(styleOptions,"plane",{label:"新对话插画"})
+}
+
+})();
+</script>
+
+</body>
+</html>

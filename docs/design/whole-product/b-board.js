@@ -12,7 +12,7 @@ const TB = {
       items: [
         T("g1", "ok", 2, L("核对场地通知", "Check the venue notice"), { q: L("场地通知里的时间和入口，跟现在的指引对一遍。", "Compare the time and gate in the venue notice with the current guide."), p: [["ok", L("读了场地通知", "Read the venue notice")], ["ok", L("读了周六入场指引", "Read the Saturday entry guide")]], a: L("两处不一样：入口改到东门，开放提前到 18:30。雨天安排没变。", "Two differences: entry moves to the east gate, and doors open at 18:30. The rain plan is unchanged.") }),
         T("g2", ok || odd ? "ok" : "you", 1, L("改入场指引", "Change the guide"), { dec: "guide", q: L("按场地通知改指引，只动时间和入口。", "Update the guide from the venue notice. Only the time and the gate."), a: L("改了第二段，你采用了。", "Paragraph 2 changed, and you accepted it.") }),
-        T("g3", F().ask ? "" : odd ? "ok" : after(1, "ok", "run"), 1, L("写志愿者提醒", "Write the volunteer reminder"), { r: L("2 分钟", "2 min") }),
+        T("g3", F().ask ? ({ 0: "run", 1: "hold" }[S.done.step] ?? "you") : odd ? "ok" : after(1, "ok", "run"), 1, L("写志愿者提醒", "Write the volunteer reminder"), { r: L("2 分钟", "2 min"), dec: "step" }),
         T("g4", odd ? "skip" : off ? "bad" : after(2, "ok", "run"), 0, L("核对 18 个手机号", "Check 18 phone numbers"), { cmd: 1, r: "11/18" }),
         T("g5", after(4, "ok", "run"), 3, L("报名页标出新入口", "Show the new gate"), {
           code: 1, c: [

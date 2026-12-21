@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers, isRuntimeContextMcpTool, type McpResumeSection, type McpRuntimeContextPorts, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { ActionError, bindActionClient, isResumeSummaryAction, type ActionCallContext, type ActionReference, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, isResumeSummaryAction, type ActionCallContext, type ActionReference, type ActionView, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost, RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -164,13 +164,15 @@ export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions
     presentResolution(resolution, runtime, call) {
       const locale = lastUsedLocale(runtime.homeDirectory ?? resolveConfiguredHome());
       const words = (error: unknown) => mcpFailureWords(error, locale);
+      let actionsPromise: Promise<BoundActionClient> | undefined;
+      const actions = () => actionsPromise ??= ports.contextActions(call).catch(error => { actionsPromise = undefined; throw error; });
       const present = createMcpContextPresenter({
         homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal, words,
         readGuidance: async () => {
-          const guidance = await (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}) as ProjectGuidanceView;
+          const guidance = await (await actions()).invoke(pinnedProjectGuidanceRead, {}) as ProjectGuidanceView;
           return { guidance, runtime_prompt_prefix: projectGuidancePrompt(guidance.entries) };
         },
-        readResumeSections: async () => readResumeSections(await ports.contextActions(call), words),
+        readResumeSections: async () => readResumeSections(await actions(), words),
       });
       return present(resolution, runtime);
     },
@@ -290,9 +292,13 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
       check();
       const reference = state.connection ? molisWorkHostProjectReference(state.connection) : undefined;
       const { service, context } = await authorizeMcpActions(owner.host, callerIn(reference?.project_id ?? null), reference, check, check, check);
-      await service.discover(context); check();
+      let cached: readonly ActionView[] | undefined = await service.discover(context); check();
       const guarded = {
-        discover: (caller: ActionCallContext) => service.discover(caller),
+        discover: (caller: ActionCallContext) => {
+          check();
+          if (cached && caller === context) { const views = cached; cached = undefined; return Promise.resolve(views); }
+          return service.discover(caller);
+        },
         discoverOne: (caller: ActionCallContext, ref: ActionReference) => service.discoverOne(caller, ref),
         invoke: async (caller: ActionCallContext, ref: ActionReference, input: unknown) => {
           const target = owner.host.inspectOneActionMetadata(caller, ref, reference);

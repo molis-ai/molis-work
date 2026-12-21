@@ -585,7 +585,10 @@ export function pluginPageRequest(request: IncomingMessage) {
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,
-    async beforeEffect() { await authority.page.assertScope?.(); authority.check(); },
+    async beforeEffect(fallbackScope?: () => Promise<void>) {
+      await (authority.page.assertScope ? authority.page.assertScope() : fallbackScope?.());
+      authority.check();
+    },
     /** The installed activation routing uses, even when a Home page is drawn inside a project. */
     installedRoute() {
       authority.check();

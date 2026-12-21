@@ -59,6 +59,17 @@ const FUNCTIONS_HTTP_ROUTES = [
   route("functions.usages", "GET", /^\/api\/functions\/([^/]+)\/usages$/u, ["id"]),
 ] as const satisfies readonly FunctionsHttpRouteDefinition[];
 
+function decodeRouteParams(binding: FunctionsHttpRouteDefinition, matched: RegExpExecArray): Record<string, string> {
+  return Object.fromEntries((binding.param_names ?? []).map((name, index) => {
+    const raw = matched[index + 1] ?? "";
+    try {
+      return [name, decodeURIComponent(raw)];
+    } catch {
+      return [name, ""];
+    }
+  }));
+}
+
 export class FunctionsHttpRouteTable {
   private readonly bindings: readonly FunctionsHttpRouteBinding[];
 
@@ -75,40 +86,61 @@ export class FunctionsHttpRouteTable {
       if (binding.method !== request.method) continue;
       const matched = binding.pattern.exec(request.pathname);
       if (!matched) continue;
-      const params = Object.fromEntries((binding.param_names ?? []).map((name, index) => {
-        const raw = matched[index + 1] ?? "";
-        try {
-          return [name, decodeURIComponent(raw)];
-        } catch {
-          return [name, ""];
-        }
-      }));
-      return binding.handle({ params, request });
+      return binding.handle({ params: decodeRouteParams(binding, matched), request });
     }
     return null;
   }
+}
+
+interface FunctionsActionBinding {
+  readonly definition: ActionDefinition;
+  readonly args: (context: FunctionsHttpRouteContext) => unknown;
+}
+
+const revisionArgs = ({ params, request }: FunctionsHttpRouteContext) => ({ ...request.body, id: params.id });
+
+const FUNCTIONS_ACTION_BINDINGS: Readonly<Record<(typeof FUNCTIONS_HTTP_ROUTES)[number]["route_id"], FunctionsActionBinding>> = {
+  "functions.list": { definition: functionAuthoringActions.list, args: () => ({}) },
+  "functions.create": { definition: functionAuthoringActions.create, args: ({ request }) => request.body },
+  "functions.catalog": { definition: functionContextActions.catalog, args: () => ({}) },
+  "functions.published": { definition: functionsActions.list, args: () => ({}) },
+  "functions.get": { definition: functionAuthoringActions.get, args: ({ params }) => ({ id: params.id }) },
+  "functions.update": { definition: functionAuthoringActions.update, args: ({ params, request }) => ({ id: params.id, patch: request.body }) },
+  "functions.preview": { definition: functionAuthoringActions.preview, args: revisionArgs },
+  "functions.delete": { definition: functionAuthoringActions.delete, args: revisionArgs },
+  "functions.sample.add": { definition: functionAuthoringActions.addSample, args: revisionArgs },
+  "functions.sample.delete": { definition: functionAuthoringActions.removeSample, args: revisionArgs },
+  "functions.targets": { definition: functionContextActions.targets, args: ({ params }) => ({ id: params.id }) },
+  "functions.configure": { definition: functionContextActions.configure, args: revisionArgs },
+  "functions.usages": { definition: functionContextActions.usages, args: ({ params }) => ({ id: params.id }) },
+};
+
+const FUNCTIONS_DISPATCH_TABLE = FUNCTIONS_HTTP_ROUTES.map(routeDef => ({
+  ...routeDef,
+  action: FUNCTIONS_ACTION_BINDINGS[routeDef.route_id],
+}));
+
+/** Module-level route dispatch without allocating a per-request route table or handler map. */
+export async function dispatchFunctionsHttpRoute(
+  actions: BoundActionClient,
+  request: FunctionsHttpRouteRequest,
+): Promise<FunctionsHttpRouteResponse | null> {
+  for (const entry of FUNCTIONS_DISPATCH_TABLE) {
+    if (entry.method !== request.method) continue;
+    const matched = entry.pattern.exec(request.pathname);
+    if (!matched) continue;
+    const context: FunctionsHttpRouteContext = { params: decodeRouteParams(entry, matched), request };
+    return { status: 200, body: await actions.invoke(entry.action.definition, entry.action.args(context)) };
+  }
+  return null;
 }
 
 /** HTTP names remain stable; all rule business calls enter the registered service. */
 export function createFunctionsRouteHandlers(
   options: { actions: BoundActionClient },
 ): Record<string, FunctionsHttpRouteHandler> {
-  const call = (definition: ActionDefinition, args: (context: FunctionsHttpRouteContext) => unknown): FunctionsHttpRouteHandler =>
-    async context => ({ status: 200, body: await options.actions.invoke(definition, args(context)) });
-  const revision = ({ params, request }: FunctionsHttpRouteContext) => ({ ...request.body, id: params.id });
-  return {
-    "functions.list": call(functionAuthoringActions.list, () => ({})),
-    "functions.create": call(functionAuthoringActions.create, ({ request }) => request.body),
-    "functions.catalog": call(functionContextActions.catalog, () => ({})),
-    "functions.published": call(functionsActions.list, () => ({})),
-    "functions.get": call(functionAuthoringActions.get, ({ params }) => ({ id: params.id })),
-    "functions.update": call(functionAuthoringActions.update, ({ params, request }) => ({ id: params.id, patch: request.body })),
-    "functions.preview": call(functionAuthoringActions.preview, revision),
-    "functions.delete": call(functionAuthoringActions.delete, revision),
-    "functions.sample.add": call(functionAuthoringActions.addSample, revision),
-    "functions.sample.delete": call(functionAuthoringActions.removeSample, revision),
-    "functions.targets": call(functionContextActions.targets, ({ params }) => ({ id: params.id })),
-    "functions.configure": call(functionContextActions.configure, ({ params, request }) => ({ ...request.body, id: params.id })),
-    "functions.usages": call(functionContextActions.usages, ({ params }) => ({ id: params.id })),
-  };
+  return Object.fromEntries(Object.entries(FUNCTIONS_ACTION_BINDINGS).map(([routeId, binding]) => [
+    routeId,
+    async (context: FunctionsHttpRouteContext) => ({ status: 200, body: await options.actions.invoke(binding.definition, binding.args(context)) }),
+  ]));
 }

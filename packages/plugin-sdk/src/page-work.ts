@@ -90,3 +90,39 @@ export function followSave(line: HTMLElement, options: { readonly words: SaveLin
   // The page's own pause is shorter, so this one never sends anything first.
   return window.molisAutosave?.(line, options.save, { debounceMs: 1000, onStateChange: paint }) ?? null;
 }
+
+export interface SaveWatcherOptions {
+  readonly line: HTMLElement;
+  readonly words: SaveLineWords;
+  save(): Promise<unknown>;
+  retry(): void;
+}
+
+export interface SaveWatcher {
+  readonly current: AutosaveController | null;
+  /** Dispose any prior autosave controller and bind a fresh one for the active record. */
+  watch(override?: Partial<SaveWatcherOptions>): AutosaveController | null;
+  markDirty(): void;
+  flush(): Promise<boolean>;
+  dispose(): void;
+}
+
+/** Lifecycle wrapper around `followSave` that disposes the previous controller before binding the next record. */
+export function createSaveWatcher(options: SaveWatcherOptions): SaveWatcher {
+  let controller: AutosaveController | null = null;
+  return {
+    get current() { return controller; },
+    watch(override) {
+      controller?.dispose();
+      controller = followSave(override?.line ?? options.line, {
+        words: override?.words ?? options.words,
+        save: override?.save ?? options.save,
+        retry: override?.retry ?? options.retry,
+      });
+      return controller;
+    },
+    markDirty() { controller?.markDirty(); },
+    flush() { return controller ? controller.flush() : Promise.resolve(true); },
+    dispose() { controller?.dispose(); controller = null; },
+  };
+}

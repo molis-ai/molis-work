@@ -1,4 +1,7 @@
-import { type ActionDelegationEffect, type ActionDelegationExtraction, type ActionMetadata, ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput, ACCOUNT_READ_AUDIENCES, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionAccountClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createHash } from "node:crypto";
+import { type ActionDelegationEffect, type ActionDelegationExtraction, type ActionMetadata, ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference, type InferActionInput, ACCOUNT_READ_AUDIENCES, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionAccountClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDelegationDeclarationProblems, inspectActionDeclarations } from "./action-declarations.js";
 import { isRecord } from "./json-value.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -205,4 +208,62 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
     });
   });
   return { definition, handler };
+}
+
+export interface PrimaryPageContributionOptions {
+  readonly surfaces?: readonly UiSurfaceDescriptor[];
+  readonly slots?: readonly UiSlotDescriptor[];
+  readonly navigation_id?: string;
+}
+
+/** Build a standard `primary-page` `UiPageContribution` defaulting to a single `workbench.main` declarative-html surface. */
+export function definePrimaryPageContribution(
+  contributionId: string,
+  label: string,
+  options?: PrimaryPageContributionOptions,
+): UiPageContribution {
+  return {
+    descriptor: {
+      contribution_id: contributionId,
+      kind: "primary-page",
+      label,
+      ...(options?.navigation_id !== undefined ? { navigation_id: options.navigation_id } : {}),
+      surfaces: options?.surfaces ?? [
+        { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+      ],
+      slots: options?.slots ?? [],
+    },
+  };
+}
+
+/** Extract an `ExactActionReference` (`{ capability_id, provider_id }`) from an `ActionView`. */
+export function actionReferenceOf(view: Pick<ActionView, "capability_id" | "provider">): ExactActionReference {
+  return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+}
+
+/** Compare two action references by exact `capability_id` and `provider_id` equality. */
+export function sameActionReference(
+  left: ActionReference | undefined,
+  right: ActionReference | undefined,
+): boolean {
+  if (!left || !right) return false;
+  return left.capability_id === right.capability_id && left.provider_id === right.provider_id;
+}
+
+/** Compute the hex SHA-256 digest of `JSON.stringify(value)`. */
+export function sha256Json(value: unknown): string {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
+  return createHash("sha256").update(json).digest("hex");
+}
+
+/** Assert that `caller` is the direct local person (never delegated, never a plugin/runtime/scene); throws `actions.forbidden` otherwise. */
+export function assertDirectLocalPerson(caller: LocalPersonCaller, refuse?: () => Error): void {
+  if (!isDirectLocalPerson(caller)) {
+    throw refuse
+      ? refuse()
+      : new ActionError("actions.forbidden", "Operation requires the direct local person", {
+          text_key: "common.error.forbidden",
+        });
+  }
 }

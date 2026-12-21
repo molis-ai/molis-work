@@ -68,7 +68,10 @@ export type { PluginHostExecutorOptions } from "./plugin-executor.js";
 export { runPluginDevelopment } from "./plugin-executor.js";
 export type { LocalProjectStoragePreparation } from "./catalog-lookup.js";
 
-export * from "./local-host.js";
+export {
+  LocalHost,
+  type ActionAvailabilityPolicy, type HostCapabilityHandler, type LocalHostOptions, type LocalHostRuntimeFactory,
+} from "./local-host.js";
 export { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 export type { HomeInitializationFailure } from "./home-storage-lifetime.js";
 export { MolisWorkWebServiceManager } from "./installer/web-service.js";
@@ -102,7 +105,14 @@ export { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 
 export { openProjectVersionStores, restoreArtifactVersions, assertRestorableArtifactVersions, WORK_ASSET_RESTORE_ACTOR_ID, type RestoredArtifactVersion, type ProjectVersionStores } from "./project-version-stores.js";
 
-export * from "./web-locale.js";
+export {
+  runWithLocale, runBackgroundWork, runDevelopmentText, runWithPluginText, runWithRegisteredText, activeLocale, textScope,
+  DEFAULT_WEB_LOCALE, LOCALE_COOKIE, WEB_LOCALES, LOCALE_SWITCH_STYLES, WORKBENCH_LANGUAGES, webLanguage,
+  inLanguagePreview, languagePreviewUnavailable, pageLocale, appearanceLocale, isWebLocale, currentLocale, htmlLang,
+  dateTimeLocale, resolveWebLocale, resolveWebLocaleChoice, safeNextPath, localePreference, localeSetCookie,
+  localeSwitchHref, renderLocaleSwitch, readText,
+  type WebLocale, type WebLocalePreference,
+} from "./web-locale.js";
 
 export { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
@@ -134,7 +144,18 @@ export type { CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 
 export { CATALOG_BASELINE, initializeCatalog, assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
 
-export * from "./project-catalog.js";
+export {
+  projectPluginEpoch, PersonalProjectProvisioner, MolisWorkProjectCatalog, normalizeRuntimeWorkContext,
+  type MolisWorkProjectRecord, type MolisWorkProjectCatalogOptions, type RuntimeWorkContext, type NormalizedRuntimeWorkContext,
+  type RuntimeWorkspaceContext, type NormalizedRuntimeWorkspaceContext, type MolisWorkProjectBindingScope,
+  type MolisWorkWorkspaceMembership, type MolisWorkWorkspaceDirectoryRecord, type AddWorkspaceProjectInput,
+  type ChangeDirectoriesInput, type MolisWorkProjectSelection, type MolisWorkProjectSuggestion,
+  type MolisWorkRuntimeContextBinding, type MolisWorkRuntimeContextBindingEvent, type MolisWorkProjectConnection,
+  type MolisWorkRuntimeContextResolution, type BindRuntimeWorkContextInput, type UnbindRuntimeWorkContextInput,
+  type MolisWorkRuntimeContextUnbindResult, type RejectRuntimeContextSuggestionInput,
+  type MolisWorkRuntimeContextSuggestionRejectionResult, type DeleteMolisWorkProjectInput,
+  type MolisWorkProjectDeletionRecord, type MolisWorkProjectDeletionResult, type CreateAndBindRuntimeContextInput,
+} from "./project-catalog.js";
 export { seedDemoBoard, DEMO_PROJECT_ID } from "./onboarding.js";
 export { readProjectReview, decideProjectReview } from "./project-review-commands.js";
 export { projectReviewPerson } from "./project-review-entry.js";
@@ -224,7 +245,12 @@ export { handleFunctionsHttp } from "./judgment-rules-http.js";
 
 export { createLocalArtifactHttp, renderProjectArtifactContext } from "./artifact-library-http.js";
 
-export * from "./onboarding.js";
+export {
+  readMolisWorkOnboardingState, readInstalledMolisWorkVersion, assertOnboardingWritable, writeMolisWorkOnboardingState,
+  molisWorkOnboardingStatus, completeMolisWorkOnboarding, dismissMolisWorkOnboarding,
+  ONBOARDING_STATE_RELATIVE_PATH, ONBOARDING_FILE,
+  type FirstRunJourneyState, type MolisWorkOnboardingState, type MolisWorkOnboardingStatus, type OnboardingMaterialKind,
+} from "./onboarding.js";
 
 
 export { attachMolisWorkPtySocket } from "./pty-socket.js";
@@ -260,9 +286,20 @@ export { createPresentationError } from "./mcp-request-lifetime.js";
 export { assertMcpStartInput } from "./mcp-authority.js";
 export { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "./mcp-authority.js";
 export { runtimeConnectionIdentity } from "./mcp-authority.js";
-export * from "./web-project-settings.js";
-export * from "./web-routing.js";
-export * from "./project-host.js";
+export {
+  projectPluginMembershipForPage, ownerUnavailableCard, withOwnerUnavailablePage, refusedOwner, sendOwnerUnavailablePage,
+  projectDeletionLabels, createProjectDeletionHttp, createLocalProjectSettingsHttp, PROJECT_SETTINGS_SECTIONS,
+  type SetProjectPluginFromWeb,
+} from "./web-project-settings.js";
+export {
+  dispatchWebRoutes, projectNavigation, settingsProject, installationDiagnostics, optionalPluginQuery,
+  fixtureWebBoardOptions, isCatalogIndexPath, resolveWebRequest, lookingForArea,
+  type MolisWorkWebView, type ResolvedWebBoardOptions, type ResolvedWebRequest, type WebRoute, type WebRequestContext,
+} from "./web-routing.js";
+export {
+  projectSyncAccess, createMolisWorkLocalHost, MolisWorkLocalHost,
+  type MolisWorkProjectRuntime, type MolisWorkLocalHostOptions,
+} from "./project-host.js";
 export { molisWorkHostProjectReference } from "./host-log.js";
 export { projectActionAvailability } from "./project-plugin-state.js";
 export { AccountRefreshPages } from "./account-host.js";

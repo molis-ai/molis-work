@@ -27,7 +27,7 @@ import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 import { accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
 import { localizeActionErrorResponse, readErrorWord } from "./ui-error-words.js";
-import { requestHost, writeLocalJson, type LocalMutationState } from "./web-http.js";
+import { requestHost, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { WebServerOptions } from "./web-routing.js";
 import { resolveWebControlToken, webPageScope, webSurfaceSession } from "./web-sessions.js";
@@ -95,7 +95,7 @@ export function dispatchPersonalSurface(entry: Surface, request: IncomingMessage
   if (refuseTeamWrite(entry, request, response, url)) return;
   if (!url.pathname.startsWith("/api/sync") && ["POST", "PUT", "PATCH", "DELETE"].includes(request.method ?? "")) {
     response.once("finish", () => {
-      if (response.statusCode >= 200 && response.statusCode < 300 && valid()) notify(entry.space.spaceId);
+      if (shouldNotifySync(response) && valid()) notify(entry.space.spaceId);
     });
   }
   entry.server.emit("request", request, response);

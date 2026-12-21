@@ -46,7 +46,7 @@ import { hostTextForCommit, textModelAvailability, textModelRequired, type HostC
 import { hostLog } from "../host-log.js";
 import { observeHostTextUsage } from "../host-complete-text.js";
 import { exportablePackage, hasPackage } from "../installed-release.js";
-import { activeSkillScenePlugins, builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
+import { activeSkillScenePlugins, builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../plugin-scenes.js";
 import { liveObservation } from "../observation-live.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
 import { PluginPackageStore } from "../plugin-package-store.js";

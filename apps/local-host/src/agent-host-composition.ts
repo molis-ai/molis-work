@@ -588,8 +588,8 @@ async function startAuthority(
         const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action?.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
-      const currentOne = async (action: ActionReference, signal?: AbortSignal) => {
-        const authorized = await authorizeMcpAction(source, baseCaller(signal), action, reference, checkBefore, checkSync(signal));
+      const currentOne = async (action: ActionReference, signal?: AbortSignal, memorySelection?: { assert_current(): void }) => {
+        const authorized = await authorizeMcpAction(source, baseCaller(signal, memorySelection), action, reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       return {
@@ -606,7 +606,7 @@ async function startAuthority(
           }),
         invoke: async (action, input, signal, memorySelection, review, holdRead) => {
           memorySelection?.assert_current();
-          const authorized = await current(signal, action, memorySelection);
+          const authorized = await currentOne(action, signal, memorySelection);
           const { context } = authorized;
           return authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
             ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),

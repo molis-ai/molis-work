@@ -1,13 +1,11 @@
+import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+
+export { compareCodeUnits, isRecord };
 
 export function decodeMaterialHTMLEntities(source: string): string {
   const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
   return source.replace(/&(#(?:x[\da-f]+|\d+)|nbsp|amp|lt|gt|quot|apos);/giu, (whole, token: string) => { if (!token.startsWith("#")) return named[token.toLowerCase()] ?? whole; const code = token[1]?.toLowerCase() === "x" ? parseInt(token.slice(2), 16) : Number(token.slice(1)); return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : ""; });
-}
-
-/** Matches a non-null object that is not an array. Prototype and own keys are not restricted. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Parse stored JSON text, or answer `fallback` when the value is not a string or the text is not JSON. Owners read JSON
@@ -22,10 +20,9 @@ export function parseJson<T>(value: unknown, fallback: T): T {
   }
 }
 
-/** Raw UTF-16 code unit order, the same on every host whatever its language. Anything that ends up in a digest, a
- * signature or a stored comparison sorts with this; `localeCompare` is only for what a person reads. */
-export function compareCodeUnits(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
+/** Whether `value` is a non-empty string accepted as a finite timestamp by `Date.parse`. */
+export function isIsoTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && Number.isFinite(Date.parse(value));
 }
 
 /** Sort object keys recursively by raw UTF-16 code units; preserve values and array order. JavaScript still enumerates
@@ -84,6 +81,36 @@ export function fillMessage(text: string, values?: Readonly<Record<string, strin
   });
 }
 
+/** Define an own enumerable, writable, configurable data property without triggering prototype setters (e.g. `__proto__`). */
+export function setOwnProperty<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+/** Merge preserved unknown `extras` under `known` fields via prototype-safe own-property definition (`known` wins on key collision). */
+export function mergeOwnFields(
+  extras: Readonly<Record<string, unknown>> | undefined,
+  known: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  if (!extras) return { ...known };
+  const merged: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(extras)) setOwnProperty(merged, key, value);
+  for (const [key, value] of Object.entries(known)) setOwnProperty(merged, key, value);
+  return merged;
+}
+
+/** Attach preserved unknown per-row `extras` keyed by `keyOf(row)` onto each row using prototype-safe own-property merging. */
+export function mergeRowExtras<R extends Readonly<Record<string, unknown>>>(
+  rows: readonly R[],
+  keyOf: (row: R) => string,
+  extras?: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+): Record<string, unknown>[] {
+  if (!extras) return rows.map(row => ({ ...row }));
+  return rows.map(row => {
+    const key = keyOf(row);
+    return mergeOwnFields(Object.hasOwn(extras, key) ? extras[key] : undefined, row);
+  });
+}
+
 /**
  * Splits a received object (D-03, "be liberal in what you accept") into the fields this version names and the rest. It must be a
  * non-null, non-array object; `invalid` is the owner's own refusal (it gets nothing here), so each owner keeps its error code.
@@ -99,7 +126,7 @@ export function splitFields<F extends string>(value: unknown, fields: readonly F
   for (const key of Object.keys(value)) {
     const item = value[key];
     if (item === undefined) continue;
-    Object.defineProperty(named.has(key) ? result : rest, key, { value: item, enumerable: true, writable: true, configurable: true });
+    setOwnProperty(named.has(key) ? result : rest, key, item);
   }
   return { fields: result as Partial<Record<F, unknown>>, rest };
 }

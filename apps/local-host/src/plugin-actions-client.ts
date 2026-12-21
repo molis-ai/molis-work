@@ -91,7 +91,8 @@ export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: re
  * one message per request, given here and nowhere else; what the caller or the route's body says about it is not read.
  */
 export function projectRouteControl(control: Omit<PluginExecutionControl, "project_id">, projectId: string | null, client: ActionClient,
-  current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: CommandPage): { control: PluginExecutionControl; end(): void } {
+  current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: CommandPage,
+  options?: { readonly skipCurrentInBeforeEffect?: boolean }): { control: PluginExecutionControl; end(): void } {
   // The page's entry is the person (a human principal, as the Host's own `/api` exits sign it) and the act it names is the one message
   // this request carries: a retry with the same one-time key reports the same act, and only the whole-confirmation control flags the
   // whole being confirmed. Plugins' bodies, queries and own callers never decide this.
@@ -103,7 +104,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
     beforeEffect: async () => {
       if (state.ended) throw ended();
       await control.beforeEffect();
-      await current();
+      if (!options?.skipCurrentInBeforeEffect) await current();
       if (state.ended) throw ended();
     },
     assert_authority_current: () => {
@@ -481,7 +482,8 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
       await request.beforeEffect();
       await pageControl.beforeEffect();
     } },
-      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page });
+      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page },
+      { skipCurrentInBeforeEffect: true });
     try {
       const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
         operation: view.operation, action: view.action }, request.input, route.control);

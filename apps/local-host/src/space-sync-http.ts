@@ -40,7 +40,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync space changed", { text_key: "common.error.account-changed" }));return;
     }
     if(input.readOnly?.() && request.method!=='GET') {
-      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/wake','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
+      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
         || url.pathname==='/api/sync/retry-item' && body.direction==='download');
       if(!allowed){sendTeamReadOnly(response);return;}
     }

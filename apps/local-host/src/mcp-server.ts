@@ -3,7 +3,7 @@ import {
   createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
   type McpToolCallContext, type McpToolResult, type McpRuntimeContextPorts,
 } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionClient, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import { LocalActionGatewayClient } from "./action-gateway.js";
@@ -141,8 +141,16 @@ export class LocalMcpServer {
       contextSignal: () => mcpRequestSignal(this.transportLifetime.signal),
       contextActions: async context => {
         const actions = await buildAuthorizedActions(this.internals(), context);
-        await actions.service.discover(actions.context);
-        return bindActionClient(actions.service, () => actions.context);
+        let cached: readonly ActionView[] | undefined = await actions.service.discover(actions.context);
+        const service: ActionClient = {
+          discover: caller => {
+            if (cached && caller === actions.context) { const views = cached; cached = undefined; return Promise.resolve(views); }
+            return actions.service.discover(caller);
+          },
+          discoverOne: (caller, ref) => actions.service.discoverOne(caller, ref),
+          invoke: (caller, ref, input) => actions.service.invoke(caller, ref, input),
+        };
+        return bindActionClient(service, () => actions.context);
       },
     });
     this.linkPanelSession = createRuntimePanelSessionLinker({

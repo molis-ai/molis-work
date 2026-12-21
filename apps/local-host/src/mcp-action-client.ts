@@ -116,9 +116,10 @@ export const personalConfirmationPending = () => mcpErrors.personal_confirmation
 export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
   reference: ActionReference, fence?: McpRevocationFence): void {
   if (personalConfirmationNeeded(service, caller)) throw personalConfirmationPending();
-  const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
-  if (!allowed.some(item => item.capability_id === reference.capability_id
-    && (!reference.provider_id || item.provider_id === reference.provider_id))) {
+  const candidates = catalog.filter(view => view.capability_id === reference.capability_id
+    && (!reference.provider_id || view.provider.provider_id === reference.provider_id));
+  const allowed = resolveMcpActionContext(caller, candidates, service, fence).allowed_actions ?? [];
+  if (allowed.length === 0) {
     throw mcpGrantErrors.action_revoked("Client has no grant for this action", { key: "workbench.mcp-access.error.allow" });
   }
 }
@@ -373,6 +374,7 @@ export async function authorizeMcpAction(
   reference?: LocalHostProjectReference,
   checkTransport?: () => void | Promise<void>,
   assertTransportCurrent?: () => void,
+  backgroundHostCurrent?: () => void,
 ) {
   caller = resolvedCaller(caller, reference);
   requirePersonalConfirmation(host, caller);
@@ -382,7 +384,15 @@ export async function authorizeMcpAction(
     host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
   const inspectForTarget = async (source: ActionCallContext): Promise<readonly ActionRow[]> => {
     if (host.inspectPreparedOneActionMetadata) {
-      const one = await host.inspectPreparedOneActionMetadata(source, action, reference);
+      let one: ActionRow | undefined;
+      try {
+        one = await host.inspectPreparedOneActionMetadata(source, action, reference);
+      } catch (error) {
+        if (!action.provider_id && error instanceof ActionError && error.code === "actions.provider_ambiguous") {
+          return inspectCatalog(source);
+        }
+        throw error;
+      }
       if (!one) return [];
       if (!one.action.required_actions?.length && !one.action.required_roles?.length && !one.action.required_scene) return [one];
     }
@@ -391,7 +401,17 @@ export async function authorizeMcpAction(
   let currentCatalog = await inspectForTarget(caller);
   const authorized = resolveMcpActionContext(caller, currentCatalog, permissions(), fence);
   const context: ActionCallContext = { ...authorized,
+    ...(backgroundHostCurrent ? { retain_background_authority: mcpBackgroundAuthority(authorized, permissions, currentCatalog, inspectCatalog, backgroundHostCurrent, fence) } : {}),
     ...(isExternalRuntimeClient(caller.actor_id) && !caller.runtime_session_id ? { runtime_session_missing: true as const } : {}),
+    validate_permissions: async required => {
+      await checkTransport?.();
+      currentCatalog = await inspectForTarget(caller);
+      if (!required.every(permission => currentCatalog.some(view => view.action.permissions.includes(permission)))) {
+        currentCatalog = await inspectCatalog(caller);
+      }
+      assertHeldPermissions(caller, currentCatalog, permissions(), fence, required);
+      await checkTransport?.();
+    },
     validate_authority: async target => {
       await checkTransport?.();
       const sameTarget = target.capability_id === action.capability_id

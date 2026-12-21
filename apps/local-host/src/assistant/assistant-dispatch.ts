@@ -303,7 +303,7 @@ export class AssistantDispatch {
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, recalled: this.recalled, chosenMemory: this.chosenMemory,
       link: this.link, host, adapter, role, autoSkills, original_input, inputEffect, handoff,
-      refreshAuthority: async () => { base = await roundAuthority(); return startAuthority(); },
+      authority,
       actionTools: auth => this.actionTools(auth),
       result: (...args) => this.result(...args),
     }, work, text, materials, context, writtenBy, stillCurrent, intent);
@@ -490,7 +490,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   original_input: SendIntent["original_input"];
   inputEffect: AgentActionReviewControl;
   handoff: MethodHandoff;
-  refreshAuthority: () => Promise<AgentStartAuthority>;
+  authority: AgentStartAuthority;
   actionTools: (authority: AgentStartAuthority) => Promise<ReturnType<typeof agentActions>>;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
   const { store, ports, actorId, now, starting, titles, recalled, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
@@ -502,7 +502,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const startedAt = now().toISOString();
   try {
     if (!work.reply_target) await link.memoryForRound(work, text, context);
-    let authority = await deps.refreshAuthority();
+    let authority = deps.authority;
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
     const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([

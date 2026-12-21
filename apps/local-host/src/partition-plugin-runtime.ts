@@ -676,8 +676,7 @@ export async function closePartitionHost(state: PartitionHostState, onDrop: () =
   const failures: unknown[] = [];
   void state.host.services?.timer.close();
   await state.host.assembly.close().catch(error => { failures.push(error); });
-  await state.host.services?.timer.drain().catch(error => { failures.push(error); });
-  try { state.host.services?.close(); } catch (error) { failures.push(error); }
+  await state.host.services?.closeAsync().catch(error => { failures.push(error); });
   try { state.installs?.db.close(); } catch (error) { failures.push(error); }
   state.host.services = undefined;
   state.installs = undefined;

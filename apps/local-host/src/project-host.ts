@@ -29,7 +29,7 @@ import type { SystemFunctionsActions } from "./judgment-rules-actions.js";
 import type { FunctionsHostOptions, SubjectOfferSource } from "./judgment-rules-host.js";
 import type { HostActionClient, HostSceneClient } from "./local-host-project-line.js";
 import { LocalHost, type HostCapabilityHandler, type LocalHostOptions } from "./local-host.js";
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext, registerPreparedHostClient } from "./local-web-actions.js";
 import { mainlinePresentations } from "./mainline-actions.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { createHostObservation, hostObservationPorts, type HostObservation } from "./observation-host.js";
@@ -289,6 +289,11 @@ export class MolisWorkLocalHost {
         const bg = startHomeBackgroundServices(home, assembly, this.plugins, this.dueWokenPartitions);
         this.connectorMcp = bg.connectorMcp; this.search = bg.search; this.placement = bg.placement;
       }
+      registerPreparedHostClient(this, reference => withPreparedActions(
+        reference ? this.host.actionClient(reference) : this.host.homeActionClient(),
+        async () => { if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" }); },
+        (caller, action, error) => refuseCall(this.callReports, caller, action, error),
+      ));
     } catch (error) { throw retainInitializationCleanup(error, () => this.close(), "initialization_cleanup_failed"); }
   }
 

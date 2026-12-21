@@ -20,7 +20,7 @@ import { localizeActionErrorResponse } from "../ui-error-words.js";
 
 export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../directory-access.js";
 
-export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason } from "./ooxml-extract.js";
+export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason } from "../ooxml-extract.js";
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;

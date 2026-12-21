@@ -205,7 +205,7 @@ export function assistantRoundActions(
           assertActionInput(view.action.input_schema, input);
         },
         invoke: (action, input, signal, memorySelection, review, holdRead) => invokeRoundAction({
-          localHost, reference, base, sessionId, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed,
+          localHost, reference, base, sessionId, validate, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed,
         }, action, input, signal, memorySelection, review, holdRead),
       };
     },
@@ -258,13 +258,23 @@ function createRoundActionCatalog(
   const contextForOne = async (action: ActionReference, validate?: () => void | Promise<void>, signal?: AbortSignal, sessionId = work.session_id ?? undefined)
     : Promise<{ caller: ActionCallContext; metadata: Omit<ActionView, "availability"> | undefined }> => {
     const caller = base(sessionId, signal);
-    const found = await inspectOneMetadata(caller, action);
+    let found: Omit<ActionView, "availability"> | undefined;
+    try {
+      found = await inspectOneMetadata(caller, action);
+    } catch (error) {
+      if (!action.provider_id && error instanceof ActionError && error.code === "actions.provider_ambiguous") {
+        const full = await context(validate, signal, sessionId);
+        const matches = offered.filter(row => row.capability_id === action.capability_id);
+        return { caller: full, metadata: matches.length === 1 ? matches[0] : undefined };
+      }
+      throw error;
+    }
     if (!found || (action.provider_id && found.provider.provider_id !== action.provider_id)) {
-      return { caller: { ...caller, validate_authority: validateAuthority(caller, validate) }, metadata: undefined };
+      return { caller: { ...assistantActionScope(caller, []), validate_authority: validateAuthority(caller, validate) }, metadata: undefined };
     }
     const allowed = accepted([found], caller);
     if (allowed.length !== 1) {
-      return { caller: { ...caller, validate_authority: validateAuthority(caller, validate) }, metadata: undefined };
+      return { caller: { ...assistantActionScope(caller, []), validate_authority: validateAuthority(caller, validate) }, metadata: undefined };
     }
     if (found.action.required_actions?.length || found.action.required_roles?.length || found.action.required_scene) {
       return { caller: await context(validate, signal, sessionId), metadata: found };
@@ -369,11 +379,12 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
 }
 
 async function invokeRoundAction(deps: RoundActionCallBase & {
+  validate: (() => void | Promise<void>) | undefined;
   unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>) => void;
   dispatched?: (view: ActionView) => void;
   changed?: (view: ActionView, input: unknown, output: unknown) => void;
 }, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5]) {
-  const { localHost, reference, base, sessionId, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed } = deps;
+  const { localHost, reference, base, sessionId, validate, catalog, accountChoice, supplemented, unsettled, dispatched, changed } = deps;
   const { knownViews, accepted, service } = catalog;
   memorySelection?.assert_current();
   const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
@@ -383,10 +394,15 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     return refused;
   };
   let caller: ActionCallContext;
-  try { caller = await currentContext(signal); }
+  let meta: Omit<ActionView, "availability"> | undefined;
+  try {
+    const resolved = await catalog.contextForOne(action, validate, signal, sessionId);
+    caller = resolved.caller;
+    meta = resolved.metadata;
+  }
   catch (error) {
     if (!signal?.aborted) throw error;
-    const cached = catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
+    const cached = knownViews.get(actionKey(action)) ?? catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
     if (cached?.operation === "command") return await stoppedBeforeDispatch(cached);
     const metadataCaller = base(sessionId);
     let view: Omit<ActionView, "availability"> | undefined;
@@ -399,8 +415,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     if (view?.operation === "command") return await stoppedBeforeDispatch(view);
     throw error;
   }
-  const meta = catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
-  const view = knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
+  const view = knownViews.get(actionKey(meta ? actionReference(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
   if (signal?.aborted && view && view.operation === "command") {
     return await stoppedBeforeDispatch(view);
   }

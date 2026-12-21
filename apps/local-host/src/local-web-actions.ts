@@ -380,7 +380,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       owner: Object.freeze({ plugin_id: owner.manifest.plugin_uuid, install_id: owner.install_id, installation_generation: owner.installation_generation, scope: owner.scope }),
       scenes: Object.freeze((owner.manifest.action_scenes ?? []).map(scene => Object.freeze({ scene_id: scene.scene_id, version: scene.version }))),
       actions: Object.freeze(metadata.map(view => Object.freeze({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) }) } : {}),
-    validate_authority: async action => { assertAuthority(action); },
+    validate_authority: assertAuthority,
     assert_authority_current: assertAuthority,
   };
 }
@@ -475,7 +475,7 @@ export async function invokeLocalWebCatalogAction<Input, Output>(host: MolisWork
   assertAuthority();
   return invokeWithLocalWebAuthority(catalog.client(reference), {
     ...localPersonCaller(reference, permissions, authority.signal), allowed_actions: [definition],
-    validate_authority: async target => { assertAuthority(target); }, assert_authority_current: assertAuthority,
+    validate_authority: target => { assertAuthority(target); }, assert_authority_current: assertAuthority,
   }, definition, input);
 }
 
@@ -497,16 +497,38 @@ export function bindWebEntryActions(host: MolisWorkLocalHost, reference: LocalHo
   return bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS, { user_action: () => entryUserAction("web", reference.project_id, message) });
 }
 
+const preparedHostClients = new WeakMap<object, (reference?: LocalHostProjectReference) => ReturnType<MolisWorkLocalHost["homeActionClient"]>>();
+
+/** Internal hook allowing `MolisWorkLocalHost` to supply an already-prepared action client without widening its public method signatures. */
+export function registerPreparedHostClient(
+  host: object,
+  factory: (reference?: LocalHostProjectReference) => ReturnType<MolisWorkLocalHost["homeActionClient"]>,
+): void {
+  preparedHostClients.set(host, factory);
+}
+
 function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, builtinPermissions: readonly string[],
   entry: LocalWebEntry & { readonly signal?: AbortSignal }, narrow: (caller: ActionCallContext) => ActionCallContext, single?: ActionDefinition): LocalWebActionClient {
-  const client = reference ? host.actionClient(reference) : host.homeActionClient();
+  let client: ReturnType<MolisWorkLocalHost["homeActionClient"]> | undefined;
+  let preparedClient: ReturnType<MolisWorkLocalHost["homeActionClient"]> | undefined;
+  let preparedOnce = false;
+  const activeClient = () => {
+    if (preparedOnce) {
+      preparedOnce = false;
+      return preparedClient ??= preparedHostClients.get(host)?.(reference) ?? (reference ? host.actionClient(reference) : host.homeActionClient());
+    }
+    return client ??= reference ? host.actionClient(reference) : host.homeActionClient();
+  };
   // A bound client serves one request: its calls share one authority snapshot instead of inspecting the whole directory per call.
   // A grant revoked meanwhile is still refused, because every call re-reads its owner (validate_authority) and the dispatcher re-checks availability.
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
   const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
   const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, single)
-    .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
+    .then(snapshot => {
+      preparedOnce = true;
+      return { caller: narrow(snapshot.caller), catalog: snapshot.catalog };
+    })
     .catch(error => { context = undefined; throw error; });
   const entrance = (caller: ActionCallContext, action: ActionReference) => {
     if (action.capability_id !== single?.capability_id) return false;
@@ -517,16 +539,16 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
     // What is available can depend on where the act came from (a tree decision needs the page's own provenance), so a discovery carries it too.
     discover: async () => {
       entry.stage_read?.assertCurrent();
-      const { caller } = await current(), actionCaller = asEntry(caller);
-      const views = await (entry.stage_read ? matchingActions(client, actionCaller,
-        (definition, provider) => entrance(caller, { ...definition, provider_id: provider.provider_id })) : client.discover(actionCaller));
+      const { caller } = await current(), actionCaller = asEntry(caller), bound = activeClient();
+      const views = await (entry.stage_read ? matchingActions(bound, actionCaller,
+        (definition, provider) => entrance(caller, { ...definition, provider_id: provider.provider_id })) : bound.discover(actionCaller));
       entry.stage_read?.assertCurrent();
       return entry.stage_read ? views.filter(view => entrance(caller, { ...view, provider_id: view.provider.provider_id })) : views;
     },
     // The one view `discover` would list, under the same entrance rule.
     discoverOne: async action => {
       entry.stage_read?.assertCurrent();
-      const { caller } = await current(), view = await client.discoverOne(asEntry(caller), action);
+      const { caller } = await current(), view = await activeClient().discoverOne(asEntry(caller), action);
       entry.stage_read?.assertCurrent();
       return view && (!entry.stage_read || entrance(caller, { ...view, provider_id: view.provider.provider_id })) ? view : undefined;
     },
@@ -545,7 +567,7 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
       const { caller } = await current();
       entry.stage_read?.assertCurrent();
       if (entry.stage_read && !entrance(caller, definition)) throw new ActionError("actions.forbidden", "Stage entry or provider differs from page binding", { text_key: "common.error.forbidden" });
-      const result = await invokeWithLocalWebAuthority(client, asEntry(caller), definition, input, control, transport);
+      const result = await invokeWithLocalWebAuthority(activeClient(), asEntry(caller), definition, input, control, transport);
       entry.stage_read?.onRead?.(() => caller.assert_authority_current?.(definition));
       return result;
     },

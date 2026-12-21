@@ -3,6 +3,7 @@ export {
   SQLITE_BUSY_TIMEOUT_MS,
   describeSqliteSchema,
   openSqliteConnection,
+  readKeysetPage,
   readSqlStatementShape,
   readSqliteKeysetPage,
   readSqliteStore,
@@ -10,6 +11,9 @@ export {
   sqliteStoreLabel,
   sqliteVersionRefusal,
   storageErrors,
+  type KeysetColumnSpec,
+  type KeysetCursorField,
+  type ReadKeysetPageOptions,
   type SqliteAuthorizer,
   type SqliteBaselineDatabase,
   type SqliteSchemaShape,
@@ -241,4 +245,4 @@ export {
   type Run,
 } from "./search-store.js";
 export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from "./sqlite-owner-boundary.js";
-export { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
+export { rollbackPreservingError, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";

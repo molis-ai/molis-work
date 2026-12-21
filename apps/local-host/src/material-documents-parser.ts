@@ -1,5 +1,5 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
-import { checkOfficeXml } from "./assistant/ooxml-extract.js";
+import { checkOfficeXml } from "./ooxml-extract.js";
 import { DOCUMENT_IMPORT_BYTES, OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { inflateRawSync } from "node:zlib";

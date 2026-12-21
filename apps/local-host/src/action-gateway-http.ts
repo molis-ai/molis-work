@@ -126,14 +126,19 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
             sendJson(response, 200, { instance_id: instance });
             return;
           }
-          const capability = body.operation === "invoke" ? parseGatewayCapability(body.capability) : undefined;
-          const { context, service } = await authorizeMcpActions(host, caller, reference, checkTransport, checkTransport, () => {
+          const backgroundHostCurrent = () => {
             if (host.instanceId !== instance || host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Original Host closed", { text_key: "common.error.unavailable" });
-          });
-          if (body.operation === "discover") { sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) }); return; }
-          const target = host.inspectOneActionMetadata(context, capability!, reference);
+          };
+          if (body.operation === "discover") {
+            const { context, service } = await authorizeMcpActions(host, caller, reference, checkTransport, checkTransport, backgroundHostCurrent);
+            sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) });
+            return;
+          }
+          const capability = parseGatewayCapability(body.capability);
+          const { context, service } = await authorizeMcpAction(host, caller, capability, reference, checkTransport, checkTransport, backgroundHostCurrent);
+          const target = host.inspectOneActionMetadata(context, capability, reference);
           invokedErrorOptions = target && target.provider.kind !== "system" ? { pluginTextPrefix: target.provider.text_prefix ?? null } : undefined;
-          const result = await service.invoke(context, capability!, body.input);
+          const result = await service.invoke(context, capability, body.input);
           invokedErrorOptions = undefined;
           // The forwarding process reads no response header (`postToResidentHost`): the number joins the body when a row was written for it.
           sendJson(response, 200, { instance_id: instance, result, ...recordedCallIdField() });

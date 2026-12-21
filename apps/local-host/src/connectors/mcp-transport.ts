@@ -492,9 +492,14 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     runMcpConnectionImpl(env, home, id, reqOptions, async (connection, signal, checkCurrent) => {
       if (!name.trim() || name.length > 256) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP tool name", { key: "workbench.connectors.error.tool-invalid" });
       const kept = connection.inspection;
-      const available = kept ?? await listOn(connection, signal);
-      await reqOptions.beforeDispatch?.(); signal.throwIfAborted(); checkCurrent();
-      if (!kept) reqOptions.onInspection?.(available);
+      let available: Awaited<ReturnType<typeof listOn>>;
+      if (kept) {
+        available = kept;
+      } else {
+        available = await listOn(connection, signal);
+        await reqOptions.beforeDispatch?.(); signal.throwIfAborted(); checkCurrent();
+        reqOptions.onInspection?.(available);
+      }
       const tool = available.tools.find(entry => entry.name === name);
       if (!tool) throw new ActionError("actions.provider_changed", "MCP tool no longer available", { text_key: "workbench.connectors.error.tool-missing" });
       if (reqOptions.expectedInputFingerprint && reqOptions.expectedInputFingerprint !== mcpInputFingerprint(tool.inputSchema)) {

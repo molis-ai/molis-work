@@ -13,6 +13,7 @@ import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewRe
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
 import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { outlivesCall } from "./extension-host/marshal.js";
+import { onHostWake } from "./host-endpoint.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
@@ -197,6 +198,7 @@ export class PartitionPlatformServices {
   private readonly overviewIndex: DerivedIndex<OverviewLibrary>;
   private readonly resolveLibraries?: PartitionPlatformServicesOptions["libraries"];
   private readonly home: string;
+  private unwatchWake?: () => void;
 
   constructor(options: PartitionPlatformServicesOptions) {
     this.home = canonical(options.home);
@@ -238,6 +240,7 @@ export class PartitionPlatformServices {
       },
     });
     this.timer.arm();
+    this.unwatchWake = onHostWake(() => this.timer.arm());
     running.set(this.home, this);
   }
 
@@ -337,8 +340,20 @@ export class PartitionPlatformServices {
   }
 
   close(): void {
+    this.unwatchWake?.();
+    this.unwatchWake = undefined;
     if (running.get(this.home) === this) running.delete(this.home);
-    this.timer.close();
+    void this.timer.close();
+    this.due.close();
+    this.overviewIndex.close();
+    this.overview.close();
+  }
+
+  async closeAsync(): Promise<void> {
+    this.unwatchWake?.();
+    this.unwatchWake = undefined;
+    if (running.get(this.home) === this) running.delete(this.home);
+    await this.timer.close();
     this.due.close();
     this.overviewIndex.close();
     this.overview.close();

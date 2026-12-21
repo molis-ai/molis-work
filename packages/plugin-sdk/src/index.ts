@@ -17,7 +17,7 @@ export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure
 export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
-export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
+export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, encodeTupleCursor, finishCursorPage, finishMappedPage, pageByKey, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./pagination.js";
 export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
@@ -74,10 +74,10 @@ export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platfo
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
-export { callerProject, createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
+export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
-export { bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
+export { bindPluginActionRoute, bindOwnerPluginAction, createPluginRouteBinder, projectRouteFields, routeJsonObject, routePageQuery, type PluginRouteBinder, type PluginRouteBinderOptions } from "./routes.js";
 export { subjectContextAction, subjectContextInput, subjectContextProblems, subjectContextText } from "./subject-pages.js";
 export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
@@ -324,11 +324,26 @@ export type { PluginInstallationClient, PluginInstallationView } from "@molis-ai
 export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotificationDeliveryReceipt, PluginNotificationInput, PluginNotificationReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { arraySchema, nullableSchema, objectSchema } from "./actions.js";
-export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, parseJson } from "./json-value.js";
+export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, parseJson, setOwnProperty } from "./json-value.js";
 export { portableCell, readFields, readRow, splitFields } from "./json-value.js";
 
-export { controlledConnectorFetch } from "./errors.js";
+export { controlledConnectorFetch, createAccountFetch, STRIPPED_ACCOUNT_HEADERS } from "./errors.js";
 export { parseRetryAfter } from "./errors.js";
+export { safeJsonScriptLiteral } from "./ui/html.js";
+export {
+  createCreationTokenStore,
+  createPartitionStores,
+  modelAvailabilityOf,
+  ownPartitionStores,
+  readOnlyPluginDatabase,
+  sqlPlaceholders,
+  type CreationTokenConsumeOptions,
+  type CreationTokenErrors,
+  type CreationTokenStore,
+  type CreationTokenStoreOptions,
+  type PartitionStores,
+  type PartitionStoresOptions,
+} from "./partition-stores.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 

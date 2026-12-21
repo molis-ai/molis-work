@@ -50,11 +50,11 @@ export interface PageStateOwner {
 // The Host frame adapters relay these owners' announcements into an isolated document; they own no second copy of the state.
 export const PAGE_STATE_OWNERS = {
   "character-picker": {
-    files: ["apps/workbench/src/browser/characters/task-picker.ts"],
+    files: ["apps/workbench/src/browser/characters/entry.ts"],
     state: "The task's role picker and its default and editor modes.",
   },
   "side-panel": {
-    files: ["apps/workbench/src/browser/shell/side-panel-context.ts", "apps/workbench/src/browser/shell/side-panel.ts", "apps/workbench/src/browser/side-tools/browser/entry.ts", "apps/workbench/src/browser/side-tools/files/entry.ts", "apps/workbench/src/browser/side-tools/help.ts"],
+    files: ["apps/workbench/src/browser/shell/pane-messages.ts", "apps/workbench/src/browser/shell/side-panel.ts", "apps/workbench/src/browser/side-tools/browser/entry.ts", "apps/workbench/src/browser/side-tools/files/entry.ts", "apps/workbench/src/browser/side-tools/help.ts"],
     state: "The right side's views, their documents and what each was asked to show (a file, a web page, help text, the browser held by the person or by a Work). Whether it is open, its tabs, the current one and its width are the tab workspace's state, not this owner's.",
   },
   "on-demand-help": {
@@ -62,39 +62,39 @@ export const PAGE_STATE_OWNERS = {
     state: "The active Scheme A on-demand help card, its trigger focus return, and skippable first-visit tips.",
   },
   assistant: {
-    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/browser-handback.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/browser-handback.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "The bottom Assistant: the Work it shows, the draft and the materials in its input, what waits on the person.",
   },
   "context-actions": {
-    files: ["apps/workbench/src/browser/contextual/entry.ts", "apps/workbench/src/browser/contextual/bar.ts", "apps/workbench/src/browser/contextual/bus.ts", "apps/workbench/src/browser/contextual/card-target.ts", "apps/workbench/src/browser/contextual/landing.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["apps/workbench/src/browser/contextual/entry.ts", "apps/workbench/src/browser/contextual/bus.ts", "apps/workbench/src/browser/contextual/card-target.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "What the person has in hand on the focused surface, where it would land on the left, the ranked actions offered for it, and the starters offered for the open Work.",
   },
   "task-float": {
-    files: ["apps/workbench/src/browser/task-float-content.ts", "apps/workbench/src/browser/work-tasks.ts", "apps/workbench/src/browser/plugin-frame/task-parent.ts", "apps/workbench/src/browser/assistant-subtasks.ts"],
+    files: ["apps/workbench/src/browser/work-line-layout.ts", "apps/workbench/src/browser/work-tasks.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/assistant-subtasks.ts"],
     state: "The existing task float and the lifetime of its trusted content mounts; task facts remain with their original service.",
   },
   "context-toolbar": {
-    files: ["packages/design-system/src/context-toolbar.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["packages/design-system/src/context-toolbar.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "The toolbar next to what the person has in hand, in the document that owns it: the tools a plugin offered for the open context, and the small form under it.",
   },
   placement: {
-    files: ["apps/workbench/src/browser/shell/placement.ts", "apps/workbench/src/browser/shell/pane-messages.ts", "apps/workbench/src/browser/plugin-frame/parent.ts", "apps/workbench/src/browser/plugin-frame/presentation.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["apps/workbench/src/browser/shell/placement.ts", "apps/workbench/src/browser/shell/pane-messages.ts", "apps/workbench/src/browser/plugin-frame/parent.ts", "apps/workbench/src/browser/plugin-frame/messaging.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/browser/shell/tab-workspace.ts", "apps/workbench/src/browser/shell/tab-workspace-panes.ts", "apps/workbench/src/browser/shell/pane-clones.ts", "apps/workbench/src/browser/shell/tab-workspace-places.ts", "apps/workbench/src/browser/shell/tab-workspace-plugins.ts", "apps/workbench/src/browser/shell/system-tabs.ts", "apps/workbench/src/browser/shell/side-view.ts", "apps/workbench/src/browser/shell/plugin-document.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
+    files: ["apps/workbench/src/browser/shell/tab-workspace.ts", "apps/workbench/src/browser/shell/tab-workspace-panes.ts", "apps/workbench/src/browser/shell/pane-clones.ts", "apps/workbench/src/browser/shell/tab-workspace-places.ts", "apps/workbench/src/browser/shell/tab-workspace-plugins.ts", "apps/workbench/src/browser/shell/system-tabs.ts", "apps/workbench/src/browser/shell/side-view.ts", "apps/workbench/src/browser/shell/plugin-document.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/parent-shell.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
-    files: ["apps/workbench/src/browser/shell/settings-directory.ts", "apps/workbench/src/scripts/settings-reread.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
+    files: ["apps/workbench/src/browser/shell/settings-directory.ts", "apps/workbench/src/scripts/settings-bundles.ts", "apps/workbench/src/scripts/settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
     state: "The settings area: which global or project settings page is open, and the embedded settings pages inside it, including the standalone Home settings host.",
   },
   "automation-recommendations": {
-    files: ["apps/workbench/src/browser/capabilities/automation.ts"],
+    files: ["apps/workbench/src/browser/capabilities/entry.ts"],
     state: "The project suggestions dialog, its selected project and the report it is showing.",
   },
   "settings-return": {
-    files: ["apps/workbench/src/browser/settings-return.ts", "apps/workbench/src/browser/return-trips.ts"],
+    files: ["apps/workbench/src/browser/return-trips.ts"],
     state: "This window's return trips (specs/draft-and-return): where the person went into the settings from, what the settings had to make true and what goes back, kept in this tab's sessionStorage (molis-work:return-trips, molis-work:return-window, molis-work:return-window-handoff).",
   },
   attention: {
@@ -102,7 +102,7 @@ export const PAGE_STATE_OWNERS = {
     state: "What waits on the person, read once for the whole page (W4-10): the background tasks the right side's background-tasks tab counts and lists, the Assistant's notices for the plugin in front, the plugin deliveries waiting in the market and, on a project page, the board's event cursor.",
   },
   "plugin-notifications": {
-    files: ["apps/workbench/src/browser/shell/plugin-notifications.ts"],
+    files: ["apps/workbench/src/browser/shell/pane-messages.ts"],
     state: "Opening the market's recovery list on the plugin deliveries that wait.",
   },
   "plugin-event-recovery": {
@@ -138,19 +138,19 @@ export const PAGE_STATE_OWNERS = {
     state: "The Character run the person asked to open in a workspace (its fixed role package, task, workspace and Skills); a plugin whose surface carries data-character-run-target opens it (M6).",
   },
   "character-terminal": {
-    files: ["apps/workbench/src/browser/characters/terminal.ts"],
+    files: ["apps/workbench/src/browser/characters/import-client.ts"],
     state: "The terminal that shows a Character run: which process it is attached to.",
   },
   "surface-landing": {
-    files: ["apps/workbench/src/browser/plugin-frame/context.ts"],
+    files: ["apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "The flash that shows where something in hand would land in an open document surface: asked of the surface that reported the landing, which any plugin surface may answer, and relayed out of a plugin frame by its adapter (M6).",
   },
   "knowledge-picker": {
-    files: ["apps/workbench/src/browser/knowledge/picker.ts", "apps/workbench/src/browser/plugin-frame/materials-picker.ts"],
+    files: ["apps/workbench/src/browser/knowledge/picker.ts", "apps/workbench/src/browser/plugin-frame/pickers.ts"],
     state: "The one picker of project materials (specs/project-knowledge PMAT-17, materials-ui-contract §3): what it was asked for, the person's query, the file read beside the list and their picks until they confirm; for a plugin frame, the page's own request on the frame's behalf and the answer it relays into the frame.",
   },
   "skill-picks": {
-    files: ["apps/workbench/src/browser/skill-picks.ts", "apps/workbench/src/browser/plugin-frame/skill-picks.ts"],
+    files: ["apps/workbench/src/browser/skill-picks.ts", "apps/workbench/src/browser/plugin-frame/pickers.ts"],
     state: "The one 「依据」 panel of a round's Skills (specs/prologue-strategies/skill.md §10): which round's line asked, the catalog as read when it opened, and the person's choice until they make it; for a plugin frame, the page's own mark for the round it asked about.",
   },
   discussion: {
@@ -161,7 +161,6 @@ export const PAGE_STATE_OWNERS = {
     files: [
       "apps/workbench/src/browser/mainline-switcher.ts",
       "apps/workbench/src/browser/work-item-page.ts",
-      "apps/workbench/src/browser/work-item-contents.ts",
     ],
     state: "The current project's mainline work-item selection, switcher list, per-item counts, and 「放进事项」 picker dialog.",
   },
@@ -248,7 +247,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:draft-flush", kind: "request", owner: "composer-draft", on: "document",
     detail: "UiDraftFlushDetail (platform/ui)",
-    summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause, and hands that write to waitUntil. The shell sends it on the top document when the page is prepared (account-transition.ts); a plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), and host.drafts stays open until the frame answers, so the draft writes it starts, and those started once a draft call settles, are counted too. Either one reports which typed text is not kept only after the handed writes settle or the page's deadline passes.",
+    summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause, and hands that write to waitUntil. The shell sends it on the top document when the page is prepared (account-transition.ts); a plugin frame sends it on its own document when the page asks it to flush (plugin-frame/frame-io.ts), and host.drafts stays open until the frame answers, so the draft writes it starts, and those started once a draft call settles, are counted too. Either one reports which typed text is not kept only after the handed writes settle or the page's deadline passes.",
   },
   {
     name: "molis-work:item-unreadable", kind: "request", owner: "context-actions", on: "element", bubbles: true,
@@ -258,7 +257,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:knowledge-pick", kind: "request", owner: "knowledge-picker", on: "document",
     detail: "{ request_id, selected?: Array<{ ref: MaterialRef, title }>, max?, signal?: AbortSignal }",
-    summary: "Open the project materials picker with these pieces already chosen, by their exact references. Sent by an input that brings pieces into a round: the Assistant's ＋ and Coding's 材料. A request sent while another is open takes its place; the earlier one is answered cancelled; an aborted signal closes the picker and answers cancelled. A plugin frame sends it on its own document: the frame's port carries it to the page, which asks under an id of its own only for a visible view after a real press, ends it when the view goes away, and hands back only the references that plugin page can read (plugin-frame/materials-picker.ts).",
+    summary: "Open the project materials picker with these pieces already chosen, by their exact references. Sent by an input that brings pieces into a round: the Assistant's ＋ and Coding's 材料. A request sent while another is open takes its place; the earlier one is answered cancelled; an aborted signal closes the picker and answers cancelled. A plugin frame sends it on its own document: the frame's port carries it to the page, which asks under an id of its own only for a visible view after a real press, ends it when the view goes away, and hands back only the references that plugin page can read (plugin-frame/pickers.ts).",
   },
   {
     name: "molis-work:knowledge-picked", kind: "announcement", owner: "knowledge-picker", on: "document",
@@ -283,7 +282,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:model-ready", kind: "announcement", owner: "settings-directory", on: "document",
     detail: "none",
-    summary: "The model settings page saved the first provider that can run. Sent on the document. Each page that showed \"no model\" reads its model state again (listeners: `node scripts/gates/dom-events.mjs --report`). When a return trip is open on these settings (a page of this tab sent the person there: an ordinary link or a page's host.returns.go; not the gear, a menu or an address), the trip is settled first (settings-return): read back, the cover closed over that page and a toast, and only then is the event sent, so a page that reacts finds itself as the person sees it; with the settings opened any other way the settings stay open, and a page beneath them is still hidden when it hears the event. The model settings script also posts it on a BroadcastChannel of the same name to the other tabs of the origin, which is how an onboarding page open in another tab learns that a model was set up there (also on the standalone settings page of a person with no project, where the settings directory is not loaded); that channel is not a DOM event and has no entry of its own, and a desktop shell that hands a tab to the system browser cannot reach it.",
+    summary: "The model settings page saved the first provider that can run. Sent on the document. Each page that showed \"no model\" reads its model state again. When a return trip is open on these settings (a page of this tab sent the person there: an ordinary link or a page's host.returns.go; not the gear, a menu or an address), the trip is settled first (settings-return): read back, the cover closed over that page and a toast, and only then is the event sent, so a page that reacts finds itself as the person sees it; with the settings opened any other way the settings stay open, and a page beneath them is still hidden when it hears the event. The model settings script also posts it on a BroadcastChannel of the same name to the other tabs of the origin, which is how an onboarding page open in another tab learns that a model was set up there (also on the standalone settings page of a person with no project, where the settings directory is not loaded); that channel is not a DOM event and has no entry of its own, and a desktop shell that hands a tab to the system browser cannot reach it.",
   },
   {
     name: "molis-work:open-file", kind: "request", owner: "tab-workspace", on: "document",

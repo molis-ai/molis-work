@@ -382,6 +382,7 @@ async function handlePluginPageStreamOrDirect(
     await page.beforeEffect();
     page.checkRefresh(undefined);
     pages.events.invalidate(page.refreshOwner, target, page.origin_page);
+    markSyncUnchanged(response);
     sendLocalWebJson(response, 200, {});
     return true;
   }
@@ -418,6 +419,7 @@ async function handlePluginPageOpen(
   await assertScope();
   if (project && !settingsMount) await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project);
   await assertScope();
+  markSyncUnchanged(response);
   sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
 }
 
@@ -461,6 +463,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (close) {
       if (!body || Object.keys(body).some(key => key !== "closing")) throw new ActionError("actions.input_invalid", "Invalid plugin page close request", { text_key: "common.error.invalid" });
       await pages.finish(close[1]!, body.closing as { reference: ActionReference; input: unknown } | undefined);
+      if (body.closing === undefined) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { closed: true }); return true;
     }
     if (workspace) { sendLocalWebJson(response, 200, await changePageWorkspace(context, project, body, shown)); return true; }
@@ -477,6 +480,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
         if (typeof body.object_surface !== "string") throw new ActionError("actions.input_invalid", "Invalid object surface", { text_key: "common.error.invalid" });
         page.objectPresentation(body.object_surface);
       }
+      markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { current: true }); return true;
     }
     if (files) {
@@ -484,6 +488,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       if (!page) throw new ActionError("actions.forbidden", "File access requires the current plugin page", { text_key: "common.error.forbidden" });
       if (!body || Object.keys(body).some(key => key !== "paths") || !Array.isArray(body.paths)) throw new ActionError("actions.input_invalid", "Invalid page file request", { text_key: "common.error.invalid" });
       const paths = await page.resolveFiles(body.paths); page.assertCurrent();
+      markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { paths }); return true;
     }
     if (action) {
@@ -496,12 +501,13 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const beforeBackgroundEffect = async () => {
         if (shown && !hostSurfaceByManifestId(page.plugin_id) && !(await shown()).includes(page.plugin_id)) throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
       };
-      const beforeEffect = async () => { page.assertCurrent(); await beforeBackgroundEffect(); await page.beforeEffect(); };
+      const beforeEffect = async () => { page.assertCurrent(); await page.beforeEffect(beforeBackgroundEffect); };
       // The person is the one this authenticated request belongs to, in the project the page was opened in and no other.
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
       const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
+      if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;
     }
     await handlePluginPageOpen(context, serverOptions.homeDirectory, pages, project, body, shown);

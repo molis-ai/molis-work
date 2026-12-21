@@ -1,4 +1,4 @@
-import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../directory-access.js";
+import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "./directory-access.js";
 import {
   inspectOfficeZip,
   OoxmlExtractionError,

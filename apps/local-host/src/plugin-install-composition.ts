@@ -19,7 +19,7 @@ import { observeHostTextUsage } from "./host-complete-text.js";
 import { hasPackage } from "./installed-release.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
-import { skillAudienceActive } from "./memory/memory-plugin-scene.js";
+import { skillAudienceActive } from "./plugin-scenes.js";
 import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";

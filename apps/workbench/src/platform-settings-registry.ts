@@ -19,7 +19,7 @@ export interface PlatformSettingsSection {
   readonly under?: string;
   /** The help topic; its page's name unless it shares another's. */
   readonly help?: string;
-  /** The query names it reads beyond the defaults, space-joined (settings-address-params.ts). */
+  /** The query names it reads beyond the defaults, space-joined (platform-settings-registry.ts). */
   readonly query?: string;
   /** The fragments it reads, space-joined. */
   readonly hash?: string;
@@ -93,10 +93,10 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app), what went wrong and what takes space.
   { id: "appearance", title: PAGE_TITLE.appearance, row: { label: ROW_LABEL.appearance, icon: "sun", group: ROW_GROUP.appearance, order: 10 } },
   { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "refresh", group: ROW_GROUP.update, order: 11 } },
-  // diagnostics: the Host's web-call-diagnostics.ts reads call.
+  // diagnostics: the Host's web-mcp-action-settings.ts reads call.
   { id: "diagnostics", title: PAGE_TITLE.diagnostics, query: "call", hash: "#agent-diagnostics", row: { label: ROW_LABEL.diagnostics, icon: "bug", group: ROW_GROUP.diagnostics, order: 12 } },
   { id: "storage", title: PAGE_TITLE.storage, row: { label: ROW_LABEL.storage, icon: "save", group: ROW_GROUP.storage, order: 13 } },
-  // 调用记录 has no row: diagnostics links to it. web-capabilities.ts reads project/q/kind for it.
+  // 调用记录 has no row: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
   { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind", under: "diagnostics" },
   { id: "sync", title: PAGE_TITLE.sync, row: { label: ROW_LABEL.sync, icon: "network", group: ROW_GROUP.sync, order: 15 } },
   { id: "memory", title: PAGE_TITLE.memory, query: "memory_session_kind memory_session_id memory_session_plugin memory_session_provider",
@@ -112,16 +112,16 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // draft is a reply to make a question of (project:work:run), from the reply's 「…」.
   { id: "evaluation", title: PAGE_TITLE.evaluation, query: "draft", row: { label: ROW_LABEL.evaluation, icon: "clipboard", group: ROW_GROUP.evaluation, order: 46 } },
   // Prompts, every capability and the judgment rules have no row of their own: they open under 能力包.
-  // prompts: settings-prompts.ts reads role (and project/desktop from the defaults).
+  // prompts: settings-capability-tabs.ts reads role (and project/desktop from the defaults).
   { id: "prompts", title: PAGE_TITLE.prompts, query: "role", under: "kit" },
-  // library (全部能力): web-capabilities.ts reads project/q/kind/action/version.
+  // library (全部能力): web-mcp-action-settings.ts reads project/q/kind/action/version.
   { id: "library", title: PAGE_TITLE.library, help: "capabilities", query: "q kind action version", under: "kit" },
-  // judgment-rules: the rules editor (apps/workbench/src/browser/settings/judgment/events.ts) reads rule/key.
+  // judgment-rules: the rules editor (apps/workbench/src/browser/settings/judgment/entry.ts) reads rule/key.
   { id: "judgment-rules", title: PAGE_TITLE["judgment-rules"], query: "rule key", under: "kit" },
-  // connections (with 网页搜索 in it): the Host's web-connector-settings.ts reads setup; browser/settings/connectors/entry.ts reads connector.
+  // connections (with 网页搜索 in it): the Host's web-catalog-settings.ts reads setup; browser/settings/connectors/entry.ts reads connector.
   { id: "connections", page: "connectors", title: PAGE_TITLE.connections, query: "setup connector",
     moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
-  // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
+  // runtimes: the tools on this machine, then what they may use here (web-mcp-action-settings.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: PAGE_TITLE.runtimes, query: "client client_custom q filter",
     row: { label: ROW_LABEL.runtimes, icon: "terminal", group: ROW_GROUP.runtimes, order: 55 } },
   // settings-authorizations.ts lists local directory grants in the Folders group.
@@ -230,7 +230,7 @@ export type ProjectSettingsPage = (typeof PLATFORM_PROJECT_SETTINGS_REGISTRY)[nu
  * the extra variables by name; the workbench keeps those and drops the rest. A plugin's own settings page (from its Manifest) only reads the
  * selectors every settings page is rendered with.
  *
- * The shell (`browser/shell/settings-directory.ts`) and the standalone Home model settings (`scripts/home-model-settings.ts`) both inject
+ * The shell (`browser/shell/settings-directory.ts`) and the standalone Home model settings (`scripts/settings.ts`) both inject
  * these declarations and their own copy of the filter; `tests/security-invariants-plugin-pages.test.ts` holds both to them.
  */
 

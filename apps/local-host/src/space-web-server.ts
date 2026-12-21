@@ -1,6 +1,7 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { actionGatewayOperation, readActionGatewayBody } from "./action-gateway-http.js";
@@ -290,7 +291,7 @@ export function createSpaceWebServer(
   try {
     server = trackHostListener(http.createServer((request, response) => {
       const requestLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
-      void withWebSessionRequest(request, () => runWithLocale(requestLocale, () => runWithMolisWorkHome(ctx.home, async () => {
+      void withWebSessionRequest(request, () => runWithLocale(requestLocale, () => runWithMolisWorkHome(ctx.home, () => withCallId(newCallId(), async () => {
         try {
           await handleSpaceWebRequest(ctx, options, server, sessions, loginSessions, rootMaintenance, accountEntry, request, response);
         } catch (error) {
@@ -305,7 +306,7 @@ export function createSpaceWebServer(
         } finally {
           finalizeLocalMutation(response, ctx.mutations);
         }
-      })));
+      }))));
     }));
     bindSpaceSockets(server, sessions, ctx);
     attachHostPresence(server, ctx.home);

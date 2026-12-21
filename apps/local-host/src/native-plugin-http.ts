@@ -49,17 +49,11 @@ export function matchesNativePluginPrefix(pathname: string, prefix: string): boo
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-export function readNativePluginJsonBody(
+export function readRequestBytes(
   request: IncomingMessage,
-  maxBytes = 1_000_000,
-): Promise<Record<string, unknown>> {
-  return readNativePluginBytes(request, maxBytes).then(bytes => {
-    try { return bytes.length ? JSON.parse(bytes.toString("utf8")) as Record<string, unknown> : {}; }
-    catch { throw new ActionError("actions.input_invalid", "Invalid plugin request JSON", { text_key: "common.error.invalid" }); }
-  });
-}
-
-export function readNativePluginBytes(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  maxBytes: number,
+  tooLargeError: () => ActionError = () => new ActionError("actions.input_too_large", "Plugin request body exceeds limit", { text_key: "common.error.too-large" }),
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let bytes = 0, settled = false;
@@ -68,11 +62,12 @@ export function readNativePluginBytes(request: IncomingMessage, maxBytes: number
       settled = true; chunks.length = 0; reject(error);
     };
     // Keep draining after a refusal so the edge can answer 413, without retaining or decoding later bytes.
-    request.on("data", (chunk: Buffer) => {
+    request.on("data", (chunk: Buffer | string) => {
       if (settled) return;
-      bytes += chunk.length;
-      if (bytes > maxBytes) fail(new ActionError("actions.input_too_large", "Plugin request body exceeds limit", { text_key: "common.error.too-large" }));
-      else chunks.push(chunk);
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      bytes += buffer.length;
+      if (bytes > maxBytes) fail(tooLargeError());
+      else chunks.push(buffer);
     });
     request.on("end", () => {
       if (settled) return;
@@ -83,6 +78,32 @@ export function readNativePluginBytes(request: IncomingMessage, maxBytes: number
     request.on("error", fail);
     request.on("aborted", () => fail(new ActionError("actions.cancelled", "Plugin request cancelled", { text_key: "common.error.cancelled" })));
   });
+}
+
+export function readRequestJson(
+  request: IncomingMessage,
+  maxBytes: number,
+  tooLargeError?: () => ActionError,
+): Promise<unknown> {
+  return readRequestBytes(request, maxBytes, tooLargeError).then(bytes => {
+    try { return bytes.length ? JSON.parse(bytes.toString("utf8")) as unknown : {}; }
+    catch { throw new ActionError("actions.input_invalid", "Malformed JSON request", { kind: "invalid", text_key: "common.error.invalid" }); }
+  });
+}
+
+export async function readNativePluginJsonBody(
+  request: IncomingMessage,
+  maxBytes = 1_000_000,
+): Promise<Record<string, unknown>> {
+  const body = await readRequestJson(request, maxBytes);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
+  }
+  return body as Record<string, unknown>;
+}
+
+export function readNativePluginBytes(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  return readRequestBytes(request, maxBytes);
 }
 
 export function writeNativePluginJsonResponse(response: ServerResponse, result: NativePluginJsonResult): void {

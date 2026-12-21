@@ -12,7 +12,7 @@ import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listConnectorConnectionViews } from "../connectors/access.js";
 import { homeConnectorDirectory } from "../connectors/directory.js";
-import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
+import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../plugin-scenes.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { DEFAULT_WEB_LOCALE, runWithLocale } from "../web-locale.js";
 import type { AgentDefinitions } from "./agent-definitions.js";

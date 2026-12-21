@@ -14,7 +14,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./directory-access.js";
-import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
+import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the

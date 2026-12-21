@@ -20,7 +20,7 @@ import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginRestor
 import { hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
 import { artifactReadViews, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { assertConnectorText, connectorWords, hasIntegrationDeclarations } from "./integration-declarations.js";
-import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./memory/memory-plugin-scene.js";
+import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
 import { assertSafeManifestPatterns, type KeptPackage, readKeptPackage } from "./plugin-package.js";
 import { PREINSTALLED_LIST, type PreinstalledDeclaration, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from "./preinstalled-packages.js";

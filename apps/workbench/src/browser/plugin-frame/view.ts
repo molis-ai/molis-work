@@ -336,6 +336,8 @@ export function validStageInput(input: unknown): input is Readonly<Record<string
     && Object.entries(input).every(([key, value]) => /^[a-z][a-z0-9_]*$/.test(key) && key.length <= 80 && typeof value === "string" && value.length <= 2000));
 }
 
+const viewUnavailable = () => new Error("View unavailable");
+
 async function readStageData<T = { producer: string; page: UiPageData }>(
   path: string, language: string, current: () => void, scope?: FrameScope, signal?: AbortSignal, headers?: Readonly<Record<string, string>>,
 ): Promise<T> {
@@ -353,53 +355,56 @@ async function readStageData<T = { producer: string; page: UiPageData }>(
     if (response.headers.get("content-language") === language) return response.json() as Promise<T>;
     await response.body?.cancel(); current();
   }
-  throw new Error("View unavailable");
+  throw viewUnavailable();
+}
+
+async function readCheckedStage<T extends { producer: string }>(
+  root: HTMLElement, route: (path: string) => string, pageId: string, scope: FrameScope | undefined, signal: AbortSignal | undefined,
+  body: Record<string, unknown> | undefined, buildPath: (pluginClient: string) => string,
+  headers?: Readonly<Record<string, string>>, ok?: (reply: T) => boolean,
+): Promise<T> {
+  const language = document.documentElement.lang, current = () => { signal?.throwIfAborted(); scope?.assertCurrent(signal); };
+  const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
+  if (!pluginClient || !pluginProducer || pluginSlot !== "workbench.main") throw viewUnavailable();
+  const check = () => checkPageGrant(route, pageId, scope, body ? { signal, body } : { signal });
+  await check();
+  const reply = await readStageData<T>(buildPath(pluginClient), language, current, scope, signal, headers);
+  if (reply.producer !== pluginProducer || ok && !ok(reply)) throw viewUnavailable();
+  await check(); current();
+  if (!root.isConnected || document.documentElement.lang !== language) throw viewUnavailable();
+  return reply;
 }
 
 export async function readFrameData(root: HTMLElement, route: (path: string) => string, pageId: string, scope: FrameScope | undefined,
   { input, object, signal }: UiPageQuery): Promise<UiPageData> {
-  const language = document.documentElement.lang, current = () => { signal?.throwIfAborted(); scope?.assertCurrent(signal); };
-  const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
-  if (!pluginClient || !pluginProducer || pluginSlot !== "workbench.main") throw new Error("View unavailable");
-  const check = () => checkPageGrant(route, pageId, scope, { signal, body: object ? { object_surface: object.surface } : {} });
-  await check();
   const params = new URLSearchParams(input);
   if (object) params.set("surface", object.surface);
-  const path = route("/api/stage/" + encodeURIComponent(pluginClient) + (object ? "/objects/" + encodeURIComponent(object.id) : "")) + "?" + params;
-  const reply = await readStageData(path, language, current, scope, signal);
-  if (reply.producer !== pluginProducer || !reply.page) throw new Error("View unavailable");
-  await check(); current();
-  if (!root.isConnected || document.documentElement.lang !== language) throw new Error("View unavailable");
-  return reply.page;
+  return (await readCheckedStage<{ producer: string; page: UiPageData }>(
+    root, route, pageId, scope, signal, object ? { object_surface: object.surface } : {},
+    pluginClient => route("/api/stage/" + encodeURIComponent(pluginClient) + (object ? "/objects/" + encodeURIComponent(object.id) : "")) + "?" + params,
+    undefined, reply => Boolean(reply.page),
+  )).page;
 }
 
 export async function readFrameAssetsPage(
   root: HTMLElement, route: (path: string) => string, producerPageId: string, consumerPageId: string,
   scope: FrameScope | undefined, { input, signal }: Pick<UiPageQuery, "input" | "signal">,
 ): Promise<UiStageProjection["frame_assets"]> {
-  const language = document.documentElement.lang, current = () => { signal?.throwIfAborted(); scope?.assertCurrent(signal); };
-  const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
-  if (!pluginClient || !pluginProducer || pluginSlot !== "workbench.main") throw new Error("View unavailable");
-  const checkProducer = () => checkPageGrant(route, producerPageId, scope, { signal });
-  await checkProducer();
-  const path = route("/api/stage/" + encodeURIComponent(pluginClient)) + "?" + new URLSearchParams(input);
-  const reply = await readStageData<{ producer: string; frame_assets?: UiStageProjection["frame_assets"] }>(
-    path, language, current, scope, signal, { "x-molis-plugin-page": consumerPageId, "x-molis-work-fragment": "frame-assets" },
-  );
-  if (reply.producer !== pluginProducer) throw new Error("View unavailable");
-  await checkProducer(); current();
-  if (!root.isConnected || document.documentElement.lang !== language) throw new Error("View unavailable");
-  return reply.frame_assets;
+  return (await readCheckedStage<{ producer: string; frame_assets?: UiStageProjection["frame_assets"] }>(
+    root, route, producerPageId, scope, signal, undefined,
+    pluginClient => route("/api/stage/" + encodeURIComponent(pluginClient)) + "?" + new URLSearchParams(input),
+    { "x-molis-plugin-page": consumerPageId, "x-molis-work-fragment": "frame-assets" },
+  )).frame_assets;
 }
 
 export async function replyPageData(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,
   pageId: string, scope: FrameScope, project: (page: UiPageData) => UiPageData, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
   try {
-    if (input !== undefined && !validStageInput(input)) throw new Error("View unavailable");
+    if (input !== undefined && !validStageInput(input)) throw viewUnavailable();
     if (object !== undefined && (!object || typeof object !== "object" || Array.isArray(object)
       || Object.keys(object).some(key => !["id", "surface"].includes(key)) || typeof object.id !== "string" || !object.id || object.id.length > 256 || object.id.includes("/")
-      || typeof object.surface !== "string" || !object.surface || object.surface.length > 200)) throw new Error("View unavailable");
-    const content = framePage(root); if (!content) throw new Error("View unavailable");
+      || typeof object.surface !== "string" || !object.surface || object.surface.length > 200)) throw viewUnavailable();
+    const content = framePage(root); if (!content) throw viewUnavailable();
     const page = await readFrameData(root, route, pageId, scope, { input: input ?? (object ? undefined : content.request), object, signal });
     port.postMessage({ type: "page-data", id, page: project(page) } satisfies FrameDown);
   } catch (error) {
@@ -432,12 +437,12 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     if (stop || !permissions) return;
     const lifetime = new AbortController(), signal = AbortSignal.any([scope.signal, lifetime.signal]);
     const handlers = createRefreshHandlers(signal, () => {}, failed);
-    let shown = visible(), timer: ReturnType<typeof setInterval> | undefined, first = true, delivery = Promise.resolve();
+    let shown = visible(), timer: ReturnType<typeof setInterval> | undefined, first = true, delivery = Promise.resolve(), fresh = false;
     handlers.setVisible(shown);
     const verify = (source?: string) => checkPageGrant(route, grant.page_id, scope, { signal, body: { refresh_activation: permissions.activation, ...(source ? { refresh_source: source } : {}) } });
     const sources = new Set<string>();
     handlers.onRefresh(async ({ trigger, target }) => {
-      const batch = [...sources]; sources.clear();
+      const verified = fresh, batch = [...sources]; fresh = false; sources.clear();
       if (trigger !== "invalidated" && view?.action) {
         const topic = `view:${view.view_id}` as const;
         const answer = await molisWorkRequest<PluginRefreshOutput>(route("/api/host/plugin-page-actions"), { scope, signal, headers, body: { reference: view.action, input: { trigger, topics: [topic] } } });
@@ -445,12 +450,17 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
         revision = answer.revision;
         if (answer.invalidated_topics && !answer.invalidated_topics.some(item => item === "self" || item === topic)) return;
       } else if (target) revision = target.revision;
-      const embedded = batch.filter(id => id !== plugin), checks = await Promise.allSettled(embedded.map(verify));
-      if (checks.some(check => check.status === "rejected")) {
-        if (target && trigger === "invalidated" && embedded.length === batch.length && checks.every(check => check.status === "rejected")) return;
-        target = undefined;
+      const embedded = batch.filter(id => id !== plugin);
+      if (embedded.length) {
+        const checks = await Promise.allSettled(embedded.map(verify));
+        if (checks.some(check => check.status === "rejected")) {
+          if (target && trigger === "invalidated" && embedded.length === batch.length && checks.every(check => check.status === "rejected")) return;
+          target = undefined;
+        }
       }
-      try { await verify(); } catch { return; }
+      if (!verified || trigger !== "invalidated" || embedded.length) {
+        try { await verify(); } catch { return; }
+      }
       signal.throwIfAborted(); scope.assertCurrent();
       if (trigger === "invalidated" && !target && !visible()) return;
       post({ trigger, ...(target ? { target } : {}) });
@@ -467,7 +477,8 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
         await verify(frame.kind === "invalidate" ? frame.plugin_uuid : undefined);
         if (signal.aborted || !scope.alive || frame.kind === "reset" && !visible()) return;
         if (frame.kind === "invalidate") sources.add(frame.plugin_uuid);
-        dispatch(notice);
+        fresh = true;
+        try { dispatch(notice); } finally { fresh = false; }
       }).catch(() => {});
     } }, true);
     const blur = scope.listen(window, "focus", () => { if (visible() && view?.refresh?.revalidate_on_focus) dispatch({ trigger: "focus" }); });

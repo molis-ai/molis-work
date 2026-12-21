@@ -1,5 +1,6 @@
 import { ActionError, actionErrorFromAvailability, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginRouteBinding, type PluginRouteRequest, type PluginRouteResponse, pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isRecord } from "./json-value.js";
 import { UI_PAGE_ROUTE_PARAM_LIMIT, type UiPageRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, isCodedFailure } from "./errors.js";
@@ -279,6 +280,98 @@ export function projectRouteFields(request: PluginRouteRequest, projectId: Plugi
   }
   delete fields.project_id;
   return fields;
+}
+
+/** Validate `request.body` as a plain JSON object (returning a shallow copy); empty/absent bodies default to `{}` unless `allowEmpty` is `false`. */
+export function routeJsonObject(
+  request: PluginRouteRequest,
+  invalid?: () => Error,
+  options?: { readonly allowEmpty?: boolean },
+): Record<string, unknown> {
+  const raw = request.body;
+  if (raw === undefined || raw === null) {
+    if (options?.allowEmpty === false) {
+      throw invalid?.() ?? new ActionError("actions.input_invalid", "Request body must be a JSON object", { text_key: "common.error.invalid" });
+    }
+    return {};
+  }
+  if (!isRecord(raw)) {
+    throw invalid?.() ?? new ActionError("actions.input_invalid", "Request body must be a JSON object", { text_key: "common.error.invalid" });
+  }
+  return { ...raw };
+}
+
+/** Extract optional `cursor` and numeric `page_size` fields from a plugin route query string map. */
+export function routePageQuery(query: Readonly<Record<string, string | undefined>> | undefined): PageRequest {
+  if (!query) return {};
+  return {
+    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.page_size !== undefined && query.page_size !== "" ? { page_size: Number(query.page_size) } : {}),
+  };
+}
+
+export interface PluginRouteBinderOptions {
+  /** When true, verify caller-supplied `project_id` against `context.project_id` via `projectRouteFields`. */
+  readonly projectScoped?: boolean;
+  /** When true (and `projectScoped` is not enabled), remove caller-supplied `project_id` from body fields. */
+  readonly stripProjectId?: boolean;
+  /** Custom refusal factory when `request.body` is not a plain JSON object. */
+  readonly invalidBody?: () => Error;
+  /** When false, reject undefined/null bodies in `body()` instead of defaulting to `{}`. Default: `true`. */
+  readonly allowEmptyBody?: boolean;
+}
+
+export interface PluginRouteBinder {
+  route(
+    definition: ActionDefinition,
+    routeId: string,
+    input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown,
+  ): PluginRouteBinding;
+  route(
+    definition: ActionDefinition,
+    input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown,
+  ): PluginRouteBinding;
+  body(request: PluginRouteRequest): Record<string, unknown>;
+  id(request: PluginRouteRequest): { readonly id: string | undefined };
+  identified(request: PluginRouteRequest, fields?: Record<string, unknown>): Record<string, unknown>;
+  page(request: PluginRouteRequest): PageRequest;
+}
+
+/** Create a curried plugin HTTP route binder sharing validated body, `id`, `identified`, and `page` request extractors. */
+export function createPluginRouteBinder(
+  context: PluginStartContext,
+  options?: PluginRouteBinderOptions,
+): PluginRouteBinder {
+  const body = (request: PluginRouteRequest): Record<string, unknown> => {
+    if (options?.projectScoped) return projectRouteFields(request, context.project_id);
+    const fields = routeJsonObject(request, options?.invalidBody, { allowEmpty: options?.allowEmptyBody });
+    if (options?.stripProjectId) delete fields.project_id;
+    return fields;
+  };
+  const id = (request: PluginRouteRequest): { readonly id: string | undefined } => ({ id: request.params.id });
+  const identified = (request: PluginRouteRequest, fields?: Record<string, unknown>): Record<string, unknown> => ({
+    ...(fields ?? body(request)),
+    id: request.params.id,
+  });
+  const page = (request: PluginRouteRequest): PageRequest => routePageQuery(request.query);
+  function route(
+    definition: ActionDefinition,
+    routeIdOrInput: string | ((request: PluginRouteRequest, fields: Record<string, unknown>) => unknown),
+    maybeInput?: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown,
+  ): PluginRouteBinding {
+    const routeId = typeof routeIdOrInput === "string" ? routeIdOrInput : definition.capability_id;
+    const mapper = typeof routeIdOrInput === "string" ? maybeInput! : routeIdOrInput;
+    return bindPluginActionRoute(
+      context,
+      definition,
+      request => {
+        const fields = options?.projectScoped || mapper.length >= 2 ? body(request) : {};
+        return mapper(request, fields);
+      },
+      routeId,
+    );
+  }
+  return { route, body, id, identified, page };
 }
 
 /** A plugin HTTP route only adapts transport to an action; execution always goes through the Host. */

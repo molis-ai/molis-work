@@ -287,10 +287,12 @@ export function setHtmlIfChanged(target: Element, markup: string): boolean {
   return true;
 }
 
-type PluginRequestHost =Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
+type PluginRequestHost = Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
 
-interface PluginRequestOptions {
-  fallback(): string;
+export type PluginRequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface PluginRequestOptions {
+  fallback: string | ((method: PluginRequestMethod, path: string) => string);
   readonly codes?: Readonly<Record<string, () => string>>;
   readonly readRefusal?: boolean;
   readonly scope?: UiRequestScope;
@@ -303,20 +305,20 @@ interface PluginRequestOptions {
 }
 
 /**
- * Adapt a page's JSON GET/POST to the Host request, preserving its failure object and cancellation. `key` is the write's one-time key:
- * give the same key when the same intent is sent again (the same words, the same choice), so a write the Host already did, whose
- * answer was lost, is refused as done rather than done twice; without one every request gets a new key.
+ * Adapt a page's JSON request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`) to the Host request, preserving its failure object and cancellation.
+ * `key` is the write's one-time key: give the same key when the same intent is sent again so a write whose reply was lost is refused as done.
  */
 export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions) {
-  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
+  return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
     let url = host.route && path.startsWith("/api/") ? host.route(path) : host.pluginRoute(path);
     const wireProject = project?.includeInRequest ? projectId : undefined;
     if (wireProject) url += (url.includes("?") ? "&" : "?") + "project_id=" + encodeURIComponent(wireProject);
-    const fields = method === "POST" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
+    const fields = method !== "GET" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
+    const fallbackText = typeof fallback === "function" ? fallback(method, path) : fallback;
     try {
-      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallback(), ...(key ? { key } : {}) });
+      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}) });
     } catch (error) {
       if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);
@@ -336,56 +338,13 @@ export const jsonComparisonText = (value: unknown): string | undefined => JSON.s
 
 /** Shared content vocabulary for server rendering and browser consumption. */
 export const CONTENT_TAGS = /* @__PURE__ */ Object.freeze([
-  "p",
-  "br",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "blockquote",
-  "ul",
-  "ol",
-  "li",
-  "strong",
-  "em",
-  "del",
-  "code",
-  "pre",
-  "hr",
-  "a",
-  "table",
-  "thead",
-  "tbody",
-  "tr",
-  "th",
-  "td",
-  "details",
-  "summary",
-  "sup",
-  "sub",
-  "kbd",
+  "p", "br", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "strong", "em",
+  "del", "code", "pre", "hr", "a", "table", "thead", "tbody", "tr", "th", "td", "details", "summary", "sup", "sub", "kbd",
 ] as const);
 
 export const NON_TEXT_TAGS = /* @__PURE__ */ Object.freeze([
-  "script",
-  "style",
-  "textarea",
-  "option",
-  "xmp",
-  "noscript",
-  "template",
-  "iframe",
-  "object",
-  "embed",
-  "svg",
-  "math",
-  "form",
-  "noembed",
-  "noframes",
-  "title",
-  "plaintext",
+  "script", "style", "textarea", "option", "xmp", "noscript", "template", "iframe", "object", "embed",
+  "svg", "math", "form", "noembed", "noframes", "title", "plaintext",
 ] as const);
 
 /** D0103: render returned content inertly; only presentation markup and explicit safe links survive. */
@@ -648,4 +607,165 @@ export function durationMs(raw: string, fallback: number): number {
   const text = raw.trim().toLowerCase(), value = parseFloat(text);
   if (!Number.isFinite(value) || value <= 0) return fallback;
   return text.endsWith("ms") ? value : text.endsWith("s") ? value * 1000 : value;
+}
+
+/** Target storage for safe browser storage helpers (`"local"`, `"session"`, or a custom `Storage`). */
+export type BrowserStorage = Storage | "local" | "session" | null;
+function resolveBrowserStorage(storage: BrowserStorage = "local"): Storage | null {
+  try {
+    if (storage === "local") return typeof localStorage === "undefined" ? null : localStorage;
+    if (storage === "session") return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    return storage;
+  } catch { return null; }
+}
+/** Read a string from Web Storage, returning `null` when unavailable or blocked. */
+export function readStoredText(key: string, storage: BrowserStorage = "local"): string | null {
+  try { return resolveBrowserStorage(storage)?.getItem(key) ?? null; } catch { return null; }
+}
+/** Write or remove (`value === null`) a string in Web Storage; returns `false` when unavailable or full. */
+export function writeStoredText(key: string, value: string | null, storage: BrowserStorage = "local"): boolean {
+  try {
+    const target = resolveBrowserStorage(storage);
+    if (!target) return false;
+    if (value === null) target.removeItem(key);
+    else target.setItem(key, value);
+    return true;
+  } catch { return false; }
+}
+/** Read and JSON-parse a value from Web Storage, returning `fallback` when absent, blocked, or invalid JSON. */
+export function readStoredJson<T>(key: string, fallback: T, storage: BrowserStorage = "local"): T {
+  const raw = readStoredText(key, storage);
+  if (raw === null) return fallback;
+  try { return JSON.parse(raw) as T; } catch { return fallback; }
+}
+/** JSON-stringify and write a value to Web Storage; returns `false` when unavailable, full, or unserializable. */
+export function writeStoredJson(key: string, value: unknown, storage: BrowserStorage = "local"): boolean {
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized === undefined ? false : writeStoredText(key, serialized, storage);
+  } catch { return false; }
+}
+
+/** Lexicographically compare two tuple keys using deterministic UTF-16 code unit order for strings. */
+export function compareTupleKeys(left: readonly (string | number | null)[], right: readonly (string | number | null)[], descending = false): number {
+  const sign = descending ? -1 : 1, length = Math.min(left.length, right.length);
+  for (let i = 0; i < length; i += 1) {
+    const a = left[i]!, b = right[i]!;
+    if (a === b) continue;
+    if (a === null) return -1 * sign;
+    if (b === null) return 1 * sign;
+    return (typeof a === typeof b ? (a < b ? -1 : 1) : (typeof a < typeof b ? -1 : 1)) * sign;
+  }
+  return (left.length - right.length) * sign;
+}
+
+export interface DirectoryStateOptions<T, K = readonly [string, string]> {
+  readonly pageSize: number;
+  readonly idOf: (row: T) => string;
+  readonly keyOf: (row: T) => K;
+  readonly compare: (left: K, right: K) => number;
+  readonly parseCursor?: (cursor: string) => K;
+  readonly formatCursor?: (key: K) => string;
+}
+export interface DirectoryState<T> {
+  records: T[]; depth: number; next: string | null;
+  read(run: () => Promise<void>): Promise<void>;
+  applyPage(page: { readonly items: readonly T[]; readonly next_cursor: string | null }, more: boolean): void;
+  applyChanges(changes: ReadonlyMap<string, T | null>): void;
+}
+/** Serialized directory prefix state: merges paged loads and boundary-clipped incremental updates in order. */
+export function createDirectoryState<T extends object, K = readonly [string, string]>(options: DirectoryStateOptions<T, K>): DirectoryState<T> {
+  const { pageSize, idOf, keyOf, compare } = options;
+  const parseCursor = options.parseCursor ?? ((cursor: string) => JSON.parse(cursor) as K);
+  const formatCursor = options.formatCursor ?? ((key: K) => JSON.stringify(key));
+  let pending = Promise.resolve();
+  const state: DirectoryState<T> = {
+    records: [], depth: pageSize, next: null,
+    read(run) {
+      const result = pending.then(run);
+      pending = result.catch(() => {});
+      return result;
+    },
+    applyPage(page, more) {
+      if (more) {
+        const byId = new Map(state.records.map(row => [idOf(row), row]));
+        for (const row of page.items) byId.set(idOf(row), row);
+        state.records = [...byId.values()].sort((a, b) => compare(keyOf(a), keyOf(b)));
+        state.depth += pageSize;
+      } else state.records = [...page.items];
+      state.next = page.next_cursor;
+    },
+    applyChanges(changes) {
+      const byId = new Map(state.records.map(row => [idOf(row), row]));
+      const boundary = state.next === null ? null : parseCursor(state.next);
+      for (const [id, row] of changes) {
+        if (row && (!boundary || compare(keyOf(row), boundary) <= 0)) {
+          const existing = byId.get(id);
+          byId.set(id, existing ? { ...existing, ...row } : row);
+        } else byId.delete(id);
+      }
+      state.records = [...byId.values()].sort((a, b) => compare(keyOf(a), keyOf(b)));
+      if (state.records.length > state.depth) {
+        state.records.length = state.depth;
+        state.next = formatCursor(keyOf(state.records[state.depth - 1]!));
+      }
+    },
+  };
+  return state;
+}
+
+/** Status cell displaying a fixed version ordinal when positive, or an aria-hidden spacer otherwise. */
+export function fixedVersionCell(ordinal: number | null | undefined, label: string, options?: { readonly tone?: "done" | "quiet" }): HTMLSpanElement {
+  const node = document.createElement("span");
+  node.className = "mw-status mw-status--plain mw-entry-status";
+  if (ordinal && ordinal > 0) {
+    node.dataset.mwState = "saved";
+    node.classList.add(`mw-status--${options?.tone ?? "done"}`);
+    node.textContent = label;
+  } else node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+/** Append a ghost load-more button that disables itself while loading and re-enables on error. */
+export function appendMoreButton(container: HTMLElement, label: string, load: () => Promise<void>, onError: (error: unknown) => void, datasetKey?: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mw-btn mw-btn--ghost";
+  if (datasetKey) button.dataset[datasetKey] = "";
+  button.textContent = label;
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    void load().catch(error => { button.disabled = false; onError(error); });
+  });
+  container.append(button);
+  return button;
+}
+
+const escapeAttr = (value: string): string => value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[ch] ?? ch);
+/** Sprite glyph markup (`#icon-<name>`) without pulling in the server `/ui` bundle. */
+export function svgIcon(name: string, className = ""): string {
+  return `<svg${className ? ` class="${escapeAttr(className)}"` : ""} aria-hidden="true"><use href="#icon-${escapeAttr(name)}"></use></svg>`;
+}
+/** Create an HTML element with optional `className` and `textContent`. */
+export function createElement<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+/** Read a `Blob` or `File` as a `data:` URL string. */
+export function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+}
+/** Parse a 24-hour clock input (`9`, `930`, `9:30`, `09:30`, `9：30`, `9.30`) into `HH:MM`, or `null` when invalid. */
+export function parseClockTime(text: string): string | null {
+  const match = /^(\d{1,2})(?:[:：.]?(\d{2}))?$/u.exec(text.trim());
+  if (!match) return null;
+  const hours = Number(match[1]), minutes = Number(match[2] ?? 0);
+  return hours < 24 && minutes < 60 ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}` : null;
 }

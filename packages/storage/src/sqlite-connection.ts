@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageCursor, rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, rollbackPreservingError, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 
 /** R8 / L5-13: default SQLite lock wait window. A caller may select an immediate or shorter wait. */
 export const SQLITE_BUSY_TIMEOUT_MS = 5_000;
@@ -234,6 +234,86 @@ export function readSqliteKeysetPage(db: DatabaseSync, request: PageRequest, sel
   items.pop();
   const last = items[items.length - 1]!;
   return { items, next_cursor: cursor.encode(...columns.map(column => String(last[column]))) };
+}
+
+export type KeysetCursorField = "text" | "integer" | "number" | "nullableText" | "boolean";
+
+export interface KeysetColumnSpec {
+  /** SQL column or expression used in the WHERE tuple seek and ORDER BY clause (must be NOT NULL for multi-column tuples). */
+  readonly name: string;
+  /** Cursor field type validated by `pageCursor`. */
+  readonly type: KeysetCursorField;
+  /** Result row property name when aliased (e.g. `rowid AS row_position` -> `property: "row_position"`). Defaults to `name`. */
+  readonly property?: string;
+}
+
+export interface ReadKeysetPageOptions<Row extends Record<string, unknown> = Record<string, SQLOutputValue>, Item = Row> {
+  readonly request: PageRequest;
+  readonly defaultSize?: number;
+  /** `SELECT ... FROM ... [WHERE ...]` without trailing `ORDER BY` or `LIMIT`. */
+  readonly selectWhere: string;
+  /** Override `WHERE` detection when appending the keyset seek predicate. */
+  readonly hasWhere?: boolean;
+  readonly parameters?: readonly SQLInputValue[];
+  readonly columns: readonly KeysetColumnSpec[];
+  readonly direction?: "asc" | "desc";
+  readonly reader: string;
+  readonly resource?: readonly unknown[];
+  readonly key?: Uint8Array;
+  readonly mapRow?: (row: Row) => Item;
+  /** Optional cursor tuple extractor when `selectWhere` does not directly project every keyset column. */
+  readonly cursorValues?: (row: Row, item: Item) => readonly (string | number | boolean | null)[];
+}
+
+function readKeysetColumnValue(row: Record<string, unknown>, column: KeysetColumnSpec): string | number | boolean | null {
+  const raw = row[column.property ?? column.name];
+  if (column.type === "nullableText") return raw === null || raw === undefined ? null : String(raw);
+  if (column.type === "text") return String(raw);
+  if (column.type === "boolean") return Boolean(raw);
+  return Number(raw);
+}
+
+/**
+ * Generalized SQLite keyset pagination supporting `DatabaseSync` and `SqliteDatabase`, `ASC`/`DESC` ordering,
+ * typed cursor columns, and optional row mapping while preserving `pageCursor` AAD binding.
+ */
+export function readKeysetPage<Row extends Record<string, unknown> = Record<string, SQLOutputValue>, Item = Row>(
+  db: SqliteBaselineDatabase,
+  options: ReadKeysetPageOptions<Row, Item>,
+): Page<Item> {
+  const { columns } = options;
+  if (columns.length === 0) throw new RangeError("readKeysetPage requires at least one cursor column");
+  const size = pageSize(options.request.page_size, options.defaultSize ?? 200);
+  const direction = options.direction ?? "asc";
+  const parameters = options.parameters ?? [];
+  const columnNames = columns.map(column => column.name);
+  const cursor = pageCursor(
+    columns.map(column => column.type),
+    options.reader,
+    options.resource ?? ["sqlite", columnNames, direction, options.selectWhere, parameters],
+    options.key,
+  );
+  const after = cursor.decode(options.request.cursor);
+  const hasWhere = options.hasWhere ?? /\bWHERE\b/iu.test(options.selectWhere);
+  const op = direction === "desc" ? "<" : ">";
+  const dirSql = direction === "desc" ? "DESC" : "ASC";
+  const seek = after
+    ? `${hasWhere ? " AND " : " WHERE "}${columns.length === 1 ? `${columnNames[0]} ${op} ?` : `(${columnNames.join(", ")}) ${op} (${sqlPlaceholders(columns.length)})`}`
+    : "";
+  const orderBy = columnNames.map(name => `${name} ${dirSql}`).join(", ");
+  const seekParams: SQLInputValue[] = after ? after.map(value => (typeof value === "boolean" ? (value ? 1 : 0) : value)) : [];
+  const rows = db.prepare(`${options.selectWhere}${seek} ORDER BY ${orderBy} LIMIT ?`)
+    .all(...parameters, ...seekParams, BigInt(size) + 1n) as Row[];
+  const more = rows.length > size;
+  const visible = more ? rows.slice(0, size) : rows;
+  const items = options.mapRow ? visible.map(options.mapRow) : visible as unknown as Item[];
+  if (!more) return { items, next_cursor: null };
+  const lastRow = visible[visible.length - 1]!;
+  const lastItem = items[items.length - 1]!;
+  const values = options.cursorValues
+    ? options.cursorValues(lastRow, lastItem)
+    : columns.map(column => readKeysetColumnValue(lastRow, column));
+  return { items, next_cursor: cursor.encode(...values) };
 }
 
 /** The synchronous project connection. Callers share the owner’s handle instead of opening the file with another SQLite engine. */

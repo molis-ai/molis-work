@@ -25,7 +25,7 @@ import { pickLocalDirectory } from "./directory-picker.js";
 import { textModelRequired, type HostTextRequestOptions } from "./host-complete-text.js";
 import { hostLog } from "./host-log.js";
 import type { InstalledRelease } from "./installed-release.js";
-import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from "./memory/memory-plugin-scene.js";
+import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from "./plugin-scenes.js";
 import type { PluginInstallService } from "./plugin-install-service.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 import { activeLocale } from "./web-locale.js";

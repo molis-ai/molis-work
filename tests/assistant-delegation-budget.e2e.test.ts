@@ -73,11 +73,14 @@ test("a queued survey leaves the conversation usable and returns one question an
   const settings = await browser.openPage();
   const budget = async (value: number) => {
     const field = "[data-assistant-budgets] [name=activeDelegations]";
+    // The click helpers wait for layout frames, which Chrome suspends in a hidden tab.
+    await settings.command("Page.bringToFront");
     await settings.command("Page.navigate", { url: browser.origin + "/settings/assistant" });
     await settings.wait(`document.querySelector('${field}')?.valueAsNumber === ${value === 0 ? 999 : 0}`);
     await settings.fill(field, String(value));
     await settings.click("[data-assistant-budgets] [type=submit]");
     await settings.wait(`document.querySelector('[data-assistant-budgets] [data-inherit]')?.hidden === false && !document.querySelector('[data-assistant-budgets] [type=submit]').disabled`);
+    await browser.command("Page.bringToFront", {}, browser.sessionId);
   };
   await budget(0);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/" }, browser.sessionId));

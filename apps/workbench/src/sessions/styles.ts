@@ -13,7 +13,7 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-head h1,.sessions-detail-title{margin:0;font-size:24px;font-weight:var(--weight-title);line-height:1.35;overflow-wrap:anywhere}
 .sessions-axis :where(button:not(.mw-btn,.mw-select-picker__trigger,.mw-select-picker__item),summary){color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0;min-width:0}
 .sessions-axis button:disabled{cursor:default;opacity:.43}
-.sessions-axis :is(.sessions-head-actions,.sessions-detail-top,.sessions-detail-meta,.sessions-reader-footer,.sessions-detail-search,.sessions-first footer,.sessions-empty-card,[data-sessions-undo]) button:not(.mw-btn),
+.sessions-axis :is(.sessions-head-actions,.sessions-detail-top,.sessions-detail-meta,.sessions-reader-footer,.sessions-detail-search,.sessions-first :where(footer),.sessions-empty-card,[data-sessions-undo]) button:not(.mw-btn),
 .sessions-axis .sessions-link,.sessions-menu>summary{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;color:var(--ink-soft);border-radius:var(--r-control);padding:4px 6px}
 .sessions-head-actions{gap:8px;flex-wrap:wrap;margin-inline:-6px}
 .sessions-axis :is(button:not(.mw-btn),.sessions-menu>summary):hover:not(:disabled){background:var(--wash);color:var(--ink)}
@@ -132,8 +132,11 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-attr-banner.is-later{background:var(--wash)}
 .sessions-attr-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:var(--r-control);background:var(--amber-soft);color:var(--ink);font-size:12px;min-width:0}
 .sessions-scope-sheet{width:min(620px,100vw);max-width:100vw}
-.sessions-scope-tabs{gap:6px;padding:0 0 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.sessions-scope-panel{display:grid;gap:16px;padding-top:12px;min-width:0}
+.sessions-scope-sheet .mw-sheet__shell{display:flex;flex-direction:column}
+.sessions-scope-sheet .mw-form__body{grid-template-columns:minmax(0,1fr);overscroll-behavior:contain}
+.sessions-scope-sheet .mw-form__footer{flex-wrap:wrap}
+.sessions-scope-tabs{justify-self:start;flex-wrap:wrap}
+.sessions-scope-panel{display:grid;gap:16px;min-width:0}
 .sessions-scope-panel[hidden]{display:none}
 .sessions-scope-group{display:grid;gap:8px;min-width:0}
 .sessions-scope-group h3{margin:0;font-size:13px;font-weight:var(--weight-title);color:var(--ink)}
@@ -160,6 +163,8 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
   .sessions-detail-search button:not(.mw-btn){padding-inline:3px}
 }
 @media(pointer:coarse){
-  .sessions-axis :is(button:not(.mw-btn),.sessions-menu>summary,.sessions-first-modes label){min-height:44px}
+  .sessions-surface .sessions-axis :is(button,summary,.sessions-first-modes label,.sessions-first-tool label,.sessions-filter-row select){min-height:44px;min-width:44px}
+  .sessions-axis .sessions-filter-row input[type="search"]{min-height:44px}
+  .sessions-scope-sheet .sessions-tool-main{min-height:44px;align-items:center}
 }
 `;

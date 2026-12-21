@@ -1,10 +1,16 @@
+import { activeLeafSteps } from "../active-steps.js";
+import {
+  formatBoardProgressSummary,
+  parseStepProgressPercent,
+  planStepOf as stepOf,
+  scopeRemovedStep as scopeRemoved,
+  settledStep as settled,
+  skippedStep as skipped,
+  stepPointsBadge,
+} from "../page/recovery-parts.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isValidFibonacciStoryPoints } from "../plan-content.js";
-import { stepActorText } from "./step-actor.js";
-import { el } from "./dom.js";
-import type { Amendment, PlanEntry, StepNode } from "./shapes.js";
-import { activeLeafSteps, formatBoardProgressSummary, parseStepProgressPercent, scopeRemoved, settled, skipped, stepOf, stepPointsBadge } from "./plan-steps.js";
-import type { PagePorts, Translate } from "./types.js";
+import { isValidFibonacciStoryPoints } from "../active-steps.js";
+import { stepActorText, el, type Amendment, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
 
 /** The round the progress belongs to, as far as the card reads it. */
 export interface ProgressRun {
@@ -336,3 +342,4 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
     },
   };
 }
+

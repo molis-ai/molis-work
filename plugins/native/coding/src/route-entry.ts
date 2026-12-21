@@ -1,10 +1,16 @@
-import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
-import { displayCatalog } from "./skill-choices.js";
+import { displayCatalog } from "./skills.js";
 import { codingInteractionData } from "./interaction-data.js";
 import { codingRouteActions } from "./route-actions.js";
 import type { CodingExecution } from "./routes.js";
+import { agentHostCapabilities, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentMcpToolRef, type AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { text } from "./run-inputs.js";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { codingErrors } from "./words.js";
+import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 
 export type CodingBeforeWrite = (() => Promise<void>) & { assert_current(): void; signal?: AbortSignal; original_input?: HostOfferedOriginalInput };
 type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current" | "original_input">;
@@ -105,4 +111,94 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     actions.push({ ...bound(), handle: (caller, input) => bound(caller).handle(caller, input) });
   };
   return Object.assign(route, { action });
+}
+
+// Merged from drafts.ts
+/**
+ * One of Coding's three drafts (the commit message, the digest of earlier rounds, an untitled session's title): the platform's draft action, reached
+ * like every other provider's action, under the caller's fence. Whether Coding may call it is the Host's permission service's
+ * answer (`local_write`, allowed by default within the space; refused with `actions.plugin_permission` once the person denies it),
+ * and a refusal stops only these three drafts (PG-035, batch 113 P 0a).
+ */
+export function codingDraft(context: PluginStartContext, input: AgentDraftTextRequest, beforeWrite: CodingBeforeWrite): Promise<AgentDraftTextResult> {
+  if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
+  return context.services.actions.invoke(agentHostCapabilities.draftText, input, codingActionControl(beforeWrite));
+}
+
+// Merged from route-selections.ts
+/** What Coding's routes read from a request and from the session's saved choices, checked before it reaches the Host. */
+export function bodyOf(request: PluginRouteRequest): Record<string, unknown> {
+  if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) return {};
+  return request.body as Record<string, unknown>;
+}
+export function savedActions(context: PluginStartContext, id: string) {
+  const value = context.services?.storage?.get(`actions:${id}`);
+  return typeof value === "string" ? parseExactActionReferences(JSON.parse(value)) : [];
+}
+const token = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256;
+/** One exact Skill reference as the shared catalog gives it (`skills.catalog.list@1`); the Host checks that it is current when the round starts. */
+function skillRef(item: unknown): SkillSelection {
+  const { source, skill_id, install_id } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+  const { kind, plugin_id } = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
+  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id) || !token(install_id)) throw codingErrors.invalid("Invalid skill reference", { key: "common.error.invalid" });
+  return { source: { kind, plugin_id }, skill_id, install_id };
+}
+/** The Skills a round or a session names: each exact selection once. */
+export function skillSelection(value: unknown): SkillSelection[] {
+  if (!Array.isArray(value)) throw codingErrors.invalid("Invalid skill selection list", { key: "common.error.invalid" });
+  const refs = value.map(skillRef);
+  if (new Set(refs.map(skillSelectionKey)).size !== refs.length) throw codingErrors.invalid("Duplicate skill selection", { key: "coding.server.skill-repeat" });
+  return refs;
+}
+/** The session's own choice of Skills (`skills:<session>`), none when it has made none. */
+export function savedSkills(context: PluginStartContext, id: string): SkillSelection[] {
+  const value = context.services?.storage?.get(`skills:${id}`);
+  return typeof value === "string" ? skillSelection(JSON.parse(value)) : [];
+}
+/**
+ * A round's Skills (specs/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
+ * each whole reference once. Neither replaces the other; more than the limit is refused where the round starts (`skillSelection`).
+ */
+export function mergedSkills(delegated: readonly SkillSelection[], saved: readonly SkillSelection[]): SkillSelection[] {
+  const seen = new Set<string>(), merged: SkillSelection[] = [];
+  for (const ref of [...delegated, ...saved]) {
+    if (seen.has(skillSelectionKey(ref))) continue;
+    seen.add(skillSelectionKey(ref));
+    merged.push(ref);
+  }
+  return merged;
+}
+export function mcpSelection(value: unknown): AgentMcpToolRef[] {
+  if (!Array.isArray(value)) throw codingErrors.invalid("Invalid MCP tool list", { key: "common.error.invalid" });
+  const refs = value.map(item => {
+    if (!item || typeof item !== "object") throw codingErrors.invalid("Invalid MCP tool reference", { key: "common.error.invalid" });
+    const entry = item as Record<string, unknown>;
+    if (!Number.isInteger(entry.configuration_version) || Number(entry.configuration_version) < 1) throw codingErrors.invalid("Invalid MCP configuration version", { key: "common.error.invalid" });
+    return { configuration_version: entry.configuration_version as number, server: text(entry.server, "coding.field.mcp-server"), tool: text(entry.tool, "coding.field.mcp-tool"), version: text(entry.version, "coding.field.mcp-version") };
+  });
+  if (new Set(refs.map(ref=>JSON.stringify([ref.server,ref.tool]))).size !== refs.length) throw codingErrors.invalid("Duplicate MCP tool", { key: "coding.server.mcp-tool-repeat" });
+  return refs;
+}
+export function mcpSources(value: unknown): AgentMcpSourceRef[] {
+  if(!Array.isArray(value)) throw codingErrors.invalid("Invalid MCP source list", { key: "common.error.invalid" });
+  const refs=value.map(item=>{
+    if(!item || typeof item!=="object" || !Number.isInteger(item.configuration_version) || item.configuration_version<1) throw codingErrors.invalid("Invalid MCP source version", { key: "common.error.invalid" });
+    return {server:text(item.server,"coding.field.mcp-source"),configuration_version:item.configuration_version as number};
+  });
+  if(new Set(refs.map(ref=>ref.server)).size!==refs.length) throw codingErrors.invalid("Duplicate MCP source", { key: "coding.server.mcp-source-repeat" });
+  return refs;
+}
+/** A capability this host does not offer reads as nothing chosen; any other failure is still a failure. */
+export const unlessMissing = <T>(call: Promise<T>, fallback: T): Promise<T> =>
+  call.catch((error: unknown) => { if ((error as { code?: unknown })?.code === "actions.dependency_missing") return fallback; throw error; });
+
+// Merged from project-folders.ts
+/** The project's folders and whether its rounds read the default directory's instruction files, in one read (`projects.directories.get@1`). */
+export function projectDirectories(api: PluginActionClient): Promise<ProjectDirectories> {
+  return api.invoke(projectDirectoryActions.get, {});
+}
+
+/** The project's folders with their access, read now through `projects.directories.get@1` (specs/shared-sources-and-surfaces §3). */
+export async function projectFolders(api: PluginActionClient): Promise<ProjectDirectory[]> {
+  return (await api.invoke(projectDirectoryActions.get, {})).directories;
 }

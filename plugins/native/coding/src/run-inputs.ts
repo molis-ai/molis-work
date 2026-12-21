@@ -4,9 +4,9 @@ import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type A
 import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, validMaterialNotices } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { noticeFields } from "./model-data.js";
+import { noticeFields } from "./words.js";
 import { codingWriterAssignments } from "./writers.js";
-import type { CodingModelChoice } from "./models.js";
+import type { CodingModelChoice } from "./routes.js";
 import { codingErrors, codingText } from "./words.js";
 import { materialSelection, type CodingMaterial } from "./materials.js";
 

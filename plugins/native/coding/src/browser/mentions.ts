@@ -1,8 +1,8 @@
 import { workspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceDocumentSymbol, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { ComposerMention, ComposerMentionPick } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { matches } from "./matching.js";
-import type { Translate } from "./types.js";
+import { matches } from "./dom.js";
+import type { Translate } from "./dom.js";
 
 /** One entry of the workspace's index (`coding.files`): a file or a folder, by its path in the workspace. */
 export interface WorkspaceEntry { readonly path: string; readonly kind: "file" | "folder" }

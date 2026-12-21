@@ -1,43 +1,39 @@
-import { changeCodingSessionLifecycle } from "./session-lifecycle.js";
-import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
-import { readCodingSessions } from "./session-observation.js";
-import { sessionTitleFor } from "./session-title.js";
+import { readCodingSessions, codingSavedHistoryPage } from "./session-observation.js";
+import { sessionTitleFor, codingErrors, codingText, noticeFields, requestWords } from "./words.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
 import { checkPicks, materialSelection, savedMaterials, worktreeReads, worktreeSplit } from "./materials.js";
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
-import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
-import { codingErrors, codingText } from "./words.js";
-import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from "./route-selections.js";
+import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing, projectDirectories, projectFolders } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
-import { codingSkillChoices } from "./skill-choices.js";
+import { codingSkillChoices } from "./skills.js";
 import { codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
-import { codingStoreErrors } from "./store-errors.js";
-import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
-import { stateFromStatus, type CodingSessionState } from "./projection.js";
-import { projectDirectories, projectFolders } from "./project-folders.js";
-import { inspectCodingEnvironment } from "./environment-prep.js";
-import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codingStoreErrors, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
+import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
+import { inspectCodingEnvironment } from "./executor.js";
+import { ActionError, defineErrorCodes, parseExactActionReferences, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { noticeFields, requestWords } from "./model-data.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { readRound } from "./rounds.js";
-import { searchEntriesPage } from "@molis-ai/molis-work-plugin-sdk";
-
-/** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
-const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found", round_ended: "conflict" });
-
+import { readRound, roundRequest, withRound } from "./rounds.js";
+import { searchEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
+import { CODING_PLUGIN_ID } from "./contract.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { subjectRange } from "./route-actions.js";
 
 /** Coding routes for sessions and their rounds: the directory, creating and changing a session, starting, queueing and steering a round. */
-
-/** What this file refuses about a session that is archived, busy, or not waiting: each code says what sort of refusal it is (W3-02). */
+/** What this file refuses about a session or round: each code says what sort of refusal it is (W3-02). */
 const codingSessionErrors = defineErrorCodes("coding", {
+  run_not_found: "not_found",
+  round_ended: "conflict",
+  lifecycle_conflict: "conflict",
+  lifecycle_incomplete: "conflict",
   archived_edit: "conflict",
   archived_run: "conflict",
   waiting: "conflict",
@@ -457,7 +453,7 @@ const ROUTES: RouteMaker[] = [
       const snapshot = await codingActions(context, beforeWrite).invoke(agent.readSession, [session]);
       const body = bodyOf(request);
       const run = snapshot.runs.find((entry) => entry.run_id === body.run_id);
-      if (!run) throw codingRunErrors.run_not_found("Session run not found", { key: "coding.server.run-not-found" });
+      if (!run) throw codingSessionErrors.run_not_found("Session run not found", { key: "coding.server.run-not-found" });
       const control = await runControl(body, async () => execution.models.list());
       if (control.kind === "steer") {
         // A round in a worktree reads what was named with @ there itself, in a supplement as at its start (`worktreeSplit`).
@@ -470,7 +466,7 @@ const ROUTES: RouteMaker[] = [
       }
       if (control.kind === "withdraw") return { accepted: true, withdrawn: await context.services!.actions!.invoke(agentInputActions.withdraw, { ...session, run_id: run.run_id, input_id: control.input_id }, codingActionControl(beforeWrite)) };
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);
-      if (isTerminalAgentPhase(view.phase)) throw codingRunErrors.round_ended("Round has already ended", { key: "coding.server.round-ended" });
+      if (isTerminalAgentPhase(view.phase)) throw codingSessionErrors.round_ended("Round has already ended", { key: "coding.server.round-ended" });
       const question = control.kind === "answer" ? view.awaiting_input.find(item => item.pending_id === control.pending_id) : undefined;
       await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; details?: unknown; problems?: unknown }) => {
         // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
@@ -497,3 +493,117 @@ const ROUTES: RouteMaker[] = [
 
 /** The session and round routes of one activation. */
 export const sessionsRoutes = (a: CodingActivation): PluginRouteBinding[] => ROUTES.flatMap(make => make(a));
+
+// Merged from session-lifecycle.ts
+
+/** One Coding owner command: keep its original mapping and busy guard through both existing writers. */
+export async function changeCodingSessionLifecycle(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord,
+  archived: boolean, beforeWrite: CodingBeforeWrite): Promise<CodingSessionRecord> {
+  const { projectId, busy } = a, api = codingActions(a.context, beforeWrite);
+  let expected = record;
+  let settledState: CodingSessionState | undefined;
+  const current = (): CodingSessionRecord => {
+    beforeWrite.assert_current();
+    const now = execution.sessions.get(projectId, record.session_id);
+    // Passive projection (`follow` or the 5s `observe` job) may catch `state` up to the terminal state
+    // already confirmed by `agent.readSession` without advancing `updated_at` or changing ownership.
+    // Any business write (new round, rename, goal, intent, queue, concurrent archive/restore) or
+    // transition into an active/reconciling state still conflicts.
+    const stateMatches = now.state === expected.state || (settledState !== undefined && now.state === settledState);
+    if (busy.has(record.session_id) || now.runtime_id !== expected.runtime_id || now.runtime_session_id !== expected.runtime_session_id
+      || now.updated_at !== expected.updated_at || now.archived !== expected.archived || !stateMatches) {
+      throw codingSessionErrors.lifecycle_conflict("Session changed during archive or restore", { key: "coding.session.lifecycle-conflict" });
+    }
+    return now;
+  };
+  current();
+  const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id } : undefined;
+  let executionArchived: boolean | undefined;
+  if (session) {
+    const view = await api.invoke(agent.readSession, [session]);
+    if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
+      throw codingSessionErrors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
+    }
+    settledState = view.latest_run ? sessionState(view.latest_run) : "idle";
+    executionArchived = (await api.invoke(agent.readSessionLifecycle, [session])).state === "archived";
+    current();
+  }
+  // Both halves already there (or no execution session to change): a repeat is refused, as the store refuses it, never a silent success.
+  // Only a change left half done gets through, so a later request can finish the other half.
+  if (record.archived === archived && (!session || executionArchived === archived)) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
+  try {
+    const control = { beforeEffect: async () => { await beforeWrite(); current(); }, assert_authority_current: current };
+    // The execution session changes first both ways, so the business record is listed again (and read by Search and Knowledge) only
+    // once its execution session is restored: a read that overlaps the SDK's own restore is refused as "changed while read".
+    if (archived && session) {
+      await api.invoke(agent.endSessionWork, [session], control);
+      if (!executionArchived) await api.invoke(agent.archiveSession, [session], control);
+    }
+    if (!archived && session && executionArchived) await api.invoke(agent.unarchiveSession, [session], control);
+    current();
+    // A later request finishing the other half finds the business record already there; the store refuses a repeat write.
+    if (expected.archived !== archived) expected = await execution.sessions.archive(beforeWrite, projectId, record.session_id, nextUpdatedAt(expected.updated_at), current, archived);
+    return current();
+  } catch (error) {
+    // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.
+    rethrowIfCancelledOrDenied(error);
+    const business = execution.sessions.get(projectId, record.session_id).archived;
+    const sdk = session ? await api.invoke(agent.readSessionLifecycle, [session]).catch(readError => { rethrowIfCancelledOrDenied(readError); return null; }) : null;
+    if (session && (sdk === null || business !== (sdk.state === "archived"))) {
+      throw codingSessionErrors.lifecycle_incomplete("Session lifecycle change is incomplete",
+        { key: archived ? "coding.session.archive-incomplete" : "coding.session.restore-incomplete" },
+        { lifecycle: { business: business ? "archived" : "active", execution: sdk?.state ?? null } });
+    }
+    throw error;
+  }
+}
+
+// Merged from session-source.ts
+const sourceErrors = defineErrorCodes("coding", { subject_archived: "unavailable", subject_changed: "conflict" }, { subject_changed: "retry" });
+
+/** The owner's existing listing material; updated_at/state retain their original Search invalidation meaning. */
+export function codingSessionEntry(record: CodingSessionRecord, goalTitle?: string): SearchEntry {
+  const title = sessionTitleFor(record), summary = record.goal_id ? (tryUiText("coding.server.linked-goal", { title: goalTitle ?? record.goal_id }) ?? `Linked goal: ${goalTitle ?? record.goal_id}`) : "";
+  return { subject: { kind: "coding_session", id: record.session_id },
+    revision: `${record.updated_at}:${record.state}`, title, summary, updated_at: record.updated_at,
+    content: "context", open: { surface: CODING_PLUGIN_ID, id: record.session_id } };
+}
+
+/** The current bounded material, shared by references and Search; the caller's original Action control remains in force. */
+export async function codingSessionSubject(a: CodingActivation, request: PluginRouteRequest, execution: CodingExecution, beforeWrite: CodingBeforeWrite, reader: string) {
+  const record = selected(a, request, execution);
+  const current = () => {
+    const now = execution.sessions.get(a.projectId, record.session_id);
+    if (now.archived) throw sourceErrors.subject_archived("Archived sessions cannot serve as task sources", { key: "coding.error.source-archived" });
+    if (now.runtime_id !== record.runtime_id || now.runtime_session_id !== record.runtime_session_id || now.updated_at !== record.updated_at) {
+      throw sourceErrors.subject_changed("Session changed during read", { key: "coding.error.session-changed" });
+    }
+  };
+  current();
+  if (record.goal_id) await execution.goalTitles.read([record.goal_id], beforeWrite);
+  const saved = execution.sessions.configuration(record.session_id);
+  const intent = saved === null ? undefined : (JSON.parse(saved) as { intent?: string }).intent;
+  const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
+  const lines = [`Status: ${record.state}${intent ? `; next turn mode: ${intent}` : ""}`, summary];
+  // A copied session keeps its historical requests and answers even before it has a local runtime binding.
+  for (const run of codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, 3).runs) {
+    lines.push("", ...run.messages.filter(message => message.role === "user" || message.role === "assistant").map(message => message.text));
+  }
+  if (record.runtime_session_id) {
+    const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, actions = codingActions(a.context, beforeWrite);
+    const snapshot = await actions.invoke(agent.readSession, [session]);
+    const runs = await Promise.all(snapshot.runs.slice(-3).map(ref => actions.invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
+    const earlier = snapshot.runs.length - runs.length;
+    if (earlier) lines.push(`${earlier} earlier turns omitted (coding.runs.list, session_id=${record.session_id}, before=${earlier})`);
+    for (const run of runs) {
+      const task = roundRequest(run);
+      const reply = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
+      const changed = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed").map(item => item.target))];
+      lines.push("", `Turn (${run.phase}): ${task}`, ...(changed.length ? [`Changed files: ${changed.join(", ")}`] : []), ...(reply ? [`Result: ${reply}`] : []));
+    }
+  }
+  current();
+  const content = lines.filter((line, index) => line || index > 1).join("\n");
+  const revision = `content-v1:${searchRevisionOf([entry.title, summary, content])}`;
+  return subjectContextPage({ subject: { kind: "coding_session", id: record.session_id }, revision, title: entry.title, content, ...(record.goal_id ? { attached_to: [{ kind: "goal", id: record.goal_id }] } : {}), open: { surface: CODING_PLUGIN_ID, id: record.session_id } }, subjectRange(request), reader);
+}

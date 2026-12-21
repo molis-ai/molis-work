@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabels } from "../../material-labels.js";
+import { materialLabels } from "../../words.js";
 import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";

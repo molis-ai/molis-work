@@ -1,20 +1,18 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabels, methodLabel } from "./material-labels.js";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
-import { explainCodingFailure } from "./failure-words.js";
-import { codingReportInputsMarkdown } from "./report-inputs.js";
-import { roundRequest, type CodingRunView } from "./rounds.js";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
+import { isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingUsageSummary } from "./usage.js";
-import { codingGoalVersionLabel } from "./goal-versions.js";
-import { childStepLabel, codingErrors, codingText } from "./words.js";
-import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport } from "./artifacts.js";
+import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginStartContext, PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
+import { executionSteps } from "./active-steps.js";
+import { codingResultDocument, type CodingResultDocument } from "./contract.js";
+import { codingChangeSetPreview } from "./changeset.js";
 
 export interface CodingExecutionReport extends CodingReport {
   steps?: CodingReportSteps;
@@ -210,3 +208,266 @@ export function createCodingExecutionReport(input: {
     ].join("\n\n"),
   };
 }
+
+// Merged from report-inputs.ts
+/** The ledger's fact about a supplement, in the shared receipt's words (`common.input-receipts.fact.*`). */
+const FACT = { received: "common.input-receipts.fact.received", applied: "common.input-receipts.fact.applied", read: "common.input-receipts.fact.read",
+  unread: "common.input-receipts.fact.unread", withdrawn: "common.input-receipts.fact.withdrawn" } as const;
+
+/**
+ * The report's 补充要求 (§4.7, RCPT-341–343): one entry per supplement, read only from the round's own view, which the
+ * runtime projects from its ledger (`projectInputReceipts`); Coding keeps no copy. The ledger's fact and the person's words
+ * are kept apart, said in the shared receipt's words (`common.input-receipts.*`, BL-158). Whatever the person or the
+ * model wrote goes in a fenced block, so it reads as quoted material on the page and to a later model, never as the report's
+ * own words. "Took effect" needs an observed result and is not written here (D21). A step's report that names a supplement
+ * is quoted under it the same way, with the step's key on the plan card (S1, S2…, 插入; stage 3d-2).
+ */
+export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: string) => string): string {
+  const steers = run.turns.filter(turn => personalSupplement(turn) !== undefined);
+  if (!steers.length) return "";
+  const number = new Map(steers.map((turn, index) => [turn.steer!.id, index + 1]));
+  const reports = (run.step_board?.nodes ?? []).flatMap((node, index) => node.reports.map(report => ({ step: node.inserted ? codingText("coding.report.doc.inputs-inserted") : `S${index + 1}`, report })));
+  const entries = steers.map((turn, index) => {
+    const steer = turn.steer!;
+    const lines = [codingText("coding.report.doc.inputs-entry", { index: index + 1, fact: codingText(FACT[steer.state]) })];
+    if (steer.about) lines.push(codingText("coding.report.doc.inputs-correction", { about: number.has(steer.about) ? codingText("coding.report.doc.inputs-name", { index: number.get(steer.about)! }) : codingText("coding.report.doc.inputs-earlier") }));
+    const corrections = steers.filter(other => other.steer!.about === steer.id).map(other => codingText("coding.report.doc.inputs-name", { index: number.get(other.steer!.id)! }));
+    if (corrections.length) lines.push(codingText("coding.report.doc.inputs-corrected-by", { names: listArg(corrections) }));
+    const open = steer.questions?.filter(question => question.state === "open" || question.state === "unresolved").length ?? 0;
+    if (open) lines.push(codingText("coding.report.doc.inputs-open-questions", { count: open }));
+    lines.push(codingText("coding.report.doc.inputs-words"), literal(personalSupplement(turn)!));
+    for (const { step, report } of reports.filter(each => each.report.inputs?.some(one => one.input_id === steer.id))) lines.push(codingText("coding.report.doc.inputs-step-report", { step }), literal(report.note));
+    return lines.join("\n");
+  });
+  return [`## ${codingText("coding.report.doc.inputs-heading")}`, codingText("coding.report.doc.inputs-note"),
+    ...entries].join("\n\n");
+}
+
+// Merged from report-steps.ts
+/** Evidence captured when the report is saved, never a live task ledger. */
+export interface CodingReportSteps {
+  board?: AgentStepBoard;
+  verdicts: Record<string, CodingStepVerdict>;
+  unavailable_reason?: string;
+}
+
+export function codingReportSteps(context: PluginStartContext, sessionId: string, run: AgentRunView): CodingReportSteps | undefined {
+  const entries = codingRoundPlans(context, sessionId, [run]);
+  const plan = run.frozen.execution_plan;
+  if (!plan && !entries.length) return undefined;
+  const unavailable = (reason: string): CodingReportSteps => ({ verdicts: {}, unavailable_reason: reason });
+  if (!plan) return unavailable(codingText("coding.report.doc.steps-plan-only"));
+  const entry = entries.length === 1 ? entries[0] : undefined;
+  if (!entry?.plan || entry.plan.confirmed?.version_uuid !== plan.source.version_uuid) {
+    return unavailable(entry?.error || codingText("coding.report.doc.steps-plan-unverifiable"));
+  }
+  if (entry.board_error || !entry.board) return unavailable(entry.board_error || codingText("coding.report.doc.steps-board-unreadable"));
+  const ids = entry.board.nodes.map(node => node.id);
+  if (new Set(ids).size !== ids.length || plan.steps.some(step => !ids.includes(step.id))
+    || entry.board.nodes.some(node => !plan.steps.some(step => step.id === node.id) && !node.inserted)) return unavailable(codingText("coding.report.doc.steps-board-mismatch"));
+  return structuredClone({ board: entry.board, verdicts: entry.verdicts ?? {} });
+}
+
+/** A step's state as the saved report says it: the model's report, never a check. */
+const STEP_STATE: Record<AgentStepBoard["nodes"][number]["state"], string> = {
+  "not-started": "coding.report.doc.step-state.not-started", ready: "coding.report.doc.step-state.ready", running: "coding.report.doc.step-state.running",
+  succeeded: "coding.report.doc.step-state.succeeded", failed: "coding.report.doc.step-state.failed", cancelled: "coding.report.doc.step-state.cancelled",
+  blocked: "coding.report.doc.step-state.blocked", waiting: "coding.report.doc.step-state.waiting", "needs-reconciliation": "coding.report.doc.step-state.needs-reconciliation",
+};
+
+export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingReportSteps, literal: (value: string) => string): string {
+  const plan = run.frozen.execution_plan;
+  const board = evidence.board;
+  const sections = [`## ${codingText("coding.report.doc.steps-heading")}`, codingText("coding.report.doc.steps-note")];
+  if (plan) {
+    const source = run.frozen.text_materials.find(item => item.source_version_uuid === plan.source.version_uuid);
+    sections.push(literal(codingText("coding.report.doc.steps-plan", { plan: source?.title || plan.title })));
+  }
+  if (evidence.unavailable_reason) sections.push(literal(evidence.unavailable_reason));
+  if (board) sections.push(literal(`${codingText("coding.report.doc.steps-board", { board: board.taskboard_id, plan: `${board.plan} v${board.version}` })}\n${codingText(board.terminal ? "coding.report.doc.steps-board-ended" : "coding.report.doc.steps-board-open")}`));
+  const steps = board ? board.nodes.map(node => plan?.steps.find(step => step.id === node.id) ?? {
+    id: node.id, title: node.title || node.id,
+    acceptance: node.inserted?.acceptance ?? "",
+  }) : plan?.steps ?? [];
+  for (const [index, step] of steps.entries()) {
+    const node = board?.nodes.find(node => node.id === step.id);
+    const verdict = evidence.verdicts[step.id];
+    const lines = [codingText("coding.report.doc.step-title", { index: index + 1, title: step.title }), codingText("coding.report.doc.step-acceptance", { acceptance: step.acceptance }),
+      codingText(node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
+    if (node) {
+      // A person's record and a handover are not the model's report; a subtask's report says which subtask.
+      const label = (by?: AgentStepBoard["nodes"][number]["reports"][number]["by"]) => by?.kind === "person" ? codingText("coding.report.doc.step-by-person") : by?.kind === "handover" ? codingText("coding.report.doc.step-by-handover")
+        : by && by.kind !== "session" ? codingText("coding.report.doc.step-by-subtask", { label: by.label }) : codingText("coding.report.doc.step-by-model");
+      if (node.owner && node.owner.kind !== "session") lines.push(codingText("coding.report.doc.step-owner", { owner: node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : node.owner.label }));
+      lines.push(...node.reports.map(report => codingText("coding.report.doc.step-report", { by: label(report.by), note: report.note })));
+      if (!node.reports.length) lines.push(codingText("coding.report.doc.step-no-reports"));
+    }
+    if (verdict) {
+      const current = verdict.taskboard_id === board?.taskboard_id && verdict.board_version === board?.version;
+      lines.push(current ? codingText(verdict.status === "accepted" ? "coding.report.doc.verdict-accepted" : "coding.report.doc.verdict-rework")
+        : codingText(verdict.status === "accepted" ? "coding.report.doc.verdict-past-accepted" : "coding.report.doc.verdict-past-rework"),
+        codingText("coding.report.doc.verdict-version", { revision: String(verdict.revision), report: `${verdict.taskboard_id} v${verdict.board_version}` }),
+        codingText("coding.report.doc.verdict-actor", { actor: verdict.actor, at: verdict.at }), verdict.notes || codingText("coding.report.doc.verdict-no-notes"));
+    } else lines.push(codingText(evidence.unavailable_reason ? "coding.report.doc.verdict-unverifiable" : "coding.report.doc.verdict-none"));
+    sections.push(literal(lines.join("\n")));
+  }
+  return sections.join("\n\n");
+}
+
+// Merged from round-plans.ts
+interface CodingRoundPlan {
+  run_id: string;
+  revision: number | null;
+  plan: CodingFixedPlan | null;
+  error: string | null;
+  board?: AgentStepBoard;
+  board_error?: string;
+  verdicts?: Record<string, CodingStepVerdict>;
+}
+
+export interface CodingStepVerdict {
+  revision: number; status: "accepted" | "needs-work"; notes: string;
+  taskboard_id: string; board_version: number; actor: string; at: string;
+}
+export const stepVerdictKey = (session: string, run: string, step: string) => `step-verdict:${session}:${run}:${step}`;
+
+/** Resolve only this session's original frozen references, never its newer draft. */
+export function codingRoundPlans(context: PluginStartContext, sessionId: string, runs: readonly AgentRunView[]): CodingRoundPlan[] {
+  return runs.flatMap(run => run.frozen.text_materials.filter(material => material.subject?.kind === "coding_plan" && material.subject.id === sessionId).map(material => {
+    const revision = Number(material.read_revision);
+    try {
+      if (!Number.isSafeInteger(revision) || revision < 1 || !isUuid(material.source_version_uuid)) throw new Error("Invalid frozen plan reference");
+      const plan = confirmedPlan(context, sessionId, revision, { version_uuid: material.source_version_uuid });
+      const frozen = run.frozen.execution_plan;
+      const original = frozen && frozen.source.version_uuid === material.source_version_uuid
+        && JSON.stringify(frozen.steps) === JSON.stringify(executionSteps(plan.content));
+      const verdicts: Record<string, CodingStepVerdict> = {};
+      if (original && run.step_board) for (const node of run.step_board.nodes) {
+        const saved = context.services!.storage!.get(stepVerdictKey(sessionId, run.ref.run_id, node.id));
+        if (typeof saved === "string") verdicts[node.id] = JSON.parse(saved);
+      }
+      return { run_id: run.ref.run_id, revision, plan, error: null,
+        ...(original ? { board: run.step_board, board_error: run.step_board_error, verdicts } : frozen ? { board_error: codingText("coding.records.plan-steps-differ") } : {}) };
+    } catch {
+      return { run_id: run.ref.run_id, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : null,
+        plan: null, error: codingText("coding.records.plan-original-unreadable") };
+    }
+  }));
+}
+
+// Merged from artifact-preview.ts
+/**
+ * A saved run report as its Markdown body (specs/artifact-positioning A4); the run itself stays in Coding. A report whose
+ * identity does not match its own session and round is not previewed.
+ */
+const rawCodingArtifactPreview = defineArtifactPreviewAction("coding.artifacts.preview", "Coding 执行报告", ["artifact:read"]);
+export const codingArtifactPreview = { ...rawCodingArtifactPreview, action: { ...rawCodingArtifactPreview.action, title_text: { key: "coding.action.artifacts-preview.title" }, description: "Preview the Markdown body of a saved Coding run report.", description_text: { key: "coding.action.artifacts-preview.description" } } };
+export const codingArtifactPreviewHandler = (kept: KeptVersionReader) => bindArtifactPreview(codingArtifactPreview, CODING_REPORT_TYPE, (artifact, content) => {
+  const report = codingReportPreview(artifact, content);
+  if (!report) throw new ActionError("actions.input_invalid", "Report does not match its session and run", { text_key: "coding.error.report-preview" });
+  return { media_type: "text/markdown", text: report.body_markdown };
+}, kept);
+
+// Merged from results-document.ts
+/** The refusal of a result that is not a fixed Coding report or change set of this project, or is no longer current. */
+const codingResultErrors = defineErrorCodes("coding", { shelf_material_invalid: "invalid" });
+
+const DECISION_KEYS = {
+  pending: "coding.result.change.decision.pending",
+  approved: "coding.result.change.decision.approved",
+  rejected: "coding.result.change.decision.rejected",
+  cancelled: "coding.result.change.decision.cancelled",
+} as const satisfies Record<CodingChangeSet["files"][number]["review"]["decision"], string>;
+const DECISION_FALLBACK: Record<keyof typeof DECISION_KEYS, string> = {
+  pending: "Pending review",
+  approved: "Approved",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+};
+const EXECUTION_KEYS = {
+  applied: "coding.result.change.execution.applied",
+  failed: "coding.result.change.execution.failed",
+  unknown: "coding.result.change.execution.unknown",
+  "not-applied": "coding.result.change.execution.not-applied",
+} as const satisfies Record<CodingChangeSet["files"][number]["review"]["execution"], string>;
+const EXECUTION_FALLBACK: Record<keyof typeof EXECUTION_KEYS, string> = {
+  applied: "Applied",
+  failed: "Failed",
+  unknown: "Outcome unknown",
+  "not-applied": "Not applied",
+};
+
+/** The change set's files, each with the reviewed text before and after it and what became of the write. */
+function codingChangeSetMarkdown(change: CodingChangeSet): string {
+  return change.files.map((file, index) => {
+    const review = file.review;
+    const heading = tryUiText("coding.result.change.heading", { index: index + 1, path: file.path }) ?? `## Change ${index + 1} · ${file.path}`;
+    const decision = tryUiText(DECISION_KEYS[review.decision]) ?? DECISION_FALLBACK[review.decision];
+    const execution = tryUiText(EXECUTION_KEYS[review.execution]) ?? EXECUTION_FALLBACK[review.execution];
+    const meta = tryUiText("coding.result.change.meta", { decision, execution }) ?? `Decision: ${decision}; execution status when saved: ${execution}`;
+    const reviewLine = tryUiText("coding.result.change.review-id", { id: review.review_id }) ?? `Original review: ${review.review_id}`;
+    const beforeLabel = review.before_text === null
+      ? (tryUiText("coding.result.change.before-missing") ?? "Before (file did not exist):")
+      : (tryUiText("coding.result.change.before") ?? "Before:");
+    const afterSection = file.kind === "deleted"
+      ? (tryUiText("coding.result.change.after-deleted") ?? "After: file deleted")
+      : `${tryUiText("coding.result.change.after") ?? "After:"}\n${literal(review.after_text)}`;
+    return `${heading}\n\n${meta}\n${reviewLine}\n\n${beforeLabel}\n${literal(review.before_text ?? "")}\n\n${afterSection}`;
+  }).join("\n\n") + (change.files.length ? "" : (tryUiText("coding.result.change.none") ?? "No readable text-edit reviews in this turn; check the execution record below for commands and external actions."));
+}
+
+/** The 成果库's record of a report Coding keeps itself; an archived or unavailable one is null, refused below in Coding's words. */
+function keptRecord(context: PluginStartContext, ref: ArtifactReference) {
+  try { return codingArtifacts(context).read(ref); }
+  catch (error) {
+    const reason = error instanceof ActionError ? error.details?.reason : undefined;
+    if (reason === "artifact_archived" || reason === "artifact_unavailable") return null;
+    throw error;
+  }
+}
+
+/**
+ * The version is read as this plugin's own: a report from the fixed versions Coding keeps, a change set from its process items. An archived
+ * one, one of another project or another kind is refused here in Coding's words.
+ */
+async function readCodingResultDocument(context: PluginStartContext, ref: ArtifactReference): Promise<CodingResultDocument> {
+  const versions = codingFixedVersions(context);
+  if (!context.services?.processItems) throw new ActionError("actions.unredeemed", "Process item service is missing", { text_key: "common.error.unavailable" });
+  const kept = versions.get(ref.version_uuid), record = kept ? keptRecord(context, ref) : context.services.processItems.readOwn(ref);
+  if (!record || record.project_id !== context.project_id || record.lifecycle_state !== "active") throw codingResultErrors.shelf_material_invalid("Result is inactive or outside the project", { key: "coding.error.result-inactive" });
+  const report = kept ? codingReportPreview(record, await versions.readJson(kept.version_uuid, CODING_REPORT_TYPE)) : null, changes = codingChangeSetPreview(record);
+  if (!report && !changes) throw codingResultErrors.shelf_material_invalid("Result is not a fixed report or change set", { key: "coding.error.result-unsupported" });
+  const value = report ?? changes!;
+  return { reference: value.reference, title: value.title, saved_at: value.saved_at, markdown: report ? report.body_markdown : codingChangeSetMarkdown(changes!.change) };
+}
+
+export const codingResultDocumentHandler = (context: PluginStartContext): ActionHandlerBinding =>
+  bindActionHandler(codingResultDocument, ({ reference }) => readCodingResultDocument(context, reference));
+
+// Merged from outputs.ts
+type CodingOutputRecord = NonNullable<ReturnType<PluginArtifactClient["read"]>>;
+
+/**
+ * The fixed versions of the given kinds that this project's Coding pinned itself, in the order of `types`, as the platform lists
+ * what the Manifest consumes. The platform keeps only the versions it recorded Coding as producing (BL-375), so a version of the same
+ * type another producer pinned is neither listed nor read. The list is asked for once and each own version read once: a page refreshes
+ * these while a session is open.
+ */
+export function codingOutputs(context: PluginStartContext, types: readonly string[]): Array<{ reference: ArtifactReference; record: CodingOutputRecord }> {
+  const artifacts = codingArtifacts(context), rows = artifacts.listConsumable({ producer_plugin_id: context.plugin_id });
+  return types.flatMap(type => rows.filter(row => row.artifact_type_id === type && row.schema_version === CODING_ARTIFACT_SCHEMA_VERSIONS[type]).flatMap(row => {
+    const reference = { version_uuid: row.version_uuid }, record = artifacts.read(reference);
+    return record ? [{ reference, record }] : [];
+  }));
+}
+
+/** The references of one kind of Coding's own fixed versions. */
+export const codingOutputReferences = (context: PluginStartContext, type: string): ArtifactReference[] => codingOutputs(context, [type]).map(output => output.reference);
+
+/** Every fixed output of this project's Coding sessions (reports, then change sets, then plans), with the session it came from. */
+export const sessionOutputs = (context: PluginStartContext) => codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE])
+  .flatMap(({ reference, record }) => {
+    const session = record.artifact_type_id === CODING_REPORT_TYPE ? codingReportEntry(record)?.session_id : record.metadata.session_id;
+    const kind = record.artifact_type_id === CODING_REPORT_TYPE ? "report" : record.artifact_type_id === CODING_PLAN_TYPE ? "plan" : "changeset";
+    return typeof session === "string" ? [{ reference, session_id: session, kind }] : [];
+  });

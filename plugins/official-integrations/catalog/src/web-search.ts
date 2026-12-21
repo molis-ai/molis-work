@@ -1,5 +1,4 @@
-import { asList, asRecord, bearer, nestedText, text, USER_AGENT } from "./http.js";
-import type { CatalogServiceSpec, CatalogWebResult } from "./types.js";
+import { asList, asRecord, bearer, nestedText, text, USER_AGENT, type CatalogServiceSpec, type CatalogWebResult } from "./http.js";
 
 /**
  * The web search services (specs/assistant-service-connections §13.7, user 2026-11-18: Brave Search, DeepSeek Search, Tavily). Each is

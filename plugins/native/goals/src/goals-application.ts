@@ -1,19 +1,138 @@
-import type { GoalEventFactsApi, GoalsApplicationApi, GoalsQueryApi } from "./contract/goals.js";
-import type { GovernanceApplicationApi } from "./contract/governance-collaboration.js";
-import { GoalEventApplication, type GoalEventApplicationPorts } from "./goal-event-application.js";
-import { GoalReadApplication } from "./goal-query-application.js";
-import { GoalDecisionAttentionSync, type GoalDecisionAttentionPort } from "./goal-decision-attention.js";
+import type { GoalReadActionInput } from "./action-schema.js";
+import type { GoalsQueryApi, GoalContractView, GoalPolicy, GoalRecord, GoalEventFactsApi, GoalsApplicationApi } from "./contract/goals.js";
+import type { GoalTreeProposalRecord, GovernanceApplicationApi } from "./contract/governance-collaboration.js";
+import type { AttentionCommands, AttentionQuery } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { goalTreeProposalAttentionGoalId, goalTreeProposalNeedsDecision } from "./decision-ui.js";
+import { createGoalEventApplication, type GoalEventApplicationPorts } from "./goal-event-application.js";
 import { GOALS_PLUGIN_ID } from "./manifest.js";
-import { GoalTreeQueryApplication } from "./goal-tree-query.js";
-import { GoalTreeSubmissionApplication } from "./goal-tree-submission.js";
-import { GoalTreeInputReader } from "./goal-tree-inputs.js";
-import { GoalTreeFactMaterializer } from "./goal-tree-fact-materializer.js";
-import { GoalTreeMaterializationConflicts } from "./goal-tree-materialization-conflicts.js";
-import { GoalTreeMaterializationApplication } from "./goal-tree-materialization.js";
-import { GoalTreeCheckApplication } from "./goal-tree-check.js";
-import { GoalTreeDecisionNormalizer } from "./goal-tree-decision-inputs.js";
-import { GoalTreeDecisionFollowup } from "./goal-tree-decision-followup.js";
-import { GoalTreeDecisionApplication } from "./goal-tree-decision.js";
+import { createGoalTreeQueryApplication } from "./goal-tree-submission.js";
+import { createGoalTreeSubmissionApplication } from "./goal-tree-submission.js";
+import { createGoalTreeInputReader } from "./goal-tree-submission.js";
+import { createGoalTreeFactMaterializer } from "./goal-tree-materialization.js";
+import { createGoalTreeMaterializationConflicts } from "./goal-tree-materialization.js";
+import { createGoalTreeMaterializationApplication } from "./goal-tree-materialization.js";
+import { createGoalTreeCheckApplication } from "./goal-tree-decision.js";
+import { createGoalTreeDecisionNormalizer } from "./goal-tree-decision.js";
+import { createGoalTreeDecisionFollowup } from "./goal-tree-decision.js";
+import { createGoalTreeDecisionApplication } from "./goal-tree-decision.js";
+
+interface GoalReadApplicationPorts {
+  now(): Date;
+
+  goalTreeProposals(projectId: string, rootGoalId: string): GoalTreeProposalRecord[];
+}
+
+/** Compose Goal facts with the Goal tree proposals about it. Current work status is event-owned. */
+export function createGoalReadApplication(goals: GoalsQueryApi, ports: GoalReadApplicationPorts) {
+  return {
+    listTrashedGoals(projectId: string): GoalRecord[] {
+    return goals.listTrashedGoals(projectId);
+  },
+    listPolicyHistory(projectId: string) { return goals.listPolicyHistory(projectId); },
+    listWorkEventGoalLinks() { return goals.listWorkEventGoalLinks(); },
+    getResolvedGoalPolicy(input: { project_id: string } & GoalReadActionInput): GoalPolicy {
+    return goals.resolvePolicy(input.project_id, input.goal_id);
+  },
+    getGoal(projectId: string, goalId: string): GoalRecord {
+    return goals.readGoal(projectId, goalId).goal;
+  },
+    readGoalContract(projectId: string, goalId: string): GoalContractView {
+    const goalFacts = goals.readGoal(projectId, goalId);
+    return {
+      board: goalFacts.board,
+      observed_event_cursor: goalFacts.observed_event_cursor,
+      goal_path: goalFacts.goal_path,
+      goal: goalFacts.goal,
+      parent_contract_coverage: goalFacts.parent_contract_coverage,
+      relations: goalFacts.relations,
+      resolved_policy: goalFacts.resolved_policy,
+      goal_tree_proposals: ports.goalTreeProposals(projectId, goalId),
+    };
+  },
+  };
+}
+export type GoalReadApplication = ReturnType<typeof createGoalReadApplication>;
+
+/** What Goal-decision Attention uses of Attention: four calls, over this plugin's own entries (the platform's service, or the module in a test). */
+export interface GoalDecisionAttentionPort {
+  readonly query: Pick<AttentionQuery, "list" | "findForSubject">;
+  readonly commands: Pick<AttentionCommands, "create" | "setStatus">;
+}
+
+interface GoalDecisionAttentionPorts {
+  attention: GoalDecisionAttentionPort;
+  /** The plugin id every entry it writes is recorded under (Attention's `owner_plugin_uuid`); it reads and closes only those. */
+  owner: string;
+  listProposals(projectId: string): GoalTreeProposalRecord[];
+  goalExists(projectId: string, goalId: string): boolean;
+}
+
+/** Goals owns Goal-decision Attention, and the entries say so: they are created and found under Goals' own plugin id, which is how the Inbox lists them. */
+export function createGoalDecisionAttentionSync(ports: GoalDecisionAttentionPorts) {
+  function attentionGoalId(projectId: string, proposal: GoalTreeProposalRecord): string | null {
+    return goalTreeProposalAttentionGoalId(
+      proposal,
+      (goalId) => ports.goalExists(projectId, goalId),
+    );
+  }
+  function needsDecision(projectId: string, goalId: string): boolean {
+    return ports.listProposals(projectId).some((proposal) =>
+      goalTreeProposalNeedsDecision(proposal)
+      && attentionGoalId(projectId, proposal) === goalId,
+    );
+  }
+  function ensureOpen(projectId: string, goalId: string, reopenDismissed: boolean): void {
+    if (!ports.goalExists(projectId, goalId)) return;
+    const { entry: written } = ports.attention.commands.create({
+      project_id: projectId,
+      owner_plugin_uuid: ports.owner,
+      subject_type: "goal_decision",
+      subject_id: goalId,
+      reason: "goal_decision",
+    });
+    // The status in effect: the person's handling of what they saw, until Goals writes again (which reopens it for a new decision).
+    const entry = ports.attention.query.findForSubject(projectId, "goal_decision", goalId, ports.owner)
+      .find(found => found.entry_id === written.entry_id) ?? written;
+    if (entry.status === "open" || entry.status === "in_progress") return;
+    if (entry.status === "dismissed" && !reopenDismissed) return;
+    ports.attention.commands.setStatus(projectId, entry.entry_id, "open");
+  }
+  function completeDecisionAttention(projectId: string, goalId: string): void {
+    for (const entry of ports.attention.query.findForSubject(projectId, "goal_decision", goalId, ports.owner)) {
+      if (entry.status === "open" || entry.status === "in_progress") {
+        ports.attention.commands.setStatus(projectId, entry.entry_id, "done");
+      }
+    }
+  }
+  const self = {
+    settleProposal(projectId: string, proposal: GoalTreeProposalRecord, reopenDismissed = true): void {
+    const goalId = attentionGoalId(projectId, proposal);
+    if (goalId) self.settleGoal(projectId, goalId, reopenDismissed);
+  },
+    settleGoal(projectId: string, goalId: string, reopenDismissed = true): void {
+    if (needsDecision(projectId, goalId)) ensureOpen(projectId, goalId, reopenDismissed);
+    else completeDecisionAttention(projectId, goalId);
+  },
+    reconcile(projectId: string): void {
+    const pending = new Set<string>();
+    for (const proposal of ports.listProposals(projectId)) {
+      if (!goalTreeProposalNeedsDecision(proposal)) continue;
+      const goalId = attentionGoalId(projectId, proposal);
+      if (goalId) pending.add(goalId);
+    }
+    for (const goalId of pending) ensureOpen(projectId, goalId, false);
+    for (const entry of ports.attention.query.list(projectId)) {
+      if (entry.owner_plugin_uuid !== ports.owner || entry.subject_type !== "goal_decision") continue;
+      if (pending.has(entry.subject_id)) continue;
+      if (entry.status === "open" || entry.status === "in_progress") {
+        ports.attention.commands.setStatus(projectId, entry.entry_id, "done");
+      }
+    }
+  },
+  };
+  return self;
+}
+export type GoalDecisionAttentionSync = ReturnType<typeof createGoalDecisionAttentionSync>;
 
 /** What Goals' own composition is given: Goal facts, governance records, attention and a clock, each as its contract describes it. */
 export interface GoalsApplicationPorts {
@@ -37,17 +156,17 @@ export function createGoalsApplication(ports: GoalsApplicationPorts) {
   const requirementsHung: GoalEventApplicationPorts["requirementsHung"] = ports.requirementsHung
     ? (goal, requirements) => { if (previewDepth === 0) ports.requirementsHung!(goal, requirements); }
     : undefined;
-  const goalEvents = new GoalEventApplication({ query: goals.query, commands: goals.commands, events: goals.events,
+  const goalEvents = createGoalEventApplication({ query: goals.query, commands: goals.commands, events: goals.events,
     recordTrustedDecision: input => governance.eventDecisions.record(input), ...(requirementsHung ? { requirementsHung } : {}) });
-  const goalTree = new GoalTreeQueryApplication({ goals: goals.query, governance });
-  const goalDecisionAttention = new GoalDecisionAttentionSync({ attention: ports.attention, owner: GOALS_PLUGIN_ID,
+  const goalTree = createGoalTreeQueryApplication({ goals: goals.query, governance });
+  const goalDecisionAttention = createGoalDecisionAttentionSync({ attention: ports.attention, owner: GOALS_PLUGIN_ID,
     listProposals: projectId => goalTree.listGoalTreeProposals({ project_id: projectId }).proposals,
     goalExists: (projectId, goalId) => goals.query.getGoal(projectId, goalId) !== null });
-  const goalTreeSubmission = new GoalTreeSubmissionApplication({ goals: { query: goals.query, commands: goals.commands, planning: goals.planning },
+  const goalTreeSubmission = createGoalTreeSubmissionApplication({ goals: { query: goals.query, commands: goals.commands, planning: goals.planning },
     governance, query: goalTree, clock, attention: goalDecisionAttention });
-  const inputs = new GoalTreeInputReader({ commands: goals.commands });
-  const facts = new GoalTreeFactMaterializer({ commands: goals.commands, query: goals.query }, inputs, (input, options) => goalEvents.createIntent(input, options));
-  const conflicts = new GoalTreeMaterializationConflicts({ query: goals.query, planning: goals.planning }, governance, inputs);
+  const inputs = createGoalTreeInputReader({ commands: goals.commands });
+  const facts = createGoalTreeFactMaterializer({ commands: goals.commands, query: goals.query }, inputs, (input, options) => goalEvents.createIntent(input, options));
+  const conflicts = createGoalTreeMaterializationConflicts({ query: goals.query, planning: goals.planning }, governance, inputs);
   const transactions = {
     previewMaterialization<T>(operation: () => T): T {
       previewDepth += 1;
@@ -56,14 +175,14 @@ export function createGoalsApplication(ports: GoalsApplicationPorts) {
     },
     previewMaterializationItem: governance.decisions.previewMaterializationItem.bind(governance.decisions),
   };
-  const materialization = new GoalTreeMaterializationApplication({ goals: goals.query, transactions, facts, conflicts });
-  const followup = new GoalTreeDecisionFollowup({ goals: { query: goals.query, planning: goals.planning }, governance, query: goalTree, inputs });
-  const goalQueries = new GoalReadApplication(goals.query, { now: () => clock(),
+  const materialization = createGoalTreeMaterializationApplication({ goals: goals.query, transactions, facts, conflicts });
+  const followup = createGoalTreeDecisionFollowup({ goals: { query: goals.query, planning: goals.planning }, governance, query: goalTree, inputs });
+  const goalQueries = createGoalReadApplication(goals.query, { now: () => clock(),
     goalTreeProposals: (projectId, rootGoalId) => goalTree.listGoalTreeProposals({ project_id: projectId, root_goal_id: rootGoalId }).proposals });
-  const goalTreeDecision = new GoalTreeDecisionApplication({ goals: { lifecycle: goals.lifecycle, planning: goals.planning, query: goals.query },
-    governance, query: goalTree, inputs, normalizer: new GoalTreeDecisionNormalizer(governance.provenance), conflicts, materialization, followup, clock,
+  const goalTreeDecision = createGoalTreeDecisionApplication({ goals: { lifecycle: goals.lifecycle, planning: goals.planning, query: goals.query },
+    governance, query: goalTree, inputs, normalizer: createGoalTreeDecisionNormalizer(governance.provenance), conflicts, materialization, followup, clock,
     attention: goalDecisionAttention });
-  const goalTreeCheck = new GoalTreeCheckApplication({ goals: { query: goals.query, planning: goals.planning }, governance, query: goalTree, materialization, clock });
+  const goalTreeCheck = createGoalTreeCheckApplication({ goals: { query: goals.query, planning: goals.planning }, governance, query: goalTree, materialization, clock });
   // Each proposal write settles its own Goal's decision reminder. What drifted while the project was closed (a restored copy,
   // maintenance, a status set from Inbox) catches up once when it opens, not on every request (PG-033 step 1, PG094-08).
   const projectOpened = (projectId: string) => { if (goals.query.getBoard(projectId)) goalDecisionAttention.reconcile(projectId); };

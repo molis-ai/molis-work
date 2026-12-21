@@ -1,7 +1,7 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash } from "node:crypto";
 import type { AgentRunUsage, AgentRunView, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { submittedPlan } from "./plan-content.js";
+import { submittedPlan } from "./active-steps.js";
 import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
@@ -18,7 +18,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
  * session come from the summaries, so nothing is dropped from them because it is not on screen.
  */
 
-export { SESSION_PAGE, SESSION_WINDOW } from "./session-window-sizes.js";
+export { SESSION_PAGE, SESSION_WINDOW } from "./words.js";
 
 /** One earlier round as the session's navigation, totals and results list need it; never its transcript. */
 export interface CodingRunSummary {

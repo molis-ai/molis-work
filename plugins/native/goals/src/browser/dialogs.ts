@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import type { Route } from "./types.js";
+import type { Route } from "./dom.js";
 
 export interface DialogsHost {
   readonly dialog: HTMLDialogElement | null;

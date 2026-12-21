@@ -202,10 +202,8 @@ export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec } from "./catal
 export { officialMethodsFor, OFFICIAL_CONNECTOR_METHODS } from "./methods.js";
 export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
 export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "./provider.js";
-export { CatalogLiveError } from "./http.js";
-export type { CatalogFetch } from "./types.js";
+export { CatalogLiveError, type CatalogFetch, type CatalogWebResult } from "./http.js";
 export { externalDocumentErrors } from "./document-import.js";
-export type { CatalogWebResult } from "./types.js";
 export type { ExternalDocumentSource } from "./document-import.js";
 
 // The services that came into the catalog's package (D5-07): GitHub, Gmail with its search scopes, and RSS.

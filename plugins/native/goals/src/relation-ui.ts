@@ -1,8 +1,40 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { goalRelationTypes, type GoalRelationRecord } from "./contract/goals.js";
-import { goalRelationLabel, relationWord } from "./relation-presentation.js";
-import { sortGoalTreeItems as sortGoals } from "./tree-order.js";
-import type { GoalsRelationItem, GoalsRelationView, GoalsRelationUiPrimitives } from "./relation-ui-model.js";
+import { type GoalRecord, type GoalRelationRecord, goalRelationTypes } from "./contract/goals.js";
+import { type GoalDisplayStatus, type GoalPresentationState, sortGoalTreeItems as sortGoals } from "./tree-ui.js";
+import { t, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { relationWord } from "./relation-words.js";
+
+export interface GoalsRelationItem {
+  goal: Pick<GoalRecord, "goal_id" | "title" | "archived_at" | "priority" | "created_at">;
+  status: GoalPresentationState;
+  display_status?: GoalDisplayStatus;
+  relations: GoalRelationRecord[];
+  events: Array<{ type: string; object_id: string; reason: string }>;
+}
+export interface GoalsRelationView { goals: GoalsRelationItem[]; archived_goals: GoalsRelationItem[]; }
+export interface GoalsRelationUiPrimitives {
+  translate(text: string, values?: Record<string, string | number>): string;
+  escapeHtml(value: unknown): string;
+  icon(name: "chevron-right" | "chevron-down" | "history" | "link" | "shield"): string;
+}
+
+export { relationWord };
+
+export const GOALS_RELATION_LABELS: Record<string, { out: string; in: string }> = {
+  part_of: { out: "属于", in: "包含" },
+  depends_on: { out: "依赖", in: "被依赖" },
+  conflicts_with: { out: "冲突于", in: "冲突于" },
+  mitigates: { out: "缓解", in: "由此缓解" },
+  extends: { out: "扩展", in: "由此扩展" },
+  replaces: { out: "替代", in: "被替代" },
+  corrects: { out: "修正", in: "被修正" },
+  invalidates: { out: "使其失效", in: "被其失效" },
+  migrates_from: { out: "迁移自", in: "迁移到" },
+};
+
+
+export function goalRelationLabel(type: string, part: "out" | "in"): string | undefined {
+  if (Object.hasOwn(GOALS_RELATION_LABELS, type)) return relationWord(type, part, t.text);
+}
 
 export function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
   const { escapeHtml, icon } = primitives;

@@ -1,6 +1,6 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createGoalsPlugin } from "./plugin.js";
-import { GOALS_WORKBENCH_STYLESHEET } from "./workbench-styles.js";
+import { GOALS_WORKBENCH_STYLESHEET } from "./shell-styles.js";
 import { goalsStageUiContribution } from "./ui.js";
 import { goalsManifest } from "./manifest.js";
 

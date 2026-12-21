@@ -2,7 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { messageText } from "./message-text.js";
+import { messageText } from "./provider-sync.js";
 import { accessFailures, cursor, definite_failures, str } from "../action-helpers.js";
 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;

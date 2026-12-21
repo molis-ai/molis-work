@@ -1,81 +1,25 @@
-import { UI_ITEM_TITLE_LIMIT, type UiPluginClientHost, type UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderFrameReading } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
-import { mountGoals } from "./workbench.js";
+import { mountGoals } from "./dom.js";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { dialogsClient } from "./dialogs.js";
 import { documentClient } from "./document.js";
-import { elementOf } from "./dom.js";
+import { elementOf, FOCUS_KEYS, isAbortError, requireFormFacts, restoreDisclosures, activateFocusSection, revealDeepLinkFromId, createFrameAssetService, showStoredReceipts, markSearchHit, handleCopyTrigger } from "./dom.js";
 import { type EventRestore, eventDocumentClient } from "./event-document.js";
-import type { FrameAsset, FrameAssetService } from "./frame-blocks.js";
+import type { FrameAssetService } from "./frame-blocks.js";
 import { frameContainerClient } from "./frame-container.js";
 import { lifecycleClient } from "./lifecycle.js";
 import { momentumClient } from "./momentum.js";
-import type { CanvasView } from "./momentum-viewport.js";
+import type { CanvasView } from "./momentum.js";
 import { navigationClient } from "./navigation.js";
 import { type PageState, pageRefresh, type SavedGoalUi } from "./page-refresh.js";
-import { panelsClient } from "./panels.js";
+import { panelsClient } from "./navigation.js";
 import { proposalClient } from "./proposal.js";
-import { refreshClient } from "./refresh.js";
+import { refreshClient } from "./page-refresh.js";
 import { relationClient } from "./relation.js";
-import { treeClient } from "./tree.js";
-import type { GoalCollection, GoalsPageData } from "./types.js";
-import { workFrameClient } from "./work-frame.js";
-
-const FOCUS_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
-const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === "AbortError";
-
-function requireFormFacts(form: HTMLFormElement, errorBox: HTMLElement | null): boolean {
-  const controls = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("[required]")];
-  const invalid = controls.find((control) => {
-    if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) return !control.checked;
-    return !String(control.value || "").trim();
-  });
-  if (!invalid) return false;
-  let disclosure = invalid.closest("details");
-  while (disclosure) {
-    disclosure.open = true;
-    disclosure = disclosure.parentElement?.closest("details") ?? null;
-  }
-  form.querySelectorAll('[aria-invalid="true"]').forEach((control) => control.removeAttribute("aria-invalid"));
-  invalid.setAttribute("aria-invalid", "true");
-  const label = invalid.closest("label")?.querySelector(":scope > span")?.textContent?.trim()
-    || globalThis.t.text("goals.factory.required-information");
-  if (errorBox) {
-    errorBox.textContent = globalThis.t.text("goals.factory.complete-field-first-label", { label });
-    errorBox.hidden = false;
-  }
-  requestAnimationFrame(() => invalid.focus());
-  return true;
-}
-
-function restoreDisclosures(root: Element | null, keys: unknown): void {
-  const open = new Set(Array.isArray(keys) ? keys.map(String) : []);
-  root?.querySelectorAll<HTMLDetailsElement>("[data-persist-open]").forEach((item) => {
-    item.open = open.has(item.dataset.persistOpen ?? "");
-  });
-}
-
-function revealDetails(target: Element): void {
-  let disclosure = target.matches("details") ? target : target.closest("details");
-  while (disclosure instanceof HTMLDetailsElement) {
-    disclosure.open = true;
-    disclosure = disclosure.parentElement?.closest("details") ?? null;
-  }
-}
-
-function toFrameAsset(asset: UiSerializedFrameAsset): FrameAsset {
-  return {
-    kind: asset.kind,
-    id: asset.id,
-    title: asset.title,
-    caption: asset.caption,
-    readingSurface: asset.readingSurface,
-    readingObject: asset.readingObject,
-    reading: asset.reading,
-    source: asset.sourceId ? asset : undefined,
-  };
-}
+import { treeClient } from "./navigation.js";
+import type { GoalCollection, GoalsPageData } from "./dom.js";
+import { workFrameClient } from "./navigation.js";
 
 /**
  * The framed Goals workbench client (`workbench.clientFactory`): runs inside the plugin's opaque `srcdoc`
@@ -199,42 +143,6 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   const openFromBoard = (goalId: string) => {
     if (root.dataset.workspaceMode !== "focus" || (workSurface?.hidden ?? true)) openedFrom(boardOrigin());
     return navigation.selectGoal(goalId);
-  };
-
-  const activateFocusSection = (trigger: Element | null | undefined) => {
-    const card = trigger?.closest<HTMLElement>("[data-focus-section-card]");
-    const deck = card?.closest<HTMLElement>("[data-focus-section-deck]");
-    if (!card || !deck) return false;
-    const sectionKey = card.dataset.focusSectionCard;
-    deck.dataset.activeSection = sectionKey;
-    deck.querySelectorAll("[data-focus-section-card-row] > [data-focus-section-card]").forEach((candidate) => {
-      const active = candidate === card;
-      candidate.classList.toggle("is-active", active);
-      candidate.querySelector(":scope > [data-focus-section-trigger]")?.setAttribute("aria-expanded", String(active));
-    });
-    deck.querySelectorAll<HTMLElement>(":scope > [data-focus-section-stage] > [data-focus-section-body]").forEach((body) => {
-      const active = body.dataset.focusSectionBody === sectionKey;
-      body.classList.toggle("is-active", active);
-      body.setAttribute("aria-hidden", String(!active));
-      body.toggleAttribute("inert", !active);
-    });
-    return true;
-  };
-  const revealFocusTarget = (target: Element | null | undefined) => {
-    const card = target?.closest<HTMLElement>("[data-focus-section-card]");
-    const body = target?.closest<HTMLElement>("[data-focus-section-body]");
-    const deck = card?.closest("[data-focus-section-deck]") || body?.closest("[data-focus-section-deck]");
-    const sectionKey = card?.dataset.focusSectionCard || body?.dataset.focusSectionBody;
-    const trigger = sectionKey ? deck?.querySelector('[data-focus-section-trigger="' + CSS.escape(sectionKey) + '"]') : null;
-    return trigger ? activateFocusSection(trigger) : false;
-  };
-  const revealDeepLinkFromId = (targetId: string) => {
-    const target = targetId ? document.getElementById(targetId) : null;
-    if (!target) return null;
-    revealFocusTarget(target);
-    revealDetails(target);
-    requestAnimationFrame(() => target.scrollIntoView({ behavior: "auto", block: "start" }));
-    return target;
   };
 
   let frameContainer: ReturnType<typeof frameContainerClient> | null = null;
@@ -466,26 +374,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     refreshBoardWithDecisionReceipt: refresh.refreshBoardWithDecisionReceipt,
   });
 
-  const frameAssetService: FrameAssetService = {
-    async list(readSignal) {
-      if (!host.frameAssets) return [];
-      return (await host.frameAssets.list(readSignal)).map(toFrameAsset);
-    },
-    async resolve(asset, readSignal) {
-      if (!host.frameAssets) return undefined;
-      const serialized = asset.source && typeof asset.source === "object" && "sourceId" in asset.source && "reference" in asset.source
-        ? asset.source as UiSerializedFrameAsset
-        : null;
-      if (!serialized) return asset;
-      const resolved = await host.frameAssets.resolve(serialized, readSignal);
-      return resolved ? toFrameAsset(resolved) : undefined;
-    },
-    async drag(value, readSignal) {
-      if (!host.frameAssets) return undefined;
-      const resolved = await host.frameAssets.drag(value, readSignal);
-      return resolved ? toFrameAsset(resolved) : undefined;
-    },
-  };
+  const frameAssetService: FrameAssetService = createFrameAssetService(() => host.frameAssets);
 
   workFrame = workFrameClient({ documentPane });
   frameContainer = frameContainerClient({
@@ -572,24 +461,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     if (!collectionView && !activeTabItemId && !visibleGoals().length && !q("dialog[open]")) dialogs.openCreate();
   };
 
-  const showReceipts = () => {
-    try {
-      const goalMoveReceipt = JSON.parse(sessionStorage.getItem(goalMoveReceiptKey) || "null") as { message?: string } | null;
-      sessionStorage.removeItem(goalMoveReceiptKey);
-      if (goalMoveReceipt?.message) showToast(goalMoveReceipt.message);
-    } catch {
-      try { sessionStorage.removeItem(goalMoveReceiptKey); } catch { /* ignore storage failure */ }
-    }
-    try {
-      const storedDecisionReceipt = JSON.parse(sessionStorage.getItem("molis-work-decision-receipt") || "null") as { message?: string; context?: unknown } | null;
-      sessionStorage.removeItem("molis-work-decision-receipt");
-      if (storedDecisionReceipt?.message) {
-        refresh.showDecisionReceipt(storedDecisionReceipt.message, storedDecisionReceipt.context as Parameters<typeof refresh.showDecisionReceipt>[1]);
-      }
-    } catch {
-      try { sessionStorage.removeItem("molis-work-decision-receipt"); } catch { /* ignore storage failure */ }
-    }
-  };
+  const showReceipts = () => showStoredReceipts(goalMoveReceiptKey, showToast, refresh.showDecisionReceipt);
 
   tree.bindTreeSearchEvents();
   documentPane.addEventListener("scroll", queueSave, { passive: true, signal });
@@ -686,22 +558,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     }
     const copyTrigger = target.closest<HTMLElement>("[data-copy-value]");
     if (copyTrigger) {
-      const value = copyTrigger.dataset.copyValue || "";
-      if (value) {
-        const copyFn = (window as Window & {
-          molisCopy?: (button: HTMLElement, text: string, labels?: { done?: string; failed?: string }) => Promise<boolean>;
-        }).molisCopy;
-        if (copyFn) {
-          void copyFn(copyTrigger, value, {
-            done: globalThis.t.text("goals.factory.copied"),
-            failed: globalThis.t.text("goals.factory.could-not-copy"),
-          }).then((ok) => {
-            if (!ok) showToast(globalThis.t.text("goals.factory.clipboard-unavailable-copy-manually"), true);
-          });
-        } else {
-          void host.copyText(value).catch(() => showToast(globalThis.t.text("goals.factory.clipboard-unavailable-copy-manually"), true));
-        }
-      }
+      handleCopyTrigger(copyTrigger, host, showToast);
       return;
     }
     const hashAnchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
@@ -863,15 +720,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       const current = () => !recordSignal.aborted && selection === listSelectSeq && page.selected === goalId;
       if (loadingGoal && (!await loadingGoal.read || !current())) return false;
       const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const mark = (needle: string): boolean => {
-        if (!markRecordText(root, needle, { signal: recordSignal })) return false;
-        const lower = needle.trim().toLowerCase();
-        document.documentElement.dataset.searchHit = lower;
-        const clear = () => { if (document.documentElement.dataset.searchHit === lower) delete document.documentElement.dataset.searchHit; };
-        recordSignal.addEventListener("abort", clear, { once: true });
-        setTimeout(clear, 6000);
-        return true;
-      };
+      const mark = (needle: string): boolean => markSearchHit(root, needle, recordSignal);
       if (request.text) {
         await nextFrame();
         if (!current()) return false;

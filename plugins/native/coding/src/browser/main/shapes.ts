@@ -1,7 +1,7 @@
 import type { InteractionQuestionView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { KeptImage } from "./images.js";
+import type { KeptImage } from "./goals.js";
 import type {
   AgentActivityKind,
   AgentFrozenSkill,
@@ -16,13 +16,13 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { CodingEnvironmentReadiness } from "../../environment-state.js";
+import type { CodingEnvironmentReadiness } from "../../executor.js";
 import type { RunCard } from "../actions.js";
-import type { CharacterRef } from "../characters.js";
+import type { CharacterRef } from "../composer-model.js";
 import type { ModelChoice } from "../composer-model.js";
 import type { UsageData } from "../usage-meter.js";
 import type { PlanDraft } from "../plans.js";
-import type { PlanEntry } from "../shapes.js";
+import type { PlanEntry } from "../dom.js";
 import type { SubagentGroup } from "../subagents.js";
 
 /** The Host's own shapes, under the names this page uses: an exact Skill the Host checks when a round starts, and an MCP server with its tools and sources. */
@@ -188,8 +188,8 @@ export interface RunView {
   /** For developers; the person reads `stop_category` and `model_failure` (`explainFailure`). */
   readonly stop_reason?: string;
   readonly error_code?: string;
-  readonly stop_category?: import("../../failure-words.js").FailureFacts["stop_category"];
-  readonly model_failure?: import("../../failure-words.js").FailureFacts["model_failure"];
+  readonly stop_category?: import("../../words.js").FailureFacts["stop_category"];
+  readonly model_failure?: import("../../words.js").FailureFacts["model_failure"];
   readonly turns: TurnView[];
   readonly activity: ActivityView[];
   readonly awaiting_input?: readonly PendingQuestion[];
@@ -215,7 +215,7 @@ export interface RunView {
   readonly ended_at?: string | null;
   readonly code_revision?: string | null;
   /** The after-write checks whose receipts the round holds (write-checks.ts). */
-  readonly write_checks?: readonly import("../../write-checks.js").CodingWriteCheck[];
+  readonly write_checks?: readonly import("../../writers.js").CodingWriteCheck[];
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;
   readonly fingerprint?: string;
@@ -274,7 +274,7 @@ export interface SessionConfiguration {
 export interface SessionData extends UsageData {
   readonly input_revision: number;
   readonly plan_revision: number;
-  readonly saved_history?: import("../saved-history.js").SavedHistory;
+  readonly saved_history?: import("./read.js").SavedHistory;
   readonly session: SessionRecord & {
     readonly runtime_session_id: string;
     readonly queued_inputs?: readonly import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[];

@@ -1,10 +1,10 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { stepActorText } from "./step-actor.js";
+import { stepActorText } from "./dom.js";
 import { el, showFailure } from "./dom.js";
-import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./shapes.js";
-import type { PagePorts, ReceiptLinks } from "./types.js";
+import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./dom.js";
+import type { PagePorts, ReceiptLinks } from "./dom.js";
 
 export interface StepPorts extends PagePorts {
   /** Puts the reason for a rework in the composer (a failure is an Error that says why not). */

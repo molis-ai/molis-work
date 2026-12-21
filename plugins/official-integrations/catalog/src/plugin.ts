@@ -11,7 +11,7 @@ import { documentReaders } from "./document-import.js";
 import { createGithubIntegrationPlugin, createGithubProvider } from "./services/github/index.js";
 import { createGmailIntegrationPlugin, createGmailProvider } from "./services/gmail/index.js";
 import { googleDocuments } from "./services/google-drive/document.js";
-import { larkDocuments } from "./services/lark-documents.js";
+import { larkDocuments } from "./services/feishu-lark.js";
 import { notionDocuments } from "./services/notion/document.js";
 import { createRssIntegrationPlugin } from "./services/rss/index.js";
 import { braveSearch, deepseekSearch, tavily } from "./web-search.js";

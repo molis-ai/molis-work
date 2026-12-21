@@ -1,6 +1,6 @@
 import { catalogFallback } from "../../fallback-text.js";
 import { externalDocumentErrors, isHost, record, string, type DocumentRequests, type DocumentSourceReading } from "../../document-import.js";
-import { NOTION_VERSION } from "./version.js";
+export const NOTION_VERSION = "2026-12-01";
 
 const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
 

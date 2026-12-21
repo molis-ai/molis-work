@@ -1,13 +1,15 @@
 import { stateFromStatus } from "./projection.js";
 import { rethrowIfCancelledOrDenied } from "./errors.js";
-import { codingBackgroundState } from "./background-state.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
-import type { CodingSessionRecord } from "./store.js";
+import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
 import type { CodingWaitView } from "./waits.js";
 import { codingRefusalText } from "./words.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createHash } from "node:crypto";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Queries return current projections. Only the activation's observation job persists them (SYS-15-Q1/Q2). */
 export async function readCodingSessions(a: CodingActivation, execution: CodingExecution, beforeWrite: CodingBeforeWrite, persist = false) {
@@ -74,4 +76,38 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   const sessions = [];
   for (const record of records) sessions.push(await describe(record));
   return sessions;
+}
+
+// Merged from background-state.ts
+/** A failed observation never means the last observed commands stopped. */
+export async function codingBackgroundState(actions: PluginActionClient, records: CodingSessionRecord[], sessions: CodingSessionStore, projectId: string, beforeEffect?: CodingBeforeEffect): Promise<Set<string>> {
+  const unreadable = new Set<string>();
+  for (const runtimeId of new Set(records.filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
+    let tasks;
+    try { tasks = await actions.invoke(agent.readBackground, [runtimeId]); }
+    catch (error) { rethrowIfCancelledOrDenied(error); unreadable.add(runtimeId); continue; }
+    for (const record of records.filter(record => record.runtime_id === runtimeId && record.runtime_session_id)) {
+      const running = tasks.filter(task => task.session_id === record.runtime_session_id && task.state === "running")
+        .map(({ task_id, summary, started_at_ms }) => ({ task_id, summary, started_at_ms }));
+      const now = running.length ? running : null;
+      if (beforeEffect && JSON.stringify(now) !== JSON.stringify(sessions.backgroundOf(record.session_id))) {
+        await sessions.setBackground(async () => {
+          await beforeEffect();
+          const current = sessions.get(projectId, record.session_id);
+          if (current.runtime_session_id !== record.runtime_session_id || current.updated_at !== record.updated_at) throw new Error("Session changed during observation");
+        }, record.session_id, now);
+      }
+    }
+  }
+  return unreadable;
+}
+
+// Merged from saved-history-view.ts
+const errors=defineErrorCodes('coding',{history_unavailable:'unavailable'});
+/** Complete saved event records remain in SQL; this is a passive, bounded page of original rounds. */
+export function codingSavedHistoryPage(execution:CodingExecution,projectId:string,sessionId:string,before?:string,limit=20){
+ const archives=execution.sessions.savedHistory(projectId,sessionId);if(archives.length&&!execution.savedHistoryView)throw errors.history_unavailable("Saved history reader is missing", { key: "common.error.unavailable" });
+ const runs=archives.flatMap(json=>execution.savedHistoryView!(json).runs),end=before===undefined?runs.length:before===''?Number.NaN:Number(before);
+ if(!Number.isSafeInteger(end)||end<0||end>runs.length||!Number.isSafeInteger(limit)||limit<1||limit>50)throw errors.history_unavailable("Invalid saved history range", { key: "common.error.unavailable" });
+ return {state:createHash('sha256').update(JSON.stringify(archives)).digest('hex'),runs:runs.slice(Math.max(0,end-limit),end),offset:Math.max(0,end-limit),total:runs.length};
 }

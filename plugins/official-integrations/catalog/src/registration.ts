@@ -4,7 +4,7 @@ import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform
 import { CATALOG_CONNECTORS, catalogIntegrationManifest, githubIntegrationManifest, gmailIntegrationManifest, rssIntegrationManifest } from "./index.js";
 import { providerLocales } from "./locale-files.js";
 import * as factories from "./plugin.js";
-import { readLocaleFile } from "./provider-locale.js";
+import { readLocaleFile } from "./provider-words.js";
 
 const manifests = [
   rssIntegrationManifest,

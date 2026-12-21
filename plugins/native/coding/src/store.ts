@@ -1,14 +1,15 @@
-import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import type { PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { codingOverviewRow } from "./home-background.js";
-import { codingStoreErrors } from "./store-errors.js";
-import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { codingErrors } from "./words.js";
-import { CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
+import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
+import { codingErrors, sessionTitleFor } from "./words.js";
+import { createCodingInputs, type CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
 import type { nextConfiguration } from "./run-inputs.js";
+import { defineErrorCodes, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CODING_PLUGIN_ID } from "./contract.js";
+import { t as uiText, tryUiText, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * Coding's own table in the project database.
@@ -53,6 +54,39 @@ export interface CreateCodingSessionInput {
 }
 
 /** The Coding session tables, as one current schema; Coding declares them, with the overview table, as its partition library (`CODING_DATABASE`). */
+// Merged from saved-history.ts
+export const codingStoreErrors = defineErrorCodes("coding", {
+  session_busy: "conflict",
+  session_unknown: "not_found",
+  session_duplicate: "invalid",
+  session_binding_conflict: "conflict",
+  plan_conflict: "conflict",
+  history_invalid: "invalid",
+  history_changed: "conflict",
+});
+export const CODING_HISTORY_SCHEMA_SQL=`CREATE TABLE IF NOT EXISTS coding_saved_history (
+ session_id TEXT NOT NULL REFERENCES coding_sessions(session_id) ON DELETE CASCADE,source_id TEXT NOT NULL,archive_json TEXT NOT NULL,
+ PRIMARY KEY(session_id,source_id));`;
+export function readCodingSavedHistory(db:PluginDatabaseReader,sessionId:string,localSource:string|null=null):string[] {
+ return db.all('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND (? IS NULL OR source_id<>?) ORDER BY source_id',[sessionId,localSource,localSource]).map(row=>String(row.archive_json));
+}
+/** Refresh immutable derived exports through the trusted execution owner, then recheck the original binding. */
+export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeId:string,runtimeSessionId:string)=>Promise<string>,authorize:()=>void,validate:(json:string)=>{sessionId:string}):Promise<void> {
+ authorize();const rows=db.all("SELECT session_id,runtime_id,runtime_session_id FROM coding_sessions WHERE runtime_session_id IS NOT NULL AND state IN ('done','failed','stopped','cancelled')");
+ for(const row of rows){
+  authorize();
+  const json=await read(String(row.runtime_id),String(row.runtime_session_id));authorize();const source=validate(json).sessionId;
+  if(source!==row.runtime_session_id)throw codingStoreErrors.history_invalid("Saved history source mismatch", { key: "common.error.invalid" });
+  await db.transaction(async()=>authorize(),transaction=>{
+   authorize();const current=transaction.get('SELECT runtime_id,runtime_session_id FROM coding_sessions WHERE session_id=?',[row.session_id!]);
+   if(!current||current.runtime_id!==row.runtime_id||current.runtime_session_id!==row.runtime_session_id)throw codingStoreErrors.history_changed("Session binding changed during export", { key: "coding.error.session-changed" });
+   const old=transaction.get('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND source_id=?',[row.session_id!,source]);
+   if(old?.archive_json!==json)transaction.run('INSERT INTO coding_saved_history VALUES(?,?,?) ON CONFLICT(session_id,source_id) DO UPDATE SET archive_json=excluded.archive_json',[row.session_id!,source,json]);
+   authorize();
+  });
+ }
+}
+
 export const CODING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS coding_sessions (
       session_id TEXT PRIMARY KEY,
@@ -166,6 +200,24 @@ const planIn = (reader: PluginDatabaseReader, projectId: string, sessionId: stri
  * its start, before each statement and at the commit, so a call cancelled or revoked before the commit writes nothing. A write
  * that touches several rows or tables (a plan with its session, a round's name with its state) is one transaction.
  */
+async function notifyAfterWrite<T>(changed: (sessionId: string, indexed: boolean) => void, sessionId: string, write: Promise<T>, indexed = true): Promise<T> {
+  const result = await write;
+  changed(sessionId, indexed);
+  return result;
+}
+
+/** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
+function syncOverviewRow(tx: PluginDatabaseTransaction, sessionId: string): void {
+  const row = tx.get("SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
+  const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
+  const rows = overviewRows(tx);
+  if (!session) {
+    rows.remove("background_task", sessionId);
+    return;
+  }
+  rows.upsert("background_task", codingOverviewRow(session));
+}
+
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
   /**
@@ -173,26 +225,7 @@ export class CodingSessionStore {
    * reaches what search holds (its entry's revision is the row's time and state, session-source.ts).
    */
   constructor(private readonly db: PluginDatabase, private readonly changed: (sessionId: string, indexed: boolean) => void = () => {}) {
-    this.inputs = new CodingInputStore(db);
-  }
-
-  private async told<T>(sessionId: string, write: Promise<T>, indexed = true): Promise<T> {
-    const result = await write;
-    this.changed(sessionId, indexed);
-    return result;
-  }
-
-  /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
-  private summed(tx: PluginDatabaseTransaction, sessionId: string): void {
-    // The library holds this one partition, so the session id alone finds the row.
-    const row = tx.get("SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
-    const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
-    const rows = overviewRows(tx);
-    if (!session) {
-      rows.remove("background_task", sessionId);
-      return;
-    }
-    rows.upsert("background_task", codingOverviewRow(session));
+    this.inputs = createCodingInputs(db);
   }
 
   /** The session's next-round settings as saved (JSON), or null when none were chosen. */
@@ -222,7 +255,7 @@ export class CodingSessionStore {
       if (configuration) writeConfigurationIn(tx, id, JSON.stringify(configuration));
       if (!indexed) return { session: current, savedInputs };
       tx.run("UPDATE coding_sessions SET title = ?, untitled = ?, updated_at = ? WHERE session_id = ?", [title ?? current.title, title === undefined && current.untitled ? 1 : 0, nextUpdatedAt(current.updated_at), id]);
-      this.summed(tx, id);
+      syncOverviewRow(tx, id);
       return { session: sessionIn(tx, projectId, id), savedInputs };
     });
     if (indexed) this.changed(id, true);
@@ -286,7 +319,7 @@ export class CodingSessionStore {
   }
 
   async create(beforeEffect: CodingBeforeEffect, input: CreateCodingSessionInput): Promise<CodingSessionRecord> {
-    return this.told(input.session_id, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,input.session_id, this.db.transaction(beforeEffect, tx => {
       if (tx.get("SELECT session_id FROM coding_sessions WHERE session_id = ?", [input.session_id])) {
         throw codingStoreErrors.session_duplicate(`Duplicate session: ${input.session_id}`, { key: "common.error.invalid" });
       }
@@ -346,17 +379,17 @@ export class CodingSessionStore {
 
   /** Record who holds the session's unfinished plan steps; null when none are open. Not a change to the session. */
   async setSteps(beforeEffect: CodingBeforeEffect, sessionId: string, steps: CodingStepHolders | null): Promise<void> {
-    await this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    await notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       tx.run("UPDATE coding_sessions SET steps_json = ? WHERE session_id = ?", [steps ? JSON.stringify(steps) : null, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
     }), false);
   }
 
   /** Record the background commands the session has running; null when none. Not a change to the session. */
   async setBackground(beforeEffect: CodingBeforeEffect, sessionId: string, running: CodingRunningCommand[] | null): Promise<void> {
-    await this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    await notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       tx.run("UPDATE coding_sessions SET background_json = ? WHERE session_id = ?", [running?.length ? JSON.stringify(running) : null, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
     }), false);
   }
 
@@ -371,11 +404,11 @@ export class CodingSessionStore {
   }
 
   async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
@@ -388,7 +421,7 @@ export class CodingSessionStore {
       const current = sessionIn(tx, projectId, sessionId);
       if (current.state === state || shouldWrite && !shouldWrite(current)) return current;
       tx.run("UPDATE coding_sessions SET state = ? WHERE session_id = ?", [state, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       wrote = true;
       return sessionIn(tx, projectId, sessionId);
     });
@@ -402,11 +435,11 @@ export class CodingSessionStore {
    */
   async roundStarted(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string,
     renameTo: string | null): Promise<CodingSessionRecord> {
-    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
       if (renameTo !== null && record.untitled) tx.run("UPDATE coding_sessions SET title = ?, untitled = 0 WHERE session_id = ?", [renameTo, sessionId]);
       tx.run("UPDATE coding_sessions SET state = 'running', updated_at = ? WHERE session_id = ?", [at, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
@@ -414,22 +447,22 @@ export class CodingSessionStore {
   /** Names the session; with `onlyIfUntitled`, only while it is still untitled (checked in the write's own transaction), else it is left as it is. */
   async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string,
     options?: { readonly onlyIfUntitled?: boolean }): Promise<CodingSessionRecord> {
-    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
       if (options?.onlyIfUntitled && !record.untitled) return record;
       tx.run("UPDATE coding_sessions SET title = ?, untitled = 0, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
 
   async archive(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string, guard?: CodingWriteGuard, archived = true): Promise<CodingSessionRecord> {
-    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
       if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
@@ -437,23 +470,23 @@ export class CodingSessionStore {
   /** Attaching a Goal is optional and reversible; passing null detaches. */
   async setGoal(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, goalId: string | null, at: string,
     guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET goal_id = ?, updated_at = ? WHERE session_id = ?", [goalId, at, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
 
   async setRuntimeSession(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, runtimeSessionId: string, at: string): Promise<CodingSessionRecord> {
-    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
       const current = sessionIn(tx, projectId, sessionId);
       if (typeof runtimeSessionId !== "string" || !runtimeSessionId.trim() || current.runtime_session_id !== null && current.runtime_session_id !== runtimeSessionId)
         throw codingStoreErrors.session_binding_conflict("Runtime session binding is immutable", { key: "common.error.conflict" });
       if (current.runtime_session_id === runtimeSessionId) return current;
       tx.run("UPDATE coding_sessions SET runtime_session_id = ?, updated_at = ? WHERE session_id = ?", [runtimeSessionId, at, sessionId]);
-      this.summed(tx, sessionId);
+      syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
@@ -521,4 +554,125 @@ export function toDirectoryEntries(
       ? {}
       : { goal_id: record.goal_id, goal_title: goalTitle(record.goal_id) ?? record.goal_id }),
   }));
+}
+
+// Merged from session-notice.ts
+/**
+ * Tells open Coding pages that one session changed (and, when named, the background-work overview and search): its row was written,
+ * or its round or a subagent of it moved in the Agent Host. After a stop or revocation the service refuses, and no page reads again (C-09).
+ */
+export function tellSessionChanged(context: Pick<PluginStartContext, "services">, sessionId: string, topics: readonly InvalidateTopic[] = ["self"]): void {
+  try { context.services?.ui.invalidate({ topics, subjects: [{ kind: "coding_session", id: sessionId }] }); }
+  catch { /* No page of a stopped installation reads again. */ }
+}
+
+// Merged from database.ts
+/**
+ * Coding's own library in each partition (`<partition>/libraries/<plugin_uuid>.db`, `databases.partition`): the sessions, their plan drafts,
+ * saved histories and open questions. Only this plugin reads and writes them; deleting a project takes the whole file. The platform's
+ * overview table sits beside the sessions and is written in the same transaction as the session it sums up (`store.ts`).
+ */
+export const CODING_DATABASE: PartitionPluginDatabaseDeclaration = {
+  deletion: { label: { key: "coding.project-deletion.data" }, order: 75 },
+  version: 1,
+  schema: `${CODING_SCHEMA_SQL}
+    -- The platform's overview table (specs/unified-partition-plugins §6.1): one background_task row per session with work to show.
+    ${OVERVIEW_TABLE_SQL}
+  `,
+  read_permission: "storage:private",
+  write_permission: "storage:private",
+};
+
+// Merged from home-background.ts
+const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
+
+/**
+ * Coding's part of the table of background tasks (PG-043, S-49, specs/work-line §6): the Host asks this query in every open
+ * project and shows what it answers; it knows nothing about Coding. The sessions come from the recorded states Coding keeps
+ * current while a round runs, so nothing here opens a runtime, calls a model or writes. A session is the event its rounds are
+ * done for, so each row serves its own session.
+ */
+const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", ["coding_session"], "Coding 后台任务", ["artifact:read"]);
+export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ...rawCodingBackgroundTasks.action, owner_only: true as const, title_text: { key: "coding.action.background-tasks.title" }, description: "Read active or waiting Coding session states in this project for the background tasks list.", description_text: { key: "coding.action.background-tasks.description" } } };
+
+/** The standing of a session whose round is under way or waiting, in the words the page has translations for. */
+export const CODING_STANDING: Readonly<Record<string, string>> = { running: "coding.home-background.in-progress", paused: "coding.home-background.paused", "waiting-answer": "coding.home-background.waiting-for-your-answer", "waiting-approval": "coding.home-background.waiting-for-your-review", "reconcile-required": "coding.home-background.needs-checking", queued: "coding.home-background.queued" };
+export const codingStanding = (state: string) => CODING_STANDING[state] ? uiText.text(CODING_STANDING[state]!) : undefined;
+/** The standings in which the session waits on the person, not on the model. */
+const WAITING = new Set(["paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
+/** The state ring's value for each standing; a round that ended with steps still held shows as ended. */
+export const CODING_RING: Readonly<Record<string, StateRingState>> = { running: "running", paused: "paused", "waiting-answer": "answer", "waiting-approval": "approval", "reconcile-required": "verify", queued: "queued" };
+
+/**
+ * The session's row in the partition's overview (specs/unified-partition-plugins §6.1「主库摘要表」, V17, batch 108), written by the store in
+ * the same transaction as the session: the ring's state, whether it waits on the person, and where it opens. The step words, the stop
+ * commands and the held reviews are not in it; opening the row reads them in the project. A round recorded as under way before the Home
+ * started again was cut off: the overview reads that from the row's time, as it does for every plugin's rows.
+ */
+export function codingOverviewRow(session: CodingBackgroundSession): OverviewBackgroundTaskRow {
+  const mine = session.steps?.mine ?? 0;
+  const base = session.untitled
+    ? tryUiText("coding.session.new-title")
+    : session.title.trim() || tryUiText("coding.session.untitled");
+  const title = (base && session.delegated ? tryUiText("coding.session.delegated-title", { title: base }) ?? base : base) || session.session_id;
+  return { row_id: session.session_id, title, state: mine && session.state !== "running" ? "answer" : CODING_RING[session.state] ?? "round-ended",
+    waiting: WAITING.has(session.state) || mine > 0, updated_at: session.updated_at,
+    ...(/^[A-Za-z0-9._:-]{1,200}$/.test(session.session_id) ? { open: { surface: CODING_PLUGIN_ID, id: session.session_id } } : {}) };
+}
+
+/**
+ * `startedAt` is when the Home process started. A round does not survive that: one recorded as under way before then was cut off, so
+ * its session is really waiting to be checked, and opening it shows what happened. Stopping and starting Coding again does not cut a
+ * round: that stops only this activation's background jobs (the follower and the wake loop, PG-038, S-52) while the round stays in the
+ * Home-level agent host, so an activation that started later says nothing about a round (plugin.ts takes the process's start). A queued
+ * round has not started, so it was not cut off.
+ */
+function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], startedAt: string, reviewIds: ReadonlyMap<string, string[]>): BackgroundTask[] {
+  return sessions.map(session => {
+    const beforeRestart = session.active && !["reconcile-required", "queued"].includes(session.state) && session.updated_at < startedAt;
+    const mine = session.steps?.mine ?? 0, subtasks = session.steps?.subtasks ?? 0, unowned = session.steps?.unowned ?? 0;
+    // A step the person holds waits on them even after the round ended.
+    const shown = beforeRestart ? "reconcile-required" : session.state;
+    const holders: BackgroundTaskPhrase[] = [...mine ? [{ text: uiText.text("coding.home-background.n-steps-with-you", { n: mine }) }] : [], ...subtasks ? [{ text: uiText.text("coding.home-background.n-steps-with-subtasks", { n: subtasks }) }] : [],
+      ...unowned ? [{ text: uiText.text("coding.home-background.n-unclaimed-steps", { n: unowned }) }] : []];
+    const ended = holders.length || session.commands?.length ? uiText.text("coding.home-background.the-round-ended") : session.state;
+    const subject = { kind: "coding_session", id: session.session_id };
+    const agentSession = shown === "waiting-approval" ? session.runtime_session_id : undefined;
+    const ids = agentSession ? reviewIds.get(agentSession) : undefined;
+    const title = sessionTitleFor(session);
+    return { subject, title, state: mine && shown !== "running" ? "answer" : CODING_RING[shown] ?? "round-ended", updated_at: session.updated_at,
+      waiting: !beforeRestart && (WAITING.has(session.state) || mine > 0),
+      step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : codingStanding(session.state) ?? ended }, details: holders,
+      executor: { kind: "plugin", label: uiText.text("coding.directory.name") }, serves: [subject], scope: "project",
+      // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
+      commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
+        input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary })),
+      decisions: [],
+      ...(agentSession && ids?.length ? { held_reviews: { session_id: agentSession, ids } } : {}),
+      open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || uiText.text("coding.home-background.open-session"), label: uiText.text("coding.home-background.open-session") } };
+  });
+}
+
+/** Read all waiting sessions through the review owner's batched lookup. */
+export async function pendingReviewsBySession(waiting: readonly string[], read: (sessions: string[]) => Promise<{ session_id: string; ids: string[] }[]>) {
+  const reviews = new Map<string, string[]>();
+  for (let first = 0; first < waiting.length; first += PENDING_REVIEW_SESSIONS_PER_QUERY) {
+    const batch = await read(waiting.slice(first, first + PENDING_REVIEW_SESSIONS_PER_QUERY));
+    for (const { session_id, ids } of batch) reviews.set(session_id, ids);
+  }
+  return reviews;
+}
+
+export function codingBackgroundTasksHandler(context: PluginStartContext, sessions: CodingSessionStore, startedAt: string): ActionHandlerBinding {
+  return bindOwnerPluginAction(context, codingBackgroundTasks, async (): Promise<BackgroundTaskCollection> => {
+    const rows = sessions.backgroundSessions();
+    const waiting = rows.flatMap(row => row.state === "waiting-approval" && row.updated_at >= startedAt && row.runtime_session_id ? [row.runtime_session_id] : []);
+    const actions = context.services?.actions;
+    if (waiting.length && !actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
+    const reviews = actions
+      ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]))
+      : new Map<string, string[]>();
+    return { source: { surface: CODING_PLUGIN_ID, title: uiText.text("coding.directory.name"), icon: "code" },
+      tasks: codingBackgroundTasksOf(rows, startedAt, reviews) };
+  });
 }

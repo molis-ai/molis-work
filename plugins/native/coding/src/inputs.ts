@@ -56,22 +56,25 @@ export function writeInputsIn(tx: PluginDatabaseTransaction, sessionId: string, 
   return { ...next, revision, previous: current };
 }
 
-export class CodingInputStore {
- constructor(private readonly db:PluginDatabase){}
- read(sessionId:string):CodingInputs{return readInputs(this.db,sessionId);}
- /** Last-write-wins for local draft saves (D6 / S-117): advances the monotonic clock and returns the overwritten state for one-click undo. */
- async write(beforeEffect:()=>Promise<void>,sessionId:string,expected:unknown,patch:{ draft?:unknown; question_drafts?:unknown }):Promise<CodingInputsWriteResult>{
-  return this.db.transaction(beforeEffect, tx => writeInputsIn(tx, sessionId, expected, patch));
- }
- /** An accepted run clears only the exact revision it started with. */
- async clearIfUnchanged(beforeEffect:()=>Promise<void>,sessionId:string,expected:number):Promise<boolean>{
-  return this.db.transaction(beforeEffect,tx=>{
-   const current=readInputs(tx,sessionId);
-   if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(expected+1))throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });
-   if(current.revision!==expected||!current.draft)return false;
-   tx.run("UPDATE coding_inputs SET draft='',revision=? WHERE session_id=?",[expected+1,sessionId]);
-   tx.run('INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision',[sessionId,expected+1]);
-   return true;
-  });
- }
+export interface CodingInputStore {
+  read(sessionId: string): CodingInputs;
+  /** Last-write-wins for local draft saves (D6 / S-117): advances the monotonic clock and returns the overwritten state for one-click undo. */
+  write(beforeEffect: () => Promise<void>, sessionId: string, expected: unknown, patch: { draft?: unknown; question_drafts?: unknown }): Promise<CodingInputsWriteResult>;
+  /** An accepted run clears only the exact revision it started with. */
+  clearIfUnchanged(beforeEffect: () => Promise<void>, sessionId: string, expected: number): Promise<boolean>;
+}
+
+export function createCodingInputs(db: PluginDatabase): CodingInputStore {
+  return {
+    read: sessionId => readInputs(db, sessionId),
+    write: (beforeEffect, sessionId, expected, patch) => db.transaction(beforeEffect, tx => writeInputsIn(tx, sessionId, expected, patch)),
+    clearIfUnchanged: (beforeEffect, sessionId, expected) => db.transaction(beforeEffect, tx => {
+      const current = readInputs(tx, sessionId);
+      if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(expected + 1)) throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });
+      if (current.revision !== expected || !current.draft) return false;
+      tx.run("UPDATE coding_inputs SET draft='',revision=? WHERE session_id=?", [expected + 1, sessionId]);
+      tx.run("INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, expected + 1]);
+      return true;
+    }),
+  };
 }

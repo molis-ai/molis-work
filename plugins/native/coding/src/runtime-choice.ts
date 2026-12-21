@@ -3,7 +3,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { agentHostCapabilities as agent, resolveProjectRuntime, type AgentRuntimeCapability, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Capabilities } from "./route-activation.js";
-import { unlessMissing } from "./route-selections.js";
+import { unlessMissing } from "./route-entry.js";
 
 /**
  * Which Runtime this project's sessions run on (PG-054). The platform's runtime directory (`agent.runtimes`) says which Runtimes

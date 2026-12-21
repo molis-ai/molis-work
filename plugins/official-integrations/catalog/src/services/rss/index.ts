@@ -1,11 +1,19 @@
-import { pluginDefinition } from "../../plugin-definition.js";
-import { siteReaders } from "../../material-sites/index.js";
+import { pluginDefinition } from "../../account-fetch.js";
+import { siteReaders } from "../../material-sites.js";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { presets } from "./catalog.js";
-import { youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST } from "./youtube-channel.js";
-export { rssSourcePresentation } from "./sources.js";
-import { rssSources, rssSourcePresentation } from "./sources.js";
-export * from "./youtube-channel.js";
+import {
+  rssSources, rssSourcePresentation, youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST,
+} from "./sources.js";
+export {
+  CUSTOM_RSS_MAX_URL_LENGTH, YOUTUBE_PUBLIC_FEED_HOST, YOUTUBE_PUBLIC_FEED_PATH,
+  classifyFeedBody, extractRssDocumentMetadata, isDisallowedResolvedAddress,
+  normalizeCustomRssFeedUrl, normalizeYouTubeChannelId, readRssHttpState,
+  rssErrors, rssSourcePresentation, withRssHttpFailure, withRssHttpSuccess,
+  youtubeChannelFeedUrl, youtubeErrors,
+  type FeedBodyClass, type FeedBodyClassification, type RssFetchReceipt, type RssHttpState,
+} from "./sources.js";
+export * from "./catalog.js";
 
 export const rssIntegrationManifest = {
   plugin_uuid: "92a2b080-d770-485a-b695-0bac9e9c0c46",
@@ -54,9 +62,3 @@ export function createRssIntegrationPlugin(): PluginDefinition {
     },
   });
 }
-
-export * from "./http-state.js";
-
-export * from "./catalog.js";
-export * from "./custom-rss.js";
-export * from "./feed-body.js";

@@ -1,6 +1,6 @@
 import { t as uiText, renderButton, renderComposer, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "../contract.js";
-import { codingComposerLabels, codingIntentOptions } from "../composer-labels.js";
+import { codingComposerLabels, codingIntentOptions } from "../words.js";
 import { filterSessions, groupByGoal, type CodingDirectoryFilter, type CodingSessionEntry, type CodingToolAvailability } from "../projection.js";
 import { CODING_DIRECTORY_FACES, FACE_WORD, renderCodingSessionGroup, type CodingDirectoryFace, type CodingUiPrimitives } from "./session-rows.js";
 

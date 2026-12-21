@@ -1,6 +1,6 @@
 import { skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { plannerResultSchema } from "./plan-content.js";
+import { plannerResultSchema } from "./active-steps.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingSkills } from "./skills.js";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";

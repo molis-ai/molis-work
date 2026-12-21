@@ -1,7 +1,7 @@
 import { HISTORY_DIGEST_RATIO, type HistoryDigestReason } from "../history-digest.js";
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PagePorts } from "./types.js";
+import type { PagePorts } from "./dom.js";
 
 /** What the session read says about spending (src/usage.ts, routes-sessions.ts write it). */
 export interface UsageData {

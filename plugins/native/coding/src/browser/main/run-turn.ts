@@ -1,13 +1,13 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { citationOptions, citedSources } from "./citations.js";
+import { citationOptions, citedSources } from "./report.js";
 import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
-import { enrichCode, linkedText } from "./code.js";
+import { enrichCode, linkedText } from "./results-index.js";
 import { foldTurn } from "./run-folds.js";
 import type { Page } from "./page.js";
-import { api, sessionPath } from "./request.js";
+import { api, sessionPath } from "./helpers.js";
 import type { RunView, TurnView } from "./shapes.js";
 
 /** Signature of a round's citation sources so mid-stream citation changes rebuild the incremental Markdown writer (CUI-11). */

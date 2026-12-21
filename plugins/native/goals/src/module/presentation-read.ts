@@ -1,5 +1,5 @@
 import type { GoalEventWorkStatus } from "../contract/goals.js";
-import { knownLibraryPartition } from "./library-partition.js";
+import { knownLibraryPartition } from "./command-support.js";
 import { rowText, type GoalsSqliteDatabase } from "./repository.js";
 
 type Row = Record<string, unknown>;

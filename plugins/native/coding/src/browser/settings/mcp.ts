@@ -1,7 +1,6 @@
 import type { AgentMcpServerView as McpServer } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { el, showFailure } from "../dom.js";
-import { codingRequest, type Workspace } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -278,4 +277,24 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
   transport(state);
   // The first read fills both the server list above the form and its workspace selector.
   void read().finally(() => { if (host.scope.alive) form.hidden = false; });
+}
+
+// Merged from browser/settings/page.ts
+/** A directory the project has granted. */
+export interface Workspace { readonly workspace_id: string; readonly canonical_path: string }
+
+/** One request to Coding's own routes through the plugin frame's scoped route builder. */
+export function codingRequest<Answer>(
+  pluginRoute: (path: string) => string,
+  path: string,
+  body?: unknown,
+  fallback?: string,
+  options?: { readonly scope?: UiRequestScope; readonly signal?: AbortSignal },
+): Promise<Answer> {
+  return molisWorkRequest<Answer>(pluginRoute(path), {
+    ...(body === undefined ? {} : { body }),
+    fallback,
+    ...(options?.scope ? { scope: options.scope } : {}),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
 }

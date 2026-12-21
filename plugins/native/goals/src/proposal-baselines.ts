@@ -3,27 +3,28 @@ import { requestHash } from "./module/command-support.js";
 import type { GoalTreeProposalItemRecord, ProposalAffectedObject, ProposalObjectVersion } from "./contract/governance-collaboration.js";
 
 /** A proposal's baselines: the facts of the Goals and relations it touches, compared by what matters to the proposal. */
-export class GoalTreeBaselineQuery {
-  constructor(private readonly goals: Pick<GoalsQueryApi, "snapshot">) {}
-
-  objectVersion(projectId: string, object: ProposalAffectedObject): ProposalObjectVersion {
-    const goalFacts = this.goals.snapshot(projectId);
+export function createGoalTreeBaselineQuery(goals: Pick<GoalsQueryApi, "snapshot">) {
+  const self = {
+    objectVersion(projectId: string, object: ProposalAffectedObject): ProposalObjectVersion {
+    const goalFacts = goals.snapshot(projectId);
     const current = object.object_type === "goal"
       ? goalFacts.goals.find(goal => goal.goal_id === object.object_id) ?? null
       : goalFacts.relations.find(relation => relation.relation_id === object.object_id) ?? null;
     return { object_type: object.object_type, object_id: object.object_id, exists: current != null,
       version: current == null ? "absent" : `semantic-v1:${requestHash(semanticObject(current, object))}` };
-  }
-
-  itemConflicts(projectId: string, item: GoalTreeProposalItemRecord) {
+  },
+    itemConflicts(projectId: string, item: GoalTreeProposalItemRecord) {
     return item.baseline_versions.flatMap(baseline => {
-      const current = this.objectVersion(projectId, baseline);
+      const current = self.objectVersion(projectId, baseline);
       return baseline.exists === current.exists && baseline.version === current.version ? [] : [{
         object: { object_type: baseline.object_type, object_id: baseline.object_id }, baseline, current,
       }];
     });
-  }
+  },
+  };
+  return self;
 }
+export type GoalTreeBaselineQuery = ReturnType<typeof createGoalTreeBaselineQuery>;
 
 function semanticObject(current: unknown, object: ProposalAffectedObject): unknown {
   if (!current || typeof current !== "object" || Array.isArray(current)) return current;

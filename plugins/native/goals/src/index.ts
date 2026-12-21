@@ -1,53 +1,32 @@
-export * from "./decision-view.js";
-export * from "./actions.js";
-export type { InitializeBoardOutput } from "./library-actions.js";
-export * from "./decision-groups.js";
-export * from "./proposal-styles.js";
-export * from "./proposal-ui-model.js";
+export { isAppliedGoalCompletion, goalTreeProposalNeedsDecision, goalTreeProposalAttentionGoalId, goalTreeProposalOwnerGoalId, buildDecisionGroups, pendingDecisionCount, countGoalDecisions, allGoalViews, findGoalView, type GoalsDecisionEvent, type GoalsDecisionItem, type GoalsDecisionView, type GoalsDecisionGroup } from "./decision-ui.js";
+export { createGoalsActionHandlers, type InitializeBoardOutput, type GoalCreateActionInput, type GoalReadActionInput, goalsDeliverableActions, goalsArtifactInputActions, createGoalsDeliverableActionHandlers, type GoalDeliverable, type GoalDeliverablePorts, type GoalListActionInput, type GoalNoteActionInput, goalSearchKinds, goalsActions, GOALS_ACTIONS, GOALS_ACTION_PERMISSIONS } from "./actions.js";
+export { GOALS_DOCUMENT_STYLES, GOALS_EVENT_DOCUMENT_STYLES, GOALS_DECISION_COMMON_STYLES, GOALS_PROPOSAL_STYLES, GOALS_DECISION_MOBILE_STYLES, GOALS_PROPOSAL_MOBILE_STYLES } from "./goal-styles.js";
+export { type GoalsProposalView, type GoalsProposalUiPrimitives } from "./proposal-ui.js";
 export { hostEventDecisionAuthority } from "./goal-event-application.js";
 export { createGoalsPlugin } from "./plugin.js";
-export { createGoalsAttachActionHandlers, GOALS_ATTACH_RELATION } from "./attach-actions.js";
-export { goalsResumeSummary } from "./resume-summary.js";
+export { createGoalsAttachActionHandlers, GOALS_ATTACH_RELATION } from "./deliverable-actions.js";
+export { goalsResumeSummary } from "./stage-action.js";
 export { createGoalsApplication, type GoalsApplication, type GoalsApplicationPorts } from "./goals-application.js";
-export * from "./goal-entry-contract.js";
-export * from "./proposal-normalizer.js";
-export * from "./goal-tree-materialization-order.js";
-export * from "./goal-tree-contract.js";
-export * from "./policy-ui-model.js";
-export * from "./tree-order.js";
-export * from "./relation-ui-model.js";
-export * from "./relation-presentation.js";
-export * from "./tree-ui-model.js";
-export * from "./collection-model.js";
-export * from "./tree-presentation.js";
-export * from "./momentum-model.js";
-export { buildGoalMomentumView } from "./momentum-view.js";
-export * from "./momentum-ui-model.js";
-export * from "./document-ui-model.js";
-export { GOALS_EVENT_DOCUMENT_STYLES } from "./event-document-styles.js";
-export { createGoalEventDocumentView, eventDirectoryPresentation, listGoalDocumentHistory, findHistoryIndexItem } from "./event-document-model.js";
+export type { BoardSnapshot, GoalContractView } from "./contract/goals.js";
+export { type NormalizedGoalTreeProposalItem, GoalTreeProposalNormalizer } from "./proposal-normalizer.js";
+export { goalTreeMaterializationGroups, GoalTreeSemanticReview, GoalTreeProposalCheckResult, GoalTreeProposalListQuery, GoalTreeProposalListResult, type GoalTreeProposalDecisionResult, type GoalTreeApplicationApi } from "./goal-tree-submission.js";
+export { type GoalsPolicyItem, type GoalsPolicyUiPrimitives } from "./panel-ui.js";
+export { sortGoalTreeItems, walkGoalTree, findGoalTreeItem, visibleGoalStatus, treeDependencySearchText, activeOutgoingDependsOn, goalWorkSatisfied, displayedPassedCriterionIds, isBlockedWorkStatus, partOfChildViews, firstBlockedDescendant, unsatisfiedOutgoingDependencies, goalTreeCreatedParts, goalTreeCreatedLabel, goalTreeCreatorInitial, goalTreeCreatorHue, goalTreeReferenceLabel, goalTreeReferenceLabels, type GoalDisplayStatus, type GoalPresentationState, GOAL_TREE_STATUS_ORDER, type GoalsTreeItem, type GoalsTreeView, type GoalVisibleStatus, type GoalsTreeUiPrimitives } from "./tree-ui.js";
+export { goalRelationLabel, type GoalsRelationItem, type GoalsRelationView, type GoalsRelationUiPrimitives, relationWord, GOALS_RELATION_LABELS } from "./relation-ui.js";
+export { buildGoalsNavigationItems, goalPageTitle, goalStagePresentation, buildGoalCollectionModel, GOALS_PAGE_ROUTES, type GoalsNavigationItem, type GoalCollectionItem, type GoalCollectionView, type GoalCollectionModel } from "./collection-model.js";
+export { buildGoalMomentumView, type GoalMomentumEventInput, type GoalMomentumGoalInput, type GoalMomentumRelationInput, type GoalMomentumEdge, type GoalMomentumNode, type GoalMomentumGroup, type GoalMomentumCadenceBucket, type GoalMomentumCadence, type GoalMomentumActionKind, type GoalMomentumAction, type GoalMomentumIntegrity, type GoalMomentumView, type GoalsMomentumItem, type GoalsMomentumBoardView, type GoalsMomentumUiPrimitives } from "./momentum-ui.js";
+export { type GoalsDocumentItem, type GoalsDocumentContext, type GoalsDocumentUiPrimitives } from "./document-ui.js";
+export { createGoalEventDocumentView, eventDirectoryPresentation, listGoalDocumentHistory, findHistoryIndexItem } from "./event-document-ui.js";
 export { mergeGoalHistoryItems, pageHistoryItems, mapJournalHistoryItems, isNewWorkJournalType, mixedPageIsStable } from "./event-history-map.js";
-export * from "./context-ui-model.js";
-export { GOALS_PAGE_ROUTES } from "./page-routes.js";
-export * from "./goal-state-copy.js";
-export * from "./goal-state-explanation.js";
-export * from "./action-presentation.js";
-export * from "./document-routes.js";
-export * from "./navigation-model.js";
-
-export { readMolisWorkSnapshot, type MolisWorkSnapshotPorts } from "./snapshot-query.js";
-
-export { GOALS_DOCUMENT_STYLES } from "./document-styles.js";
-
-export { GOALS_PRESENTATION_STATES, type GoalsDocumentView, type GoalsInputBinding } from "./document-view.js";
-
-export { countGoalDecisions } from "./decision-groups.js";
-
-export { buildGoalsDocumentCollection, emptyGoalsDocumentCollection, type GoalsDocumentCollectionView } from "./document-collection.js";
-export type { GoalsDocumentReadPorts } from "./document-read-ports.js";
+export { type GoalsContextItem, type GoalsContextView, type GoalsContextUiPrimitives } from "./context-ui.js";
+export { createGoalStateExplainer, explainWorkState, createGoalActionPresenter, type GoalStatusTranslate, type ParentCompletionExplanation, GOAL_DISPLAY_STATUSES, WORK_STATE_LABEL, workStateLabel, type WorkStateExplanation } from "./goal-state-copy.js";
+export { goalsReadCollection, findGoalsFragmentItem, resolveGoalsPageCollection, GOAL_NOT_FOUND, type GoalDocumentCollection, type GoalsRouteError, type GoalsPageRoute, type GoalsPageCollections, type GoalsFragmentItem } from "./document-routes.js";
+export { readMolisWorkSnapshot, type MolisWorkSnapshotPorts } from "./stage-action.js";
+export { GOALS_PRESENTATION_STATES, type GoalsDocumentView, type GoalsInputBinding } from "./document-model.js";
+export { buildGoalsDocumentCollection, emptyGoalsDocumentCollection, type GoalsDocumentCollectionView } from "./document-model.js";
+export type { GoalsDocumentReadPorts } from "./document-model.js";
 export { goalsRoutes } from "./http/index.js";
-export type { GoalsRoutePorts } from "./http/types.js";
+export type { GoalsRoutePorts } from "./http/events.js";
 export { GOALS_PLUGIN_ID, goalsManifest } from "./manifest.js";
 export { GOALS_DATABASE } from "./project-database.js";
 export { PluginSqlite, type PluginSqliteDatabase } from "./plugin-sqlite.js";
-

@@ -1,8 +1,8 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
-import type { ReadGoalView } from "./workbench.js";
+import type { ReadGoalView } from "./dom.js";
 import { GOAL_NOT_FOUND } from "../document-routes.js";
 import { failureOf } from "./dom.js";
-import type { GoalCollection } from "./types.js";
+import type { GoalCollection } from "./dom.js";
 
 export interface DocumentHost {
   readonly documentPane: HTMLElement;

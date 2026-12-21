@@ -1,5 +1,5 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
-import { NOTION_VERSION } from "./version.js";
+import { NOTION_VERSION } from "./document.js";
 import type { ServiceActions } from "../../service-actions.js";
 import { cursor, requestFailures, segment, str } from "../action-helpers.js";
 

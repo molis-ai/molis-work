@@ -1,10 +1,10 @@
-import { catalogLabels, materialLabels, methodLabel } from "../../material-labels.js";
+import { catalogLabels, materialLabels, methodLabel } from "../../words.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingUsageSummary } from "../../usage.js";
+import { codingUsageSummary } from "../../words.js";
 import { el } from "../dom.js";
 import { phaseRing } from "./helpers.js";
-import { status } from "./request.js";
+import { status } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { FrozenSetup, RunView } from "./shapes.js";
 

@@ -1,15 +1,15 @@
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionState } from "./projection.js";
-import { codingOutputs } from "./outputs.js";
+import { codingOutputs } from "./report.js";
 import { CODING_REPORT_TYPE } from "./artifacts.js";
 import { codingReportEntry } from "./report.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertWorkEventWindow, defineWorkEventsAction, withinWorkEventWindow, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindOwnerPluginAction, type ActionHandlerBinding } from "@molis-ai/molis-work-plugin-sdk";
-import { CODING_RING, codingStanding } from "./home-background.js";
-import { sessionTitleFor } from "./session-title.js";
+import { CODING_RING, codingStanding } from "./store.js";
+import { sessionTitleFor } from "./words.js";
 import type { CodingSessionStore } from "./store.js";
 
 /**

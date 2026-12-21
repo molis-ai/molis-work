@@ -4,7 +4,7 @@ import { elementOf } from "./dom.js";
 import {
   blockArticle, containerTabs, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock, fillBody, kindLabel, readAsset, readTransfer,
 } from "./frame-blocks.js";
-import type { GoalListItem, SetWorkspaceMode, ShowToast } from "./types.js";
+import type { GoalListItem, SetWorkspaceMode, ShowToast } from "./dom.js";
 
 export interface FrameContainerHost {
   readonly showToast: ShowToast;

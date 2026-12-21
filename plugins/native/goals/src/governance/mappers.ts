@@ -1,10 +1,89 @@
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { GoalTreeProposalItemRecord, GoalTreeProposalRecord, GoalTreeProposalDecisionRecord } from "../contract/governance-collaboration.js";
 import { storedJson } from "../stored-json.js";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import type {
-  GoalTreeProposalDecisionRecord,
-  GoalTreeProposalItemRecord,
-  GoalTreeProposalRecord,
-} from "../contract/governance-collaboration.js";
+
+export const decisionErrors = defineErrorCodes("goals.event_decision", {
+  conclusion_required: "invalid",
+  runtime_dialogue_not_user: "invalid",
+  untrusted_actor: "invalid",
+});
+
+export const requestErrors = defineErrorCodes("goals.request", {
+  idempotency_key_reused: "invalid",
+});
+
+export const treeErrors = defineErrorCodes("goals.goal_tree_proposal", {
+  confidence_invalid: "invalid",
+  not_found: "invalid",
+  user_confirmation_required: "invalid",
+});
+
+export const governanceErrors = defineErrorCodes("goals.governance", {
+  transition_invalid: "invalid",
+});
+
+export const proposalErrors = {
+  "goals.goal_tree_proposal.confidence_invalid": treeErrors.confidence_invalid,
+  "goals.goal_tree_proposal.user_confirmation_required": treeErrors.user_confirmation_required,
+} as const;
+
+/** Submission reports the first issue and keeps all the field paths in details. */
+export function proposalIssueText(code: string, index: number) {
+  if (code === "goals.goal_tree_proposal.confidence_invalid") return { key: "goals.error.proposal-confidence", args: { number: index + 1 } };
+  if (code === "goals.goal_tree_proposal.user_confirmation_required") return { key: "goals.error.proposal-confirmation-required", args: { number: index + 1 } };
+  return { key: "common.error.invalid" };
+}
+
+type GovernanceState =
+  | GoalTreeProposalRecord["state"]
+  | GoalTreeProposalItemRecord["state"];
+
+const transitions: Record<string, Record<string, readonly string[]>> = {
+  goal_tree_proposal: {
+    pending: ["pending", "partially_applied", "approved", "rejected", "superseded", "closed"],
+    partially_applied: ["partially_applied", "approved", "rejected", "superseded", "closed"],
+    approved: ["approved", "closed"],
+    rejected: ["rejected", "closed"],
+    superseded: ["superseded"],
+    dismissed: ["dismissed", "closed"],
+    closed: ["closed"],
+  },
+  goal_tree_item: {
+    pending: ["pending", "conflict", "approved", "applied", "rejected", "dismissed", "superseded"],
+    conflict: ["conflict", "pending", "approved", "applied", "rejected", "dismissed", "superseded"],
+    approved: ["approved", "applied", "rejected", "superseded"],
+    applied: ["applied"],
+    rejected: ["rejected"],
+    dismissed: ["dismissed"],
+    superseded: ["superseded"],
+  },
+};
+
+export function assertGovernanceTransition(
+  kind: keyof typeof transitions,
+  from: GovernanceState,
+  to: GovernanceState,
+): void {
+  if (transitions[kind][from]?.includes(to)) return;
+  throw governanceErrors.transition_invalid(`Invalid ${kind} transition from ${from} to ${to}`, { key: "common.error.invalid" }, { kind, from, to },
+  );
+}
+
+export function deriveGoalTreeProposalState(
+  items: Pick<GoalTreeProposalItemRecord, "state">[],
+): GoalTreeProposalRecord["state"] {
+  const states = items.map((item) => item.state);
+  const hasOpen = states.some((state) => state === "pending" || state === "conflict");
+  const hasApplied = states.includes("applied");
+  const hasRejected = states.includes("rejected");
+  const hasSuperseded = states.includes("superseded");
+  if (hasOpen) return hasApplied || hasRejected || hasSuperseded ? "partially_applied" : "pending";
+  if (states.length > 0 && states.every((state) => state === "applied")) return "approved";
+  if (states.length > 0 && states.every((state) => state === "rejected")) return "rejected";
+  if (states.length > 0 && states.every((state) => state === "superseded")) return "superseded";
+  return "closed";
+}
 
 export type GovernanceRow = Record<string, unknown>;
 

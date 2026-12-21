@@ -1,6 +1,5 @@
 import { asRecord, bearer, text } from "../../http.js";
-import { atlassianBase } from "../../targets.js";
-import { item, mapList, get, jiraHost, spec } from "../../catalog-entry.js";
+import { atlassianBase, item, mapList, get, jiraHost, spec } from "../../catalog-entry.js";
 
 export default spec("jira", "Jira", "work", { key: "jira.connection.summary" }, { key: "jira.connection.inbound" }, {
   token_label: { key: "jira.connection.token-label" },

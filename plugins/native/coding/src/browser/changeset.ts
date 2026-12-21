@@ -2,7 +2,7 @@ import { drawChange, type ChangeData } from "./change-view.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, showFailure } from "./dom.js";
-import type { PagePorts } from "./types.js";
+import type { PagePorts } from "./dom.js";
 
 type ChangeFile = ChangeData["change"]["files"][number];
 

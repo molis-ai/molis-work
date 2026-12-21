@@ -1,3 +1,15 @@
+import { GOAL_CANVAS_STYLES } from "./canvas-styles.js";
+import { GOALS_DOCUMENT_STYLES } from "./goal-styles.js";
+import { GOALS_EVENT_DOCUMENT_STYLES } from "./goal-styles.js";
+import { GOALS_MOMENTUM_STYLES } from "./goal-styles.js";
+import { GOALS_DECISION_COMMON_STYLES, GOALS_DECISION_MOBILE_STYLES, GOALS_PROPOSAL_MOBILE_STYLES, GOALS_PROPOSAL_STYLES } from "./goal-styles.js";
+import { GOALS_DETAIL_STYLES } from "./goal-styles.js";
+
+/**
+ * Goals' complete stylesheet (PEQ-08, PG-070): base rules, documents, proposals, momentum, canvas, and workbench overrides
+ * all travel with the Goals plugin package and split into `/assets/molis-work-plugins/<plugin_uuid>.css` for projects that enable Goals.
+ */
+
 /** Goals base and overlay rules migrated out of the shared shell stylesheets (PEQ-08). */
 export const GOALS_BASE_STYLES = `
   .tree-chrome { position: relative; z-index: 4; display: grid; gap: 8px; }
@@ -520,3 +532,6 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench :is(.goal-canvas-tools, .goal-frame-tools) button { border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
   body.immersive-workbench :is(.goal-canvas-tools, .goal-frame-tools) button:hover { background: var(--nav-hover); }
 `;
+
+export const GOALS_WORKBENCH_STYLESHEET = `${GOALS_BASE_STYLES}${GOALS_DECISION_COMMON_STYLES}${GOALS_PROPOSAL_STYLES}${GOALS_EVENT_DOCUMENT_STYLES}`
+  + `@container plugin-stage (max-width: 760px){${GOALS_DECISION_MOBILE_STYLES}\n${GOALS_PROPOSAL_MOBILE_STYLES}}${GOALS_DOCUMENT_STYLES}${GOALS_MOMENTUM_STYLES}${GOAL_CANVAS_STYLES}${GOALS_OVERLAY_STYLES}${GOALS_DETAIL_STYLES}`;

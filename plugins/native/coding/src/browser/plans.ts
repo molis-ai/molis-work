@@ -1,9 +1,9 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
+import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../active-steps.js";
 import { el, showFailure } from "./dom.js";
-import type { PagePorts } from "./types.js";
+import type { PagePorts } from "./dom.js";
 
 /** A session's plan, as `GET /sessions/<id>/plan` answers it. */
 export interface PlanDraft {

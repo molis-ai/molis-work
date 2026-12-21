@@ -1,3 +1,4 @@
+import { goalAction } from "./contract/goal-actions.js";
 import { createHash } from "node:crypto";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,13 +8,13 @@ import { finishPage, orderedCursor, pageFields, pageSchema, pageSize } from "./p
 import { isRecord, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalPageRequest } from "./action-schema.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
-import type { GoalSourceReviewOffer } from "./contract/goal-entry-actions.js";
+import type { GoalSourceReviewOffer } from "./contract/goal-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
-import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-contract.js";
+import { CONTEXT_LEDGER_WRITE_PERMISSION, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-schema.js";
 import { text, identifier, boolean, object, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
 export type { GoalConfirmedInput } from "./contract/goal-actions.js";
 

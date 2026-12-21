@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { StepNode } from "./shapes.js";
-import type { PagePorts, ReceiptLinks } from "./types.js";
+import type { StepNode } from "./dom.js";
+import type { PagePorts, ReceiptLinks } from "./dom.js";
 import type { CodingPickedMaterial } from "../materials.js";
 
 /** The person's words on their way: they stand in the conversation from the moment they are sent until its own record has them. */

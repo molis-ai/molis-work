@@ -1,7 +1,6 @@
-import { asRecord, nestedText, text, USER_AGENT } from "../../http.js";
+import { asRecord, nestedText, text, USER_AGENT, type CatalogAuthContext } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, post, nestedTextList, spec } from "../../catalog-entry.js";
-import type { CatalogAuthContext } from "../../types.js";
 
 function mondayHeaders(ctx: CatalogAuthContext): Record<string, string> {
   const token = ctx.accessToken.replace(/^Bearer\s+/iu, "");

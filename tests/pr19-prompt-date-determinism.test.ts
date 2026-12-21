@@ -13,7 +13,7 @@ import { runInPluginJob } from "../packages/plugin-runtime/dist/action-scope.js"
 import { normalizeMetricsWindow } from "../horizontal/evaluation/dist/store.js";
 import { parseQueryTimestamp } from "../horizontal/observation/dist/queries.js";
 import { describeBrowserAction, describeDesktopAction } from "../horizontal/agent-host/dist/adapters/prologue-surface-review-words.js";
-import { roundInstructions } from "../horizontal/agent-host/dist/adapters/prologue-run-instructions.js";
+import { roundInstructions } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
 import { projectGuidancePrompt } from "../horizontal/prompts/dist/project-guidance.js";
 import { quotedFrom } from "../horizontal/memory/dist/spoken.js";
 import { formationPending } from "../horizontal/memory/dist/formation.js";

@@ -101,7 +101,7 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
 
 function paneBody(id: keyof typeof SECTIONS, model: ShelfSettingsUiModel): string {
   switch (id) {
-    case "setup": return setupPane(model);
+    case "setup": return setupPane();
     case "actions": return actionsPane(model);
     case "shortcuts": return shortcutsPane(model);
     case "guide": return guidePane();
@@ -110,7 +110,7 @@ function paneBody(id: keyof typeof SECTIONS, model: ShelfSettingsUiModel): strin
   }
 }
 
-function setupPane(_model: ShelfSettingsUiModel): string {
+function setupPane(): string {
   // What the Mac asks for and why: each is one sentence of the card, not a row with a control.
   const fact = (key: string, copy: string) => `<p class="shelf-settings-fact" data-shelf-permission="${key}">${uiText(copy)}</p>`;
   return `${fact("accessibility", "shelf.settings-ui.accessibility-needed-add-files-selected-front-app")}

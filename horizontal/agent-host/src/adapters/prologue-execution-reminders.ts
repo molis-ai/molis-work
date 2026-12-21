@@ -3,8 +3,8 @@ import type { QueuedInput } from "@prologue/sdk";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentExecutionReminderFacts, AgentExecutionReminders, AgentStructureChange } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
-import { LIVING_DOCUMENT, MACRO_REMINDER, SCOPE_REMINDER, hostNote } from "../coordination-prompts.js";
-import { supplementIdentity } from "../supplement-context.js";
+import { LIVING_DOCUMENT, MACRO_REMINDER, SCOPE_REMINDER, hostNote } from "../run-prompts.js";
+import { supplementIdentity } from "../material-instructions.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
@@ -18,7 +18,7 @@ import type { PrologueEvent } from "./prologue-stream.js";
  * whether it may still act (`assertCurrent`); once it is stopping or ended, nothing more is computed, written or sent. A reminder
  * switched off is not computed at all. When the round ends, the notes it never read are taken back, so none waits for a later round.
  */
-export interface ReminderPorts {
+interface ReminderPorts {
   readonly switches: AgentExecutionReminders;
   /** Throws once the round may no longer act: stopping, ended, or its caller no longer current. */
   assertCurrent(): void;
@@ -51,7 +51,7 @@ export interface ReminderPorts {
 }
 
 /** The part of the Host's rewind preview read here. */
-export interface RewindPreview {
+interface RewindPreview {
   readonly files: readonly { readonly path: string; readonly current: string | undefined; readonly restored: string | undefined;
     readonly contents?: { readonly current: { readonly exists: boolean; readonly text: string }; readonly restored: { readonly exists: boolean; readonly text: string } } }[];
 }

@@ -11,8 +11,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, executionSteps, parseCodingPlan, planMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
-import { CONFIRMED_PLAN } from "../horizontal/agent-host/dist/coordination-prompts.js";
-import { freezeExecutionPlan } from "../horizontal/agent-host/dist/execution-plan.js";
+import { CONFIRMED_PLAN } from "../horizontal/agent-host/dist/run-prompts.js";
+import { freezeExecutionPlan } from "../horizontal/agent-host/dist/tool-catalog.js";
 import { createConfirmedPlanBoards } from "../horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

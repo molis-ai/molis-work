@@ -1,15 +1,47 @@
-import { CONVERSATION_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { agentErrors } from "./errors.js";
+import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CONVERSATION_HOST_TOOLS, SUBMIT_RESULT_TOOL, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { AgentActivityKind } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
-import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
 import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
+
+export { isValidStoryPoints };
+
+/** A plan round reads its conversation board, takes each cell up (board-open) and reports on the one it holds. */
+export const STEP_TOOLS = ["board-read", "board-open", "board-report"];
+
+/** Host tool attached to rounds that carry a confirmed plan. */
+export const STEP_PROGRESS_TOOL = "step-progress";
+
+/** The caller owns plan semantics; Host binds its steps to a frozen material. */
+export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionPlan | undefined {
+  if (request.execution_plan === undefined) return undefined;
+  const plan = request.execution_plan;
+  const text = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim());
+  const invalid = () => agentErrors.plan_not_admitted("Plan does not match the pinned material or has invalid steps", { key: "workbench.agent-host.error.plan-invalid" });
+  if (!plan || !text(plan.title) || !plan.source || !isUuid(plan.source.version_uuid)
+    || !request.text_materials?.some(material => material.source_version_uuid === plan.source.version_uuid)
+    || !Array.isArray(plan.steps) || !plan.steps.length) throw invalid();
+  const earlier = new Set<string>();
+  for (const [index, step] of plan.steps.entries()) {
+    if (!step || step.id !== `step-${index + 1}` || !text(step.title) || !text(step.acceptance)
+      || step.parent_id !== undefined && !earlier.has(step.parent_id)
+      || step.story_points !== undefined && step.story_points !== null && !isValidStoryPoints(step.story_points)
+      || step.estimate_source !== undefined && step.estimate_source !== "agent" && step.estimate_source !== "human"
+      || step.estimate_reason !== undefined && !text(step.estimate_reason)
+      || step.depends_on !== undefined && (!Array.isArray(step.depends_on) || new Set(step.depends_on).size !== step.depends_on.length
+        || step.depends_on.some(id => !earlier.has(id)))) throw invalid();
+    earlier.add(step.id);
+  }
+  return structuredClone(plan);
+}
 
 // Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
 // tools, the conversation tools) are read from there, not written again; a role naming anything else is refused (`agent.role_tool_unknown`).
 
-export interface AgentToolEntry {
+interface AgentToolEntry {
   /** The name roles' `host_tools` use. */
   name: string;
   origin: KitToolOrigin;
@@ -34,16 +66,19 @@ export interface AgentToolEntry {
 /** The Agent runtime the runtime tools come from: the vendored SDK (vendor/prologue-sdk), as the AI kit names their source. */
 export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" } as const;
 
-
 type Marks = { unasked?: true; board?: true; folder?: true; needs?: "text-edit" | "command" };
+
 const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}),
   ...(more.folder ? { folder: true } : {}), ...(more.needs ? { needs: more.needs } : {}) });
+
 const runtime = (name: string, activity: AgentActivityKind, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
   ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, activity, writes, description, ...marks(more) });
+
 const host = (name: string, origin: KitToolOrigin, activity: AgentActivityKind, writes: boolean, description: string, more: Marks = {}): AgentToolEntry =>
   ({ name, origin, activity, writes, description, ...marks(more) });
 
 type Listed = { activity: AgentActivityKind; writes: boolean; description: string } & Marks;
+
 const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], Listed> = {
   "ask-user": { activity: "ask", writes: false, description: "Ask the person a question and wait for the answer." },
   "update-todo": { activity: "todo", writes: false, description: "Keep this round's own todo list." },
@@ -104,6 +139,7 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
 
 /** The side panel's interface tools: attached by the surface the person opened (prologue-surfaces.ts), never by a role. */
 export const SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
+
 /** What a call of an interface tool does: it works in the side panel (a page or the desktop). */
 const SURFACE_ACTIVITY: AgentActivityKind = "surface";
 
@@ -190,4 +226,56 @@ export function runtimeCapabilitiesFor(tools: readonly string[]): ReadonlyArray<
 /** The entry for a role's tool name; none for a name outside the set. */
 export function agentTool(name: string): AgentToolEntry | undefined {
   return BY_NAME.get(name);
+}
+
+const REACH: Readonly<Record<AgentRoleExecution, number>> = { "read-only": 0, "text-edit": 1, operate: 2 };
+
+/** Whether `execution` acts no further than `ceiling` (read-only < text-edit < operate). */
+function executionWithin(execution: AgentRoleExecution, ceiling: AgentRoleExecution): boolean {
+  return REACH[execution] <= REACH[ceiling];
+}
+
+/** The parent round a child is handed out from: the tools it holds, how far it may act, and whether it works in a folder. */
+export interface ChildParent {
+  readonly tools: readonly string[];
+  readonly execution: AgentRoleExecution;
+  readonly folder: boolean;
+}
+
+/**
+ * What a child role may hold, written once because both places that freeze one need it: the Host checks the declaration before
+ * the runtime is asked (`run-start.ts`), and the Prologue adapter makes the character from the frozen input later
+ * (`adapters/prologue-child-setup.ts`). A child shares what its parent was given: the conversation tools its parent holds, and the
+ * folder tools when there is a folder to work in. A child in its own folder (one of the Host's worktrees) may write there within its
+ * declared execution; any other child stays within its parent's tools and execution (`C-11`, narrowing only).
+ */
+function childRoleTools(execution: AgentRoleExecution, ownFolder: boolean, parent: ChildParent): readonly string[] {
+  const held = (tool: string) => parent.tools.includes(tool);
+  const folder = ownFolder || parent.folder;
+  return [
+    ...CONVERSATION_CHILD_HOST_TOOLS.filter(tool => tool === "context-remaining" || held(tool)),
+    ...(folder ? ["read-file", "list", "search"] : []),
+    ...(folder && execution !== "read-only" && (ownFolder || held("write") || held("edit-file")) ? ["write", "edit-file"] : []),
+    ...(folder && execution === "operate" ? ["run-command"] : []),
+    ...(held("await-commands") ? ["command-output", "await-commands"] : []),
+  ];
+}
+
+/** Whether a child role stays within what its own folder and its parent allow. */
+export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): boolean {
+  const allowed = childRoleTools(execution, ownFolder, parent);
+  return (ownFolder || executionWithin(execution, parent.execution))
+    && tools.every(tool => allowed.includes(tool) && (ownFolder || parent.tools.includes(tool)));
+}
+
+/** Refuse a child role that reaches past what its own folder and its parent allow (BL-305: one cap, one message). */
+export function assertChildRoleTools(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): void {
+  if (!childRoleToolsFit(execution, tools, ownFolder, parent)) throw agentErrors.role_execution_exceeded("Child role exceeds the parent tool or directory scope", { key: "workbench.agent-host.error.child-tools" });
+}
+
+/** A matrix with everything unsupported, for an adapter to narrow honestly. */
+export function emptyCapabilityMatrix(): AgentRuntimeCapabilityMatrix {
+  const matrix = {} as Record<AgentRuntimeCapability, "unsupported">;
+  for (const capability of AGENT_RUNTIME_CAPABILITIES) matrix[capability] = "unsupported";
+  return matrix;
 }

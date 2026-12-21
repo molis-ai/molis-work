@@ -42,9 +42,9 @@ import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/as
 import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { projectGuidanceEntries } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS, gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
-import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue-gateway-input.js";
+import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";

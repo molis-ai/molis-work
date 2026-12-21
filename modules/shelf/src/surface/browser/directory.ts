@@ -1,16 +1,10 @@
-import { admitFiles, showAdmissionError } from "./admit.js";
-import { renderBar } from "./bar.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { closest } from "./dom.js";
-import { copyShelfItem, joinClips, makeClipCurrent, shelveClipboard } from "./clips.js";
-import { hasFile, itemById, items } from "./model.js";
-import { showProblem } from "./panes.js";
-import { download } from "./preview.js";
-import { paintLists, setMultiMode } from "./rows.js";
-import { post } from "./request.js";
-import { listKey, pick, selectChild, selectClip, selectItem } from "./select.js";
-import { applySnapshot } from "./snapshot.js";
-import type { ShelfPage, SnapshotAnswer } from "./types.js";
+import { admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard, showAdmissionError } from "./admit.js";
+import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
+import { closest, post } from "./dom.js";
+import { hasFile, itemById, items, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { download, showProblem } from "./preview.js";
+import { applySnapshot, paintLists, setMultiMode } from "./rows.js";
 
 const uiText = globalThis.t;
 

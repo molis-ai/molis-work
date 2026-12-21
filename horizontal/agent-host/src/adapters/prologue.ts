@@ -24,21 +24,21 @@ import type {
   AgentStartExecution,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { freezeExecutionPlan } from "../execution-plan.js";
+import { freezeExecutionPlan } from "../tool-catalog.js";
 import { switchRunModel } from "./prologue-model-switch.js";
-import { controlFailure, stopNotSubmitted } from "./prologue-control-errors.js";
-import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
-import { restorePrologueRun } from "./prologue-restored-session.js";
-import { forkOrigin } from "./prologue-conversations.js";
-import { readSupplementaryInput } from "./prologue-original-inputs.js";
+import { controlFailure, stopNotSubmitted } from "./prologue-common.js";
+import { createPrologueMemoryUsage, type PrologueMemoryUsage } from "./prologue-memory-values.js";
+import { restorePrologueRun } from "./prologue-run-store.js";
+import { forkOrigin } from "./prologue-recovery.js";
+import { readSupplementaryInput } from "./prologue-model-switch.js";
 import { inputsPort } from "./prologue-inputs.js";
-import { applyToolFailures, replaceActivity, settleProloguePending } from "./prologue-stream.js";
+import { applyToolFailures, replaceActivity, settleProloguePending } from "./prologue-stream-helpers.js";
 import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
-import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-ports.js";
+import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-node-kit.js";
 import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
 import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
 import { startPrologueRun } from "./prologue-run-start.js";
-import { commandEndOf } from "./prologue-command-end.js";
+import { commandEndOf } from "./prologue-common.js";
 
 export { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 export type {
@@ -51,7 +51,7 @@ export type {
   PrologueRunTiming,
   PrologueRuntimePort,
   PrologueStartInput,
-} from "./prologue-ports.js";
+} from "./prologue-node-kit.js";
 
 async function readOpenStepCounts(
   readStepBoard: PrologueRuntimePort["readStepBoard"],
@@ -150,7 +150,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const runtime = options.runtime;
     this.#runtime = runtime;
     this.#ports = options;
-    this.#memoryUsage = new PrologueMemoryUsage(options.memoryUsage);
+    this.#memoryUsage = createPrologueMemoryUsage(options.memoryUsage);
     this.#store = new PrologueRunStore(runtime, options.now ?? (() => new Date()), options.approvals, this.#memoryUsage);
     if (runtime.sessions.lifecycle) this.sessionLifecycle = runtime.sessions.lifecycle;
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;

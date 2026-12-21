@@ -130,7 +130,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The effective Home appearance that this document has finished preparing and rendered.",
   },
   shelf: {
-    files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/settings/reload.ts"],
+    files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/settings/save.ts"],
     state: "The Shelf surface: its list and selection and the notice line.",
   },
   "character-run": {

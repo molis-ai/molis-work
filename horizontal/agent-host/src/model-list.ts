@@ -1,6 +1,6 @@
 import type { LookupAddress } from "node:dns";
-import { Agent as HttpAgent, request as httpRequest, type ClientRequest, type IncomingMessage, type RequestOptions as HttpRequestOptions } from "node:http";
-import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions as HttpsRequestOptions } from "node:https";
+import { Agent as HttpAgent, request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import type { Duplex, Readable, Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
@@ -16,7 +16,7 @@ import { resolveModelHostname } from "./adapters/node-model-dns.js";
 // the one package that talks to model providers, to the same Base URL a Run uses and under the same rule (HTTPS, or HTTP on this
 // machine). Which key may go to that address is the Host's decision, made before it calls. Nothing is kept: the list only feeds the picker.
 
-export const modelListErrors = defineErrorCodes("agent.model_list", {
+const modelListErrors = defineErrorCodes("agent.model_list", {
   invalid_url: "invalid", key_rejected: "forbidden", unsupported: "not_found", rate_limited: "rate_limited",
   provider_failed: "unavailable", unreachable: "unavailable", response_invalid: "invalid",
 });
@@ -107,7 +107,7 @@ export function modelListRequest(baseUrl: string, format: ModelApiFormat, apiKey
   return { url, headers: { ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}), accept: "application/json" } };
 }
 
-export interface ModelListPage { models: ListedModel[]; /** The cursor for the next page; absent on the last one. */ after?: string }
+interface ModelListPage { models: ListedModel[]; /** The cursor for the next page; absent on the last one. */ after?: string }
 
 /**
  * Reads one page of `{ data: [{ id, display_name? }], has_more?, last_id? }`, the shape both formats answer with. A page that
@@ -135,32 +135,14 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-class OneHttpConnection extends HttpAgent {
-  readonly #onError: (error: Error) => void;
-  constructor(onError: (error: Error) => void) {
-    super({ keepAlive: false });
-    this.#onError = onError;
-  }
-  createConnection(options: HttpRequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex {
-    const connection = (HttpAgent.prototype as unknown as {
-      createConnection(opts: HttpRequestOptions, cb?: (error: Error | null, stream: Duplex) => void): Duplex;
-    }).createConnection.call(this, options, callback);
-    connection?.on("error", this.#onError);
+function attachConnectionError<T extends HttpAgent | HttpsAgent>(agent: T, onError: (error: Error) => void): T {
+  const original = agent.createConnection.bind(agent) as (...args: unknown[]) => Duplex | null | undefined;
+  (agent as { createConnection: (...args: unknown[]) => Duplex | null | undefined }).createConnection = (...args: unknown[]) => {
+    const connection = original(...args);
+    connection?.on("error", onError);
     return connection;
-  }
-}
-
-class OneHttpsConnection extends HttpsAgent {
-  readonly #onError: (error: Error) => void;
-  constructor(onError: (error: Error) => void) {
-    super({ keepAlive: false });
-    this.#onError = onError;
-  }
-  override createConnection(options: HttpsRequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex | null | undefined {
-    const connection = super.createConnection(options, callback);
-    connection?.on("error", this.#onError);
-    return connection;
-  }
+  };
+  return agent;
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -264,7 +246,7 @@ async function openPinnedModelList(
     try {
       if (isHttps) {
         const send = transport?.https ?? httpsRequest;
-        const agent = new OneHttpsConnection(onSocketError);
+        const agent = attachConnectionError(new HttpsAgent({ keepAlive: false }), onSocketError);
         outgoing = send({
           protocol: "https:",
           hostname: host,
@@ -279,7 +261,7 @@ async function openPinnedModelList(
         }, onResponse);
       } else {
         const send = transport?.http ?? httpRequest;
-        const agent = new OneHttpConnection(onSocketError);
+        const agent = attachConnectionError(new HttpAgent({ keepAlive: false }), onSocketError);
         outgoing = send({
           protocol: "http:",
           hostname: host,

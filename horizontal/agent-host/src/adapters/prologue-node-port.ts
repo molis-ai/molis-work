@@ -1,47 +1,113 @@
-import { acknowledgeWrites, checkHandoffWrite, handoffWrites, readHandoffWrite } from "./prologue-handoff.js";
+import type { ChildPromptDispatch } from "../model-dispatch.js";
+import { childSetup } from "./prologue-round-children.js";
+import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
+import type { PrologueApprovalBridge, PrologueCredentialBridge } from "./prologue-approvals.js";
+import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
+import { type PrologueEffects, assertJudgedRuntimeHost } from "./prologue-effects.js";
+import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
+import type { createPrologueMemory } from "./prologue-memory.js";
+import type { createSessionMessages } from "./prologue-messages.js";
+import { type ConversationBoards, workPaths } from "./prologue-conversation-board.js";
+import type { createWorkGraphs, createPrologueWaits } from "./prologue-work-graphs.js";
+import type { createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
+import { type PrologueSurfaces, surfaceRules } from "./prologue-surfaces.js";
+import type { PrologueStartInput, PrologueRuntimePort } from "./prologue.js";
+import { type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState, type NodeHost, readResource, stageTextResource, unexecutedApprovalCallOf } from "./prologue-node-kit.js";
+import { type SessionIndexStore, SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex } from "./prologue-session-index.js";
+import type { WorkDelegationStore } from "../delegations.js";
+import type { RoundResourceExpiry } from "./prologue-round-setup.js";
+import type { AgentRunRef, AgentReviewReceipt, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type ContinuationStarts, createCollaborationHost, type DispatchChecks } from "./prologue-collaboration.js";
+import { type createPrologueRecovery, acknowledgeWrites, checkHandoffWrite, handoffWrites, readHandoffWrite, conversationPort, parentsFirst, purgeConversations, queuedInput } from "./prologue-recovery.js";
+import type { createPrologueSchedule } from "./prologue-checkers.js";
+import { agentErrors } from "../errors.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
-import { PRIORITY, hostNote } from "../coordination-prompts.js";
-import { stageSupplement } from "./prologue-supplements.js";
+import { PRIORITY, hostNote } from "../run-prompts.js";
+import { stageSupplement, runLineage } from "./prologue-subagents.js";
 import type { ModelPrice } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult, type Runtime } from "@prologue/sdk";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
-import { conversationBoardPort } from "./prologue-board-view.js";
-import { conversationPort } from "./prologue-conversations.js";
-import { GOAL_VERIFIER, type goalVerifier } from "./prologue-goals.js";
-import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
+import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
+import { conversationBoardPort, GOAL_VERIFIER, type goalVerifier } from "./prologue-board-view.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
-import { readPendingQuestion } from "./prologue-question-port.js";
-import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
+import { readPendingQuestion, QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
+import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-model-switch.js";
 import { createHash } from "node:crypto";
 import type { TrackTextRun } from "./prologue-inference.js";
-import type { AgentReviewReceipt, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
-import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
-import { workPaths } from "./prologue-conversation-board.js";
-import { queuedInput } from "./prologue-recovery.js";
-import type { RunDeps } from "./prologue-run-deps.js";
 import { startPrologueRun } from "./prologue-run.js";
-import { assertJudgedRuntimeHost, type PrologueEffects } from "./prologue-effects.js";
-import { runLineage } from "./prologue-subagents.js";
-import { surfaceRules, type PrologueSurfaces } from "./prologue-surfaces.js";
-import { agentExecutionRules } from "./prologue-execution-rules.js";
-import type { PrologueRuntimePort } from "./prologue.js";
+import { agentExecutionRules } from "./prologue-action-tools.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentErrors } from "../errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
-import { readResource, stageTextResource, unexecutedApprovalCallOf, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
-import { type PortDeps, openSessionOf } from "./prologue-port-deps.js";
 import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+
+/** What every stage of a round is given: the runtime, the Host's ports and the live state, and the shapes the stages hand each other. */
+
+export interface RunDeps {
+  readonly runtime: Runtime;
+  /** Per-invocation commit checks (prologue-effects): the SDK's writes in a call re-check the caller first. */
+  readonly effects: PrologueEffects;
+  readonly memoryAuthority: ReturnType<typeof import("./prologue-memory-authority.js").createPrologueMemoryAuthority>;
+  readonly options: PrologueNodeAdapterOptions;
+  readonly state: RoundState;
+  readonly index: SessionIndexStore;
+  readonly dispatchGuards: DispatchGuards;
+  readonly surfaces: () => PrologueSurfaces | undefined;
+  readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
+  readonly platformMemory: ReturnType<typeof createPrologueMemory>;
+  readonly credentials: PrologueCredentialBridge;
+  readonly stepBoards: ReturnType<typeof createConfirmedPlanBoards>;
+  readonly conversationBoards: ConversationBoards;
+  readonly workGraphs: ReturnType<typeof createWorkGraphs>;
+  readonly messages: ReturnType<typeof createSessionMessages>;
+  readonly waitsPort: ReturnType<typeof createPrologueWaits>;
+  readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
+  readonly approvals: PrologueApprovalBridge | undefined;
+  readonly delegations: WorkDelegationStore;
+  /** A round's large tool outputs go back to the pool a while after the round ends. */
+  readonly roundResources: RoundResourceExpiry;
+  /** Tracks ephemeral compaction model runs so `assertDirectoriesIdle` never flags them as ownerless writes (P1-14). */
+  readonly trackTextRun?: import("./prologue-inference.js").TrackTextRun;
+}
+
+export type Started = Awaited<ReturnType<Runtime["startAgentRun"]>>;
+
+export type Session = NonNullable<Awaited<ReturnType<Runtime["sessions"]["open"]>>>;
+
+export type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
+
+export type ChildDispatches = {
+  readonly prepared: Map<string, ReturnType<ChildPromptDispatch>>;
+  readonly runs: Map<string, ReturnType<ChildPromptDispatch>["sent"]>;
+};
+
+export type ChildMaterials = Awaited<ReturnType<typeof childSetup>>["childMaterials"];
+
+/** What the port's parts are given beside a round's own: the node host and the Home's long-lived services. */
+
+export interface PortDeps extends RunDeps {
+  readonly host: NodeHost;
+  readonly starts: ContinuationStarts;
+  readonly schedule: ReturnType<typeof createPrologueSchedule>;
+  readonly effects: PrologueEffects;
+  readonly recovery: ReturnType<typeof createPrologueRecovery>;
+  readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
+  readonly readQuestion: (run: AgentRunRef, id: string, revision: number) => ReturnType<Runtime["effects"]["pendings"]["read"]> extends Promise<infer P> ? Promise<NonNullable<P>> : never;
+  readonly shutdown: PrologueRuntimePort["shutdown"];
+}
+
+/** The runtime's session behind one of ours, or the reason it cannot be read. */
+async function openSessionOf(deps: PortDeps, sessionId: string) {
+  const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
+  if (!session) throw agentErrors.session_unknown("Cannot open the session for queued input", { key: "workbench.prologue.error.queue-unavailable" });
+  return session;
+}
 
 /**
  * The runtime the Node composition makes, and the port it hands the adapter (W4-06 split these out of
@@ -54,7 +120,6 @@ import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
  * The person switched the runtime's repeat notices off (`agent.execution_reminders`, 62-4B-1f): the SDK's way to say "never" for each
  * kind. Its own note is the only one the model gets; the platform adds no second.
  */
-export const NO_REPEAT_NOTICES = { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } as const;
 
 // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
 const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
@@ -477,7 +542,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     async readToolFailures(run) {
       const saved = await deps.index.read(run.session_id);
       const attempt = saved?.attempts.find(item => item.run_id === run.run_id);
-      const records: import("./prologue-stream.js").ToolFailureRecords = Object.assign(Object.create(null), attempt?.tool_refusals);
+      const records: import("./prologue-stream-helpers.js").ToolFailureRecords = Object.assign(Object.create(null), attempt?.tool_refusals);
       const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
       for (const pending of pendings) {
         const origin = pending.origin;

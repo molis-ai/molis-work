@@ -19,7 +19,7 @@ import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-
 import { connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { mcpToolTarget } from "../horizontal/agent-host/dist/review-permissions.js";
+import { mcpToolTarget } from "../horizontal/agent-host/dist/review-decisions.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";

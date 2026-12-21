@@ -1,16 +1,71 @@
-import { SHELF_PLUGIN_ID } from "../contract.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
   fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
-  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type InferActionInput, type SearchEntry, type SubjectContextRequest,
+  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext,
+  type ExactActionReference, type InferActionInput, type SearchEntry, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
+import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ShelfItemRecord, ShelfSnapshot } from "../contract.js";
-import { clipLabel } from "../clip-label.js";
-import { isShelfFailure, shelfErrors } from "../index.js";
-import { isDirectShelfHuman, isShelfClipboardSearchCaller } from "./direct-human.js";
+import { clipLabel } from "../action-schema.js";
+import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfTextMaterial } from "../contract.js";
+import { sha256 } from "../copy-tree.js";
+import { isEditableShelfItem, isShelfFailure, shelfErrors } from "../index.js";
+
+const CLIPBOARD_SEARCH_PARENTS = new Set<string>([
+  searchActions.open.capability_id,
+  searchActions.query.capability_id,
+  searchActions.rebuild.capability_id,
+]);
+
+function isAllowedParent(parent: unknown, allowed: (capabilityId: string) => boolean): boolean {
+  if (parent === undefined) return true;
+  if (!parent || typeof parent !== "object") return false;
+  const candidate = parent as Partial<ExactActionReference>;
+  return candidate.provider_id === SEARCH_PROVIDER_ID && typeof candidate.capability_id === "string" && allowed(candidate.capability_id);
+}
+
+function isDirectCallerWithParent(caller: ActionCallContext, allowed: (capabilityId: string) => boolean): boolean {
+  return caller.audience === "user"
+    && isDirectHuman(caller)
+    && !caller.calling_plugin_uuid
+    && isAllowedParent("parent_action" in caller ? caller.parent_action : undefined, allowed)
+    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
+}
+
+/** Only a person acting directly (or via trusted `system.search` `search.open`) may read sensitive Shelf copies (C-03). */
+export const isDirectShelfHuman = (caller: ActionCallContext): boolean =>
+  isDirectCallerWithParent(caller, (capabilityId) => capabilityId === searchActions.open.capability_id);
+
+/** Narrower clipboard-search check (C-03): also permits owner-scoped `search.query` and `search.rebuild` parents. */
+const isShelfClipboardSearchCaller = (caller: ActionCallContext): boolean =>
+  isDirectCallerWithParent(caller, (capabilityId) => CLIPBOARD_SEARCH_PARENTS.has(capabilityId));
+
+export function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
+  if (item?.sensitive && !isDirectShelfHuman(caller)) {
+    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
+  }
+}
+
+/** Read full current bytes, never the shortened preview or original import hash. */
+export function shelfTextMaterial(file: { item: ShelfItemRecord; bytes: Buffer }) {
+  const { item, bytes } = file;
+  if (item.hidden || item.status !== "done" || !item.relative_path) throw shelfErrors.invalid("Material removed or has no readable content", { key: "workbench.shelf.error.material-unreadable" });
+  if (!isEditableShelfItem(item)) throw shelfErrors.not_text("Project material needs an extracted text copy", { key: "workbench.shelf.error.extract-first" });
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { throw shelfErrors.not_text("Material is not UTF-8 text", { key: "workbench.shelf.error.convert-to-text" }); }
+  if (text.includes("\0")) throw shelfErrors.not_text("Material contains binary data", { key: "workbench.shelf.error.convert-to-text" });
+  const payload: ShelfTextMaterial = {
+    title: item.name,
+    text,
+    content_hash: sha256(bytes),
+    source: { item_id: item.item_id, kind: item.kind, group: item.group, source_item_ids: [...item.source_item_ids], job_id: item.job_id, ...(item.artifact_source ? { artifact: structuredClone(item.artifact_source) } : {}) },
+  };
+  return { payload, fingerprint: sha256(JSON.stringify(payload)) };
+}
 
 const ACTION_TEXT = {
   "search-entries": ["shelf.action.search-entries.title", "shelf.action.search-entries.description"],
@@ -30,23 +85,15 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof ty
   },
 });
 
-/**
- * Shelf's part in the system search. Original files stay on the shelf; only text the shelf already shows is indexed.
- * Materials reach as far as `shelf.items.read` does (no plugins: the shelf is the person's Home-wide store, not a space's). Clipboard history stays with the local person, like every other
- * clipboard action, so it is its own source open to `user` only: no Agent, workflow or external client finds it.
- */
-const entries = defineSearchEntriesAction("shelf.search.entries", 
+const entries = defineSearchEntriesAction("shelf.search.entries",
   [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
 export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
-export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 
+export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries",
   [{ kind: "shelf_clip", title: "剪贴板", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
 const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "Shelf material", ["shelf:read"], "home");
-export const shelfSubjectAction = withActionText(
-  { ...reader, action: { ...reader.action, ...sharedRead } },
-  "subject-read",
-);
+export const shelfSubjectAction = withActionText({ ...reader, action: { ...reader.action, ...sharedRead } }, "subject-read");
 
 // Reuse the page schemas without registering a second default subject reader for shelf_item.
 export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof SUBJECT_CONTEXT_INPUT_SCHEMA>, ActionSubjectContext>("shelf.documents.read", "query", {
@@ -58,20 +105,20 @@ export const shelfDocumentsReadAction = withActionText(createActionDefinition<In
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
 type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal };
 
-// An uploaded MIME type can disagree with Shelf's classification, e.g. a PDF labeled text/plain.
 function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   if (kind === "markdown") return "text/markdown";
   if (kind === "text" || kind === "url" || kind === "website") return "text/plain";
   return undefined;
 }
 
+const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
+  ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
+
 async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, documents?: DocumentRead): Promise<{ text: string; truncated?: boolean }> {
   const plain = textCopyMedia(item.kind) !== undefined;
   const format = materialFormatOf(item.name);
   const image = item.kind === "image" || shelfMedia(item).startsWith("image/") || (!plain && format?.extractor === "image");
-  if (item.reference_only || item.kind === "folder" || image) {
-    return { text: item.preview_text ?? "" };
-  }
+  if (item.reference_only || item.kind === "folder" || image) return { text: item.preview_text ?? "" };
   if (!item.relative_path && item.status === "failed") return { text: "" };
   if (!plain && item.kind !== "pdf" && !format?.extractor && !format?.office) {
     return { text: tryUiText("shelf.subject.unsupported") ?? "无法读取文字：不支持这种文件格式。" };
@@ -98,7 +145,6 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   const file_name = item.kind === "pdf" && format?.extractor !== "pdf" ? "source.pdf" : item.name;
   signal?.throwIfAborted();
   try {
-    // The authorized copy already fits Shelf's byte buffer. Leave text and page budgets to the reader.
     const { text, coverage } = await extract({ file_name, bytes: copy.bytes }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
     signal?.throwIfAborted();
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || coverage.status === "partial";
@@ -118,13 +164,17 @@ async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectCont
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
-  if (item.sensitive && !isDirectShelfHuman(caller)) {
-    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
-  }
+  assertSensitiveReadable(item, caller);
   const { text, truncated = false } = item.sensitive ? { text: "" } : await subjectText(item, readFile, documents);
   const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
-  return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content, truncated,
-    open: { surface: SHELF_PLUGIN_ID, id } }, request, caller);
+  return subjectContextPage({
+    subject: { kind: "shelf_item", id },
+    revision: searchRevisionOf([item.status, item.name, content]),
+    title: item.name,
+    content,
+    truncated,
+    open: { surface: SHELF_PLUGIN_ID, id },
+  }, request, caller);
 }
 
 function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
@@ -133,8 +183,15 @@ function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext):
     .filter(item => !item.hidden && (!item.sensitive || human))
     .map((item): SearchEntry => {
       const summary = item.sensitive ? "" : searchText([item.preview_text, item.failure_reason].filter(Boolean).join("\n"), 4000);
-      return { subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, summary]), title: item.name, summary,
-        updated_at: item.created_at, content: "summary", open: { surface: SHELF_PLUGIN_ID, id: item.item_id } };
+      return {
+        subject: { kind: "shelf_item", id: item.item_id },
+        revision: searchRevisionOf([item.status, item.name, summary]),
+        title: item.name,
+        summary,
+        updated_at: item.created_at,
+        content: "summary",
+        open: { surface: SHELF_PLUGIN_ID, id: item.item_id },
+      };
     });
 }
 
@@ -143,17 +200,20 @@ function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCall
     throw shelfErrors.forbidden("Only the owner can search clipboard history", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
   }
   const untitled = tryUiText("shelf.search.clipboard") ?? "Clipboard";
-  return snapshot.clipboard.map((clip): SearchEntry => ({ subject: { kind: "shelf_clip", id: clip.clip_id }, revision: clip.fingerprint,
-    title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: SHELF_PLUGIN_ID, id: clip.clip_id } }));
+  return snapshot.clipboard.map((clip): SearchEntry => ({
+    subject: { kind: "shelf_clip", id: clip.clip_id },
+    revision: clip.fingerprint,
+    title: clipLabel(clip) || untitled,
+    summary: searchText(clip.body, 4000),
+    updated_at: clip.created_at,
+    content: "summary",
+    open: { surface: SHELF_PLUGIN_ID, id: clip.clip_id },
+  }));
 }
 
-/** The side panel's file tab (specs/archive/side-panel): what is on the shelf, originals previewed as themselves. Folders stay on the shelf. */
 const shelfFileKinds = [{ kind: "shelf_item", title: "Shelf material", surface: SHELF_PLUGIN_ID }];
 export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-entries");
 export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-content");
-
-const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
-  ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
 
 function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
   const human = isDirectShelfHuman(caller);
@@ -162,13 +222,20 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
   return [...snapshot.materials, ...snapshot.results]
     .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
     .map(item => ({
-      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]), title: item.name,
-      folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
-      open: { surface: SHELF_PLUGIN_ID, id: item.item_id } }));
+      subject: { kind: "shelf_item", id: item.item_id },
+      revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]),
+      title: item.name,
+      folder: [item.group === "result" ? resultFolder : materialFolder],
+      media_type: shelfMedia(item),
+      size: item.size_bytes || null,
+      updated_at: item.created_at,
+      open: { surface: SHELF_PLUGIN_ID, id: item.item_id },
+    }));
 }
 
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
-  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
+  return [
+    bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
     bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { extract, signal: caller.signal })),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
@@ -177,21 +244,16 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
-      if (item.sensitive && !isDirectShelfHuman(caller)) {
-        throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
-      }
-      if (item.reference_only) {
-        throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
-      }
+      assertSensitiveReadable(item, caller);
+      if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
-      // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
+      const { bytes } = readFile(item.item_id);
       if (item.kind === "url" || item.kind === "website") {
-        // The whole stored copy: the catalog's preview is display-only and may stop early.
-        const { bytes } = readFile(item.item_id);
         return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: bytes.toString("utf8") });
       }
-      const { bytes } = readFile(item.item_id);
-      return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
+      return media.startsWith("text/")
+        ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
         : fileContentOf({ subject, revision, title: item.name, media_type: media, bytes: new Uint8Array(bytes) });
-    })];
+    }),
+  ];
 }

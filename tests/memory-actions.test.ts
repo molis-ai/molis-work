@@ -109,7 +109,7 @@ test("the production learning Host queues original identities only, and respects
 });
 
 test("an agent sees the real pending memory decision while the person's page keeps the words and explanation", async t => {
-  const { RunMemoryBinding } = await import("../horizontal/agent-host/dist/adapters/prologue-run-memory.js");
+  const { createRunMemoryBinding } = await import("../horizontal/agent-host/dist/adapters/prologue-memory.js");
   const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
   const home = await mkdtemp(join(tmpdir(), "molis-memory-receipt-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -119,7 +119,7 @@ test("an agent sees the real pending memory decision while the person's page kee
   const ref = { provider_id: MEMORY_PROVIDER_ID, capability_id: memoryActions.write.capability_id };
   const view = (await client.discover(caller)).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
   assert.ok(view?.availability.available);
-  const binding = new RunMemoryBinding(undefined);
+  const binding = createRunMemoryBinding(undefined);
   t.after(() => binding.close());
   const tools = prologueActionTools({ tools: [view], client: binding.client({
     discover: async () => client.discover(caller),

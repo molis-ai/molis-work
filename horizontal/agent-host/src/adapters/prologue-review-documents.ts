@@ -1,26 +1,26 @@
-import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
+import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview } from "./prologue-gateway-review.js";
 import { isGatewayChange } from "./prologue-action-gateway.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
-import { mcpConnectionId } from "./prologue-mcp.js";
+import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { reviewField, reviewText } from "../review-presentation.js";
+import { reviewField, reviewText } from "../review-decisions.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
-import { inspectReviewEffect } from "./prologue-review-effects.js";
+import { inspectReviewEffect } from "./prologue-checkpoints.js";
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
-import { reviewNotice } from "../reviews.js";
-import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
-import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
+import { reviewNotice } from "../review-helpers.js";
+import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
+import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
 
 /**

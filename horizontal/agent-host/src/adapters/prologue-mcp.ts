@@ -1,159 +1,23 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { AsyncResource } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
-import { createPrologueError, isPrologueError, redactMcpError, type ExactRef, type McpRequestGuard, type PrologueError, type Runtime, type ToolAbort } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type ExactRef, type McpRequestGuard, type Runtime, type ToolAbort } from "@prologue/sdk";
 import { realpath } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { mcpReadTrust, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpToolEffect, type McpToolAnnotations } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { projectScope } from "../review-permissions.js";
+import { projectScope } from "../review-decisions.js";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpOperationControl, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { canonicalJsonText, createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
+import { createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
-import type { HeldMcpTool, McpTransport } from "./prologue-mcp-dispatch.js";
+import { type HeldMcpTool, type McpTransport, cancelledFromSignal, canonicalEndpoint, configurations, type HostMcpConnection, type McpControl, type McpFailure, mcpConnectionId, mcpFailure, mcpText, mcpToolVersion, operationControl, sameOwner, saveConfiguration, type SaveMcpConnection, type Saved, sdkDispatchControl } from "./prologue-mcp-dispatch.js";
 import { agentErrors } from "../errors.js";
 
-export type HostMcpConnection = string | { credentialRef?: string; revision: string;
-  /** A credential change may refresh this transport, a different source must not. */
-  identity?: string;
-  assertSourceCurrent?: () => void;
-  /** Trusted synchronous check of this resolution's original source; never saved in SDK configuration. */
-  assertCurrent?: () => void } | null;
-type McpControl = ReviewDecisionControl & { signal?: AbortSignal };
-export type SaveMcpConnection = (input: { label: string; endpoint: string; secret: string }, assertCurrent: () => void) => Promise<{ connection_id: string; discard(): void | Promise<void>; assertCurrent?(): void }>;
-
-function mcpCancelledError(message = "MCP operation cancelled."): ActionError {
-  return new ActionError("actions.cancelled", message, { text_key: "common.error.cancelled" });
-}
-
-function cancelledFromSignal(signal?: AbortSignal, fallbackMessage = "MCP operation cancelled."): ActionError {
-  const reason = signal?.reason;
-  if (reason instanceof ActionError) return reason;
-  return mcpCancelledError(fallbackMessage);
-}
-
-function isMcpCancellationError(error: unknown): boolean {
-  if (isPrologueError(error) && error.code === "CANCELLED") return true;
-  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
-}
-
-type McpFailure = Pick<ActionError, "code" | "text_key" | "text_args">;
-
-function mcpFailure(error: unknown): Error {
-  if (error instanceof ActionError) return new ActionError(error.code, redactMcpError(error), {
-    kind: error.kind, details: error.details, recovery: error.recovery,
-    text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "internal"], text_args: error.text_args,
-  });
-  if (isMcpCancellationError(error)) return mcpCancelledError();
-  if (isPrologueError(error)) {
-    const key = Object.hasOwn(PROLOGUE_MCP_TEXT_KEYS, error.code)
-      ? PROLOGUE_MCP_TEXT_KEYS[error.code as keyof typeof PROLOGUE_MCP_TEXT_KEYS]
-      : "common.error.upstream";
-    return agentErrors.mcp_refused(`MCP operation failed (${error.code})`, { key });
-  }
-  return new Error(redactMcpError(error));
-}
-
-/** Maps non-cancellation Prologue SDK refusals to full shared refusal keys so localized UI never shows raw English 400 prose (Decision 97). */
-const PROLOGUE_MCP_TEXT_KEYS = {
-  EFFECT_NOT_AUTHORIZED: "common.error.forbidden",
-  POLICY_DENIED: "common.error.forbidden",
-  NETWORK_TARGET_DENIED: "common.error.forbidden",
-  NETWORK_CHANNEL_DENIED: "common.error.forbidden",
-  COMMAND_DENIED: "common.error.forbidden",
-  ROOT_PATH_DENIED: "common.error.forbidden",
-  ROOT_PATH_PROTECTED: "common.error.forbidden",
-  MCP_AUTH_REDIRECT_DENIED: "common.error.forbidden",
-  MCP_AUTH_FAILED: "common.service.reauth-required",
-  MCP_AUTH_STATE_MISMATCH: "common.service.reauth-required",
-  NETWORK_CREDENTIAL_ORIGIN_MISMATCH: "common.service.reauth-required",
-  CREDENTIAL_USE_TOKEN_EXPIRED: "common.service.reauth-required",
-  CREDENTIAL_USE_TOKEN_SPENT: "common.service.reauth-required",
-  TOOL_TIMEOUT: "common.error.timeout",
-  LEASE_WAIT_TIMEOUT: "common.error.timeout",
-  MCP_NOT_CONNECTED: "common.error.unavailable",
-  MCP_NOT_REATTACHED: "common.error.unavailable",
-  HOST_TRANSPORT_UNAVAILABLE: "common.error.unavailable",
-  STORAGE_UNAVAILABLE: "common.error.unavailable",
-  NETWORK_RESOLVE_FAILED: "common.error.unavailable",
-  STORAGE_CONFLICT: "common.error.conflict",
-  MCP_RESOURCE_TOO_LARGE: "common.error.too-large",
-  EFFECT_RECONCILE_REQUIRED: "common.service.unknown",
-  STORAGE_RECONCILE_REQUIRED: "common.service.unknown",
-  STORAGE_KEY_INVALID: "common.error.invalid",
-  MCP_PROMPT_ARGUMENTS_INVALID: "common.error.invalid",
-} as const satisfies Partial<Record<PrologueError["code"], string>>;
-
-/** Preserves SDK `CANCELLED` across Prologue dispatch and collection write guards, which only forward Prologue codes. */
-function sdkDispatchControl(control: ReviewDecisionControl): ReviewDecisionControl {
-  const toSdkError = (error: unknown): never => {
-    if (error instanceof ActionError && error.code === "actions.cancelled") {
-      throw createPrologueError("CANCELLED", "MCP operation cancelled");
-    }
-    throw error;
-  };
-  return {
-    assertCurrent() {
-      try { control.assertCurrent(); }
-      catch (error) { toSdkError(error); }
-    },
-    async beforeEffect() {
-      try { await control.beforeEffect(); }
-      catch (error) { toSdkError(error); }
-    },
-  };
-}
-
-function operationControl(options?: AgentMcpOperationControl, signal = options?.signal): McpControl {
-  const assertCurrent = () => {
-    if (signal?.aborted) throw cancelledFromSignal(signal);
-    if (options?.signal?.aborted) throw cancelledFromSignal(options.signal);
-    requireSynchronous(options?.assertCurrent?.());
-  };
-  return { signal, assertCurrent, beforeEffect: async () => { assertCurrent(); await options?.beforeDispatch?.(); assertCurrent(); } };
-}
-const KIND = "molis-mcp";
-/** The project MCP configurations: one App collection of header-only records (no secret goes in a header). */
-function configurations(runtime: Runtime) {
-  if (!runtime.collections.list().some(one => one.id === KIND)) runtime.collections.register({ id: KIND, sensitivity: "header-only" });
-  return runtime.collections.open(KIND);
-}
-/** Writes a configuration at the version it was read at (`0`: it must not exist yet). */
-const saveConfiguration = (runtime: Runtime, id: string, expectedVersion: number, header: Readonly<Record<string, unknown>>) =>
-  expectedVersion === 0 ? configurations(runtime).create({ id, header }) : configurations(runtime).update({ id, expectedVersion, header });
-/** Each configuration has a distinct SDK connection identity; old calls cannot target a replacement. */
-export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.configuration_version}`;
-/**
- * A tool's shape as chosen, so a tool whose shape changed is chosen again. The earlier package's fingerprint covered the
- * tool's input shape alone (after its own annotation normalization; the tool's name was matched beside it); this one covers
- * the name and the input shape as the service declares it now (the package keeps it verbatim), with keys sorted so their
- * order never counts.
- */
-export const mcpToolVersion = (tool: { readonly name: string; readonly inputShape: unknown }) =>
-  createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
-interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
-  id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
-  /** Canonical HTTP URL used for dispatch and credential binding. `endpoint` is the person's spelling. */
-  endpoint_url?: string;
-}
-const sameOwner = (a: AgentSkillOwner, b: AgentSkillOwner) => a.project_id === b.project_id && a.plugin_id === b.plugin_id;
-function text(value: unknown, key: string, max?: number) {
-  if (typeof value !== "string" || !value.trim() || (max !== undefined && value.length > max) || /[\x00\r\n]/.test(value)) throw agentErrors.mcp_refused("Invalid MCP configuration field", { key });
-  return value.trim();
-}
-function canonicalEndpoint(value: string) {
-  const url = new URL(value);
-  // Decision 90, C-02: credential-shaped query keys only make the address validation stricter.
-  if (url.username || url.password || url.hash || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw agentErrors.mcp_refused("MCP endpoint contains credentials or a fragment", { key: "workbench.agent-host.error.service-address-auth" });
-  if (url.protocol !== "https:" && !isLoopbackHttpUrl(url)) throw agentErrors.mcp_refused("Non-loopback MCP endpoints require HTTPS", { key: "workbench.agent-host.error.service-https" });
-  return url.toString();
-}
 
 async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Saved | undefined, address: string,
   options: McpLibraryOptions, control: McpControl): Promise<{ connection_id?: string; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
@@ -166,10 +30,10 @@ async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Sa
     if (!options.saveConnection) throw agentErrors.mcp_refused("MCP credential saving is unavailable", { key: "workbench.agent-host.error.service-add-connection" });
     await control.beforeEffect();
     control.assertCurrent();
-    return options.saveConnection({ label: input.label, endpoint: address, secret: text(input.auth.secret, "workbench.agent-host.error.service-auth", 16384) }, control.assertCurrent);
+    return options.saveConnection({ label: input.label, endpoint: address, secret: mcpText(input.auth.secret, "workbench.agent-host.error.service-auth", 16384) }, control.assertCurrent);
   }
   if (input.auth?.kind === "connection") {
-    const connection_id = text(input.auth.connection_id, "common.service.account-unavailable", 128);
+    const connection_id = mcpText(input.auth.connection_id, "common.service.account-unavailable", 128);
     const source = await options.resolveConnection?.(connection_id, address, control);
     if (!source) throw agentErrors.mcp_refused("Selected MCP connection is unavailable", { key: "common.service.account-unavailable" });
     return { connection_id, assertCurrent: typeof source === "string" ? undefined : source.assertCurrent };
@@ -281,17 +145,17 @@ async function resolveHostCredential(options: McpLibraryOptions, saved: Saved, c
 
 /** The configuration a save stores, checked per transport; an HTTP server's new credential is handed back to discard if the save fails. */
 async function savedConfiguration(owner: AgentSkillOwner, id: string, input: AgentMcpServerInput, previous: Saved | undefined, options: McpLibraryOptions, control: McpControl): Promise<{ saved: Saved; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
-  const base = { ...owner, id, label: text(input.label, "workbench.agent-host.error.service-name"), enabled: input.enabled, timeout_ms: input.timeout_ms };
+  const base = { ...owner, id, label: mcpText(input.label, "workbench.agent-host.error.service-name"), enabled: input.enabled, timeout_ms: input.timeout_ms };
   if (input.transport === "stdio") {
     if (!input.directory?.realpath_verified || !input.directory.canonical_path) throw agentErrors.mcp_refused("MCP requires a verified workspace", { key: "workbench.agent-host.error.service-folder" });
     const count = 64, length = 4096;
     if (!Array.isArray(input.argv) || input.argv.length > count || input.argv.some(arg => typeof arg !== "string" || arg.length > length || arg.includes("\0"))) {
       throw agentErrors.mcp_refused("Invalid MCP launch arguments", { key: "workbench.agent-host.error.service-arguments", args: { count, length } });
     }
-    return { saved: { ...base, transport: "stdio", directory: { ...input.directory }, executable: text(input.executable, "workbench.agent-host.error.service-program", 4096), argv: [...input.argv] } };
+    return { saved: { ...base, transport: "stdio", directory: { ...input.directory }, executable: mcpText(input.executable, "workbench.agent-host.error.service-program", 4096), argv: [...input.argv] } };
   }
   if (input.transport === "http") {
-    const endpoint = text(input.endpoint, "workbench.agent-host.error.service-address");
+    const endpoint = mcpText(input.endpoint, "workbench.agent-host.error.service-address");
     const address = canonicalEndpoint(endpoint);
     const prepared = await prepareMcpAuthentication(input, previous, address, options, control);
     return { saved: { ...base, transport: "http", endpoint, endpoint_url: address, ...(prepared.connection_id ? { auth_connection_id: prepared.connection_id } : {}) }, discard: prepared.discard, assertCurrent: prepared.assertCurrent };

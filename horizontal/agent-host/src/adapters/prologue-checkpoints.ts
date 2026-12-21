@@ -1,14 +1,93 @@
+import { type DispatchProof, type DispatchReceipt, type Effect, type ExactRef, type Runtime, WORKSPACE_REWIND_KIND } from "@prologue/sdk";
+import type { NodeHost, RoundState } from "./prologue-node-kit.js";
+import { ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { isGatewayChange } from "./prologue-action-gateway.js";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { WORKSPACE_REWIND_KIND, type Effect, type ExactRef, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentCheckpoint, AgentCheckpointsCapability, AgentReviewDecisionInput, AgentReviewReceipt, AgentReviewRequest, AgentRewindReviewDocument, AgentWorkingDirectory } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentReviewQueue, ReviewDecisionCommit } from "../reviews.js";
+import type { AgentReviewQueue } from "../reviews.js";
+import type { ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
-import { inspectReviewEffect } from "./prologue-review-effects.js";
 import { savedRefusal } from "./prologue-refusals.js";
+
+type ReviewEffect = { effect: Effect | undefined; dispatch: DispatchReceipt | { state: "unknown" }; inspectionFailure?: unknown };
+
+const committingReceipts = new WeakMap<Runtime, Map<string, Promise<ReviewEffect>>>();
+
+/** Readers share the late-receipt fence without inspecting the dispatch or starting a reconciliation. */
+export async function readReviewEffect(runtime: Runtime, ref: ExactRef<"effect">) {
+  const committing = committingReceipts.get(runtime)?.get(ref.id);
+  return committing ? (await committing).effect : runtime.effects.get(ref);
+}
+
+/** Reconcile only the original SDK dispatch evidence; never infer execution from business data or replay it. */
+export async function inspectReviewEffect(runtime: Runtime, ref: ExactRef<"effect">): Promise<ReviewEffect> {
+  const pending = () => committingReceipts.get(runtime)?.get(ref.id);
+  try {
+    const existing = pending();
+    if (existing) return existing;
+    const dispatch = await runtime.effects.inspectDispatch(ref);
+    const receipt = pending();
+    if (receipt) return receipt;
+    let effect = runtime.effects.get(ref);
+    if (effect?.state === "reconcile-required" && dispatch.state !== "unknown") {
+      if (dispatch.state === "not-dispatched") await runtime.effects.reconcile(ref, { kind: "known-not-happened", why: "The original Host dispatch record confirms no dispatch." });
+      else if (dispatch.receiptId) await runtime.effects.reconcile(ref, { kind: "host-receipt", receiptId: dispatch.receiptId });
+      effect = runtime.effects.get(ref);
+    }
+    return { effect, dispatch };
+  } catch (inspectionFailure) {
+    // One unreadable receipt stays unknown without hiding unrelated reviews.
+    return pending() ?? { effect: runtime.effects.get(ref), dispatch: { state: "unknown" }, inspectionFailure };
+  }
+}
+
+/** The Node Host may still receive the result of a business action after the Run stops waiting. */
+export function actionDispatchReceipts(host: NodeHost, state: Pick<RoundState, "actionReviews">, currentRuntime: () => Runtime | undefined) {
+  const active = new Set<Promise<ReviewEffect>>();
+  let closed = false;
+  const bridged: NodeHost = { ...host, async openDispatch(input) {
+    const runtime = currentRuntime();
+    const effect = runtime?.effects.get({ kind: "effect", id: input.policyReceipt, revision: 1 });
+    const permit = await host.openDispatch(input);
+    const origin = effect?.proposal.origin, subject = effect?.proposal.subject;
+    if (runtime && effect?.state === "dispatching" && origin?.session && origin.toolCall && subject?.what === "tool"
+      && (isGatewayChange(subject.name) || subject.name.startsWith(ACTION_TOOL_PREFIX)) && `${runtime.identity.app.appId}~${effect.proposal.inputFingerprint}` === permit.fingerprint) {
+      state.actionReviews.get(origin.session)?.bindReceipt(effect, async outcome => {
+        if (closed) return false;
+        const unresolved = runtime.effects.get(effect.ref);
+        if (unresolved?.state !== "reconcile-required") return false;
+        let receipts = committingReceipts.get(runtime);
+        if (!receipts) { receipts = new Map(); committingReceipts.set(runtime, receipts); }
+        const unknown: ReviewEffect = { effect: unresolved, dispatch: { state: "unknown" } };
+        // Install the fence before any await. Readers must not observe the SDK's provisional in-memory state.
+        const commit = Promise.resolve().then(async (): Promise<ReviewEffect> => {
+          let proof: DispatchProof = { kind: "known-not-happened", why: "The original Assistant client cancelled before invoking the ActionService." };
+          if (outcome === "completed") {
+            const receipt = await host.closeDispatch({ permit, ok: true });
+            if (receipt.fingerprint !== permit.fingerprint || receipt.ok !== true || !receipt.receiptId) return unknown;
+            proof = { kind: "host-receipt", receiptId: receipt.receiptId };
+          }
+          const saved = await runtime.effects.reconcile(effect.ref, proof);
+          if (saved.state !== (outcome === "completed" ? "completed" : "failed")) return unknown;
+          return { effect: saved, dispatch: await runtime.effects.inspectDispatch(effect.ref) };
+        }).catch(() => unknown);
+        receipts.set(effect.ref.id, commit);
+        active.add(commit);
+        const verified = (await commit).dispatch.state !== "unknown";
+        active.delete(commit);
+        // Keep a conservative projection after an unconfirmed commit. The next Runtime rehydrates from the durable ledger.
+        if (verified) receipts.delete(effect.ref.id);
+        return verified;
+      });
+    }
+    return permit;
+  } };
+  return { host: bridged, async close() { closed = true; await Promise.all(active); } };
+}
 
 /** Host-owned provenance only. Execution and content remain in SDK Effects/Resources. */
 export interface PrologueRewindIntent {
@@ -18,11 +97,13 @@ export interface PrologueRewindIntent {
   root_ref: ExactRef<"authorized-root">;
   requested_at: string;
 }
+
 interface CheckpointIndex {
   owner: { project_id: string; plugin_id: string; install_id: string };
   attempts: Array<{ frozen: { directory?: AgentWorkingDirectory }; run_id?: string }>;
   rewinds?: PrologueRewindIntent[];
 }
+
 interface Ports {
   runtime: Runtime;
   queue: AgentReviewQueue;
@@ -31,10 +112,12 @@ interface Ports {
   remember(id: string, intent: PrologueRewindIntent): Promise<void>;
   readResource(ref: ExactRef<"resource">): Promise<unknown>;
 }
+
 const sameRef = (a: unknown, b: ExactRef<"authorized-root">) => {
   const value = a as Partial<ExactRef<"authorized-root">> | undefined;
   return value?.kind === b.kind && value.id === b.id && value.revision === b.revision;
 };
+
 const safePath = (path: unknown): path is string => typeof path === "string" && path.length > 0
   && !path.startsWith("/") && !path.includes("\\") && !path.split("/").some(part => part === ".." || part === "." || !part);
 

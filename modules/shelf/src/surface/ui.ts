@@ -11,9 +11,8 @@ import type {
   ShelfItemRecord,
 } from "../contract.js";
 import { icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { emptyMaterials } from "./empty-materials.js";
-import { SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
-import { clipLabel } from "../clip-label.js";
+import { emptyMaterials, SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
+import { clipLabel, splitDisplayFilename } from "../action-schema.js";
 
 export const SHELF_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.ui.v1";
 
@@ -78,7 +77,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       ${stageFold(uiText.text("shelf.ui.clipboard-history"), "clipboard", model.clipboard.length, `<p class="shelf-clip-hint" data-shelf-clip-hint ${model.clipboard.length ? "" : "hidden"}>${uiText("shelf.ui.click-to-select-double-make")}</p><ul class="shelf-tree" data-shelf-list="clipboard" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.clipboard-history")}">${model.clipboard.map((clip) => renderClip(clip, clip.clip_id === model.current_clip_id, clip.clip_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.clipboard-is-empty"))}</ul><button class="shelf-clip-more" type="button" data-shelf-clip-more hidden>${uiText("shelf.rows.show-all")}</button>`)}
       </div>
       <footer class="shelf-side-foot"><span data-shelf-foot-left>${uiText("shelf.rows.working-copies")}</span><span>${uiText("shelf.ui.v-pastes-current")}</span></footer>
-      ${renderDropOverlay(p)}
+      ${renderDropOverlay()}
     </div>
     <dialog class="mw-dialog mw-dialog--form" data-shelf-result-dialog aria-label="${uiText("shelf.ui.receive-project-results")}">
       <form class="mw-form mw-dialog__shell" data-shelf-result-form>
@@ -142,14 +141,14 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <p class="shelf-bar-hint" data-shelf-bar-hint hidden>${uiText("shelf.ui.configure-an-ai-model-in")}</p>
         <div class="shelf-bar" data-shelf-bar></div>
       </div>
-      ${renderDropOverlay(p)}
+      ${renderDropOverlay()}
       </div>
     </div>
-    ${renderDropOverlay(p)}
+    ${renderDropOverlay()}
   </section>`;
 }
 
-function renderDropOverlay(_p: ShelfUiPrimitives): string {
+function renderDropOverlay(): string {
   return `<div class="shelf-drop" data-shelf-drop data-drop-target aria-hidden="true"><div class="shelf-drop-veil"></div><div class="shelf-drop-frame"></div><div class="shelf-drop-card">${SHELF_GLYPH.tray}<b>${uiText("shelf.bar.add-to-materials")}</b></div></div>`;
 }
 
@@ -184,9 +183,9 @@ function clockLabel(stamp: string): string {
 
 /** Keep a file extension visible while the stem yields. URLs stay one run of text. */
 function renderShelfName(name: string, escape: (value: unknown) => string): string {
-  const match = name.includes("://") ? null : name.match(/^(.+?)(\.[A-Za-z0-9]{1,8})$/);
-  if (!match || match[1].length < 2) return `<span class="shelf-name">${escape(name)}</span>`;
-  return `<span class="shelf-name"><span class="shelf-name__stem">${escape(match[1])}</span><span class="shelf-name__ext">${escape(match[2])}</span></span>`;
+  const split = splitDisplayFilename(name);
+  if (!split) return `<span class="shelf-name">${escape(name)}</span>`;
+  return `<span class="shelf-name"><span class="shelf-name__stem">${escape(split[0])}</span><span class="shelf-name__ext">${escape(split[1])}</span></span>`;
 }
 
 export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPrimitives): string {

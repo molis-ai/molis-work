@@ -52,7 +52,7 @@ import { HOST_METHOD_OWNERS, bindPrologueInference, hostJudgmentRuleEditPermissi
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-role-materials.js";
+import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";

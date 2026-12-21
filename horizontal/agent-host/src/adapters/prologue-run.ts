@@ -1,15 +1,16 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
-import { modelReceipts } from "./prologue-model-receipts.js";
+import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
+import { modelReceipts } from "./prologue-round-setup.js";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelIdleMsOf } from "./prologue-common.js";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { resultSubmissionTool } from "./prologue-result-submission.js";
-import { roundTextReader } from "./prologue-text-reader.js";
-import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-child-setup.js";
-import { sessionOpeningReader } from "./prologue-session-opening.js";
-import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
+import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
+import { roundTextReader } from "./prologue-common.js";
+import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
+import { sessionOpeningReader } from "./prologue-session-index.js";
+import { originalRunEvents, recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isTerminalEventType, projectInputReceipts, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
@@ -23,15 +24,15 @@ import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@m
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindRoundTools } from "./prologue-action-tools.js";
-import { createPrologueCompactor, type CompactionConnection } from "./prologue-compaction.js";
-import { mcpConnectionId } from "./prologue-mcp.js";
-import { inlineMethods } from "./prologue-methods.js";
-import { roundReferenceKinds } from "./prologue-reference-kinds.js";
+import { createPrologueCompactor, type CompactionConnection } from "./prologue-round-lifecycle.js";
+import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
+import { inlineMethods } from "./prologue-round-children.js";
+import { roundReferenceKinds } from "./prologue-model-switch.js";
 import { DEFAULT_ROUND_EXTENSIONS, type PreparedRoundExtension } from "./prologue-round-extension.js";
 import { roundGateway } from "./prologue-round-gateway.js";
-import { roundInstructions } from "./prologue-run-instructions.js";
-import { runModelParams } from "./prologue-run-params.js";
-import { rolePromptReader } from "./prologue-role-materials.js";
+import { roundInstructions } from "./prologue-round-lifecycle.js";
+import { runModelParams } from "./prologue-common.js";
+import { rolePromptReader } from "./prologue-model-switch.js";
 import { childGrant, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { SurfaceAttachment } from "./prologue-surfaces.js";
 import type { PrologueEvent } from "./prologue-stream.js";
@@ -39,13 +40,13 @@ import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
 import { prologueToolName, stageTextResource } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
-import { roundMcp } from "./prologue-round-mcp.js";
-import { stopSdkRun } from "./prologue-stop-run.js";
+import { roundMcp } from "./prologue-mcp-dispatch.js";
+import { stopSdkRun } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { worksOnBoard } from "../tool-catalog.js";
 import { dimensionTags } from "./prologue-memory-values.js";
-import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-run-deps.js";
+import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-node-port.js";
 import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundSurface, roundBinding, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
@@ -284,9 +285,8 @@ function pluginRevocationSignal(
 
 async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, reach: RoundReach, work?: PrologueWorkDelegation, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
-  const idleMinutes = input.provenance.frozen.budget?.max_duration_ms === undefined
-    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
-  if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
+  const modelIdleMs = modelIdleMsOf(input.provenance.frozen.budget?.max_duration_ms === undefined
+    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
   // The person's execution reminder switches, read once for the round and kept with it; repeat notices as the runtime holds them (62-4B-1f).
   const switches = deps.options.executionReminders?.() ?? DEFAULT_AGENT_EXECUTION_REMINDERS;
   if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
@@ -360,7 +360,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       for (const { control } of activeExact()) await control.beforeEffect();
       return () => { requireSynchronous(original?.()); assertDispatchCurrent(); };
     };
-    const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);

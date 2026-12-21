@@ -1,7 +1,7 @@
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference-materials.js";
+import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";

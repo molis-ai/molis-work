@@ -551,7 +551,7 @@ test("P2-2a: a failed run start after stageMaterials and roundFocus revokes ever
 });
 
 test("R-2B: parallel board-open/dispatch-subagent calls after the same finished step emit one card and share its outcome cleanly", async () => {
-  const { registerStepPause } = await import("../horizontal/agent-host/dist/adapters/prologue-step-pause.js");
+  const { registerStepPause } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board.js");
   type Hook = (context: { origin?: { session?: string; run?: string }; input?: unknown }) => Promise<{ kind: string; why?: string }>;
   let hook!: Hook;
   const runtime = { hooks: { register(reg: { handler: Hook }) { hook = reg.handler; } } } as never;

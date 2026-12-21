@@ -1,0 +1,408 @@
+import type { AgentRunOffer, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
+import type { AgentUsageCoverage, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PrologueUsageReceipt } from "../inference.js";
+import { closeInputs } from "./prologue-inputs.js";
+import type { ModelEvent } from "@prologue/sdk";
+import type { PrologueApprovalWaiting, PrologueEvent, PrologueStreamState } from "./prologue-stream.js";
+import { isDeepStrictEqual } from "node:util";
+import { materialsActions, MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { knowledgeActions, KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { actionToolRefs } from "./prologue-action-tools.js";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+
+/**
+ * The Run's usage as its receipts say it: a number the provider never reported is never presented as one it did, and a
+ * receipt already counted is not counted again on replay.
+ */
+
+export function updateUsage(state: PrologueStreamState): void {
+  const compaction = state.compaction_receipts.size || state.compaction_unaccounted
+    ? { recorded_calls: state.compaction_receipts.size, incomplete: state.compaction_unaccounted > 0 } : undefined;
+  const receipts = [...state.compaction_receipts.values(), ...state.usage_receipts.values(), ...(state.usage_preview ? [state.usage_preview] : [])];
+  if (!receipts.length) {
+    if (compaction) state.usage = { ...state.usage, compaction };
+    return;
+  }
+  const aggregate = (values: Array<{ source: string; value: number | undefined }>) => {
+    const known = values.filter(item => item.source !== "unknown" && item.value !== undefined && Number.isFinite(item.value) && item.value >= 0);
+    const estimated = known.some(item => item.source !== "reported");
+    const partial = known.length !== values.length;
+    const coverage: AgentUsageCoverage = !known.length ? "unknown" : partial
+      ? estimated ? "partial-estimated" : "partial" : estimated ? "estimated" : "reported";
+    return { value: known.length ? known.reduce((sum, item) => sum + item.value!, 0) : undefined, coverage };
+  };
+  const token = (field: "input" | "output" | "cacheRead" | "cacheWrite") => aggregate(receipts.map(r => ({ source: r[field].source, value: r[field].tokens })));
+  const input = token("input"), output = token("output"), read = token("cacheRead"), write = token("cacheWrite");
+  const cost = aggregate(receipts.map(r => ({ source: r.cost.currency === "USD" ? r.cost.source : "unknown", value: r.cost.amount })));
+  const unknown = [input, output].some(item => ["unknown", "partial", "partial-estimated"].includes(item.coverage));
+  const estimated = [input, output].some(item => item.coverage.includes("estimated"));
+  // The window in use is the latest main call's whole prompt; compaction calls size a different request.
+  const latest = state.usage_preview ?? [...state.usage_receipts.values()].at(-1);
+  const includesCache = latest?.promptIncludesCache ?? state.prompt_includes_cache ?? false;
+  const prompt = latest ? [latest.input, ...(includesCache ? [] : [latest.cacheRead, latest.cacheWrite])] : [];
+  const context = prompt.length && prompt[0]!.source !== "unknown" && prompt[0]!.tokens !== undefined ? {
+    tokens: prompt.reduce((sum, count) => sum + (count.source === "unknown" || count.tokens === undefined ? 0 : count.tokens), 0),
+    coverage: (prompt.every(count => count.source === "reported") ? "reported" : prompt.some(count => count.source === "unknown") ? "partial" : "estimated") as AgentUsageCoverage,
+  } : undefined;
+  state.usage = {
+    ...(context ? { context } : {}),
+    ...(compaction ? { compaction } : {}),
+    tokens: {
+      input: input.value ?? 0, output: output.value ?? 0,
+      ...(read.value === undefined ? {} : { cached_input: read.value }),
+      ...(write.value === undefined ? {} : { cache_creation: write.value }),
+    },
+    ...(cost.value === undefined ? {} : { cost_usd: cost.value }),
+    coverage: { input: input.coverage, output: output.coverage, cached_input: read.coverage, cache_creation: write.coverage, cost_usd: cost.coverage },
+    ...(unknown ? { unavailable_reason: "partial" }
+      : estimated ? { unavailable_reason: "estimated" } : {}),
+  };
+}
+
+/** A provider may stream partial cumulative snapshots for a single call. */
+function mergeUsage(previous: PrologueUsageReceipt | undefined, next: PrologueUsageReceipt): PrologueUsageReceipt {
+  if (!previous) return next;
+  const known = (before: PrologueTokenCount, after: PrologueTokenCount) =>
+    after.source === "unknown" || after.tokens === undefined ? before : after;
+  const promptIncludesCache = next.promptIncludesCache ?? previous.promptIncludesCache;
+  return {
+    input: known(previous.input, next.input),
+    output: known(previous.output, next.output),
+    cacheRead: known(previous.cacheRead, next.cacheRead),
+    cacheWrite: known(previous.cacheWrite, next.cacheWrite),
+    cost: next.cost.source === "unknown" || next.cost.amount === undefined ? previous.cost : next.cost,
+    ...(promptIncludesCache === undefined ? {} : { promptIncludesCache }),
+  };
+}
+
+/** A call's running snapshot: shown until its final receipt arrives. */
+function applyUsage(state: PrologueStreamState, event: PrologueEvent): boolean {
+  state.usage_preview = mergeUsage(state.usage_preview, (event as Extract<PrologueEvent, { type: "usage" }>).receipt);
+  updateUsage(state);
+  return true;
+}
+
+function applyUsageRecorded(state: PrologueStreamState, event: PrologueEvent): boolean {
+  const usage = event as Extract<PrologueEvent, { type: "usage-recorded" }>;
+  if (state.usage_receipts.has(usage.callId)) return false;
+  state.usage_receipts.set(usage.callId, usage.receipt);
+  state.usage_preview = undefined;
+  updateUsage(state);
+  return true;
+}
+
+function applyCompactionUsageRecorded(state: PrologueStreamState, event: PrologueEvent): boolean {
+  const usage = event as Extract<PrologueEvent, { type: "compaction-usage-recorded" }>;
+  if (state.compaction_receipts.has(usage.callId)) return false;
+  state.compaction_receipts.set(usage.callId, usage.receipt);
+  updateUsage(state);
+  return true;
+}
+
+/** The usage events' handlers, keyed by event type. */
+export const USAGE_HANDLERS = {
+  usage: applyUsage,
+  "usage-recorded": applyUsageRecorded,
+  "compaction-usage-recorded": applyCompactionUsageRecorded,
+} as const;
+
+/** Retrieval and final dispatch are separate facts; all three reading strategies retain their receipts. */
+export function applyMemoryRecalled(state: PrologueStreamState, event: PrologueEvent, _at: string | null): boolean {
+  const recalled = event as Extract<PrologueEvent, { type: "memory-recalled" }>;
+  const previous = state.memory_recalled;
+  const retrieval = recalled.retrieval, cost = retrieval?.cost;
+  const unique = (items: Array<{ memory_id: string; version: number }>) => [...new Map(items.map(item => [`${item.memory_id}:${item.version}`, item])).values()];
+  state.memory_recalled = { ...previous, method: recalled.method === "recall" ? "recall" : "pinned",
+    injected: previous?.injected ?? [], contexts: previous?.contexts ?? [],
+    selected: unique([...(previous?.selected ?? []), ...(recalled.injected ?? []).map(one => ({ memory_id: one.id, version: one.version }))]),
+    omitted: unique([...(previous?.omitted ?? []), ...(recalled.omitted ?? []).map(one => ({ memory_id: one.id, version: one.version }))]),
+    unavailable: [...new Set([...(previous?.unavailable ?? []), ...(recalled.unavailable ?? [])])],
+    retrievals: [...(previous?.retrievals ?? []), ...(retrieval ? [{ receipt_id: retrieval.receiptId, outcome: retrieval.outcome,
+      ...(retrieval.errorCode !== undefined ? { error_code: retrieval.errorCode } : {}),
+      ...(retrieval.attempts !== undefined ? { attempts: retrieval.attempts.map(attempt => ({ algorithm: attempt.algorithm, outcome: attempt.outcome,
+        ...(attempt.fallbackFrom !== undefined ? { fallback_from: attempt.fallbackFrom } : {}),
+        ...(attempt.errorCode !== undefined ? { error_code: attempt.errorCode } : {}) })) } : {}),
+      ...(cost !== undefined ? { cost: { recaller_calls: cost.recallerCalls,
+        ...(cost.recallerUsage !== undefined ? { recaller_usage: {
+          ...(cost.recallerUsage.inputTokens !== undefined ? { input_tokens: cost.recallerUsage.inputTokens } : {}),
+          ...(cost.recallerUsage.outputTokens !== undefined ? { output_tokens: cost.recallerUsage.outputTokens } : {}),
+          ...(cost.recallerUsage.cachedInputTokens !== undefined ? { cached_input_tokens: cost.recallerUsage.cachedInputTokens } : {}),
+        } } : {}),
+        directory_entries: cost.directoryEntries, directory_enumerations: cost.directoryEnumerations, directory_traversal: cost.directoryTraversal,
+        metadata_reads: cost.metadataReads, body_reads: cost.bodyReads, records_scanned: cost.recordsScanned,
+        candidates_exposed: cost.candidatesExposed, ...(cost.elapsedMs !== undefined ? { elapsed_ms: cost.elapsedMs } : {}), complete: cost.complete } } : {}) }] : [])] };
+  return true;
+}
+
+export function applyMemoryContext(state: PrologueStreamState, event: PrologueEvent, _at: string | null): boolean {
+  const context = event as Extract<PrologueEvent, { type: "memory-context" }>;
+  const previous = state.memory_recalled ?? { method: "recall" as const, injected: [], omitted: [], unavailable: [], selected: [], retrievals: [], contexts: [] };
+  const projected = { call_id: context.callId, status: context.status, tokens: context.tokens, budget_tokens: context.budgetTokens, basis: context.basis,
+    references: context.references.map(one => ({ receipt_id: one.receiptId, memory_id: one.id, version: one.version })),
+    parts: context.parts.map(one => ({ ...one })) };
+  const contexts = [...previous.contexts.filter(one => one.call_id !== projected.call_id), projected];
+  const dispatched = contexts.filter(one => one.status === "dispatched-or-unknown" || one.status === "response-observed").flatMap(one => one.references);
+  state.memory_recalled = { ...previous, contexts,
+    injected: [...new Map(dispatched.map(({ memory_id, version }) => [`${memory_id}:${version}`, { memory_id, version }])).values()] };
+  return true;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+/** Project only a completed content read of an exact frozen material. Never put general tool arguments in activity. */
+export function roundMaterialReads(frozen: AgentFrozenStart) {
+  const materials = frozen.text_materials.flatMap(item => [item, ...(item.overflow_materials ?? [])]);
+  const tools = frozen.action_tools?.length ? actionToolRefs(frozen.action_tools) : undefined;
+  type Receipt = Record<string, unknown>;
+  type Match = (receipt: Receipt) => string | undefined;
+  const pending = new Map<number, string | Match>();
+
+  function materialRead(input: Receipt, receipt: Receipt): string | undefined {
+    if (input.mode !== "text" || receipt.state !== "ok" || typeof receipt.text !== "string") return;
+    const ref = record(input.ref);
+    if (!ref) return;
+    return materials.find(item => isDeepStrictEqual(item.material_ref, receipt.ref)
+      && isDeepStrictEqual(item.material_ref?.subject, ref.subject) && isDeepStrictEqual(item.material_ref?.range, ref.range)
+      && item.read_revision === receipt.read_revision)?.material_id;
+  }
+
+  function knowledgeRead(input: Receipt, receipt: Receipt): string | undefined {
+    if (typeof receipt.text !== "string" || !receipt.subject || !receipt.revision) return;
+    const matches = typeof input.subject === "string" ? input.subject === receipt.ref : isDeepStrictEqual(input.subject, receipt.subject);
+    if (!matches) return;
+    return materials.find(item => !item.material_ref?.range && isDeepStrictEqual(item.material_ref?.subject ?? item.subject, receipt.subject)
+      && item.read_revision === receipt.revision)?.material_id;
+  }
+
+  return {
+    start(sequence: number, name: string, args?: Receipt) {
+      if (!args) return;
+      if (name === ROUND_TEXT_READER) {
+        const material = materials.find(item => item.material_id === args.id);
+        if (material?.material_id) pending.set(sequence, material.material_id);
+        return;
+      }
+      const gateway = name === GATEWAY_TOOLS.read;
+      const action = gateway ? args : tools?.get(name);
+      const input = gateway ? record(args.input) : args;
+      if (!action || !input) return;
+      if (action.provider_id === MATERIALS_PROVIDER_ID && action.capability_id === materialsActions.read.capability_id) {
+        pending.set(sequence, receipt => materialRead(input, receipt));
+      } else if (action.provider_id === KNOWLEDGE_PROVIDER_ID && action.capability_id === knowledgeActions.read.capability_id) {
+        pending.set(sequence, receipt => knowledgeRead(input, receipt));
+      }
+    },
+    finish(sequence: number, content: string, completed: boolean) {
+      const read = pending.get(sequence);
+      pending.delete(sequence);
+      if (!read || !completed) return;
+      if (typeof read === "string") return read;
+      // Owner reads identify the exact reference and revision in their JSON receipt.
+      try {
+        const receipt = record(JSON.parse(content));
+        return receipt && read(receipt);
+      } catch { return; }
+    },
+  };
+}
+
+/**
+ * The kind of stop a runtime code says when the provider is not why (that is `modelFailureReason`, the same reason a single call
+ * gets). Read from the code. 兜底（决定 90）：只有 `*_BUDGET_EXCEEDED` 用完的是轮数、时长还是用量，运行时没有字段，只读它自己的英文原句判断，
+ * 结果只决定怎么向人说明这次停止。
+ */
+export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?: "turns" | "duration" | "budget"): AgentStopCategory | null {
+  switch (code) {
+    case "EFFECT_RECONCILE_REQUIRED": case "EFFECT_PAUSED_FOR_RECONCILE": case "STORAGE_RECONCILE_REQUIRED": return "outcome-unknown";
+    case "ROOT_PATH_PROTECTED": return "path-protected";
+    case "STORAGE_UNAVAILABLE": return "storage-unavailable";
+    // What this Home is handling at once has filled the pool: not the model, and not this round's own limit.
+    case "RESOURCE_CAPACITY_FULL": return "room-full";
+    case "MEMORY_SCOPE_DENIED": return "memory-permission";
+    case "RUN_INTERRUPTED": return "interrupted";
+    case "GUARDRAIL_FAILED": return "guardrail-error";
+    case "CANCELLED": return "cancelled";
+    case "AGENT_BUDGET_EXCEEDED": case "MODEL_BUDGET_EXCEEDED":
+      if (budgetKind === "turns") return "turn-limit";
+      if (budgetKind === "duration") return "time-limit";
+      if (budgetKind === "budget") return "budget";
+      return /\bturns?\b|maxTurns/iu.test(safeMessage) ? "turn-limit" : /wall.?clock|duration|timed.?out/iu.test(safeMessage) ? "time-limit" : "budget";
+    default: return code.startsWith("CONTEXT_COMPACTION") ? "compaction-failed" : null;
+  }
+}
+
+// policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
+// It only names the step as declined on the page; nothing runs or is allowed on it.
+const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
+
+/**
+ * The structured failure of a tool result as the runtime reports it: its own code and, for a declined effect, so. A refusal the Host
+ * raised is recorded by the Host under the call id when it refuses (`tool_refusals`) and put on the step by `applyToolFailures`;
+ * its words crossing the runtime are never read back for it (decision 90).
+ */
+export function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
+  const code = event.errorCode;
+  const declined = event.deniedBy !== undefined
+    ? event.deniedBy === "person"
+    : event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
+  return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
+}
+
+/** What the Host recorded about its own refusals of this run's calls, by SDK call id. */
+export type ToolFailureRecords = Record<string, {
+  /** A null reason means an input/tool mismatch with no permission label. */
+  reason?: AgentToolActivity["failure_reason"] | null;
+  code?: string;
+  kind?: AgentToolActivity["error_kind"];
+  fields?: AgentToolActivity["error_fields"];
+}>;
+
+/** Put each refusal on its unique failed call. Duplicate ids do not attest which event was refused. */
+export function applyToolFailures(activity: AgentToolActivity[], records: ToolFailureRecords): void {
+  const slots = new Map<string, number | null>();
+  activity.forEach(({ call_id }, index) => {
+    if (Object.hasOwn(records, call_id)) slots.set(call_id, slots.has(call_id) ? null : index);
+  });
+  for (const [id, index] of slots) {
+    if (index === null || activity[index]!.state !== "failed") continue;
+    const { failure_reason, ...rest } = activity[index]!;
+    const { reason = failure_reason, code, kind, fields } = records[id]!;
+    activity[index] = { ...rest, ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
+      ...(reason && { failure_reason: reason }) };
+  }
+}
+
+/**
+ * Steps and turns are never changed in place: a change is a new entry in the same position. A published view shares the entries it
+ * was built from, so a later change can never reach into a view a listener already holds.
+ */
+export function replaceActivity(activity: AgentToolActivity[], item: AgentToolActivity, change: Partial<AgentToolActivity>): void {
+  activity[activity.indexOf(item)] = { ...item, ...change };
+}
+
+/** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */
+export function rememberOffer(state: PrologueStreamState, text: string): void {
+  let offer: AgentRunOffer | undefined;
+  try { offer = (JSON.parse(text) as { offer?: AgentRunOffer }).offer; } catch { return; /* not a record the tool wrote */ }
+  if (!offer || typeof offer.offer_id !== "string" || state.offers.some(held => held.offer_id === offer!.offer_id)) return;
+  state.offers = [...state.offers, offer];
+}
+
+
+/** Keep the questions the person saw. A questionnaire's `why` is the model's reason for asking. */
+export function askedOf(input: Record<string, unknown> | undefined): string | undefined {
+  const prompts = Array.isArray(input?.questions)
+    ? input.questions.flatMap(item => typeof item?.prompt === "string" && item.prompt.trim() ? [item.prompt] : [])
+    : [];
+  return prompts.join("\n") || (typeof input?.why === "string" ? input.why : undefined);
+}
+
+/** Clear one pending from the waiting list once it has been answered. */
+/** Reasoning ends when anything else begins: text, a tool call, a prompt, a stop. */
+export function closeReasoning(state: PrologueStreamState): void {
+  const index = state.reasoning_index;
+  if (index === undefined) return;
+  delete state.reasoning_index;
+  const entry = state.activity[index];
+  if (entry?.state === "started") state.activity[index] = { ...entry, state: "completed" };
+}
+
+export function closeStreaming(state: PrologueStreamState): void {
+  closeReasoning(state);
+  if (state.streaming === "") return;
+  state.turns.push({
+    turn_id: `assistant-${state.turns.length + 1}`,
+    kind: "assistant",
+    text: state.streaming,
+    at: state.streaming_at,
+    sequence: state.streaming_sequence,
+  });
+  state.streaming = "";
+  state.streaming_at = null;
+  delete state.streaming_sequence;
+}
+
+/** Close the open assistant text without touching reasoning, so text and reasoning keep their order. */
+export function closeStreamingText(state: PrologueStreamState): void {
+  const reasoning = state.reasoning_index;
+  delete state.reasoning_index;
+  closeStreaming(state);
+  if (reasoning !== undefined) state.reasoning_index = reasoning;
+}
+
+/**
+ * Only the original SDK approval records can prove that a specific call never dispatched. Read them at closure,
+ * because a waiting event may have been answered since it was emitted. Missing or ambiguous origins stay unknown.
+ */
+export type ApprovalCallReader = (waiting: PrologueApprovalWaiting) => string | undefined;
+
+export function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
+  for (const waiting of state.awaiting_approval) {
+    const callId = readCall?.(waiting);
+    if (callId === undefined) continue;
+    // SDK call ids may repeat. An ambiguous association cannot prove which activity never ran.
+    const matches = state.activity.filter(activity => activity.call_id === callId);
+    const activity = matches.length === 1 ? matches[0] : undefined;
+    if (activity?.state !== "started") continue;
+    replaceActivity(state.activity, activity, { state: "failed", summary: `${activity.name} · ended-awaiting-approval`, ended_by: "round-ended" });
+  }
+}
+
+/** A restored prefix is readable history, not a live stream or a tool receipt. */
+export function closeInterruptedPrologueStream(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
+  delete state.tool_previews;
+  delete state.command_preview;
+  closeStreaming(state);
+  closeInputs(state);
+  closeSleep(state);
+  closeAwaitingApproval(state, readCall);
+  for (const activity of state.activity) {
+    if (activity.state === "started") replaceActivity(state.activity, activity, { state: "unknown", summary: `${activity.name} · interrupted` });
+  }
+  // `usage` is shared with views already published (frozen), so it is replaced, never changed in place.
+  state.usage = { ...state.usage, unavailable_reason: "interrupted" };
+}
+
+/** A Run that ended is not asleep any more: a wait it was in ends with it. */
+export function closeSleep(state: PrologueStreamState): void {
+  if (state.sleeping_until === undefined) return;
+  delete state.sleeping_until;
+  const asleep = state.activity.find(item => item.name === "sleep-wait" && item.state === "started");
+  if (asleep) replaceActivity(state.activity, asleep, { state: "completed", summary: "sleep-wait · run-ended" });
+}
+
+/** The SDK emits this once an invocation returns. It can precede or follow the
+ * tool result. Never infer an invocation, its identity or its status from text. */
+export function noteSkill(state: PrologueStreamState, event: Extract<ModelEvent, { type: "skill-invoked" }>, at: string | null): boolean {
+  const { skillRef: { id, revision }, mode, source, status, callId } = event;
+  let prior: AgentToolActivity | undefined;
+  for (let i = state.activity.length - 1; i >= 0; i--) {
+    const step = state.activity[i]!;
+    if (step.call_id === callId && (step.name === "invoke-skill" || step.skill)) { prior = step; break; }
+  }
+  if (prior?.skill) return false;
+  const method = state.methods?.find(item => item.runtime_ref?.id === id && item.runtime_ref.revision === revision);
+  const skill = { id, revision, mode, source, status, ...(method ? { name: method.name } : {}) };
+  const result = status === "failed" ? "failed" as const : "completed" as const;
+  if (prior) replaceActivity(state.activity, prior, { skill, ...(prior.state === "started" || prior.state === "completed" ? { state: result } : {}) });
+  else state.activity.push({ call_id: callId, name: "skill", target: "", state: result, summary: "", at, sequence: state.next_sequence++, skill });
+  return true;
+}
+
+export function settleProloguePending(state: PrologueStreamState, pendingId: string): boolean {
+  const before = state.awaiting_approval.length + state.awaiting_input.length;
+  state.awaiting_approval = state.awaiting_approval
+    .filter((item) => item.pending_id !== pendingId);
+  state.awaiting_input = state.awaiting_input.filter((item) => item.pending_id !== pendingId);
+  const after = state.awaiting_approval.length + state.awaiting_input.length;
+  if (after === before) return false;
+  if (state.phase === "awaiting-review" || state.phase === "awaiting-input") {
+    state.phase = state.awaiting_approval.length > 0 ? "awaiting-review"
+      : state.awaiting_input.length > 0 ? "awaiting-input" : "running";
+  }
+  return true;
+}

@@ -12,7 +12,7 @@ import { noSymbolServer, type SaySymbol, type SymbolWord } from "@molis-ai/molis
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { CODING_TOOLS, type ToolRunner } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { RoundTool } from "./prologue-action-tools.js";
 
 /** The Host tool name a role declares; `prologueToolName` maps it to the pack tool below. */

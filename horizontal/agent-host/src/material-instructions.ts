@@ -1,13 +1,19 @@
-import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import {
-  AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS,
-  agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type PromptUse, fencedMaterialText, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionRef, type AgentTurnView, type AgentOriginalInputDraft } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentPromptResolver, AgentStartAuthority } from "./index.js";
 import type { MaterialDispatch, MaterialSpan, SelectPrompt, promptDispatch } from "./model-dispatch.js";
 import { agentErrors } from "./errors.js";
+import { createHash, randomUUID } from "node:crypto";
+import type { AgentInputSend, AgentInputSendRequest } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { AgentExecutionReminderFacts } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
+import { promptHash, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { SUPPLEMENT_FILES, SUPPLEMENT_READER } from "./run-prompts.js";
+import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 
 /** A selected prompt is data. Assemble it last to measure its escaped value without searching authored text. */
 export function promptBody<T extends object>(header: T, body: string, use: PromptUse) {
@@ -26,7 +32,9 @@ interface PromptRead {
 
 // Only a scoped Host read can mark its own result. A plugin returning identical JSON has no marker.
 const reads = new WeakMap<object, PromptRead>();
+
 const noticeWidth = JSON.stringify(MATERIALS_NOTICE.body).length - 2;
+
 export function promptReadResult<T extends object>(header: T, body: string, use: PromptUse, assertCurrent: () => void) {
   const { value, span } = promptBody({ ...header, notice: MATERIALS_NOTICE.body }, body, use);
   reads.set(value, { notice: JSON.stringify({ ...header, notice: "" }).length - 2, span, assertCurrent });
@@ -46,7 +54,7 @@ export function promptReadDelivery(value: unknown, select?: SelectPrompt, dispat
 }
 
 /** Validate a supplied coordinate only. Do not search someone's text for evidence of a platform instruction. */
-export function verifiedNotices(text: string, offsets: MaterialNotices["material_notice_offsets"]): readonly number[] {
+function verifiedNotices(text: string, offsets: MaterialNotices["material_notice_offsets"]): readonly number[] {
   if (!validMaterialNotices(text, offsets)) throw agentErrors.capability_unavailable("Material notice offsets do not match the submitted text", { key: "common.error.invalid" });
   return offsets ?? [];
 }
@@ -160,4 +168,149 @@ function wholeCharacterParts(text: string, size: number): string[] {
     at += part.length;
   }
   return parts;
+}
+
+export type SupplementClause = Pick<OwnedPrompt, "owner_id" | "prompt_id"> & { readonly class: "internal"; readonly hash: string };
+
+const mark = Symbol("Host supplement");
+
+/** Only the Host holds this mark. JSON sent through actions cannot name instructions or authorize manual Skills. */
+export interface SupplementContext {
+  readonly clauses: readonly SupplementClause[];
+  /** Selected, editable role bodies frozen with this complete supplement, independent of later edits. */
+  readonly roles?: readonly PromptUse[];
+  readonly named: readonly SkillSelection[];
+  readonly categories: readonly string[];
+  /** A platform reminder (62-4B-1f): which one and the facts it was given on, so a page says so without reading the model's wording. */
+  readonly reminder?: AgentExecutionReminderFacts;
+}
+
+type Marked = AgentInputSend & { [mark]?: SupplementContext };
+
+export function hostSupplement(input: AgentInputSend, prompts: readonly OwnedPrompt[], named: readonly SkillSelection[] = [],
+  categories?: ReadonlySet<string>, roles?: readonly PromptUse[]): AgentInputSend {
+  if (!prompts.length && !named.length && !categories?.size && !roles?.length) return input;
+  const clauses = prompts.map(({ owner_id, prompt_id, body, class: kind }): SupplementClause => {
+    if (kind !== "internal") throw agentErrors.capability_unavailable("Supplements may reference only registered internal directives", { key: "common.error.invalid" });
+    return { owner_id, prompt_id, class: kind, hash: promptHash(body) };
+  });
+  const marked: Marked = { ...input, key: input.key ?? `host.${randomUUID()}`, source: "host",
+    [mark]: { clauses, ...(roles?.length ? { roles: structuredClone(roles) } : {}), named: structuredClone(named), categories: [...(categories ?? [])] } };
+  return marked;
+}
+
+export const supplementContext = (input: Marked): SupplementContext | undefined => input[mark];
+
+/** Join the Host's snapshot to the SDK input by its original key and exact payload, never by the wording of a message. */
+export function supplementIdentity(key: string, text: string): string {
+  return createHash("sha256").update(key).update("\0").update(text).digest("hex");
+}
+
+/** The SDK compares the exact text on a retry, including the fence. Bind a keyed fence to the
+ * complete material, so its author cannot insert the closing marker by knowing the input id. */
+export function supplementMaterial(data: unknown, key?: string) {
+  return fencedMaterialText(data, key ? "MATERIALS_" + supplementIdentity(key, JSON.stringify(data)) : undefined);
+}
+
+/** One line per thing said or done, oldest first: the person's words and the Agent's replies whole, a tool call by its target and outcome. */
+function runLines(run: AgentRunView): string[] {
+  const said = run.turns.flatMap((turn, at) => {
+    const text = at === 0 ? run.original_input?.text ?? turn.text : turn.steer?.original?.text ?? turn.text;
+    if (!text.trim() || turn.steer?.state === "withdrawn" || turn.kind !== "user" && turn.kind !== "assistant") return [];
+    const from = turn.kind === "assistant" ? "agent" : turn.steer?.source && turn.steer.source !== "person" ? "host" : "person";
+    return [{ at: turn.sequence ?? 0, line: { from, text } }];
+  });
+  const done = run.activity.map(call => ({ at: call.sequence ?? 0, line: { from: "tool", tool: call.name, target: call.target, state: call.state } }));
+  return [...said, ...done].sort((a, b) => a.at - b.at).map(({ line }) => JSON.stringify(line));
+}
+
+/**
+ * What a conversation holds up to now (or up to round `through`), its running round included: first the session it took over from, or
+ * the conversation it branched off up to the last round it carried over. A round further back than this session's own is looked for there.
+ */
+export async function conversationText(adapter: AgentRuntimeAdapter, session: AgentSessionRef, through?: string): Promise<string> {
+  const { continues, forked_from, runs } = await adapter.readSession(session), lines: string[] = [];
+  const upto = through === undefined ? runs.length : runs.findIndex(run => run.run_id === through) + 1, further = upto ? undefined : through;
+  for (const run of runs.slice(0, upto)) lines.push(...runLines(await adapter.read(run)));
+  const earlier = continues ? await conversationText(adapter, continues, further)
+    : forked_from?.run ? await conversationText(adapter, forked_from.session, further ?? forked_from.run.run_id) : "";
+  return [...(earlier ? [earlier] : []), ...lines].join("\n");
+}
+
+/**
+ * The supplement a person's new step is for (specs/ai-input-receipts D2, stages 3d-3 and 3d-5): one input of this very
+ * round, as the round's own record has it, and not one taken back. A forged id, one of another session or round, or a
+ * withdrawn one is refused before anything is written: by the Host's action once the call is current, and again by the
+ * runtime right before the board takes the step.
+ */
+export function checkOrigin(inputId: string, turns: readonly AgentTurnView[]): void {
+  const steer = turns.find(turn => turn.steer?.id === inputId)?.steer;
+  if (!steer) throw agentErrors.input_not_origin("Step origin is not an input to this run", { key: "workbench.agent-host.error.supplement-missing" });
+  if (steer.state === "withdrawn") throw agentErrors.input_not_origin("Step origin was withdrawn", { key: "workbench.agent-host.error.supplement-withdrawn" });
+}
+
+/** Provenance is checked independently of permissions; a plugin cannot manufacture personal authorship in its start DTO. */
+export function trustedOriginalInput(request: AgentStartRequest, offered: Omit<HostOfferedOriginalInput, "action"> | undefined): AgentOriginalInputDraft | undefined {
+  const original = request.original_input;
+  if (!original) return undefined;
+  if (original.written_by === "person" && (!offered || offered.use !== undefined || offered.install_id !== request.install_id
+    || offered.written_by !== "person" || offered.input_id !== original.input_id || offered.text !== original.text
+    || offered.occurred_at !== original.occurred_at)) throw agentErrors.capability_unavailable("Missing proof of original input", { key: "common.error.invalid" });
+  return structuredClone(original);
+}
+
+/** Source selected on the Host side of the exact run.control operation, outside the submitted action arguments. */
+export type SupplementAuthority = HostOfferedOriginalInput & {
+  readonly delivery?: { readonly text: string; readonly roles: readonly PromptUse[] };
+};
+
+/** A supplement's author comes from its protected operation, never the plugin's source field. */
+export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runtime_id" | "session_id" | "run_id">,
+  offered: SupplementAuthority | undefined, installId: string, canReadOriginal = false): AgentInputSend {
+  const { source: _source, materials, material_notice_offsets, ...send } = input;
+  const prompts: OwnedPrompt[] = [];
+  const marked = verifiedNotices(input.text, material_notice_offsets).length > 0;
+  if (marked) prompts.push(MATERIALS_NOTICE);
+  let materialNote = "";
+  if (materials?.length) {
+    const references = materials.map(({ via, ref, read_revision }) => {
+      assertMaterialRef(ref);
+      return via === "materials.read" ? { tool: via, input: { ref, mode: "text" } }
+        : { tool: via, input: { subject: ref.subject, expected_revision: read_revision } };
+    });
+    prompts.push(SUPPLEMENT_FILES);
+    if (!marked) prompts.push(MATERIALS_NOTICE);
+    materialNote = `\n\n${SUPPLEMENT_FILES.body}\n${supplementMaterial({ source: "attachments", references }, input.key).text}`;
+  }
+  if (offered?.use !== "supplement") return hostSupplement({ ...send, text: input.text + materialNote, source: "host" }, prompts);
+  if (offered.install_id !== installId || offered.written_by !== "person" || input.key !== `send.${offered.input_id}`) {
+    throw agentErrors.capability_unavailable("Missing proof of original supplement", { key: "common.error.invalid" });
+  }
+  const roles = offered.delivery?.text === input.text ? offered.delivery.roles : undefined;
+  const ownText = input.text === offered.text || input.text === offered.text.trim();
+  if (marked && ownText) throw agentErrors.capability_unavailable("Original input cannot be a platform material notice", { key: "common.error.invalid" });
+  const useReader = canReadOriginal && ownText && input.text.length > AGENT_TEXT_MATERIAL_CHARS;
+  if (useReader) prompts.push(SUPPLEMENT_READER);
+  const text = useReader ? fillPrompt(SUPPLEMENT_READER.body, { id: JSON.stringify(input.key) }) : input.text;
+  return text + materialNote === offered.text ? { ...send, source: "person" }
+    : hostSupplement({ ...send, text: text + materialNote, source: "host", original: { text: offered.text, source: "person" } }, prompts, [], undefined, roles);
+}
+
+/**
+ * The pictures a round brings, read for the caller from its own conversation attachments (platform capability audit §6): only
+ * references come in the request, and the bytes are the platform's, so a picture attached before a restart still goes. A reference
+ * that is not an attachment, one the caller does not own, or one that is not a picture the model can be shown refuses the round.
+ */
+export async function attachedImages(request: Pick<AgentStartRequest, "image_materials">, authority: Pick<AgentStartAuthority, "attachmentImage">): Promise<Array<{ material_id: string; bytes: Uint8Array }>> {
+  const wanted = request.image_materials ?? [];
+  if (!wanted.length) return [];
+  if (new Set(wanted.map(item => item.material_id)).size !== wanted.length) throw agentErrors.capability_unavailable("Duplicate image in this run", { key: "workbench.agent-host.error.images-duplicate" });
+  const read = authority.attachmentImage;
+  if (!read) throw agentErrors.capability_unavailable("Caller cannot send images to the model", { key: "workbench.agent-host.error.images-unsupported" });
+  return Promise.all(wanted.map(async item => {
+    if (item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND) throw agentErrors.capability_unavailable("Image is not a conversation attachment", { key: "workbench.agent-host.error.image-source", args: { title: item.title } });
+    const image = await read(item.attachment);
+    if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(image.media_type) || image.media_type !== item.media_type) throw agentErrors.capability_unavailable("Attachment is not a supported model image", { key: "workbench.agent-host.error.image-type", args: { title: item.title } });
+    return { material_id: item.material_id, bytes: image.bytes };
+  }));
 }

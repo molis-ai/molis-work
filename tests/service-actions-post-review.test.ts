@@ -8,7 +8,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
-import { feedbackFor } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { feedbackFor } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";

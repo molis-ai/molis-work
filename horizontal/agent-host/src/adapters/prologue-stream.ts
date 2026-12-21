@@ -1,16 +1,13 @@
 import { answeredWords } from "./prologue-questions.js";
-import { roundMaterialReads } from "./prologue-material-reads.js";
+import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, type ApprovalCallReader } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
 import { modelFailureReason, type PrologueUsageReceipt } from "../inference.js";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { closeInputs, noteInputEvent, steerOf } from "./prologue-inputs.js";
 import type { AgentControlState, ModelEvent } from "@prologue/sdk";
 export type { PrologueUsageReceipt } from "../inference.js";
-export type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
 import type {
   AgentRunOffer,
   AgentRunPhase,
@@ -24,8 +21,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { agentToolActivityKind } from "../tool-catalog.js";
-import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
-import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
+import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-action-tools.js";
+import { noteInputEvent, steerOf } from "./prologue-inputs.js";
 
 /**
  * Projects Prologue's model event stream into contract shapes.
@@ -89,30 +86,6 @@ export interface PrologueApprovalWaiting {
   character?: string;
 }
 
-/**
- * The kind of stop a runtime code says when the provider is not why (that is `modelFailureReason`, the same reason a single call
- * gets). Read from the code. 兜底（决定 90）：只有 `*_BUDGET_EXCEEDED` 用完的是轮数、时长还是用量，运行时没有字段，只读它自己的英文原句判断，
- * 结果只决定怎么向人说明这次停止。
- */
-export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?: "turns" | "duration" | "budget"): AgentStopCategory | null {
-  switch (code) {
-    case "EFFECT_RECONCILE_REQUIRED": case "EFFECT_PAUSED_FOR_RECONCILE": case "STORAGE_RECONCILE_REQUIRED": return "outcome-unknown";
-    case "ROOT_PATH_PROTECTED": return "path-protected";
-    case "STORAGE_UNAVAILABLE": return "storage-unavailable";
-    // What this Home is handling at once has filled the pool: not the model, and not this round's own limit.
-    case "RESOURCE_CAPACITY_FULL": return "room-full";
-    case "MEMORY_SCOPE_DENIED": return "memory-permission";
-    case "RUN_INTERRUPTED": return "interrupted";
-    case "GUARDRAIL_FAILED": return "guardrail-error";
-    case "CANCELLED": return "cancelled";
-    case "AGENT_BUDGET_EXCEEDED": case "MODEL_BUDGET_EXCEEDED":
-      if (budgetKind === "turns") return "turn-limit";
-      if (budgetKind === "duration") return "time-limit";
-      if (budgetKind === "budget") return "budget";
-      return /\bturns?\b|maxTurns/iu.test(safeMessage) ? "turn-limit" : /wall.?clock|duration|timed.?out/iu.test(safeMessage) ? "time-limit" : "budget";
-    default: return code.startsWith("CONTEXT_COMPACTION") ? "compaction-failed" : null;
-  }
-}
 
 export interface PrologueStreamState {
   /** Derived presentation order, not another execution ledger. */
@@ -238,78 +211,6 @@ function target(input: Record<string, unknown> | undefined): string {
 /** L5-16 bounds diagnostic previews in the activity log. */
 export const ACTIVITY_PREVIEW_CHARS = 16_384;
 
-/** Reasoning ends when anything else begins: text, a tool call, a prompt, a stop. */
-function closeReasoning(state: PrologueStreamState): void {
-  const index = state.reasoning_index;
-  if (index === undefined) return;
-  delete state.reasoning_index;
-  const entry = state.activity[index];
-  if (entry?.state === "started") state.activity[index] = { ...entry, state: "completed" };
-}
-
-function closeStreaming(state: PrologueStreamState): void {
-  closeReasoning(state);
-  if (state.streaming === "") return;
-  state.turns.push({
-    turn_id: `assistant-${state.turns.length + 1}`,
-    kind: "assistant",
-    text: state.streaming,
-    at: state.streaming_at,
-    sequence: state.streaming_sequence,
-  });
-  state.streaming = "";
-  state.streaming_at = null;
-  delete state.streaming_sequence;
-}
-
-/** Close the open assistant text without touching reasoning, so text and reasoning keep their order. */
-function closeStreamingText(state: PrologueStreamState): void {
-  const reasoning = state.reasoning_index;
-  delete state.reasoning_index;
-  closeStreaming(state);
-  if (reasoning !== undefined) state.reasoning_index = reasoning;
-}
-
-/**
- * Only the original SDK approval records can prove that a specific call never dispatched. Read them at closure,
- * because a waiting event may have been answered since it was emitted. Missing or ambiguous origins stay unknown.
- */
-type ApprovalCallReader = (waiting: PrologueApprovalWaiting) => string | undefined;
-
-function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
-  for (const waiting of state.awaiting_approval) {
-    const callId = readCall?.(waiting);
-    if (callId === undefined) continue;
-    // SDK call ids may repeat. An ambiguous association cannot prove which activity never ran.
-    const matches = state.activity.filter(activity => activity.call_id === callId);
-    const activity = matches.length === 1 ? matches[0] : undefined;
-    if (activity?.state !== "started") continue;
-    replaceActivity(state.activity, activity, { state: "failed", summary: `${activity.name} · ended-awaiting-approval`, ended_by: "round-ended" });
-  }
-}
-
-/** A restored prefix is readable history, not a live stream or a tool receipt. */
-export function closeInterruptedPrologueStream(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
-  delete state.tool_previews;
-  delete state.command_preview;
-  closeStreaming(state);
-  closeInputs(state);
-  closeSleep(state);
-  closeAwaitingApproval(state, readCall);
-  for (const activity of state.activity) {
-    if (activity.state === "started") replaceActivity(state.activity, activity, { state: "unknown", summary: `${activity.name} · interrupted` });
-  }
-  // `usage` is shared with views already published (frozen), so it is replaced, never changed in place.
-  state.usage = { ...state.usage, unavailable_reason: "interrupted" };
-}
-
-/** A Run that ended is not asleep any more: a wait it was in ends with it. */
-function closeSleep(state: PrologueStreamState): void {
-  if (state.sleeping_until === undefined) return;
-  delete state.sleeping_until;
-  const asleep = state.activity.find(item => item.name === "sleep-wait" && item.state === "started");
-  if (asleep) replaceActivity(state.activity, asleep, { state: "completed", summary: "sleep-wait · run-ended" });
-}
 
 const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
 const desktopObservations = new WeakMap<PrologueStreamState, Set<string>>();
@@ -424,23 +325,6 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   return true;
 }
 
-/** The SDK emits this once an invocation returns. It can precede or follow the
- * tool result. Never infer an invocation, its identity or its status from text. */
-function noteSkill(state: PrologueStreamState, event: Extract<ModelEvent, { type: "skill-invoked" }>, at: string | null): boolean {
-  const { skillRef: { id, revision }, mode, source, status, callId } = event;
-  let prior: AgentToolActivity | undefined;
-  for (let i = state.activity.length - 1; i >= 0; i--) {
-    const step = state.activity[i]!;
-    if (step.call_id === callId && (step.name === "invoke-skill" || step.skill)) { prior = step; break; }
-  }
-  if (prior?.skill) return false;
-  const method = state.methods?.find(item => item.runtime_ref?.id === id && item.runtime_ref.revision === revision);
-  const skill = { id, revision, mode, source, status, ...(method ? { name: method.name } : {}) };
-  const result = status === "failed" ? "failed" as const : "completed" as const;
-  if (prior) replaceActivity(state.activity, prior, { skill, ...(prior.state === "started" || prior.state === "completed" ? { state: result } : {}) });
-  else state.activity.push({ call_id: callId, name: "skill", target: "", state: result, summary: "", at, sequence: state.next_sequence++, skill });
-  return true;
-}
 
 function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>, at: string | null): boolean {
   // The SDK emits parallel tool results in call order. Match their tool as
@@ -491,63 +375,6 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
 }
 
 // R8 第三方固定格式兜底（决定 90）：the SDK gives one code, EFFECT_NOT_AUTHORIZED, both for an effect the person declined and for one
-// policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
-// It only names the step as declined on the page; nothing runs or is allowed on it.
-const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
-
-/**
- * The structured failure of a tool result as the runtime reports it: its own code and, for a declined effect, so. A refusal the Host
- * raised is recorded by the Host under the call id when it refuses (`tool_refusals`) and put on the step by `applyToolFailures`;
- * its words crossing the runtime are never read back for it (decision 90).
- */
-function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
-  const code = event.errorCode;
-  const declined = event.deniedBy !== undefined
-    ? event.deniedBy === "person"
-    : event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
-  return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
-}
-
-/** What the Host recorded about its own refusals of this run's calls, by SDK call id. */
-export type ToolFailureRecords = Record<string, {
-  /** A null reason means an input/tool mismatch with no permission label. */
-  reason?: AgentToolActivity["failure_reason"] | null;
-  code?: string;
-  kind?: AgentToolActivity["error_kind"];
-  fields?: AgentToolActivity["error_fields"];
-}>;
-
-/** Put each refusal on its unique failed call. Duplicate ids do not attest which event was refused. */
-export function applyToolFailures(activity: AgentToolActivity[], records: ToolFailureRecords): void {
-  const slots = new Map<string, number | null>();
-  activity.forEach(({ call_id }, index) => {
-    if (Object.hasOwn(records, call_id)) slots.set(call_id, slots.has(call_id) ? null : index);
-  });
-  for (const [id, index] of slots) {
-    if (index === null || activity[index]!.state !== "failed") continue;
-    const { failure_reason, ...rest } = activity[index]!;
-    const { reason = failure_reason, code, kind, fields } = records[id]!;
-    activity[index] = { ...rest, ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
-      ...(reason && { failure_reason: reason }) };
-  }
-}
-
-/**
- * Steps and turns are never changed in place: a change is a new entry in the same position. A published view shares the entries it
- * was built from, so a later change can never reach into a view a listener already holds.
- */
-export function replaceActivity(activity: AgentToolActivity[], item: AgentToolActivity, change: Partial<AgentToolActivity>): void {
-  activity[activity.indexOf(item)] = { ...item, ...change };
-}
-
-/** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */
-function rememberOffer(state: PrologueStreamState, text: string): void {
-  let offer: AgentRunOffer | undefined;
-  try { offer = (JSON.parse(text) as { offer?: AgentRunOffer }).offer; } catch { return; /* not a record the tool wrote */ }
-  if (!offer || typeof offer.offer_id !== "string" || state.offers.some(held => held.offer_id === offer!.offer_id)) return;
-  state.offers = [...state.offers, offer];
-}
-
 function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, at: string | null): boolean {
   const event = frame as Extract<PrologueEvent, { type: "model-response-repair" }>;
   if (event.reason === "output-truncated") {
@@ -955,25 +782,3 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
   };
 }
 
-/** Keep the questions the person saw. A questionnaire's `why` is the model's reason for asking. */
-function askedOf(input: Record<string, unknown> | undefined): string | undefined {
-  const prompts = Array.isArray(input?.questions)
-    ? input.questions.flatMap(item => typeof item?.prompt === "string" && item.prompt.trim() ? [item.prompt] : [])
-    : [];
-  return prompts.join("\n") || (typeof input?.why === "string" ? input.why : undefined);
-}
-
-/** Clear one pending from the waiting list once it has been answered. */
-export function settleProloguePending(state: PrologueStreamState, pendingId: string): boolean {
-  const before = state.awaiting_approval.length + state.awaiting_input.length;
-  state.awaiting_approval = state.awaiting_approval
-    .filter((item) => item.pending_id !== pendingId);
-  state.awaiting_input = state.awaiting_input.filter((item) => item.pending_id !== pendingId);
-  const after = state.awaiting_approval.length + state.awaiting_input.length;
-  if (after === before) return false;
-  if (state.phase === "awaiting-review" || state.phase === "awaiting-input") {
-    state.phase = state.awaiting_approval.length > 0 ? "awaiting-review"
-      : state.awaiting_input.length > 0 ? "awaiting-input" : "running";
-  }
-  return true;
-}

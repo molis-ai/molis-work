@@ -1,14 +1,15 @@
-import { reusableInput } from "./prologue-exact-permission.js";
+import { actionRefOf } from "./prologue-common.js";
+import { reusableInput } from "./prologue-refusals.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
 import { refusalOf, type GatewayRefusalRecorder } from "./prologue-action-gateway.js";
-import { actionReads } from "./prologue-gateway-declared.js";
+import { actionReads } from "./prologue-action-invocation.js";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { AgentMcpToolFacts, AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
-import type { WorkDelegationPermission } from "../delegation-permissions.js";
+import type { WorkDelegationPermission } from "../delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
 
 type AutomaticSource = Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>;
@@ -36,7 +37,7 @@ interface HeldActionReview {
 }
 
 function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoice | undefined {
-  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const action = actionRefOf(view);
   const result = extractActionDelegation(view.action, input);
   if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
     targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };
@@ -81,7 +82,7 @@ export class PrologueActionReviews {
       : { assertCurrent() {}, async beforeEffect() {} };
     // A refusal only lets the same query reach the card. The Host resolves the account and holds its request anew.
     if (actionReads(view)) {
-      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      const reference = actionRefOf(view);
       if (!original.accountSelection?.delivery || !original.reviewedAccount ||
         !this.#refusedQueries.delete(reviewProposalVersion([reference, input, original.accountSelection.account]))) {
         throw new ActionError("actions.gateway_mismatch", "Review does not match the gateway", { text_key: "common.error.invalid" });
@@ -187,7 +188,7 @@ export class PrologueActionReviews {
     if (!origin?.toolCall || origin.run !== this.#run || origin.session !== this.session) return;
     const view = this.#calls.get(origin.toolCall)?.view;
     this.release(origin.toolCall);
-    if (view) return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    if (view) return actionRefOf(view);
   }
   releaseRun(id: string): boolean {
     if (this.#run !== undefined && this.#run !== id) return false;

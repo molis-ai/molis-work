@@ -1,23 +1,23 @@
 export { openShelfReplica } from "./service.js";
-export type { ShelfGarbageCollectionResult } from './file-gc.js';
-export { SHELF_DOCUMENT_PATH, type ShelfSyncOptions } from './sync-catalog.js';
-export { createShelfSyncContent } from './sync-content.js';
+export type { ShelfGarbageCollectionResult } from "./file-gc.js";
+export { SHELF_DOCUMENT_PATH, type ShelfSyncOptions } from "./sync.js";
+export { createShelfSyncContent } from "./sync-data.js";
 export { shelfErrors, isShelfFailure, type ShelfFailure } from "./errors.js";
-export { markdownFromExtract, resultNameForExtract } from "./extract.js";
+export { clipFingerprint } from "./copy-tree.js";
 export {
+  markdownFromExtract,
+  resultNameForExtract,
   WEBSITE_MIME,
   captureWebsite,
   websiteFilename,
   websiteMarkdown,
-} from "./website.js";
-export type { ShelfWebsiteCapture } from "./website.js";
-export {
   OCR_LOW_CONFIDENCE,
   ocrMarkdown,
-} from "./ocr.js";
-export type { ShelfOcrLine } from "./ocr.js";
+  SAMPLE_PDF_TEXT,
+  createExtractablePdf,
+} from "./extract.js";
+export type { ShelfWebsiteCapture, ShelfOcrLine } from "./extract.js";
 export { SHELF_BUTTONS, type ShelfButton } from "./buttons.js";
-export { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 export {
   CLIPBOARD_LIMIT,
   ShelfService,
@@ -68,7 +68,5 @@ export {
   shortcutOutputName,
   shortcutSlotId,
 } from "./settings.js";
-
-export { isConcealedClipboard, isHttpUrl, clipFingerprint } from "./clipboard.js";
-export { clipLabel } from "./clip-label.js";
-export { SHELF_CATALOG_FILE } from "./files-catalog.js";
+export { isConcealedClipboard, isHttpUrl, clipLabel } from "./action-schema.js";
+export { SHELF_CATALOG_FILE } from "./catalog.js";

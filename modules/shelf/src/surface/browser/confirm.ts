@@ -1,18 +1,11 @@
 import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shortcutOutputName } from "../../action-schema.js";
 import { escText, escapeAttr, setText } from "./dom.js";
-import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe } from "./model.js";
-import type { ConfirmRecipe, ShelfPage } from "./types.js";
+import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe, type ConfirmRecipe, type ShelfPage } from "./model.js";
 
 const uiText = globalThis.t;
 
-/** The name a shortcut action's result gets: the source's name, a dash and the action's name. */
-const shortcutOutput = (sourceName: string, actionName: string): string => {
-  const base = String(sourceName || "").replace(/\.[^.]+$/u, "") || "output";
-  const action = String(actionName || "").replace(/[\\/:*?"<>|]/gu, "").trim() || uiText.text("shelf.settings.default-action-name");
-  return base + "-" + action + ".md";
-};
-
-function facts(_page: ShelfPage, recipe: ConfirmRecipe, count: number) {
+function facts(recipe: ConfirmRecipe, count: number) {
   const local = isLocalRecipe(recipe);
   return {
     read: uiText.text("shelf.confirm.copies-of-count", { count: String(count) }),
@@ -116,7 +109,7 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
 function outputName(page: ShelfPage, recipe: ConfirmRecipe): string {
   const { selected, pending } = page;
   if (!selected) return "";
-  if (recipe.recipe === "shortcut") return shortcutOutput(selected.name, recipe.label);
+  if (recipe.recipe === "shortcut") return shortcutOutputName(selected.name, recipe.label, uiText.text("shelf.settings.default-action-name"));
   if (recipe.recipe === "extract_text") return selected.kind === "pdf" ? "pdf.md" : selected.kind === "image" ? "ocr.md" : "extract.md";
   return recipe.recipe === "extract_structure" && pending?.option !== "json" ? "extracted.md" : recipe.output_file;
 }
@@ -137,7 +130,7 @@ export function fillConfirm(page: ShelfPage): void {
   setText(bench, "[data-shelf-confirm-title]", option ? title + " · " + option.title : title);
   setText(bench, "[data-shelf-confirm-count]", uiText.text("shelf.confirm.count", { count: String(picked.length) }));
   setText(bench, "[data-shelf-confirm-out]", uiText.text("shelf.confirm.creates-name-your-original-file", { name: outputName(page, recipe) }));
-  const fact = facts(page, recipe, picked.length);
+  const fact = facts(recipe, picked.length);
   for (const key of ["read", "write", "network", "isolation"] as const) setText(bench, '[data-shelf-fact="' + key + '"]', fact[key]);
   setText(bench, "[data-shelf-actor]", actorLine(page, recipe));
   setText(bench, "[data-shelf-run]", isLocalRecipe(recipe) ? uiText.text("shelf.confirm.start-extraction") : uiText.text("shelf.confirm.start-processing"));

@@ -43,7 +43,7 @@
 | 123-1 文稿与数据 | 问卷自动进表；图表旧了只提示，点了才刷新，定稿后冻结；AI 写的段落左边一道细线，改过就没了，来源一直查得到 | `data` `data-rows` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `flow` |
 | 124-1 资料与连接 | 一张表写清每个服务能看、找、写、盯；附件读了哪个、没读哪个写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方 | `links` `service-on` `service-off` `mcp` `attach` `captions` `no-captions` `recheck` |
 | 125-1 日程、待办与提醒 | 重复用人话写，并列出接下来三次；同一个人的几件一封信催；通知四档，按平台和插件分；角标只算待确认的和 @ 你的 | `repeat` `todos` `nudge` `notify` `bell` `later` `dock-badge` |
-| 126-1 外观与语言（待用户确认，[做法](#look-126)，[源码](b-look-126.js)） | 四套内置和你自己的排在一起，点一下就换、能撤销；复制一份改六个颜色，整个工作台跟着变，存了才算数；看不清只提醒不拦，能帮你调；导入导出只收名字和颜色；跟助理说感觉，给三种试；恢复默认那一行总用默认的样子画；换语言整页重新载入，存不下的先问 | `look` `look-mine` `palette` `palette-dark` `palette-faint` `palette-leave` `import` `import-bad` `palette-ask` `ask-wait` `ask-nomodel` `ask-fail` `ask-chat` `lang` `restore` `look-load` `look-bad` `look-save` `look-off` |
+| 126-1 外观与语言（**已确认**，用户 2026-12-21；[做法](#look-126)，[源码](b-look-126.js)） | 四套内置和你自己的排在一起，点一下就换、能撤销；复制一份改六个颜色，整个工作台跟着变，存了才算数；看不清只提醒不拦，能帮你调；导入导出只收名字和颜色；跟助理说感觉，给三种试；恢复默认那一行总用默认的样子画；换语言整页重新载入，存不下的先问 | `look` `look-mine` `palette` `palette-dark` `palette-faint` `palette-leave` `import` `import-bad` `palette-ask` `ask-wait` `ask-nomodel` `ask-fail` `ask-chat` `lang` `restore` `look-load` `look-bad` `look-save` `look-off` |
 | 128-1 空间传递 | 原样轻抬，走弧线收成一枚，落点接一下。推荐 440 毫秒、弧度 20%、收到 32 像素。只在你正看着的时候飞 | `motion` `motion-shelf` |
 | 114-4 改已装的 | 照现在用的做一个新的，旧的照常用；要拿掉已有的东西先给前后对照；旧数据拿副本试搬，哪些过来了一行一行写；搬不过来就不换；两个项目可以一个用新的一个用旧的 | `re-menu` `re-cut` `re-data` `re-swap` `re-fail` `re-which` |
 | 114-6 搭场景 | 助理先判断「用现成的拼」还是「从头做」，一点就换；缺的只补那一小块；试跑时要发、要写、要花钱的只列出来；你存的算数，助理晚到的改动挑着要 | `scene` `scene-gap` `scene-run` `scene-use` `scene-merge` `scene-on` |
@@ -184,7 +184,7 @@
 
 ## 126-1 怎么做
 
-**待用户确认。** `b-look-126.js` 一组 19 屏，从初版的四屏接着改。体检结论在 [126.md](../../../specs/post-anticorruption-roadmap/reference/batches/126.md#batch-126-review)。配色方案、助理配出来的三种、导入的文件都是模拟的；日文写全了。
+**已确认（用户 2026-12-21）。** 产品里加「少一点动效」开关；提醒门槛按通用标准，文字低于 4.5、强调和状态色低于 3。`b-look-126.js` 一组 19 屏，从初版的四屏接着改。体检结论在 [126.md](../../../specs/post-anticorruption-roadmap/reference/batches/126.md#batch-126-review)。配色方案、助理配出来的三种、导入的文件都是模拟的；日文写全了。
 
 | 在哪 | 做法 | 补上的状态 |
 | --- | --- | --- |

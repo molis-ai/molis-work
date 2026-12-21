@@ -49,8 +49,16 @@ const REVIEW_MESSAGE_GATE = `(() => {
 // only in the Host's slot, never in the plugin's frame, and only the person's real click in the Host's own dialog decides it.
 for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git", "diff"] }); if (!browser) return;
+  // At this width the settings directory covers the title bar until dismissed.
+  await browser.setViewport(780, 493);
   await pluginFrameInitScript(t, browser, REVIEW_MESSAGE_GATE);
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("git"));
+  const closeSettings = async () => {
+    await browser.click("[data-directory-toggle][aria-expanded=true]");
+    await browser.waitFor("document.querySelector('[data-workspace][data-directory=closed] [data-cover-close]')?.checkVisibility({ visibilityProperty: true })");
+    assert.equal(await child.evaluate("document.body.hidden"), true, "closing only the directory keeps the Git page covered");
+    await browser.click("[data-cover-close]");
+  };
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
     if (request.method !== "POST") return;
@@ -95,7 +103,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await child.waitFor("document.body.hidden");
     await browser.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')");
-    await browser.click("[data-cover-close]");
+    await closeSettings();
     const sameApproval = `[data-host-review-slot] [data-agent-review-approve=${JSON.stringify(reviewId)}]`;
     await browser.waitFor(`document.querySelector(${JSON.stringify(sameApproval)})?.checkVisibility()`);
     assert.equal(indexPreparations, 1, "returning to the same index review only reads it");
@@ -154,14 +162,14 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await child.evaluate("releaseReviewShow()");
     assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-host-review-slot=\"7\"]'))"), false, "covered review-show waits before mounting");
     assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')"), true);
-    await browser.click("[data-cover-close]");
+    await closeSettings();
     await child.waitFor("!document.body.hidden");
     assert.equal(await child.evaluate("document.querySelector('[data-git-results]').dataset.kind"), "review", "the accepted review stays in its result region");
     await browser.waitFor("(() => { const s = document.querySelector('[data-host-review-slot=\"7\"]'); return Boolean(s && getComputedStyle(s).visibility !== 'hidden' && s.querySelector('[data-agent-review-approve]')); })()");
     await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await child.waitFor("document.body.hidden");
     await browser.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')");
-    await browser.click("[data-cover-close]");
+    await closeSettings();
     await browser.waitFor("(() => { const s = document.querySelector('[data-host-review-slot=\"7\"]'); return Boolean(s && getComputedStyle(s).visibility !== 'hidden' && s.querySelector('[data-agent-review-approve]')); })()");
     await child.evaluate("closePersistentSlot()");
     await browser.waitFor("!document.querySelector('[data-host-review-slot=\"7\"]')");

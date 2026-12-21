@@ -12,13 +12,9 @@ Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an interna
 
 | File | Purpose |
 | --- | --- |
-| [src/code-intelligence.ts](src/code-intelligence.ts) | `createCodeIntelligence`, the built-in servers, and reading `language-servers.json` |
-| [src/lsp-client.ts](src/lsp-client.ts) | One server over stdio: framing, handshake, deadlines, shutdown |
-| [src/write-check.ts](src/write-check.ts) | Formats a proposed text and reports only the errors it brings |
-| [src/symbol-page.ts](src/symbol-page.ts), [src/symbol-words.ts](src/symbol-words.ts) | A lookup's pages, and the sentences the caller supplies |
-| [src/readiness.ts](src/readiness.ts) | Which languages a folder uses and which programs are installed |
-| [src/tool-fetcher.ts](src/tool-fetcher.ts) | The isolated download of a server the person allowed |
-| [src/document-symbols.ts](src/document-symbols.ts) | The symbols of one open document |
+| [src/code-intelligence.ts](src/code-intelligence.ts) | `createCodeIntelligence`, built-in servers, `language-servers.json` validation, lookup paging, and caller-supplied refusal words |
+| [src/lsp-client.ts](src/lsp-client.ts) | One server over stdio (framing, handshake, deadlines, shutdown), `CheckCauseError`, `documentSymbols`, and pre-review write checks |
+| [src/tool-fetcher.ts](src/tool-fetcher.ts) | Which languages a folder uses, installed server discovery, and isolated download of a server the person allowed |
 
 ## Local development
 

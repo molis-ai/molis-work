@@ -6,15 +6,15 @@ Package name: `@molis-ai/molis-work-service-knowledge`. A workspace-internal pac
 
 ## A typical call
 
-The Agent looks step by step, the way it looks for things in a codebase (spec §6.2). `knowledge.list` shows what the project has. `knowledge.search` takes words and returns cards. `knowledge.grep` finds exact lines (without naming materials it searches the whole project, and it can also return only which materials have a match and how many lines each). `knowledge.outline` shows the section tree. `knowledge.read` reads the original by section (with its subsections) or from a given line. `knowledge.locate` lets the project's text model look at the section trees of several materials and pick sections for a question (`src/locate.ts`). `knowledge.glob` finds files in the working folder. The Host ([apps/local-host/src/knowledge-actions.ts](../../apps/local-host/src/knowledge-actions.ts)) registers these actions as the provider `system.knowledge`, assembled in the same place as system search.
+The Agent looks step by step, the way it looks for things in a codebase (spec §6.2). `knowledge.list` shows what the project has. `knowledge.search` takes words and returns cards. `knowledge.grep` finds exact lines (without naming materials it searches the whole project, and it can also return only which materials have a match and how many lines each). `knowledge.outline` shows the section tree. `knowledge.read` reads the original by section (with its subsections) or from a given line. `knowledge.locate` lets the project's text model look at the section trees of several materials and pick sections for a question (`src/index.ts`). `knowledge.glob` finds files in the working folder. The Host ([apps/local-host/src/knowledge-actions.ts](../../apps/local-host/src/knowledge-actions.ts)) registers these actions as the provider `system.knowledge`, assembled in the same place as system search.
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | `KnowledgeService`: find, structure, read, line-by-line search |
-| [src/text.ts](src/text.ts) | Sectioning (Markdown headings; by paragraph when there are no headings), read ranges, line-by-line search; all pure functions |
-| [src/related.ts](src/related.ts) | Loose recall: merges, by rank, the two "has some of these words" rankings over the indexed body and the card text (spec §6.4) |
-| [src/locate.ts](src/locate.ts) | `knowledge.locate`: gives the section tree to the model to pick sections, and accepts back only sections that exist (spec §6.4) |
-| [src/errors.ts](src/errors.ts) | `knowledgeErrors` |
+| [src/index.ts](src/index.ts) | `KnowledgeService`, workspace glob/read helpers, source-state reader helpers, and `knowledge.locate` (`locateSections`, `knowledgeLocateData`) |
+| [src/context.ts](src/context.ts) | Shared call access (`KnowledgeAccess`, `knowledgeReader`), project/abort/subject guards, `knowledgeErrors`, piece refs (`knowledgeRef`, `namedSubjects`), and `RoundBudget` |
+| [src/text.ts](src/text.ts) | Pure sectioning (Markdown headings; by paragraph when there are no headings), read ranges, line-by-line search, and loose reciprocal-rank recall (`relatedCards`, `relatedFirst`) |
+| [src/glob.ts](src/glob.ts) | Path-pattern matching for `knowledge.glob` and `knowledge.grep` (`pathPattern`, `nameMatches`) |
+| [src/organize.ts](src/organize.ts) | `KnowledgeOrganizer` (catalog reconciliation, draft generation, daily quota) and `KnowledgeCards` (person-facing card management) |
 | [src/cards-store.ts](src/cards-store.ts) | The card database: `knowledge_cards` in `home.db` and the card words in `search/search.db` (`KNOWLEDGE_HOME_TABLES`, `openKnowledgeCards`) |
 
 ## Local development

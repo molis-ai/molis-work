@@ -1,20 +1,25 @@
 /**
- * Fetching a code-analysis tool on demand (Coding A4 的 Q5，用户 2026-10-28 定规则、第 31 批用户 2026-11-12 定本批实现：
- * 缺少时自动下载到平台管理的隔离目录).
+ * Finding and fetching language-server tools (Coding A4, Q5, CLS-01～03, decision 51).
  *
- * What this deliberately does **not** do: run package install scripts (`--ignore-scripts`), write into the project, the
- * global npm prefix or the person's environment, or reuse a half-installed directory. Every download goes into one
- * directory per `package@version` under the Home's own tools root, is verified by a marker written last, and is renamed
- * into place only when it is complete — a restart either finds a complete tool or starts over.
+ * Readiness checks only what is already installed (on this machine or complete in this Home's tools root) and never
+ * downloads or starts a server. Fetching installs into an isolated `package@version` directory without running package
+ * scripts (`--ignore-scripts`), writes its completion marker last, and renames into place only when complete.
  */
 
 import { spawn } from "node:child_process";
-import { renameSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { accessSync, constants, renameSync, statSync } from "node:fs";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import type { FindProgram } from "./readiness.js";
-import { CheckCauseError, checkCauseOf } from "./check-cause.js";
+import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CheckCauseError, checkCauseOf, type LanguageServerSpec } from "./lsp-client.js";
+
+/**
+ * How a program name becomes a file on this machine: an absolute path names itself, a bare name is looked up on the absolute entries of
+ * the search path (C-06). The Host hands it in (`resolveLocalExecutable`); null when there is no such program.
+ */
+export type FindProgram = (name: string) => string | null;
 
 /** Where a language server comes from when it is not installed: an npm package at an exact version, and the bin it ships. */
 export interface ToolInstallSpec {
@@ -48,17 +53,34 @@ export interface ToolFetcherOptions {
   readonly findProgram: FindProgram;
 }
 
-// 生产配置必须显式 registry；这个默认值只给直接调用/测试。
-const DEFAULT_REGISTRY = "https://registry.npmjs.org";
-/** One path piece under the tools root: scoped package names and build versions must survive the trip. */
-const SAFE_NAME = /^[a-z0-9@+][a-z0-9@+._-]*$/i;
-const PACKAGE_NAME = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/iu;
-const EXACT_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/u;
-
 /** A resolved tool: the absolute executable to start. */
 export interface ResolvedTool {
   readonly command: string;
   readonly source: "installed" | "downloaded";
+}
+
+// 生产配置必须显式 registry；这个默认值只给直接调用/测试。
+const DEFAULT_REGISTRY = "https://registry.npmjs.org";
+/** One path piece under the tools root: scoped package names and build versions must survive the trip. */
+const SAFE_NAME = /^[a-z0-9@+][a-z0-9@+._-]*$/i;
+export const PACKAGE_NAME = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/iu;
+export const EXACT_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/u;
+
+/** R8 catalog data: a file at the top of a directory that says which language it is written in, as the extension its server is found by. */
+const MARKERS: Readonly<Record<string, string>> = {
+  "tsconfig.json": ".ts", "jsconfig.json": ".js", "package.json": ".js",
+  "pyproject.toml": ".py", "setup.py": ".py", "requirements.txt": ".py", "Pipfile": ".py",
+  "Cargo.toml": ".rs", "go.mod": ".go",
+};
+/** R8 catalog data: conventional source directories; only the top of each is read, so a large tree costs a few directory listings. */
+const SOURCE_DIRECTORIES = ["", "src", "lib", "app", "cmd", "pkg"] as const;
+
+const registryOf = (options: Pick<ToolFetcherOptions, "registry">) => options.registry ?? DEFAULT_REGISTRY;
+const binPath = (directory: string, bin: string) => path.join(directory, "node_modules", ".bin", bin);
+
+function executable(file: string): boolean {
+  try { accessSync(file, constants.X_OK); return statSync(file).isFile(); }
+  catch { return false; }
 }
 
 /** Resolves when a shared install has been dispatched to the package manager. */
@@ -76,7 +98,7 @@ interface Download {
 }
 const inFlight = new Map<string, Download>();
 
-function directoryFor(options: ToolFetcherOptions, spec: ToolInstallSpec): string {
+function directoryFor(options: Pick<ToolFetcherOptions, "toolsRoot" | "registry">, spec: ToolInstallSpec): string {
   if (!PACKAGE_NAME.test(spec.package) || !EXACT_VERSION.test(spec.version) || !SAFE_NAME.test(spec.bin)
     || !SAFE_NAME.test(spec.package.replace("/", "__"))) {
     throw new Error(`"${spec.package}@${spec.version}" is not a shape this Host installs: package, version and bin must be plain names`);
@@ -84,22 +106,25 @@ function directoryFor(options: ToolFetcherOptions, spec: ToolInstallSpec): strin
   return path.join(options.toolsRoot, spec.package.replace("/", "__"), spec.version);
 }
 
-const binPath = (directory: string, bin: string) => path.join(directory, "node_modules", ".bin", bin);
-
-async function installedAlready(directory: string, spec: ToolInstallSpec, options: ToolFetcherOptions): Promise<boolean> {
+async function installedAlready(directory: string, spec: ToolInstallSpec, options: Pick<ToolFetcherOptions, "toolsRoot" | "registry">): Promise<boolean> {
   try {
-    const marker = JSON.parse(await readFile(path.join(directory, "installed.json"), "utf8")) as { readonly package?: unknown; readonly version?: unknown; readonly bin?: unknown };
+    const marker = JSON.parse(await readFile(path.join(directory, "installed.json"), "utf8")) as {
+      readonly package?: unknown;
+      readonly version?: unknown;
+      readonly bin?: unknown;
+      readonly registry?: unknown;
+    };
     if (marker.package !== spec.package || marker.version !== spec.version || marker.bin !== spec.bin
-    || (marker as { readonly registry?: unknown }).registry !== (options.registry ?? DEFAULT_REGISTRY)) return false;
+      || marker.registry !== registryOf(options)) return false;
     await readFile(binPath(directory, spec.bin));
     return true;
   } catch { return false; }
 }
 
 /** The executable of a complete install already in the tools root, or undefined; never downloads (a restart's check, CLS-03). */
-export async function installedTool(spec: ToolInstallSpec, options: Pick<ToolFetcherOptions, "toolsRoot" | "registry">): Promise<string | undefined> {
-  const directory = directoryFor(options as ToolFetcherOptions, spec);
-  return await installedAlready(directory, spec, options as ToolFetcherOptions) ? binPath(directory, spec.bin) : undefined;
+async function installedTool(spec: ToolInstallSpec, options: Pick<ToolFetcherOptions, "toolsRoot" | "registry">): Promise<string | undefined> {
+  const directory = directoryFor(options, spec);
+  return await installedAlready(directory, spec, options) ? binPath(directory, spec.bin) : undefined;
 }
 
 /**
@@ -119,7 +144,7 @@ export async function ensureTool(spec: ToolInstallSpec, options: ToolFetcherOpti
     throw new CheckCauseError("missing", `no ${spec.package} is installed and downloads are off; allow them in language-servers.json to fetch ${spec.package}@${spec.version}`);
   }
   signal?.throwIfAborted();
-  const key = JSON.stringify([directory, spec.bin, options.registry ?? DEFAULT_REGISTRY]);
+  const key = JSON.stringify([directory, spec.bin, registryOf(options)]);
   let work = inFlight.get(key);
   if (!work || work.controller.signal.aborted) {
     const controller = new AbortController();
@@ -146,7 +171,7 @@ export async function ensureTool(spec: ToolInstallSpec, options: ToolFetcherOpti
 }
 
 async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, directory: string, signal: AbortSignal, started: () => void): Promise<ResolvedTool> {
-  const registry = options.registry ?? DEFAULT_REGISTRY;
+  const registry = registryOf(options);
   const temporary = `${directory}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
   try {
     await mkdir(path.dirname(directory), { recursive: true });
@@ -196,4 +221,59 @@ async function npmInstall(input: InstallInput, findProgram: FindProgram): Promis
       if (code === 0) resolve(); else reject(new Error(`npm install exited ${String(code)}`));
     });
   });
+}
+
+// --- Readiness & discovery ---
+
+/** The extensions the directory's files and markers name, in the order first seen. */
+async function extensionsIn(listFiles: (sub: string) => Promise<readonly string[]>): Promise<string[]> {
+  const found = new Set<string>();
+  for (const sub of SOURCE_DIRECTORIES) {
+    for (const name of await listFiles(sub)) {
+      const marker = sub === "" ? MARKERS[name] : undefined;
+      if (marker !== undefined) found.add(marker);
+      const extension = path.extname(name).toLowerCase();
+      if (extension.length > 1) found.add(extension);
+    }
+  }
+  return [...found];
+}
+
+/** R8 catalog data: the language a server's id names, with React variants under their language: one row per language the person knows. */
+const languageOf = (spec: LanguageServerSpec, extension: string) => (spec.languageId ?? extension.slice(1)).replace(/react$/u, "");
+
+export async function codeIntelligenceReadiness(input: {
+  readonly servers: readonly LanguageServerSpec[];
+  readonly tools?: { readonly root: string; readonly registry?: string };
+  readonly findProgram: FindProgram;
+} & ({ readonly rootPath: string } | { readonly listFiles: (sub: string) => Promise<readonly string[]> })): Promise<AgentRunCodeIntelligence> {
+  const rows = new Map<string, LanguageServerSpec>();
+  const listFiles = "listFiles" in input ? input.listFiles : async (sub: string) => {
+    const entries = await readdir(path.join(input.rootPath, sub), { withFileTypes: true }).catch(() => []);
+    return entries.filter(entry => entry.isFile()).map(entry => entry.name);
+  };
+  for (const extension of await extensionsIn(listFiles)) {
+    const spec = input.servers.find(one => one.extensions.includes(extension));
+    if (spec === undefined) continue;
+    const language = languageOf(spec, extension);
+    if (!rows.has(language)) rows.set(language, spec);
+  }
+  // R8 catalog data: TypeScript's server reads JavaScript too: a TypeScript project shows one row, not two for the same program.
+  const typescript = rows.get("typescript"), javascript = rows.get("javascript");
+  if (typescript !== undefined && javascript?.command === typescript.command) rows.delete("javascript");
+  const languages: AgentRunCodeIntelligence["languages"] = [];
+  // By language, so a round reads the same however the folder lists its files.
+  for (const [language, spec] of [...rows].sort(([a], [b]) => compareCodeUnits(a, b))) {
+    const found = await installedLanguageServer(spec, input.findProgram, input.tools);
+    languages.push(found ? { language, command: spec.command, state: "ready", source: found.source } : { language, command: spec.command, state: "missing" });
+  }
+  return { languages };
+}
+
+/** Discovery is shared with the picker. This path never calls the installer. */
+export async function installedLanguageServer(spec: LanguageServerSpec, findProgram: FindProgram, tools?: { root: string; registry?: string }) {
+  const local = findProgram(spec.command);
+  if (local) return { command: local, source: "this_machine" as const };
+  const tool = spec.install && tools && await installedTool(spec.install, { toolsRoot: tools.root, registry: tools.registry }).catch(() => undefined);
+  return tool && executable(tool) ? { command: tool, source: "tools" as const } : undefined;
 }

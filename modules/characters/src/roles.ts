@@ -11,7 +11,9 @@ import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, t
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
-import { memberText } from "./repository.js";
+
+/** A project member's own way of working, while it does not follow the original's. */
+const memberText = (memberId: string): string => `member.${memberId}`;
 
 /** What a section holds: the way of working, or what it may use. The title always comes from the original. */
 type SectionValue = { work_style: { instructions: string }; capabilities: Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> };
@@ -29,24 +31,39 @@ const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: {
 interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; updated_at: string;
   sections: StoredSections; origin: BlueprintPartOrigin | null }
 
-export const sectionOf = <S extends CharacterRoleSection>(content: CharacterRoleContent, section: S): SectionValue[S] => (section === "work_style"
-  ? { instructions: content.instructions }
-  : { host_tools: content.host_tools, ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }),
-    ...(content.skills?.length ? { skills: content.skills } : {}) }) as SectionValue[S];
+export const optionalCapabilities = (value: Pick<CharacterRoleContent, "action_tools" | "skills">) => ({
+  ...(value.action_tools === undefined ? {} : { action_tools: value.action_tools }),
+  ...(value.skills?.length ? { skills: value.skills } : {}),
+});
+const sectionOf = <S extends CharacterRoleSection>(content: CharacterRoleContent, section: S): SectionValue[S] => (section === "work_style"
+  ? { instructions: content.instructions } : { host_tools: content.host_tools, ...optionalCapabilities(content) }) as SectionValue[S];
 const withSection = (content: CharacterRoleContent, section: CharacterRoleSection, value: SectionValue[CharacterRoleSection]): CharacterRoleContent => {
   if (section === "work_style") return { ...content, instructions: (value as SectionValue["work_style"]).instructions };
   const { action_tools: _dropped, skills: _skills, ...rest } = content, caps = value as SectionValue["capabilities"];
-  return { ...rest, host_tools: caps.host_tools, ...(caps.action_tools === undefined ? {} : { action_tools: caps.action_tools }),
-    ...(caps.skills?.length ? { skills: caps.skills } : {}) };
+  return { ...rest, host_tools: caps.host_tools, ...optionalCapabilities(caps) };
 };
-export const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructions" | "host_tools" | "action_tools" | "skills" | "import_snapshot">): CharacterRoleContent => ({
-  title: draft.title, instructions: draft.instructions, host_tools: draft.host_tools,
-  ...(draft.action_tools === undefined ? {} : { action_tools: draft.action_tools }), ...(draft.skills?.length ? { skills: draft.skills } : {}),
+const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructions" | "host_tools" | "action_tools" | "skills" | "import_snapshot">): CharacterRoleContent => ({
+  title: draft.title, instructions: draft.instructions, host_tools: draft.host_tools, ...optionalCapabilities(draft),
   ...(draft.import_snapshot ? { import_snapshot: draft.import_snapshot } : {}) });
 
 /** What a member records of the original when it changes a section: the tools as they were, the instructions by their hash. */
 const acknowledgedOf = (content: CharacterRoleContent, section: CharacterRoleSection): unknown =>
   section === "work_style" ? createHash("sha256").update(content.instructions).digest("hex") : sectionOf(content, section);
+
+const hasLiveMember = (db: DatabaseSync, actorId: string, projectId: string, characterId: string): boolean =>
+  Boolean(db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'")
+    .get(actorId, projectId, characterId));
+
+const readMemberRow = (db: DatabaseSync, actorId: string, projectId: string, memberId: string): MemberRow | null => {
+  const row = db.prepare("SELECT member_id, project_id, character_id, state, updated_at, sections, origin FROM character_members WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
+    .get(memberId, actorId, projectId) as (Omit<MemberRow, "sections" | "origin"> & { sections: string; origin: string | null }) | undefined;
+  return row ? { ...row, sections: JSON.parse(row.sections) as StoredSections, origin: row.origin ? JSON.parse(row.origin) as BlueprintPartOrigin : null } : null;
+};
+
+const writeMemberRow = (db: DatabaseSync, actorId: string, row: MemberRow, sections: StoredSections, at: string, state = row.state): void => {
+  db.prepare("UPDATE character_members SET sections = ?, state = ?, updated_at = ? WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
+    .run(JSON.stringify(sections), state, at, row.member_id, actorId, row.project_id);
+};
 
 /** Resolves roles only within the caller's owner and project. */
 export class CharacterRoles {
@@ -68,15 +85,9 @@ export class CharacterRoles {
       current: { kind: "personal", character_id: characterId }, origin: this.originOf(characterId) };
   }
 
-  private memberRow(projectId: string, memberId: string): MemberRow | null {
-    const row = this.db.prepare("SELECT member_id, project_id, character_id, state, updated_at, sections, origin FROM character_members WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
-      .get(memberId, this.actorId, projectId) as (Omit<MemberRow, "sections" | "origin"> & { sections: string; origin: string | null }) | undefined;
-    return row ? { ...row, sections: JSON.parse(row.sections) as StoredSections, origin: row.origin ? JSON.parse(row.origin) as BlueprintPartOrigin : null } : null;
-  }
-
   /** A live member of this project, or `not_found`: another project's member is not told apart from one that never existed. */
   private liveMember(projectId: string, memberId: string): MemberRow {
-    const row = this.memberRow(projectId, memberId);
+    const row = readMemberRow(this.db, this.actorId, projectId, memberId);
     if (!row || row.state === "removed") throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
     return row;
   }
@@ -98,7 +109,7 @@ export class CharacterRoles {
 
   /** The member as a role, or null when it is removed or the original it follows is deleted. */
   memberRole(projectId: string, memberId: string): Extract<CharacterRole, { layer: "project" }> | null {
-    const row = this.memberRow(projectId, memberId), original = row && row.state !== "removed" ? this.personalRole(row.character_id) : null;
+    const row = readMemberRow(this.db, this.actorId, projectId, memberId), original = row && row.state !== "removed" ? this.personalRole(row.character_id) : null;
     if (!row || !original) return null;
     const latest = this.records.get(row.character_id)!;
     const status = (section: CharacterRoleSection): CharacterSectionStatus => {
@@ -114,25 +125,17 @@ export class CharacterRoles {
   /** A new member of this project following the original in both sections. One live member per original per project. */
   addMember(projectId: string, characterId: string, origin: BlueprintPartOrigin | null = null): Extract<CharacterRole, { layer: "project" }> {
     if (!this.personalRole(characterId)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
-    if (this.db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'").get(this.actorId, projectId, characterId)) {
-      throw characterErrors.conflict("Character is already a project member", { key: "workbench.characters.error.already-member" });
-    }
+    if (hasLiveMember(this.db, this.actorId, projectId, characterId)) throw characterErrors.conflict("Character is already a project member", { key: "workbench.characters.error.already-member" });
     const memberId = randomUUID(), at = this.now();
     this.db.prepare("INSERT INTO character_members (member_id, owner_actor_id, project_id, character_id, state, sections, origin, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)")
       .run(memberId, this.actorId, projectId, characterId, JSON.stringify(FOLLOW), origin ? JSON.stringify(origin) : null, at, at);
     return this.memberRole(projectId, memberId)!;
   }
 
-  private writeMember(row: MemberRow, sections: StoredSections, state = row.state): void {
-    this.db.prepare("UPDATE character_members SET sections = ?, state = ?, updated_at = ? WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
-      .run(JSON.stringify(sections), state, this.now(), row.member_id, this.actorId, row.project_id);
-  }
-
   saveMember(projectId: string, memberId: string, values: Partial<SectionValue>, follow: readonly CharacterRoleSection[] = []): Extract<CharacterRole, { layer: "project" }> {
     const row = this.liveMember(projectId, memberId), original = this.records.get(row.character_id);
     if (!original || original.state === "tombstoned") throw characterErrors.not_found("The original for this role was deleted", { key: "workbench.characters.error.original-deleted" });
-    values = normalizeMemberSections(values);
-    const sections = { ...row.sections }, { work_style, capabilities } = values;
+    const { work_style, capabilities } = normalizeMemberSections(values), sections = { ...row.sections };
     // The caller's transaction holds the member row and its text together (`CharactersService.transaction`).
     if (follow.includes("work_style")) { sections.work_style = { mode: "follow" }; this.texts.remove(memberText(memberId)); }
     else if (work_style) {
@@ -141,7 +144,7 @@ export class CharacterRoles {
     }
     if (follow.includes("capabilities")) sections.capabilities = { mode: "follow" };
     else if (capabilities) sections.capabilities = { mode: "override", acknowledged: sectionOf(original, "capabilities"), value: capabilities };
-    this.writeMember(row, sections);
+    writeMemberRow(this.db, this.actorId, row, sections, this.now());
     return this.memberRole(projectId, memberId)!;
   }
 
@@ -152,8 +155,8 @@ export class CharacterRoles {
   }
 
   setSection(projectId: string, memberId: string, section: CharacterRoleSection, to: "follow" | "keep"): Extract<CharacterRole, { layer: "project" }> {
-    const row = this.liveMember(projectId, memberId), stored = row.sections[section];
-    if (stored.mode === "follow") {
+    const row = this.liveMember(projectId, memberId);
+    if (row.sections[section].mode === "follow") {
       const role = this.memberRole(projectId, memberId);
       if (!role) throw characterErrors.not_found("Character deleted", { key: "workbench.characters.error.deleted" });
       return role;
@@ -162,14 +165,11 @@ export class CharacterRoles {
   }
 
   setMemberState(projectId: string, memberId: string, state: MemberRow["state"], restore = false): Extract<CharacterRole, { layer: "project" }> | null {
-    const row = restore ? this.memberRow(projectId, memberId) : this.liveMember(projectId, memberId);
+    const row = restore ? readMemberRow(this.db, this.actorId, projectId, memberId) : this.liveMember(projectId, memberId);
     if (!row) throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
-    if (restore) {
-      if (row.state !== "removed" || state === "removed" || !this.personalRole(row.character_id)
-        || this.db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'").get(this.actorId, projectId, row.character_id))
-        throw characterErrors.conflict("Role changed after removal", { key: "workbench.characters.error.undo-unavailable" });
-    }
-    if (row.state !== state) this.writeMember(row, row.sections, state);
+    if (restore && (row.state !== "removed" || state === "removed" || !this.personalRole(row.character_id) || hasLiveMember(this.db, this.actorId, projectId, row.character_id)))
+      throw characterErrors.conflict("Role changed after removal", { key: "workbench.characters.error.undo-unavailable" });
+    if (row.state !== state) writeMemberRow(this.db, this.actorId, row, row.sections, this.now(), state);
     return state === "removed" ? null : this.memberRole(projectId, memberId);
   }
 
@@ -240,8 +240,7 @@ export class CharacterRoles {
   }
 
   private roleFor(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef): CharacterRole | null {
-    if (ref.kind === "personal") return this.personalRole(ref.character_id);
-    return project ? this.memberRole(project, ref.member_id) : null;
+    return ref.kind === "personal" ? this.personalRole(ref.character_id) : project ? this.memberRole(project, ref.member_id) : null;
   }
 
   // ---- what the picker and settings read ------------------------------------------------------------------------------------------
@@ -287,8 +286,7 @@ export class CharacterRoles {
 
   /**
    * Creates or reuses a role for a template, once per request: the same request id with the same request replays the receipt, with
-   * another request is `conflict`. Reusing a member transfers its release claim, so the earlier creator can no longer release it.
-   * `createOriginal` saves the current role in the caller's transaction.
+   * another request is `conflict`. `createOriginal` saves the current role in the caller's transaction.
    */
   adopt(project: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord): CharacterTemplateAdoptionResult {
     if (input.layer === "project" && !project) throw characterErrors.invalid("Project role adoption needs a project", { key: "workbench.characters.error.project-required" });
@@ -300,27 +298,18 @@ export class CharacterRoles {
       return JSON.parse(stored.receipt) as CharacterTemplateAdoptionResult;
     }
     let role: CharacterRole;
-    // Only a creation carries a template: the action service keeps no field its branch does not declare.
     if ("template" in input) {
       const { template } = input;
       if (!("literal" in template.title)) throw characterErrors.invalid("Template title was not localized by the caller", { key: "common.error.invalid" });
-      const skills = template.skills ?? [];
-      const draft = createOriginal({ title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null,
-        ...(template.action_tools === undefined ? {} : { action_tools: template.action_tools }), ...(skills.length ? { skills } : {}) });
+      const draft = createOriginal({ title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null, ...optionalCapabilities(template) });
       this.recordOrigin(draft.character_id, input.origin);
       role = input.layer === "personal" ? this.personalRole(draft.character_id)! : this.addMember(project!, draft.character_id, input.origin);
     } else {
-      // A reuse names its layer in its reference: a personal role for the personal layer, a member for the project's.
-      const chosen = input.selection.role;
-      if (chosen.kind === "personal") {
-        const current = this.personalRole(chosen.character_id);
-        if (!current) throw characterErrors.not_found("Personal character not found", { key: "workbench.characters.error.not-found" });
-        role = current;
-      } else {
-        const current = this.memberRole(project!, chosen.member_id);
-        if (!current) throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
-        role = current;
-      }
+      const chosen = input.selection.role, current = this.roleFor(project, chosen);
+      if (!current) throw chosen.kind === "personal"
+        ? characterErrors.not_found("Personal character not found", { key: "workbench.characters.error.not-found" })
+        : characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
+      role = current;
     }
     const receipt: CharacterTemplateAdoptionResult = { outcome: input.selection.kind === "create" ? "created" : "reused", origin: input.origin, role };
     this.db.prepare("INSERT INTO character_adoptions (owner_actor_id, scope, request_id, request_digest, receipt, created_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -330,16 +319,13 @@ export class CharacterRoles {
 
   /** Batch read of roles and adoption receipts, in the order asked; another project's or person's is `missing`. */
   read(project: string | null, queries: readonly CharacterRoleReadQuery[]): CharacterRoleReadResult[] {
-    const roleOf = (ref: PersonalCharacterRef | ProjectCharacterMemberRef): CharacterRole | null => ref.kind === "personal" ? this.personalRole(ref.character_id)
-      : project ? this.memberRole(project, ref.member_id) : null;
     return queries.map((query): CharacterRoleReadResult => {
-      if (query.by === "role") { const role = roleOf(query.role); return role ? { kind: "role", role } : { kind: "missing" }; }
+      if (query.by === "role") { const role = this.roleFor(project, query.role); return role ? { kind: "role", role } : { kind: "missing" }; }
       const scope = query.layer === "personal" ? "" : project || null;
       const row = scope !== null ? this.db.prepare("SELECT receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?").get(this.actorId, scope, query.request_id) as { receipt: string } | undefined : undefined;
       if (!row) return { kind: "missing" };
       const receipt = JSON.parse(row.receipt) as CharacterTemplateAdoptionResult;
-      const ref = receipt.role.layer === "personal" ? { kind: "personal" as const, character_id: receipt.role.current.character_id } : { kind: "project" as const, member_id: receipt.role.current.member_id };
-      return { kind: "receipt", receipt, current: roleOf(ref) };
+      return { kind: "receipt", receipt, current: this.roleFor(project, stableRefOf(receipt.role.current)) };
     });
   }
 }
@@ -349,32 +335,31 @@ const toolsOf = (content: CharacterRoleContent): Pick<CharacterOriginalEntry, "h
     ...(content.import_snapshot ? { imported_skills: content.import_snapshot.skills.map(skill => ({ id: skill.id, name: skill.name, compatibility: skill.compatibility,
       ...(skill.reason ? { reason: skill.reason } : {}) })) } : {}) });
 
-/** Validate member section inputs with the same rules as `CharactersService` (`parseCharacterTools` / `parseExactActionReferences`). */
+/** Validate host tools, action references and skill references consistently for originals and member overrides. */
+export function normalizeCapabilities(input: Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills">,
+  previous?: Pick<CharacterRoleContent, "action_tools" | "skills">, scope: "character" | "role" = "role"): SectionValue["capabilities"] {
+  let host_tools: string[] | null;
+  try { host_tools = parseCharacterTools(input.host_tools); }
+  catch { throw characterErrors.invalid(`Invalid ${scope} tool selection`, { key: "workbench.characters.error.tools-invalid" }); }
+  let action_tools = previous?.action_tools;
+  try { if (input.action_tools !== undefined) action_tools = input.action_tools === null ? null : parseExactActionReferences(input.action_tools); }
+  catch { throw characterErrors.invalid(`Invalid ${scope} action references`, { key: "workbench.characters.error.actions-invalid" }); }
+  let skills = previous?.skills;
+  try { if (input.skills !== undefined) skills = parseSkillRefs(input.skills); }
+  catch { throw characterErrors.invalid(`Invalid ${scope} skill references`, { key: "workbench.characters.error.skills-invalid" }); }
+  return { host_tools, ...optionalCapabilities({ action_tools, skills }) };
+}
+
+/** Validate member section inputs with the same rules as `CharactersService`. */
 export function normalizeMemberSections(values: Partial<SectionValue>): Partial<SectionValue> {
   const result: Partial<SectionValue> = {};
   if (values.work_style !== undefined) {
-    if (!values.work_style || typeof values.work_style.instructions !== "string") {
-      throw characterErrors.invalid("Role instructions must be text", { key: "common.error.invalid" });
-    }
+    if (!values.work_style || typeof values.work_style.instructions !== "string") throw characterErrors.invalid("Role instructions must be text", { key: "common.error.invalid" });
     result.work_style = { instructions: values.work_style.instructions };
   }
   if (values.capabilities !== undefined) {
-    if (!values.capabilities || typeof values.capabilities !== "object") {
-      throw characterErrors.invalid("Invalid role capabilities", { key: "common.error.invalid" });
-    }
-    let host_tools: string[] | null;
-    try { host_tools = parseCharacterTools(values.capabilities.host_tools); }
-    catch { throw characterErrors.invalid("Invalid role tool selection", { key: "workbench.characters.error.tools-invalid" }); }
-    let action_tools: CharacterRoleContent["action_tools"];
-    try {
-      if (values.capabilities.action_tools !== undefined) {
-        action_tools = values.capabilities.action_tools === null ? null : parseExactActionReferences(values.capabilities.action_tools);
-      }
-    } catch { throw characterErrors.invalid("Invalid role action references", { key: "workbench.characters.error.actions-invalid" }); }
-    let skills: CharacterRoleContent["skills"];
-    try { if (values.capabilities.skills !== undefined) skills = parseSkillRefs(values.capabilities.skills); }
-    catch { throw characterErrors.invalid("Invalid role skill references", { key: "workbench.characters.error.skills-invalid" }); }
-    result.capabilities = { host_tools, ...(action_tools === undefined ? {} : { action_tools }), ...(skills?.length ? { skills } : {}) };
+    if (!values.capabilities || typeof values.capabilities !== "object") throw characterErrors.invalid("Invalid role capabilities", { key: "common.error.invalid" });
+    result.capabilities = normalizeCapabilities(values.capabilities, undefined, "role");
   }
   return result;
 }

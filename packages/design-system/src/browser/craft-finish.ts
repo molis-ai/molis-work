@@ -21,7 +21,7 @@ function craftFinish(): void {
   if (!body) return;
   const still = navigator.webdriver === true;
   if (still) root.setAttribute("data-craft-still", "");
-  const reduced = () => still || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = () => still || root.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const workbench = body.classList.contains("immersive-workbench");
 
   /* Opening a project: the sheet and the bar settle in. Once per page. */
@@ -182,7 +182,7 @@ function craftFinish(): void {
       const arrive = (options as { arrive?: () => void } | undefined)?.arrive;
       return arrive ? arrive() : catchAt(to, options?.tone);
     }
-    fly ??= kernel(() => reduced() || root.hasAttribute("data-craft-still"), catchAt);
+    fly ??= kernel(reduced, catchAt);
     fly(from, to, options);
   };
   /* Plugins may mark their own moments; all of them are presentation only. */

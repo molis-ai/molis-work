@@ -1,6 +1,6 @@
 {
   "revision": "dd90946786ad13fda05dcc1ae389a9c1d16725f2",
-  "generatedAt": "2026-12-21T16:44:36Z",
+  "generatedAt": "2026-12-21T16:48:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10037,6 +10037,10 @@
     {
       "number": 3647,
       "title": "62-4B-2e · 浏览器搬成独立包（2e 第三步）"
+    },
+    {
+      "number": 3648,
+      "title": "docs(roadmap): 登记第 133 批助理最大化界面，普通浮窗保持不变"
     }
   ]
 }

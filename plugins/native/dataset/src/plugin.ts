@@ -1,8 +1,7 @@
-import { datasetAggregates } from "./replication.js";
+import { datasetAggregates, datasetManifest } from "./manifest.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { datasetManifest } from "./manifest.js";
 import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActions, type DatasetActionPorts } from "./actions.js";
 import { DatasetStore, type DatasetStores } from "./store.js";
 import { datasetUiContribution } from "./ui.js";

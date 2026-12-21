@@ -1,21 +1,153 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow, finishPage } from "./pagination.js";
-import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindDirectoryListHandler, collectPagesSync, callerProject, isActionError, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
+import type { InvalidateTopic, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, type OutlineDocument, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
-import { createInput, id, identity, text, updateInput, version, color, outlineSlide, slideFields } from "./action-schema.js";
-import { fixedDeckContent, type PptStore, type PptStores } from "./store.js";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPptSearchHandlers, pptSearchActions } from "./search.js";
-import { pptErrors } from "./error.js";
+import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, createActionDefinition, isActionError, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { comparePageKeys, finishPage, outlineDocumentKey, pageFields, pageResult, pageWindow } from "./pagination.js";
+import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptOutline, type PptRecord } from "./contract.js";
+import { color, createInput, fixedDeckContent, id, identity, outlineSlide, pptErrors, slideFields, text, updateInput, version, type PptStore, type PptStores } from "./store.js";
+
+const indexedTopics = ["self", "search"] as const;
+const afterWrite = { invalidates: [] } as const;
+const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
+const deckTitle = (title: string) => title || t.text("ppt.deck.untitled");
+
+function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metadata: Pick<ActionDefinition["action"], "invalidates" | "result_subject">): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, ...metadata } };
+}
+
+function notify(stores: PptStores, caller: ActionExecutionContext, targetId: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
+  if (!stores.ui || caller.signal?.aborted) return;
+  // The notice comes after the commit: once the caller's access has ended it is skipped, and the write and its result stand.
+  try {
+    caller.assert_authority_current?.();
+    stores.ui.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id: targetId }] });
+  } catch { /* No notice for a caller whose access ended. */ }
+}
+
+/** Each of these commands affects one root object. Only a successful commit publishes the recorded change. */
+function notifyingWrite(stores: PptStores, topics: readonly InvalidateTopic[] = indexedTopics): PptStores["write"] {
+  return async (caller, run) => {
+    let changedId: string | undefined;
+    const result = await stores.write(caller, store => run(store.recording(changed => { changedId = changed; })));
+    if (changedId !== undefined) notify(stores, caller, changedId, topics);
+    return result;
+  };
+}
+
+/** A deck is a workflow content station: it hands its outline on as Markdown and turns Markdown it receives into slides. */
+const station = defineWorkflowContentActions({ id: "ppt", title: "演示稿", icon: "image", create: { title: "演示稿", title_text: { key: "ppt.create.kind-title" } }, subject_kind: PPT_SUBJECT_KIND,
+  read_permissions: read, write_permissions: write });
+export const pptContentActions = {
+  ...station,
+  receive: refreshMetadata(station.receive, afterWrite),
+  create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
+};
+
+/** The deck as an outline: one `##` per slide, its bullets, notes as a quote. */
+export function pptMarkdown(record: PptOutline & { description: string }): string {
+  const lines = [`# ${record.title}`];
+  if (record.description) lines.push("", record.description);
+  for (const slide of record.slides) {
+    lines.push("", `## ${slide.title}`);
+    for (const bullet of slide.bullets) lines.push(`- ${bullet}`);
+    if (slide.notes) lines.push("", ...slide.notes.split(/\r?\n/u).map(line => `> ${line}`));
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Slides from an outline someone hands over (a document, a spark): `#`/`##` headings start slides, list items and
+ * short lines become bullets, quotes become speaker notes. Without headings, paragraphs are grouped six bullets a slide.
+ * Only the line's own marker (heading `#`, list `-`/`1.`, task `[ ]`, quote `>`) is read as structure; the text after it is kept as written.
+ * The title is the outline's `#` heading, else `fallbackTitle`; empty when neither has one, and the store then names the deck as untitled.
+ */
+export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOutline {
+  const clean = (value: string) => value.trim();
+  const lines = markdown.replace(/\r\n?/gu, "\n").split("\n");
+  let title = "";
+  const slides: { title: string; bullets: string[]; notes: string[]; headed: boolean }[] = [];
+  let current: { title: string; bullets: string[]; notes: string[]; headed: boolean } | null = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const heading = /^(#{1,3})(?:\s+(.*))?$/u.exec(line);
+    if (heading) {
+      const headingText = clean(heading[2] ?? "");
+      if (heading[1] === "#" && !title && !slides.length) { title = headingText; continue; }
+      current = { title: headingText, bullets: [], notes: [], headed: true };
+      slides.push(current);
+      continue;
+    }
+    if (!current) { current = { title: "", bullets: [], notes: [], headed: false }; slides.push(current); }
+    if (line.startsWith(">")) { current.notes.push(clean(line.replace(/^>\s?/u, ""))); continue; }
+    const bullet = clean(line.replace(/^([-*+]|\d+[.)])\s+/u, "").replace(/^\[[ xX]\]\s+/u, ""));
+    if (!bullet) continue;
+    if (!current.headed && current.bullets.length >= 6) { current = { title: "", bullets: [], notes: [], headed: false }; slides.push(current); }
+    current.bullets.push(bullet);
+  }
+  const chosen = slides.filter(slide => slide.title || slide.bullets.length || slide.notes.length);
+  if (!chosen.length) throw pptErrors.invalid("Outline source has no slide content", { key: "ppt.outline.empty-text" });
+  return { title: title || fallbackTitle,
+    slides: chosen.map(slide => ({ title: slide.title, bullets: slide.bullets, notes: slide.notes.join("\n") })) };
+}
+
+export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {
+  const receive = notifyingWrite(stores);
+  return bindWorkflowContentHandlers(pptContentActions, {
+    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deckTitle(deck.title), caption: t.text("ppt.slides.count", { count: deck.slides.length }), at: deck.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deckTitle(deck.title), body: pptMarkdown(deck), source: t.text("ppt.create.kind-title") }; }),
+    receive: ({ title, body, request_id }, caller) => receive(caller, store => {
+      const outline = slidesFromMarkdown(body, title);
+      const deck = store.receive(request_id, outline.title, outline.slides);
+      return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deckTitle(deck.title) };
+    }),
+    create: ({ title, request_id }, caller) => stores.write(caller, store => { const deck = store.createOnce(title, request_id); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deckTitle(deck.title) }; }),
+  });
+}
+
+const subjectReader = defineSubjectContextAction("ppt.subject.read", PPT_SUBJECT_KIND, "presentation", read);
+const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note" }], "presentations", read);
+
+/** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
+const pptSearchActions = {
+  /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
+  entries: { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } },
+  subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
+  /** The side panel's file tab (specs/archive/side-panel): each deck; its preview is the outline `subject` reads. */
+  files: defineFileEntriesAction("ppt.files.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID }], "演示稿", read),
+};
+
+function pptSearchContent(presentation: PptRecord): string {
+  return [presentation.description, ...[...presentation.slides].sort((a, b) => a.order - b.order)
+    .map(slide => [slide.title, ...slide.bullets, slide.notes].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n");
+}
+
+function createPptSearchHandlers(withStore: <T>(run: (store: PptStore) => T) => T): ActionHandlerBinding[] {
+  return [
+    bindFileEntriesHandler(pptSearchActions.files, () => withStore(store => store.list().map(presentation => ({
+      subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, revision: String(presentation.version), title: deckTitle(presentation.title), folder: [],
+      media_type: "text/markdown", size: null, updated_at: presentation.updated_at, open: { surface: PPT_PLUGIN_ID, id: presentation.id } })))),
+    bindSearchEntriesHandler(pptSearchActions.entries, () => withStore(store => store.list().map(presentation => ({
+      subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, revision: String(presentation.version), title: deckTitle(presentation.title), summary: searchText(presentation.description, 400),
+      updated_at: presentation.updated_at, content: "context" as const, open: { surface: PPT_PLUGIN_ID, id: presentation.id } })))),
+    bindActionHandler(pptSearchActions.subject, (input, caller) => withStore(store => {
+      let presentation: PptRecord;
+      try { presentation = store.get(input.subject_id); }
+      catch (error) {
+        if ((error as { code?: string })?.code === "ppt.not_found") throw pptErrors.not_found("Presentation subject not found", { key: "ppt.error.not-found" });
+        throw error;
+      }
+      return subjectContextPage({ subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, revision: String(presentation.version), title: deckTitle(presentation.title),
+        content: pptSearchContent(presentation), open: { surface: PPT_PLUGIN_ID, id: presentation.id } }, input, caller);
+    })),
+  ];
+}
 
 const OUTLINE_OUTPUT: PluginModelSchemaOutput = { name: "ppt_outline", schema: {
   ...object({ title: text, slides: { ...array(outlineSlide), minItems: 1 } }), additionalProperties: false,
@@ -27,7 +159,6 @@ const recordFields = { id, project_id: id, title: text, description: text, color
 const record = object(recordFields);
 const fixedOrdinal = { type: "integer", minimum: 0 } as const;
 const changed = object({ presentation: record });
-const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
 const pageSource = { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } as const;
 const outlineInput = { ...object({ ...identity, read_version: version, text: { ...text, minLength: 1 },
   page_id: { ...id, maxLength: 200 }, page_source: pageSource, replace: { type: "boolean" } }, ["id"]),
@@ -41,10 +172,9 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
   create: recordChange, outline: recordChange, outline_ai: recordChange, promote: afterWrite,
   update: afterWrite, delete: afterWrite,
 };
-const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) => {
+const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
-  return createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline" || name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
-};
+  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline" || name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 
 export const pptActions = {
@@ -89,6 +219,7 @@ export const pptActions = {
   subject: pptSearchActions.subject,
 };
 export const PPT_ACTION_PERMISSIONS = [...new Set(Object.values(pptActions).flatMap(definition => definition.action.permissions))];
+
 export interface PptActionPorts extends PptStores {
   /** Whether the current text model can be asked; absent means no model in this environment. */
   modelAvailability?(): ActionAvailability;
@@ -99,7 +230,9 @@ export interface PptActionPorts extends PptStores {
   readPage?(pageId: string, caller: ActionCallContext, source?: OutlineDocument["page_source"]): Promise<{ title: string; body: string }>;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
+
 const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
+
 /**
  * Slides from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
  * `asked` is the version the caller read the deck at (or, without one, the version when the call began): a deck changed since — before
@@ -125,6 +258,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
+  const prepareOutline = async (input: OutlineInput, caller: ActionCallContext) => ({
+    asked: input.read_version ?? ports.read(store => store.get(input.id)).version,
+    source: await outlineSource(input, caller),
+  });
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? {
     available: false, code: "actions.model_required", reason: "No text model for the slide outline", text_key: "common.error.model-required",
   };
@@ -133,16 +270,16 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
   const { fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
-  const promote = async (id: string, caller: ActionExecutionContext) => {
+  const promote = async (targetId: string, caller: ActionExecutionContext) => {
     callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();
-    const presentation = ports.read(store => store.get(id));
-    const { version, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: id, source_revision: String(presentation.version),
+    const presentation = ports.read(store => store.get(targetId));
+    const { version: pinned, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: targetId, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
       title: presentation.title, content: { json: fixedDeckContent(presentation) } });
-    if (created) notify(ports, caller, id, ["self"]);
-    return { presentation, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
+    if (created) notify(ports, caller, targetId, ["self"]);
+    return { presentation, artifact: { version_uuid: pinned.version_uuid }, ordinal: pinned.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports);
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const,
@@ -163,14 +300,14 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         ? tryUiText(access.text_key, access.text_args) ?? null : actionAvailabilityReason(caller, access);
       return { ...page, items, ai_available: access.available, ai_unavailable_reason: reason };
     }),
-    withAuthority(pptActions.get, ({ id }) => ({ presentation: ports.read(store => store.get(id)),
-      fixed_ordinal: fixed?.latest(PPT_SUBJECT_KIND, [id]).get(id)?.ordinal ?? 0 })),
+    withAuthority(pptActions.get, ({ id: deckId }) => ({ presentation: ports.read(store => store.get(deckId)),
+      fixed_ordinal: fixed?.latest(PPT_SUBJECT_KIND, [deckId]).get(deckId)?.ordinal ?? 0 })),
     withAuthority(pptActions.create, (input, caller) => ports.write(caller, store => ({ presentation: store.create(input) }))),
     withAuthority(pptActions.update, (input, caller) => changedWrite(caller, store => ({ presentation: store.update(input.id, input) }))),
     withAuthority(pptActions.delete, (input, caller) => changedWrite(caller, store => { store.delete(input.id); return { ok: true }; })),
-    withAuthority(pptActions.export, (input) => ports.read(store => {
+    withAuthority(pptActions.export, input => ports.read(store => {
       const presentation = deckContent(store.get(input.id));
-      return { filename: (presentation.title || t.text("ppt.deck.untitled")).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
+      return { filename: deckTitle(presentation.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     withAuthority(pptActions.promote, (input, caller) => promote(input.id, caller), publishable),
     withAuthority(pptActions.artifactPin, async (input, caller) => {
@@ -187,11 +324,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       });
     }, kept),
     bindArtifactCompare(pptActions.artifactCompare, PPT_ARTIFACT_TYPE_ID,
-      id => objectOrMissing(() => ports.read(store => fixedDeckContent(store.get(id)))),
+      deckId => objectOrMissing(() => ports.read(store => fixedDeckContent(store.get(deckId)))),
       (value, current) => sameArtifactFields(fixedDeckContent(value), current, ["title", "description", "color_primary", "color_background", "color_text", "slides"]), undefined, kept),
-    withAuthority(pptActions.pptx, (input) => ports.read(store => {
+    withAuthority(pptActions.pptx, input => ports.read(store => {
       const presentation = store.get(input.id);
-      return { filename: pptxFilename(presentation.title || t.text("ppt.deck.untitled")), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
+      return { filename: pptxFilename(deckTitle(presentation.title)), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
     })),
     withAuthority(pptActions.outlinePages, async (input, caller) => {
       const { size, after } = pageWindow(input, pptErrors.invalid);
@@ -210,14 +347,12 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       return { ...finishPage(remaining, size, key), unavailable_reason: null };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
-      const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
-      const source = await outlineSource(input, caller);
+      const { asked, source } = await prepareOutline(input, caller);
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => applyOutline(store, input, asked, slidesFromMarkdown(source)));
     }),
     withAuthority(pptActions.outlineAi, async (input, caller) => {
-      const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
-      const source = await outlineSource(input, caller);
+      const { asked, source } = await prepareOutline(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.model_required", "No text model for the slide outline", { text_key: "common.error.model-required" });
       const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
@@ -243,7 +378,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     withAuthority(pptActions.placementRemove, (input, caller) => changedWrite(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindDirectoryListHandler(pptActions.directoryList, () => ports.read(store => [{
       // The page keeps sub-second edits in order; the search listing rounds to seconds.
-      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(deck => ({ id: deck.id, title: deck.title || t.text("ppt.deck.untitled"), kind: PPT_SUBJECT_KIND })),
+      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(deck => ({ id: deck.id, title: deckTitle(deck.title), kind: PPT_SUBJECT_KIND })),
     }])),
     ...createPptSearchHandlers(ports.read),
   ];

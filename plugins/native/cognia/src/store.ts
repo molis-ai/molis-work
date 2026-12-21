@@ -1,38 +1,171 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { materialPage, workspacePage } from "./pagination.js";
-import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./action-schema.js";
-import { randomUUID } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { adopted, adoptedFrom, adoptedMaterial, KNOWLEDGE_SOURCE, viewDrafts, type StoredDraft } from "./drafts.js";
+import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { randomUUID } from "node:crypto";
+import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./actions.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
-import { COGNIA_LIMITS, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Reference, type Source } from "./types.js";
-import { SKIP_REASON } from "./import-reasons.js";
-import { COGNIA_DATABASE } from "./database.js";
-export { COGNIA_DATABASE };
+import { COGNIA_LIMITS, SKIP_REASON, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, isBuiltInSource, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type DraftSummary, type ImportEntry, type Material, type Preview, type Receipt, type Reference, type Source } from "./types.js";
+
+/**
+ * The Cognia store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing ones
+ * must already be at its version. Each partition it is enabled in keeps its own copy (`<partition>/libraries/<plugin_uuid>.db`,
+ * specs/unified-partition-plugins §4.2, batch 108); deleting a project takes the whole file.
+ */
+export const COGNIA_DATABASE: PartitionPluginDatabaseDeclaration = { read_permission: "cognia:read", write_permission: "cognia:write", version: 1, schema: `
+  CREATE TABLE cognia_domains (id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE);
+  CREATE TABLE cognia_sources (id TEXT PRIMARY KEY,body TEXT NOT NULL);
+  CREATE TABLE cognia_materials (id TEXT PRIMARY KEY,source_id TEXT NOT NULL,path TEXT NOT NULL,updated_at TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(source_id,path));
+  CREATE TABLE cognia_versions (material_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(material_id,revision));
+  CREATE TABLE cognia_previews (id TEXT PRIMARY KEY,body TEXT NOT NULL,expires_at INTEGER NOT NULL,receipt TEXT);
+  CREATE TABLE cognia_drafts (id TEXT PRIMARY KEY,body TEXT NOT NULL,archived INTEGER NOT NULL DEFAULT 0);
+` };
+
 interface Staged { path: string; data: string; base_hash: string | null; material: Material }
 interface SavedPreview extends Preview { files: Staged[] }
-const parse = <T>(row: unknown): T | null => row ? JSON.parse((row as { body: string }).body) as T : null;
+/** A draft row: the draft, plus the materials it was adopted as before that have since been deleted. */
+export interface StoredDraft extends Draft { earlier_ids?: string[] }
+
+type Row = Readonly<Record<string, unknown>>;
+const MANUAL_SOURCE: Source = { id: "manual", name: "manual", locator: "manual", kind: "markdown", domain_id: null };
+const KNOWLEDGE_SOURCE: Source = { id: "knowledge", name: "knowledge", kind: "markdown", locator: "knowledge", domain_id: null };
+const ensureSource = (db: CogniaSql, source: Source): void => { db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [source.id, JSON.stringify(source)]); };
+function makeMaterial(id: string, source: Source, path: string, title: string, body: string, domain_id: string | null, role: Material["role"], bytes: Buffer, mime: string): Material {
+  return { ...metadata(body, title), title, id, source_id: source.id, path, domain_id, role, revision: 1, hash: contentHash(bytes), bytes: bytes.length, body, mime, updated_at: new Date().toISOString() };
+}
+const parseBody = <T>(row: Row): T => JSON.parse(String(row.body)) as T;
+const parse = <T>(row: unknown): T | null => row ? parseBody<T>(row as Row) : null;
+const sizeOf = (request: PageRequest) => Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+
 export type CogniaSqlValue = string | number | null;
 export interface CogniaSql {
-  get(sql: string, parameters?: readonly CogniaSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
-  all(sql: string, parameters?: readonly CogniaSqlValue[]): readonly Readonly<Record<string, unknown>>[];
+  get(sql: string, parameters?: readonly CogniaSqlValue[]): Row | null | undefined;
+  all(sql: string, parameters?: readonly CogniaSqlValue[]): readonly Row[];
   run(sql: string, parameters?: readonly CogniaSqlValue[]): { changes: number | bigint };
 }
 export interface CogniaStores {
   read<T>(run: (store: CogniaStore) => T): T;
   write<T>(caller: Pick<ActionExecutionContext, "beforeEffect">, run: (store: CogniaStore) => T): Promise<T>;
 }
+
 /** Connections owned by tests or maintenance use the same write boundary as the Runtime. */
 export function ownCogniaStores(withStore: <T>(run: (store: CogniaStore) => T) => T): CogniaStores {
   return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
 }
+
+function decodeCursor(cursor: string, count: number): (string | null)[] {
+  try {
+    const parts: unknown = JSON.parse(cursor);
+    if (Array.isArray(parts) && parts.length === count && parts.every(v => v === null || typeof v === "string")) return parts;
+  } catch { /* invalid cursor */ }
+  throw cogniaErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
+}
+
+/** SQLite's lower() is ASCII-only. Match the original Unicode search in bounded batches, before counting matches. */
+function queryMaterialPage(db: CogniaSql, filters: Filters, page: PageRequest): Page<Material> {
+  const terms = (filters.query ?? "").toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
+  const size = sizeOf(page), batch = Math.min(size + 1, 100);
+  let after = page.cursor == null ? null : decodeCursor(page.cursor, 2);
+  requireCognia(!after || after.every(value => typeof value === "string"), "Invalid material cursor", { key: "common.error.invalid" });
+  const items: Material[] = [];
+  for (;;) {
+    const where: string[] = [], args: CogniaSqlValue[] = [];
+    if (filters.source_id) { where.push("source_id = ?"); args.push(filters.source_id); }
+    if (filters.domain_id) {
+      if (filters.domain_id === "unclassified") where.push("json_extract(body, '$.domain_id') IS NULL");
+      else { where.push("json_extract(body, '$.domain_id') = ?"); args.push(filters.domain_id); }
+    }
+    if (after) { where.push("(updated_at, id) < (?, ?)"); args.push(...after); }
+    const rows = db.all(`SELECT body FROM cognia_materials ${where.length ? "WHERE " + where.join(" AND ") : ""}
+      ORDER BY updated_at DESC, id DESC LIMIT ?`, [...args, batch]);
+    for (const row of rows) {
+      const material = parseBody<Material>(row);
+      after = [material.updated_at, material.id];
+      if (terms.length) {
+        const searchable = [material.title, material.path, material.body, ...material.tags, ...material.aliases].join("\n").toLocaleLowerCase();
+        if (!terms.every(term => searchable.includes(term))) continue;
+      }
+      if (items.length === size) {
+        const last = items[size - 1]!;
+        return { items, next_cursor: JSON.stringify([last.updated_at, last.id]) };
+      }
+      items.push(material);
+    }
+    if (rows.length < batch) return { items, next_cursor: null };
+  }
+}
+
+function sidePage<T>(db: CogniaSql, sql: string, cursor: string | null | undefined, size: number, map: (row: Row) => T): Page<T> {
+  if (cursor === null) return { items: [], next_cursor: null };
+  const rows = db.all(sql, [cursor ?? null, cursor ?? null, size + 1]);
+  return { items: rows.slice(0, size).map(map), next_cursor: rows.length > size ? String(rows[size - 1]!.position) : null };
+}
+
+/** Each directory advances independently. A finished directory stays exhausted while another still has pages. */
+function queryWorkspacePage(db: CogniaSql, filters: Filters, request: PageRequest) {
+  const cursors = request.cursor == null ? [] : decodeCursor(request.cursor, 4);
+  const size = sizeOf(request);
+  const materials = cursors[0] === null ? { items: [], next_cursor: null } : queryMaterialPage(db, filters, { page_size: size, cursor: cursors[0] });
+  const domains = sidePage<Domain>(db, `SELECT id, name, name AS position FROM cognia_domains
+    WHERE (? IS NULL OR name > ?) ORDER BY name LIMIT ?`, cursors[1], size, row => ({ id: String(row.id), name: String(row.name) }));
+  const sources = sidePage<Source>(db, `SELECT body, rowid AS position FROM cognia_sources
+    WHERE (? IS NULL OR rowid < CAST(? AS INTEGER)) ORDER BY rowid DESC LIMIT ?`, cursors[2], size, parseBody<Source>);
+  const drafts = sidePage<DraftSummary>(db, `SELECT d.rowid AS position,
+    json_remove(d.body, '$.body', '$.references', '$.earlier_ids') AS summary, json_array_length(d.body, '$.references') AS cited, m.id AS saved_id
+    FROM cognia_drafts d LEFT JOIN cognia_materials m ON m.id = json_extract(d.body, '$.saved_id')
+    WHERE archived = 0 AND (? IS NULL OR d.rowid < CAST(? AS INTEGER)) ORDER BY d.rowid DESC LIMIT ?`, cursors[3], size,
+    row => ({ ...JSON.parse(String(row.summary)) as DraftSummary, saved_id: row.saved_id == null ? null : String(row.saved_id), cited: Number(row.cited) }));
+  const next = [materials.next_cursor, domains.next_cursor, sources.next_cursor, drafts.next_cursor];
+  return { items: materials.items, context_complete: next.slice(1).every(value => value === null), domains: domains.items, sources: sources.items, drafts: drafts.items, next_cursor: next.some(value => value !== null) ? JSON.stringify(next) : null };
+}
+
+const listDomains = (db: CogniaSql): Domain[] => db.all("SELECT id,name FROM cognia_domains ORDER BY name") as unknown as Domain[];
+const listSources = (db: CogniaSql): Source[] => db.all("SELECT body FROM cognia_sources ORDER BY rowid DESC").map(parseBody<Source>);
+const allDrafts = (db: CogniaSql): StoredDraft[] => db.all("SELECT body FROM cognia_drafts ORDER BY rowid DESC").map(parseBody<StoredDraft>);
+const materialAtPath = (db: CogniaSql, sourceId: string, path: string): Material | null => parse<Material>(db.get("SELECT body FROM cognia_materials WHERE source_id=? AND path=?", [sourceId, path]));
+const revisionOf = (db: CogniaSql, id: string): number | null => { const row = db.get("SELECT json_extract(body, '$.revision') AS revision FROM cognia_materials WHERE id=?", [id]); return row ? Number(row.revision) : null; };
+const versionData = (db: CogniaSql, material: Material): string => db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision])!.data as string;
+const directorySource = (db: CogniaSql, locator: string): Source | undefined => locator.startsWith("local:") ? listSources(db).find(s => s.locator === locator) : undefined;
+const adoptedFrom = (draft: StoredDraft, materialId: string): boolean => draft.saved_id === materialId || draft.earlier_ids?.includes(materialId) === true;
+
+function requireDomain(db: CogniaSql, id: string): void {
+  requireCognia(listDomains(db).some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+}
+function resolveDomain(db: CogniaSql, id: string | null | undefined): string | null {
+  if (!id) return null;
+  requireDomain(db, id);
+  return id;
+}
+function removePreviewsFor(db: CogniaSql, matches: (preview: SavedPreview) => boolean): void {
+  for (const row of db.all("SELECT id,body FROM cognia_previews")) {
+    if (matches(parseBody<SavedPreview>(row))) db.run("DELETE FROM cognia_previews WHERE id=?", [String(row.id)]);
+  }
+}
+function putMaterial(db: CogniaSql, material: Material, data: string): void {
+  db.run("INSERT INTO cognia_versions VALUES (?,?,?,?)", [material.id, material.revision, JSON.stringify(material), data]);
+  db.run("INSERT INTO cognia_materials VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at", [material.id, material.source_id, material.path, material.updated_at, JSON.stringify(material)]);
+}
+function assertTextSize(body: string): void {
+  requireCognia(Buffer.byteLength(body) <= COGNIA_LIMITS.text_bytes, "Material text exceeds the size limit",
+    { key: "cognia.error.body-too-large", args: { limit: COGNIA_LIMITS.text_bytes / 1_000_000 } });
+}
+function assertOneRow(result: { changes: number | bigint }, message: string, key: "cognia.error.material-not-found" | "cognia.error.draft-not-found"): void {
+  requireCognia(Number(result.changes) === 1, message, { key }, cogniaErrors.not_found);
+}
+function viewDrafts(db: CogniaSql): Draft[] {
+  const kept = new Set(db.all("SELECT id FROM cognia_materials").map(m => String(m.id)));
+  return db.all("SELECT body FROM cognia_drafts WHERE archived=0 ORDER BY rowid DESC").map(row => {
+    const { earlier_ids: _earlier, ...draft } = parseBody<StoredDraft>(row);
+    return draft.saved_id && !kept.has(draft.saved_id) ? { ...draft, saved_id: null } : draft;
+  });
+}
+
 export class CogniaStore {
   constructor(private readonly db: CogniaSql, private readonly transaction: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
   close(): void { this.release(); }
-  domains(): Domain[] { return this.db.all("SELECT id,name FROM cognia_domains ORDER BY name") as unknown as Domain[]; }
+  domains(): Domain[] { return listDomains(this.db); }
   createDomain(name: string, copyId?: string): Domain {
     const clean = stringField(name, "A domain needs a name", { key: "cognia.error.domain-name-required" });
-    const domains = this.domains();
+    const domains = listDomains(this.db);
     const prior = copyId ? domains.find(d => d.id === copyId) : domains.find(d => d.name === clean);
     if (prior) return prior;
     const domain = { id: copyId ?? randomUUID(), name: clean };
@@ -44,7 +177,7 @@ export class CogniaStore {
     return domain;
   }
   copySource(id: string, name: string, kind: Source["kind"]): Source {
-    const prior = this.sources().find(s => s.id === id);
+    const prior = listSources(this.db).find(s => s.id === id);
     if (prior) return prior;
     const source: Source = { id, name, kind, locator: "upload", domain_id: null };
     this.db.run("INSERT INTO cognia_sources VALUES (?,?)", [id, JSON.stringify(source)]);
@@ -52,61 +185,45 @@ export class CogniaStore {
   }
   renameDomain(id: string, name: string): Domain {
     const clean = stringField(name, "A domain needs a name", { key: "cognia.error.domain-name-required" });
-    requireCognia(this.domains().some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
-    requireCognia(!this.domains().some(d => d.name === clean && d.id !== id), "Domain name already in use", { key: "cognia.error.domain-name-taken" }, cogniaErrors.conflict);
+    requireDomain(this.db, id);
+    requireCognia(!listDomains(this.db).some(d => d.name === clean && d.id !== id), "Domain name already in use", { key: "cognia.error.domain-name-taken" }, cogniaErrors.conflict);
     this.db.run("UPDATE cognia_domains SET name=? WHERE id=?", [clean, id]);
     return { id, name: clean };
   }
   deleteDomain(id: string): void { this.transaction(() => {
-    requireCognia(this.domains().some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+    requireDomain(this.db, id);
     for (const material of this.materials().filter(m => m.domain_id === id)) {
-      const previous = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision]) as { data: string };
-      this.put({ ...material, domain_id: null, revision: material.revision + 1, updated_at: new Date().toISOString() }, previous.data);
+      putMaterial(this.db, { ...material, domain_id: null, revision: material.revision + 1, updated_at: new Date().toISOString() }, versionData(this.db, material));
     }
-    for (const source of this.sources().filter(s => s.domain_id === id)) this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify({ ...source, domain_id: null }), source.id]);
+    for (const source of listSources(this.db).filter(s => s.domain_id === id)) this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify({ ...source, domain_id: null }), source.id]);
     for (const draft of allDrafts(this.db).filter(d => d.domain_id === id)) this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify({ ...draft, domain_id: null }), draft.id]);
-    this.removePreviewsFor(preview => preview.source.domain_id === id);
+    removePreviewsFor(this.db, preview => preview.source.domain_id === id);
     this.db.run("DELETE FROM cognia_domains WHERE id=?", [id]);
   }); }
-  private domain(id: string | null | undefined): string | null {
-    if (id === null || id === undefined || id === "") return null;
-    requireCognia(this.domains().some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
-    return id;
-  }
-  private atPath(sourceId: string, path: string): Material | null { return parse<Material>(this.db.get("SELECT body FROM cognia_materials WHERE source_id=? AND path=?", [sourceId, path])); }
-  sources(): Source[] { return this.db.all("SELECT body FROM cognia_sources ORDER BY rowid DESC").map(r => parse<Source>(r)!); }
+  sources(): Source[] { return listSources(this.db); }
   userSource(id: string): Source {
-    const source = this.sources().find(s => s.id === id);
-    requireCognia(source && !["manual", "knowledge"].includes(id), "Source is missing or built in", { key: "cognia.error.source-unavailable" }, cogniaErrors.not_found);
+    const source = listSources(this.db).find(s => s.id === id);
+    requireCognia(source && !isBuiltInSource(id), "Source is missing or built in", { key: "cognia.error.source-unavailable" }, cogniaErrors.not_found);
     return source;
   }
   renameSource(id: string, name: string): Source {
-    const source = this.userSource(id);
-    const updated = { ...source, name: stringField(name, "A source needs a name", { key: "cognia.error.source-name-required" }) };
+    const updated = { ...this.userSource(id), name: stringField(name, "A source needs a name", { key: "cognia.error.source-name-required" }) };
     this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify(updated), id]);
     return updated;
   }
-  deleteSource(id: string): void { this.transaction(() => { this.userSource(id); this.removePreviewsFor(preview => preview.source.id === id); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
-  private removePreviewsFor(matches: (preview: SavedPreview) => boolean): void {
-    const rows = this.db.all("SELECT id,body FROM cognia_previews") as Array<{ id: string; body: string }>;
-    for (const row of rows) if (matches(JSON.parse(row.body) as SavedPreview)) this.db.run("DELETE FROM cognia_previews WHERE id=?", [row.id]);
-  }
+  deleteSource(id: string): void { this.transaction(() => { this.userSource(id); removePreviewsFor(this.db, preview => preview.source.id === id); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
   materials(query = "", domainId = "", sourceId = ""): Material[] {
     const items: Material[] = [];
     let cursor: string | null = null;
     do {
       const page = this.materialPage({ query, domain_id: domainId, source_id: sourceId }, { cursor });
-      for (const material of page.items) items.push(material);
+      items.push(...page.items);
       cursor = page.next_cursor;
     } while (cursor !== null);
     return items;
   }
-  materialPage(filters: Filters, request: PageRequest): Page<Material> {
-    return materialPage(this.db, filters, request);
-  }
-  workspacePage(filters: Filters, request: PageRequest) {
-    return workspacePage(this.db, filters, request);
-  }
+  materialPage(filters: Filters, request: PageRequest): Page<Material> { return queryMaterialPage(this.db, filters, request); }
+  workspacePage(filters: Filters, request: PageRequest) { return queryWorkspacePage(this.db, filters, request); }
   read(id: string, revision?: number): Material {
     const row = revision === undefined ? this.db.get("SELECT body FROM cognia_materials WHERE id=?", [id]) : this.db.get("SELECT body FROM cognia_versions WHERE material_id=? AND revision=?", [id, revision]);
     const value = parse<Material>(row);
@@ -116,35 +233,25 @@ export class CogniaStore {
   }
   /** Citations as they stand now: each says whether its material has a later version than the one cited. */
   citedNow(references: readonly Reference[]): Reference[] {
-    return references.map(reference => { const now = this.revisionOf(reference.material_id); return now !== null && now > reference.revision ? { ...reference, changed: true as const } : reference; });
-  }
-  private revisionOf(id: string): number | null {
-    const row = this.db.get("SELECT json_extract(body, '$.revision') AS revision FROM cognia_materials WHERE id=?", [id]);
-    return row ? Number(row.revision) : null;
+    return references.map(reference => { const now = revisionOf(this.db, reference.material_id); return now !== null && now > reference.revision ? { ...reference, changed: true as const } : reference; });
   }
   /** `current_revision`: the version the library holds now, `null` once the material is out of it; a fixed version stays readable. */
   detail(id: string, revision?: number): AnswerFlags & { material: Material; current_revision: number | null; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
-    const material = this.read(id, revision), all = this.materials(); const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
+    const material = this.read(id, revision), all = this.materials();
+    const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
     // A later edit may have finished or replaced the answer. Only mark the original text.
     const flags = draft?.body === material.body ? answerFlags(draft) : {};
-    return { material, current_revision: revision === undefined ? material.revision : this.revisionOf(id), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: this.citedNow(draft?.references ?? []), ...flags };
-  }
-  private versionData(material: Material): string {
-    const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision]);
-    return row!.data as string;
+    return { material, current_revision: revision === undefined ? material.revision : revisionOf(this.db, id), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: this.citedNow(draft?.references ?? []), ...flags };
   }
   download(id: string, revision?: number): { material: Material; bytes: Buffer } {
     const material = this.read(id, revision);
-    return { material, bytes: Buffer.from(this.versionData(material), "base64") };
-  }
-  private directorySource(locator: string): Source | undefined {
-    return locator.startsWith("local:") ? this.sources().find(s => s.locator === locator) : undefined;
+    return { material, bytes: Buffer.from(versionData(this.db, material), "base64") };
   }
   preview(input: ImportInput & Required<Pick<ImportInput, "locator">>): Preview {
-    const existing = input.source_id ? this.userSource(stringField(input.source_id, "Invalid source id", { key: "common.error.invalid" })) : this.directorySource(input.locator);
+    const existing = input.source_id ? this.userSource(stringField(input.source_id, "Invalid source id", { key: "common.error.invalid" })) : directorySource(this.db, input.locator);
     requireCognia(!existing || existing.locator === input.locator, "Source locator mismatch", { key: "cognia.error.source-folder-mismatch" });
     const source: Source = existing ?? { id: randomUUID(), name: stringField(input.name, "A source needs a name", { key: "cognia.error.source-name-required" }),
-      kind: input.kind, locator: input.locator, domain_id: this.domain(input.domain_id) };
+      kind: input.kind, locator: input.locator, domain_id: resolveDomain(this.db, input.domain_id) };
     const preview: SavedPreview = { id: randomUUID(), source, entries: [], files: [], expires_at: Date.now() + 30 * 60_000 };
     const seen = new Set<string>(); let total = 0;
     for (const file of input.files) {
@@ -160,7 +267,7 @@ export class CogniaStore {
         requireImportFile(total + decoded.bytes.length <= COGNIA_LIMITS.batch_bytes, SKIP_REASON.tooLarge,
           "Import batch exceeds the size limit", { key: "cognia.error.batch-too-large", args: { limit: COGNIA_LIMITS.batch_bytes / 1_000_000 } });
         total += decoded.bytes.length;
-        const old = this.atPath(source.id, path), hash = contentHash(decoded.bytes);
+        const old = materialAtPath(this.db, source.id, path), hash = contentHash(decoded.bytes);
         const status: ImportEntry["status"] = old ? old.hash === hash ? "unchanged" : old.edited ? "kept" : "update" : "new";
         const material: Material = { ...metadata(decoded.body, path), id: old?.id ?? randomUUID(), source_id: source.id, path, domain_id: source.domain_id, role: materialRole(path, decoded.text, source.kind), revision: (old?.revision ?? 0) + 1, hash, bytes: decoded.bytes.length, updated_at: new Date().toISOString(), mime: decoded.mime, body: decoded.body };
         preview.entries.push({ path, status, bytes: material.bytes, role: material.role });
@@ -185,83 +292,77 @@ export class CogniaStore {
       requireCognia(preview.files.length > 0, "Preview contains no importable files", { key: "cognia.import.nothing" });
       requireCognia(preview.expires_at > Date.now(), "Import preview expired", { key: "cognia.error.preview-expired" }, cogniaErrors.conflict);
       // Another preview of the same new directory may already have committed.
-      const source = this.directorySource(preview.source.locator) ?? preview.source;
+      const source = directorySource(this.db, preview.source.locator) ?? preview.source;
       const receipt: Receipt = { id, source_id: source.id, added: 0, updated: 0, unchanged: 0, kept: 0, skipped: preview.entries.filter(e => e.status === "skipped").length, material_ids: [], entries: structuredClone(preview.entries) };
-      this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [source.id, JSON.stringify(source)]);
+      ensureSource(this.db, source);
       for (const file of preview.files) {
-        const current = this.atPath(source.id, file.path);
+        const current = materialAtPath(this.db, source.id, file.path);
         if (current?.hash === file.material.hash) { receipt.unchanged++; receipt.material_ids.push(current.id); receipt.entries.find(e => e.path === file.path)!.status = "unchanged"; continue; }
         // A material the person changed here keeps their version; the receipt says so.
         if (current?.edited) { receipt.kept++; receipt.material_ids.push(current.id); receipt.entries.find(e => e.path === file.path)!.status = "kept"; continue; }
         requireCognia((current?.hash ?? null) === file.base_hash, "Material changed after preview",
           { key: "cognia.error.preview-changed", args: { path: file.path } }, cogniaErrors.conflict);
         const material = { ...file.material, source_id: source.id, domain_id: source.domain_id, id: current?.id ?? file.material.id, revision: (current?.revision ?? 0) + 1 };
-        this.put(material, file.data); receipt[current ? "updated" : "added"]++; receipt.material_ids.push(material.id);
+        putMaterial(this.db, material, file.data); receipt[current ? "updated" : "added"]++; receipt.material_ids.push(material.id);
       }
-      this.db.run("UPDATE cognia_previews SET body=?,receipt=? WHERE id=?", [JSON.stringify({ ...preview, files: [] }), JSON.stringify(receipt), id]); return receipt; // the receipt replays a repeated commit; the staged bytes have done their job
+      // The receipt replays a repeated commit; the staged bytes have done their job.
+      this.db.run("UPDATE cognia_previews SET body=?,receipt=? WHERE id=?", [JSON.stringify({ ...preview, files: [] }), JSON.stringify(receipt), id]);
+      return receipt;
     });
-  }
-  private put(material: Material, data: string): void {
-    this.db.run("INSERT INTO cognia_versions VALUES (?,?,?,?)", [material.id, material.revision, JSON.stringify(material), data]);
-    this.db.run("INSERT INTO cognia_materials VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at", [material.id, material.source_id, material.path, material.updated_at, JSON.stringify(material)]);
   }
   createMaterial(input: CreateMaterialInput, copyId?: string, attachment?: { data: string; extension: string }): Material {
     if (copyId && this.db.get("SELECT 1 FROM cognia_materials WHERE id=?", [copyId])) return this.read(copyId);
     const title = stringField(input.title, "A material needs a title", { key: "cognia.error.title-required" });
-    requireCognia(Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "Material text exceeds the size limit",
-      { key: "cognia.error.body-too-large", args: { limit: COGNIA_LIMITS.text_bytes / 1_000_000 } });
-    const domain_id = this.domain(input.domain_id), id = copyId ?? randomUUID();
+    assertTextSize(input.body);
+    const domain_id = resolveDomain(this.db, input.domain_id), id = copyId ?? randomUUID();
     return this.transaction(() => {
-      const source: Source = { id: "manual", name: "manual", locator: "manual", kind: "markdown", domain_id: null };
-      this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [source.id, JSON.stringify(source)]);
+      ensureSource(this.db, MANUAL_SOURCE);
       const path = id + (attachment?.extension ?? ".md"), body = input.body;
       const { bytes, mime } = attachment ? decodeFile({ path, data: attachment.data })
         : { bytes: Buffer.from(body), mime: "text/plain; charset=utf-8" };
-      const material: Material = { ...metadata(body, title), title, id, source_id: source.id, path, domain_id,
-        role: attachment ? "attachment" : "material", revision: 1, hash: contentHash(bytes), bytes: bytes.length, body, mime,
-        updated_at: new Date().toISOString() };
-      this.put(material, bytes.toString("base64")); return material;
+      const material = makeMaterial(id, MANUAL_SOURCE, path, title, body, domain_id, attachment ? "attachment" : "material", bytes, mime);
+      putMaterial(this.db, material, bytes.toString("base64")); return material;
     });
   }
-  updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id">): Material { return this.transaction(()=>{
+  updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id">): Material { return this.transaction(() => {
     // An imported material may be edited here too: it is marked as changed here, and importing its source again keeps this version.
-    const current = this.read(id), imported = !["manual", "knowledge"].includes(current.source_id);
+    const current = this.read(id), imported = !isBuiltInSource(current.source_id);
     requireCognia(canEditMaterial(current), "Imported attachments are read-only", { key: "cognia.error.attachment-edit-source" });
     const title = stringField(input.title, "A material needs a title", { key: "cognia.error.title-required" }), body = input.body;
-    const next = { ...current, title, domain_id: this.domain(input.domain_id), revision: current.revision + 1, updated_at: new Date().toISOString() };
+    const next = { ...current, title, domain_id: resolveDomain(this.db, input.domain_id), revision: current.revision + 1, updated_at: new Date().toISOString() };
     if (current.role === "attachment") {
       requireCognia(body === current.body, "Attachment content is read-only", { key: "cognia.error.attachment-fields-only" });
-      this.put(next, this.versionData(current));
+      putMaterial(this.db, next, versionData(this.db, current));
       return next;
     }
-    requireCognia(Buffer.byteLength(body) <= COGNIA_LIMITS.text_bytes, "Material text exceeds the size limit",
-      { key: "cognia.error.body-too-large", args: { limit: COGNIA_LIMITS.text_bytes / 1_000_000 } });
+    assertTextSize(body);
     const material: Material = { ...next, ...metadata(body, title), title, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
-    this.put(material, Buffer.from(body).toString("base64")); return material;
+    putMaterial(this.db, material, Buffer.from(body).toString("base64")); return material;
   }); }
   deleteMaterial(id: string): void {
-    const result = this.db.run("DELETE FROM cognia_materials WHERE id=?", [id]);
-    requireCognia(Number(result.changes) === 1, "Material not found", { key: "cognia.error.material-not-found" }, cogniaErrors.not_found);
-  } // a draft adopted as it keeps its link: the fixed versions keep their sources
+    assertOneRow(this.db.run("DELETE FROM cognia_materials WHERE id=?", [id]), "Material not found", "cognia.error.material-not-found");
+  }
   drafts(): Draft[] { return viewDrafts(this.db); }
   addDraft(draft: Draft): Draft { return this.transaction(() => {
     // Domain deletion during generation must not reintroduce a dangling classification.
-    this.domain(draft.domain_id);
+    resolveDomain(this.db, draft.domain_id);
     this.db.run("INSERT INTO cognia_drafts (id,body) VALUES (?,?)", [draft.id, JSON.stringify(draft)]); return draft;
   }); }
   archiveDraft(id: string): void {
-    const result = this.db.run("UPDATE cognia_drafts SET archived=1 WHERE id=? AND archived=0", [id]);
-    requireCognia(Number(result.changes) === 1, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
+    assertOneRow(this.db.run("UPDATE cognia_drafts SET archived=1 WHERE id=? AND archived=0", [id]), "Active draft not found", "cognia.error.draft-not-found");
   }
   saveDraft(id: string): Material {
     return this.transaction(() => {
       const draft = parse<StoredDraft>(this.db.get("SELECT body FROM cognia_drafts WHERE id=? AND archived=0", [id]));
       requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
       if (draft.saved_id && this.db.get("SELECT 1 FROM cognia_materials WHERE id=?", [draft.saved_id])) return this.read(draft.saved_id);
-      const material = adoptedMaterial(draft, randomUUID());
-      this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [KNOWLEDGE_SOURCE.id, JSON.stringify(KNOWLEDGE_SOURCE)]);
-      this.put(material, Buffer.from(draft.body).toString("base64")); this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify(adopted(draft, material.id)), id]); return material;
+      const materialId = randomUUID(), bytes = Buffer.from(draft.body);
+      const material = makeMaterial(materialId, KNOWLEDGE_SOURCE, materialId + ".md", draft.title, draft.body, draft.domain_id, "wiki", bytes, "text/plain; charset=utf-8");
+      ensureSource(this.db, KNOWLEDGE_SOURCE);
+      putMaterial(this.db, material, bytes.toString("base64"));
+      const next: StoredDraft = { ...draft, saved_id: material.id, ...(draft.saved_id ? { earlier_ids: [...(draft.earlier_ids ?? []), draft.saved_id] } : {}) };
+      this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify(next), id]);
+      return material;
     });
   }
 }
-function allDrafts(db: CogniaSql): StoredDraft[] { return db.all("SELECT body FROM cognia_drafts ORDER BY rowid DESC").map(r => parse<StoredDraft>(r)!); }

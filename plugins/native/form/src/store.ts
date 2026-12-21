@@ -1,9 +1,10 @@
-import type { FormCreate, FormImportAnswers, FormSubmit, FormUpdate } from "./action-schema.js";
 import { createHash } from "node:crypto";
-import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { finishPage, pageWindow, type ResultAnalysis } from "./pagination.js";
-import { ActionError, sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginUiClient, PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { ActionError, sameCarriedRecord, type ActionDefinition, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { finishPage, isValidCalendarDate, pageWindow, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import {
   formContent, questionContent, type FixedForm,
   type FormQuestion,
@@ -14,14 +15,87 @@ import {
   type FormSubmissionRecord,
   type FormSubmissionSource,
 } from "./contract.js";
-import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { formErrors } from "./error.js";
 import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
-import { FORM_DATABASE } from "./database.js";
-export { FORM_DATABASE };
+/**
+ * Form's own error codes, every one `form.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
+ * (SDK `actionHttpStatus`), so Form keeps no status table of its own. Every status is the one Form's own route answered before.
+ */
+export const formErrors = defineErrorCodes("form", {
+  invalid: "invalid",
+  not_found: "not_found",
+  /** The record changed since the caller read it. */
+  conflict: "conflict",
+  unavailable: "conflict",
+  /** The form is not collecting answers; the refusal says why and how to open it again. */
+  closed: "conflict",
+  /** An answer to the questions 「AI 生成题目」 asked first does not fit them; `details.problems` names each field and why. */
+  answer_invalid: "invalid",
+  /** A request id was already used for different answers or another version. */
+  request_conflict: "conflict",
+});
 
+/**
+ * The Form baseline. Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`),
+ * read with `form:read` and written with `form:write` via `services.database`; no row names its project, and deleting a project takes its
+ * whole library with every answer in it. The platform keeps fixed versions separately.
+ */
+export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "form.project-deletion.data" }, order: 20 }, version: 1, read_permission: "form:read", write_permission: "form:write", schema: `
+  CREATE TABLE forms (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    source_text TEXT,
+    status TEXT NOT NULL,
+    share_id TEXT,
+    questions_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    version INTEGER NOT NULL
+  );
+  CREATE INDEX forms_page ON forms (updated_at DESC, id DESC);
+  CREATE TABLE submissions (
+    id TEXT PRIMARY KEY,
+    form_id TEXT NOT NULL,
+    answers_json TEXT NOT NULL,
+    submitted_at TEXT NOT NULL,
+    form_version INTEGER NOT NULL,
+    questions_json TEXT NOT NULL,
+    request_id TEXT,
+    source TEXT NOT NULL
+  );
+  CREATE INDEX submissions_page ON submissions (form_id, submitted_at DESC, id DESC);
+  CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_id) WHERE request_id IS NOT NULL;
+  CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL, truncated INTEGER NOT NULL DEFAULT 0);
+` };
+
+export const indexedTopics = ["self", "search"] as const;
+export const afterWrite = { invalidates: [] } as const;
+
+export function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metadata: Pick<ActionDefinition["action"], "invalidates" | "result_subject">): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, ...metadata } };
+}
+
+export function notify(stores: FormStores, caller: ActionExecutionContext, id: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
+  if (!stores.ui || caller.signal?.aborted) return;
+  // The notice comes after the commit: once the caller's access has ended it is skipped, and the write and its result stand.
+  try {
+    caller.assert_authority_current?.();
+    stores.ui.invalidate({ topics, subjects: [{ kind: "form", id }] });
+  } catch { /* No notice for a caller whose access ended. */ }
+}
+
+export const formTitle = (record: { readonly title: string }): string => record.title || t.text("form.untitled");
+
+/** Each of these commands affects one root object. Only a successful commit publishes the recorded change. */
+export function notifyingWrite(stores: FormStores, topics: readonly InvalidateTopic[] = indexedTopics): FormStores["write"] {
+  return async (caller, run) => {
+    let changedId: string | undefined;
+    const result = await stores.write(caller, store => run(withRecording(store, id => { changedId = id; })));
+    if (changedId !== undefined) notify(stores, caller, changedId, topics);
+    return result;
+  };
+}
 
 type FormRow = {
   id: string;
@@ -47,11 +121,21 @@ interface SubmissionRow {
   source: string;
 }
 
-/** What a form holds; a hand-over from another plugin is shaped to fit before it is received. */
+interface StoreHandle {
+  readonly db: FormSql;
+  readonly partition: string;
+  readonly atomically: <T>(run: () => T) => T;
+  readonly release: () => void;
+  readonly changed?: (id: string) => void;
+}
 
-const QUESTION_TYPES: readonly FormQuestionType[] = [
-  "text", "singleChoice", "multiChoice", "dropdown", "rating", "date",
-];
+const handles = new WeakMap<FormStore, StoreHandle>();
+const handleOf = (store: FormStore): StoreHandle => handles.get(store)!;
+
+function withRecording(store: FormStore, changed: (id: string) => void): FormStore {
+  const handle = handleOf(store);
+  return new FormStore(handle.db, handle.partition, handle.atomically, handle.release, changed);
+}
 
 /**
  * The SQL the store runs: its own connection to a partition's `libraries/<plugin_uuid>.db`, or the library the Runtime gives the plugin, inside one write
@@ -79,368 +163,368 @@ export function ownFormStores(withStore: <T>(run: (store: FormStore) => T) => T)
 /** One partition's forms: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class FormStore {
   /** `atomically` runs a write that takes several statements as one: a transaction of its own, or nothing more inside one. */
-  constructor(private readonly db: FormSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}, private readonly changed?: (id: string) => void) {}
-
-  recording(changed: (id: string) => void): FormStore {
-    return new FormStore(this.db, this.partition, this.atomically, this.release, changed);
+  constructor(db: FormSql, readonly partition: string, atomically: <T>(run: () => T) => T = run => run(), release: () => void = () => {}, changed?: (id: string) => void) {
+    handles.set(this, { db, partition, atomically, release, changed });
   }
 
-  close(): void {
-    this.release();
-  }
+  close(): void { handleOf(this).release(); }
 
   list(): FormRecord[] {
-    const rows = this.rows<FormRow>("SELECT * FROM forms ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE");
-    return rows.map(row => fromRow(row, this.partition));
+    const h = handleOf(this);
+    return queryRows<FormRow>(h.db, "SELECT * FROM forms ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE").map(row => fromRow(row, h.partition));
   }
 
   listPage(request: PageRequest): Page<FormRecord> {
+    const h = handleOf(this);
     const { size, after } = pageWindow(request, formErrors.invalid);
     const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
-    const rows = this.rows<FormRow>(`SELECT * FROM forms ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
-    return finishPage(rows.map(row => fromRow(row, this.partition)), size, row => [row.updated_at, row.id]);
+    const rows = queryRows<FormRow>(h.db, `SELECT * FROM forms ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
+    return finishPage(rows.map(row => fromRow(row, h.partition)), size, row => [row.updated_at, row.id]);
   }
 
   get(id: string): FormRecord {
-    const row = this.db.get("SELECT * FROM forms WHERE id = ?", [id]) as FormRow | undefined;
+    const h = handleOf(this);
+    const row = h.db.get("SELECT * FROM forms WHERE id = ?", [id]) as FormRow | undefined;
     if (!row) throw formErrors.not_found("Form not found", { key: "form.error.not-found" });
-    return fromRow(row, this.partition);
+    return fromRow(row, h.partition);
   }
 
-  createOnce(title: string, requestId?: string): FormRecord {
-    return this.once(requestId && "create:" + requestId, null, () => this.create({ title }));
+  create(input: { title?: string; source_text?: string }): FormRecord {
+    return insertDraft(handleOf(this), { title: normalizeTitle(input.title ?? ""), description: "", questions: [] }, input.source_text);
   }
 
-  create(input: FormCreate & Pick<FormRecord, "source_text">): FormRecord {
-    return this.newDraft({ title: normalizeTitle(input.title ?? ""), description: "", questions: [] }, input.source_text);
-  }
-
-  private newDraft(content: FixedForm, sourceText?: string): FormRecord {
-    const now = new Date().toISOString();
-    const record: FormRecord = {
-      id: crypto.randomUUID(),
-      project_id: this.partition,
-      title: content.title,
-      description: content.description,
-      ...(sourceText === undefined ? {} : { source_text: sourceText }),
-      status: "draft",
-      share_id: null,
-      questions: stampItems([], normalizeQuestions(content.questions), 1, sameQuestion),
-      created_at: now,
-      updated_at: now,
-      version: 1,
-    };
-    this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.source_text ?? null, record.status, record.share_id,
-      JSON.stringify(record.questions), record.created_at, record.updated_at, record.version]);
-    this.changed?.(record.id);
-    return record;
-  }
-
-  update(id: string, patch: DeepReadonly<Omit<FormUpdate, "id">>): FormRecord {
-    const current = this.get(id);
-    const version = current.version + 1;
-    const next: FormRecord = {
-      ...current,
-      title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      description: patch.description ?? current.description,
-      questions: patch.questions !== undefined ? mergeQuestions(current.questions, patch.questions, patch.read_version, patch.edited, version) : current.questions,
-      updated_at: new Date().toISOString(),
-      version,
-    };
-    if (next.title === current.title && next.description === current.description && next.questions.length === current.questions.length &&
-      next.questions.every((question, i) => {
-        const old = current.questions[i]!;
-        return question.id === old.id && question.copy_of === old.copy_of && question.order === old.order && sameQuestion(question, old);
-      })) return current;
-    const result = this.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("Form changed before saving", { key: "form.error.conflict" });
-    this.changed?.(id);
-    return next;
+  update(id: string, patch: DeepReadonly<{ read_version?: number; edited?: readonly string[]; title?: string; description?: string; questions?: readonly FormQuestionInput[] }>): FormRecord {
+    return updateRecord(handleOf(this), this.get(id), patch);
   }
 
   publish(id: string): FormRecord {
-    const current = this.get(id);
+    const h = handleOf(this), current = this.get(id);
     if (current.questions.some(question => usesOptions(question.type) && (question.options?.length ?? 0) < 2)) {
       throw formErrors.invalid("A choice question needs at least two options", { key: "form.error.options-required" });
     }
     if (current.status === "published" && current.share_id) return current;
-    const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
-    const next: FormRecord = {
-      ...current,
-      status: "published",
-      share_id,
-      updated_at: new Date().toISOString(),
-      version: current.version + 1,
-    };
-    const result = this.db.run("UPDATE forms SET status = ?, share_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.share_id, next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("Form changed before collection started", { key: "form.error.changed" });
-    this.changed?.(id);
-    return next;
+    return transitionStatus(h, current, "published", current.share_id ?? crypto.randomUUID().slice(0, 12), "Form changed before collection started");
   }
 
   received(requestId: string): (FormRecord & { truncated?: true }) | null {
-    const prior = this.db.get("SELECT target_id, truncated FROM form_copies WHERE request_id = ?", ["receive:" + requestId]);
-    return prior ? { ...this.get(String(prior.target_id)), ...(prior.truncated ? { truncated: true as const } : {}) } : null;
+    return copyByPrefix(this, "receive:", requestId);
   }
 
   /** A paid answer still awaiting questions stays editable, separate from completed workflow deliveries. */
   handoffDraft(requestId: string): (FormRecord & { truncated?: true }) | null {
-    const row = this.db.get("SELECT target_id, truncated FROM form_copies WHERE request_id = ?", ["draft:" + requestId]);
-    return row ? { ...this.get(String(row.target_id)), ...(row.truncated ? { truncated: true as const } : {}) } : null;
-  }
-
-  /** Once the person supplies questions, later edits must not turn a delivered request back into a failed one. */
-  confirmHandoff(requestId: string): FormRecord {
-    return this.atomically(() => {
-      const prior = this.received(requestId);
-      if (prior) return prior;
-      const draft = this.handoffDraft(requestId);
-      if (!draft?.questions.length) throw formErrors.conflict("Handoff draft is missing or has no questions", { key: "form.error.handoff-changed" });
-      this.db.run("UPDATE form_copies SET request_id = ? WHERE request_id = ?", ["receive:" + requestId, "draft:" + requestId]);
-      return draft;
-    });
-  }
-
-  keepHandoffDraft(requestId: string, title: string, sourceText: string, reply: string, truncated?: true): FormRecord & { truncated?: true } {
-    return this.atomically(() => {
-      const prior = this.handoffDraft(requestId);
-      if (prior) return prior;
-      const created = this.create({ title, source_text: sourceText });
-      const draft = this.update(created.id, { description: reply });
-      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at, truncated) VALUES (?, ?, ?, ?)", ["draft:" + requestId, draft.id, draft.updated_at, truncated ? 1 : 0]);
-      return truncated ? { ...draft, truncated } : draft;
-    });
+    return copyByPrefix(this, "draft:", requestId);
   }
 
   /** One delivery makes one form, holding its source separately from the questions. */
   receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = "", sourceText?: string, truncated?: true): FormRecord & { truncated?: true } {
-    return this.atomically(() => {
-      const prior = this.received(requestId);
-      if (prior) return prior;
-      const created = this.create({ title, source_text: sourceText });
-      const filled = this.update(created.id, { questions, description });
-      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at, truncated) VALUES (?, ?, ?, ?)", ["receive:" + requestId, filled.id, filled.updated_at, truncated ? 1 : 0]);
-      return truncated ? { ...filled, truncated } : filled;
-    });
+    return saveHandoff(this, "receive:", requestId, title, sourceText, { questions, description }, truncated);
   }
 
   /** Stop collecting: the fill page says so and takes no more answers; answers already in stay. */
   closeCollection(id: string): FormRecord {
     const current = this.get(id);
     if (current.status === "closed") return current;
-    const next: FormRecord = { ...current, status: "closed", updated_at: new Date().toISOString(), version: current.version + 1 };
-    const result = this.db.run("UPDATE forms SET status = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("Form changed before collection stopped", { key: "form.error.changed" });
-    this.changed?.(id);
-    return next;
+    return transitionStatus(handleOf(this), current, "closed", current.share_id, "Form changed before collection stopped");
   }
 
   /**
    * Answer files people sent back from the exported fill page. Each file is untrusted: it must name this form, carry
    * its own question snapshot and valid answers. The same answer imported twice counts once.
-   *
-   * `source` is who imports, in the words of a submission's source: the person at the Host's own page (`preview`, the
-   * default) or the audience that called. Whoever imports, what comes in is recorded as `file`. While the form is not
-   * collecting, only the person imports; any other caller is refused as a whole, before a file is read.
    */
-  importAnswers(id: string, files: Readonly<FormImportAnswers["files"]>,
+  importAnswers(id: string, files: readonly { readonly name: string; readonly content: string }[],
     options: { source?: Exclude<FormSubmissionSource, "file"> } = {}): { imported: number; skipped: number; rejected: { name: string; reason: string }[] } {
-    return this.atomically(() => {
-      const form = this.get(id);
-      assertTakesAnswers(form, options.source ?? "preview", "import");
-      let imported = 0, skipped = 0;
-      const rejected: { name: string; reason: string }[] = [];
-      for (const file of files) {
-        const name = file.name || t.text("form.result.response-word");
-        try {
-          const parsed = JSON.parse(file.content) as Record<string, unknown>;
-          if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("Unrecognized response file format", { key: "form.error.file-format" });
-          if (parsed.form_id !== form.id) throw formErrors.invalid("Response belongs to another form", { key: "form.error.file-wrong-form" });
-          const answerId = typeof parsed.answer_id === "string" && /^[A-Za-z0-9-]{8,80}$/u.test(parsed.answer_id) ? parsed.answer_id : "";
-          if (!answerId) throw formErrors.invalid("Response file has no valid answer ID", { key: "form.error.file-incomplete" });
-          const requestId = "file:" + answerId;
-          if (this.db.get("SELECT 1 FROM submissions WHERE form_id = ? AND request_id = ?", [id, requestId])) { skipped += 1; continue; }
-          const questions = normalizeQuestions(Array.isArray(parsed.questions) ? parsed.questions as FormQuestionInput[] : []);
-          const answers = normalizeAnswers(questions, (parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {}) as Record<string, string>);
-          const at = typeof parsed.submitted_at === "string" && Number.isFinite(Date.parse(parsed.submitted_at)) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
-          if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("Response file has no valid form version", { key: "form.error.file-incomplete" });
-          const version = Number(parsed.form_version);
-          this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')", [crypto.randomUUID(), id, JSON.stringify(answers), at, version, JSON.stringify(questions.map(questionContent)), requestId]);
-          imported += 1;
-        } catch (error) {
-          rejected.push({ name, reason: error instanceof ActionError && error.text_key
-            ? t.text(error.text_key, error.text_args) : t.text("form.error.file-unreadable") });
-        }
-      }
-      if (imported) this.changed?.(id);
-      return { imported, skipped, rejected };
-    });
+    return importAnswerFiles(this, id, files, options.source ?? "preview");
   }
 
-  /**
-   * One form as the record placement carries to another partition (`placement.export`): its questions, whether it collects, and every
-   * answer people gave it. The platform carries fixed versions separately.
-   */
+  /** One form as the record placement carries to another partition (`placement.export`). */
   exportRecord(id: string): PlacementExport {
-    const current = this.get(id);
-    const submissions = this.db.all("SELECT id, answers_json, submitted_at, form_version, questions_json, request_id, source FROM submissions WHERE form_id = ? ORDER BY rowid", [id])
-      .map(row => JSON.stringify(row));
-    const { title, description, source_text, status, share_id, questions, created_at, updated_at, version } = current;
-    // A move must include child writes which do not advance the parent's edit version.
-    const record = { title, description, source_text: source_text ?? null, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions };
-    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
-    return { subject: { kind: "form", id }, revision, record };
+    return buildExportRecord(this, id);
   }
 
-  /**
-   * Writes a carried form here (`placement.put`). With `targetId` (a move) it keeps its id, version, sharing and answers, replacing what an
-   * earlier attempt of the same move put; without (a copy) it is a new draft of the same questions with no answers, and the same request
-   * makes the same one.
-   */
+  /** Writes a carried form here (`placement.put`). */
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): FormRecord {
-    const carried = carriedForm(record);
-    if (targetId === undefined) return this.copyDraft(formContent(carried), requestId, null, carried.source_text);
-    return this.atomically(() => {
-      // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
-      if (this.db.get("SELECT 1 FROM forms WHERE id = ?", [targetId])) {
-        // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
-        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, description: carried.description, questions_json: JSON.stringify(carried.questions) })) return this.get(targetId);
-        throw formErrors.conflict("Destination form or responses differ", { key: "form.error.destination-conflict" });
-      }
-      this.db.run("DELETE FROM submissions WHERE form_id = ?", [targetId]);
-      this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [targetId, carried.title, carried.description, carried.source_text ?? null, carried.status, carried.share_id, JSON.stringify(carried.questions), carried.created_at, carried.updated_at, carried.version]);
-      for (const row of carried.submissions) {
-        this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          [row.id, targetId, row.answers_json, row.submitted_at, row.form_version, row.questions_json, row.request_id, row.source]);
-      }
-      this.changed?.(targetId);
-      return this.get(targetId);
-    });
+    return writeCarriedRecord(this, record, requestId, targetId);
   }
 
   /** New question and option IDs, no submissions or collection state. Only a direct placement copy carries the author's handoff. */
   copyDraft(content: FixedForm, requestId: string | undefined, versionUuid: string | null, sourceText?: string): FormRecord {
+    const h = handleOf(this);
     const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
-    return this.once(key, versionUuid, () => this.newDraft(content, sourceText));
-  }
-
-  private once(key: string | undefined, versionUuid: string | null, create: () => FormRecord): FormRecord {
-    return this.atomically(() => {
-      if (!key) return create();
-      const prior = this.db.get("SELECT target_id, version_uuid FROM form_copies WHERE request_id = ?", [key]);
-      if (prior) {
-        if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("Copy request already used for another form version", { key: "form.error.copy-conflict" });
-        return this.get(String(prior.target_id));
-      }
-      const copy = create();
-      this.db.run("INSERT INTO form_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.created_at]);
-      return copy;
-    });
+    return createOrReplay(this, key, versionUuid, () => insertDraft(h, content, sourceText));
   }
 
   /** Lets a form that went to another partition go from here (`placement.remove`), with its answers, only while it is still the version carried. */
   removeCarried(id: string, revision: string): boolean {
-    return this.atomically(() => {
-      const row = this.db.get("SELECT version FROM forms WHERE id = ?", [id]);
+    const h = handleOf(this);
+    return h.atomically(() => {
+      const row = h.db.get("SELECT version FROM forms WHERE id = ?", [id]);
       if (!row) return false;
       if (this.exportRecord(id).revision !== revision) throw formErrors.conflict("Form changed during the move", { key: "form.error.changed" });
-      this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
-      const removed = this.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
-      if (removed) this.changed?.(id);
+      h.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
+      const removed = h.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
+      if (removed) h.changed?.(id);
       return removed;
     });
   }
 
   delete(id: string): void {
-    this.atomically(() => {
+    const h = handleOf(this);
+    h.atomically(() => {
       this.get(id);
-      this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
-      this.db.run("DELETE FROM forms WHERE id = ?", [id]);
-      this.changed?.(id);
+      h.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
+      h.db.run("DELETE FROM forms WHERE id = ?", [id]);
+      h.changed?.(id);
     });
   }
 
-  generateQuestions(id: string, prompt: string): FormRecord {
-    const current = this.get(id);
-    const title = prompt.trim() || (tryUiText("form.question.default-answer-prompt") ?? "Please enter your answer");
-    const question: FormQuestion = {
-      id: crypto.randomUUID(),
-      type: "text",
-      title,
-      required: false,
-      order: current.questions.length + 1,
-    };
-    return this.update(id, { questions: [...current.questions, question] });
-  }
-
-  submit(id: string, answers: FormSubmit["answers"],
-    options: { requestId?: FormSubmit["request_id"]; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
-    return this.atomically(() => {
-      const form = this.get(id);
-      const source = options.source ?? "preview";
-      assertTakesAnswers(form, source);
-      if (options.requestId) {
-        const existing = this.db.get("SELECT * FROM submissions WHERE form_id = ? AND request_id = ?", [id, options.requestId]) as SubmissionRow | undefined;
-        if (existing) {
-          const prior = submissionFromRow(existing);
-          const normalized = normalizeAnswers(prior.questions, answers);
-          if (Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
-            throw formErrors.request_conflict("Submission already saved with different answers", { key: "form.error.submission-conflict" });
-          return prior;
-        }
-      }
-      const normalized = normalizeAnswers(form.questions, answers);
-      const submission: FormSubmissionRecord = { id: crypto.randomUUID(), form_id: id, answers: normalized,
-        submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions.map(questionContent), request_id: options.requestId ?? null, source };
-      this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(submission.questions), options.requestId ?? null, source]);
-      this.changed?.(id);
-      return submission;
-    });
+  submit(id: string, answers: Readonly<Record<string, string>>,
+    options: { requestId?: string; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
+    return submitAnswers(this, id, answers, options.requestId, options.source ?? "preview");
   }
 
   listSubmissions(id: string): FormSubmissionRecord[] {
     this.get(id);
-    const rows = this.rows<SubmissionRow>("SELECT * FROM submissions WHERE form_id = ? ORDER BY datetime(submitted_at) DESC", [id]);
-    return rows.map(submissionFromRow);
-  }
-
-  submissionPage(id: string, request: PageRequest): Page<FormSubmissionRecord> & { analysis: ResultAnalysis } {
-    const { size, after } = pageWindow(request, formErrors.invalid);
-    this.get(id);
-    const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
-    const rows = this.rows<SubmissionRow>(`SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
-      [id, ...(after ?? []), size + 1]);
-    const page = finishPage(rows.map(submissionFromRow), size, row => [row.submitted_at, row.id]);
-    if (after) return { ...page, analysis: this.countSubmissions(id) };
-    const sources = this.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
-      .map(row => ({ source: String(row.source), count: Number(row.count) }));
-    // Interpret each answer using the question saved with it. Text is counted here and read only on the requested page.
-    const answers = this.db.all(`SELECT a.key AS question_id, q.value ->> 'type' AS question_type, q.value ->> 'title' AS title,
-        CASE WHEN q.value ->> 'type' IN ('text','date') THEN '' ELSE a.value END AS bucket, COUNT(*) AS count
-        FROM submissions s, json_each(s.answers_json) a JOIN json_each(s.questions_json) q ON a.key = q.value ->> 'id'
-        WHERE s.form_id = ? AND a.value <> '' GROUP BY question_id, question_type, title, bucket`, [id])
-      .map(row => ({ question_id: String(row.question_id), type: row.question_type as FormQuestionType, title: String(row.title),
-        value: String(row.bucket), count: Number(row.count) }));
-    return { ...page, analysis: { form_id: id, submission_count: sources.reduce((sum, row) => sum + row.count, 0), statistics: { sources, answers } } };
+    return queryRows<SubmissionRow>(handleOf(this).db, "SELECT * FROM submissions WHERE form_id = ? ORDER BY datetime(submitted_at) DESC", [id]).map(submissionFromRow);
   }
 
   analyze(id: string): { form_id: string; submission_count: number } {
     this.get(id);
-    return this.countSubmissions(id);
-  }
-
-  /** The one cast from the SQL rows to this store's row shapes: the columns are the schema's. */
-  private rows<Row extends FormRow | SubmissionRow>(sql: string, parameters?: readonly FormSqlValue[]): Row[] {
-    return this.db.all(sql, parameters) as unknown as Row[];
-  }
-
-  private countSubmissions(id: string) {
-    const row = this.db.get("SELECT COUNT(*) AS count FROM submissions WHERE form_id = ?", [id]) as { count: number };
-    return { form_id: id, submission_count: Number(row.count) };
+    return countSubmissionsFor(handleOf(this).db, id);
   }
 }
 
+export function createFormOnce(store: FormStore, title: string, requestId?: string): FormRecord {
+  return createOrReplay(store, requestId && "create:" + requestId, null, () => store.create({ title }));
+}
+
+export function keepFormHandoffDraft(store: FormStore, requestId: string, title: string, sourceText: string, reply: string, truncated?: true): FormRecord & { truncated?: true } {
+  return saveHandoff(store, "draft:", requestId, title, sourceText, { description: reply }, truncated);
+}
+
+/** Once the person supplies questions, later edits must not turn a delivered request back into a failed one. */
+export function confirmFormHandoff(store: FormStore, requestId: string): FormRecord {
+  const h = handleOf(store);
+  return h.atomically(() => {
+    const prior = store.received(requestId);
+    if (prior) return prior;
+    const draft = store.handoffDraft(requestId);
+    if (!draft?.questions.length) throw formErrors.conflict("Handoff draft is missing or has no questions", { key: "form.error.handoff-changed" });
+    h.db.run("UPDATE form_copies SET request_id = ? WHERE request_id = ?", ["receive:" + requestId, "draft:" + requestId]);
+    return draft;
+  });
+}
+
+export function appendFormQuestion(store: FormStore, id: string, prompt: string): FormRecord {
+  const current = store.get(id);
+  const title = prompt.trim() || (tryUiText("form.question.default-answer-prompt") ?? "Please enter your answer");
+  const question: FormQuestion = { id: crypto.randomUUID(), type: "text", title, required: false, order: current.questions.length + 1 };
+  return store.update(id, { questions: [...current.questions, question] });
+}
+
+export function readSubmissionPage(store: FormStore, id: string, request: PageRequest): Page<FormSubmissionRecord> & { analysis: ResultAnalysis } {
+  const h = handleOf(store);
+  const { size, after } = pageWindow(request, formErrors.invalid);
+  store.get(id);
+  const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
+  const rows = queryRows<SubmissionRow>(h.db, `SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
+    [id, ...(after ?? []), size + 1]);
+  const page = finishPage(rows.map(submissionFromRow), size, row => [row.submitted_at, row.id]);
+  if (after) return { ...page, analysis: countSubmissionsFor(h.db, id) };
+  const sources = h.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
+    .map(row => ({ source: String(row.source), count: Number(row.count) }));
+  // Interpret each answer using the question saved with it. Text is counted here and read only on the requested page.
+  const answers = h.db.all(`SELECT a.key AS question_id, q.value ->> 'type' AS question_type, q.value ->> 'title' AS title,
+      CASE WHEN q.value ->> 'type' IN ('text','date') THEN '' ELSE a.value END AS bucket, COUNT(*) AS count
+      FROM submissions s, json_each(s.answers_json) a JOIN json_each(s.questions_json) q ON a.key = q.value ->> 'id'
+      WHERE s.form_id = ? AND a.value <> '' GROUP BY question_id, question_type, title, bucket`, [id])
+    .map(row => ({ question_id: String(row.question_id), type: row.question_type as FormQuestionType, title: String(row.title),
+      value: String(row.bucket), count: Number(row.count) }));
+  return { ...page, analysis: { form_id: id, submission_count: sources.reduce((sum, row) => sum + row.count, 0), statistics: { sources, answers } } };
+}
+
+/** The one cast from the SQL rows to this store's row shapes: the columns are the schema's. */
+function queryRows<Row extends FormRow | SubmissionRow>(db: FormSql, sql: string, parameters?: readonly FormSqlValue[]): Row[] {
+  return db.all(sql, parameters) as unknown as Row[];
+}
+
+function countSubmissionsFor(db: FormSql, id: string) {
+  const row = db.get("SELECT COUNT(*) AS count FROM submissions WHERE form_id = ?", [id]) as { count: number };
+  return { form_id: id, submission_count: Number(row.count) };
+}
+
+function insertDraft(h: StoreHandle, content: FixedForm, sourceText?: string): FormRecord {
+  const now = new Date().toISOString();
+  const record: FormRecord = {
+    id: crypto.randomUUID(),
+    project_id: h.partition,
+    title: content.title,
+    description: content.description,
+    ...(sourceText === undefined ? {} : { source_text: sourceText }),
+    status: "draft",
+    share_id: null,
+    questions: stampItems([], normalizeQuestions(content.questions), 1, sameQuestion),
+    created_at: now,
+    updated_at: now,
+    version: 1,
+  };
+  h.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.source_text ?? null, record.status, record.share_id,
+    JSON.stringify(record.questions), record.created_at, record.updated_at, record.version]);
+  h.changed?.(record.id);
+  return record;
+}
+
+function updateRecord(h: StoreHandle, current: FormRecord, patch: DeepReadonly<{ read_version?: number; edited?: readonly string[]; title?: string; description?: string; questions?: readonly FormQuestionInput[] }>): FormRecord {
+  const version = current.version + 1;
+  const next: FormRecord = {
+    ...current,
+    title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
+    description: patch.description ?? current.description,
+    questions: patch.questions !== undefined ? mergeQuestions(current.questions, patch.questions, patch.read_version, patch.edited, version) : current.questions,
+    updated_at: new Date().toISOString(),
+    version,
+  };
+  if (next.title === current.title && next.description === current.description && next.questions.length === current.questions.length &&
+    next.questions.every((question, i) => {
+      const old = current.questions[i]!;
+      return question.id === old.id && question.copy_of === old.copy_of && question.order === old.order && sameQuestion(question, old);
+    })) return current;
+  const result = h.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, current.id, current.version]);
+  if (result.changes !== 1) throw formErrors.conflict("Form changed before saving", { key: "form.error.conflict" });
+  h.changed?.(current.id);
+  return next;
+}
+
+function transitionStatus(h: StoreHandle, current: FormRecord, status: FormStatus, share_id: string | null, conflictMessage: string): FormRecord {
+  const next: FormRecord = { ...current, status, share_id, updated_at: new Date().toISOString(), version: current.version + 1 };
+  const result = h.db.run("UPDATE forms SET status = ?, share_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.share_id, next.updated_at, next.version, current.id, current.version]);
+  if (result.changes !== 1) throw formErrors.conflict(conflictMessage, { key: "form.error.changed" });
+  h.changed?.(current.id);
+  return next;
+}
+
+function copyByPrefix(store: FormStore, prefix: "receive:" | "draft:", requestId: string): (FormRecord & { truncated?: true }) | null {
+  const row = handleOf(store).db.get("SELECT target_id, truncated FROM form_copies WHERE request_id = ?", [prefix + requestId]);
+  return row ? { ...store.get(String(row.target_id)), ...(row.truncated ? { truncated: true as const } : {}) } : null;
+}
+
+function saveHandoff(store: FormStore, prefix: "receive:" | "draft:", requestId: string, title: string, sourceText: string | undefined, patch: { description: string; questions?: readonly FormQuestionInput[] }, truncated?: true): FormRecord & { truncated?: true } {
+  const h = handleOf(store);
+  return h.atomically(() => {
+    const prior = copyByPrefix(store, prefix, requestId);
+    if (prior) return prior;
+    const created = store.create({ title, source_text: sourceText });
+    const saved = store.update(created.id, patch);
+    h.db.run("INSERT INTO form_copies (request_id, target_id, created_at, truncated) VALUES (?, ?, ?, ?)", [prefix + requestId, saved.id, saved.updated_at, truncated ? 1 : 0]);
+    return truncated ? { ...saved, truncated } : saved;
+  });
+}
+
+function createOrReplay(store: FormStore, key: string | undefined, versionUuid: string | null, create: () => FormRecord): FormRecord {
+  const h = handleOf(store);
+  return h.atomically(() => {
+    if (!key) return create();
+    const prior = h.db.get("SELECT target_id, version_uuid FROM form_copies WHERE request_id = ?", [key]);
+    if (prior) {
+      if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("Copy request already used for another form version", { key: "form.error.copy-conflict" });
+      return store.get(String(prior.target_id));
+    }
+    const copy = create();
+    h.db.run("INSERT INTO form_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.created_at]);
+    return copy;
+  });
+}
+
+function importAnswerFiles(store: FormStore, id: string, files: readonly { readonly name: string; readonly content: string }[], source: Exclude<FormSubmissionSource, "file">) {
+  const h = handleOf(store);
+  return h.atomically(() => {
+    const form = store.get(id);
+    assertTakesAnswers(form, source, "import");
+    let imported = 0, skipped = 0;
+    const rejected: { name: string; reason: string }[] = [];
+    for (const file of files) {
+      const name = file.name || t.text("form.result.response-word");
+      try {
+        const parsed = JSON.parse(file.content) as Record<string, unknown>;
+        if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("Unrecognized response file format", { key: "form.error.file-format" });
+        if (parsed.form_id !== form.id) throw formErrors.invalid("Response belongs to another form", { key: "form.error.file-wrong-form" });
+        const answerId = typeof parsed.answer_id === "string" && /^[A-Za-z0-9-]{8,80}$/u.test(parsed.answer_id) ? parsed.answer_id : "";
+        if (!answerId) throw formErrors.invalid("Response file has no valid answer ID", { key: "form.error.file-incomplete" });
+        const requestId = "file:" + answerId;
+        if (h.db.get("SELECT 1 FROM submissions WHERE form_id = ? AND request_id = ?", [id, requestId])) { skipped += 1; continue; }
+        const questions = normalizeQuestions(Array.isArray(parsed.questions) ? parsed.questions as FormQuestionInput[] : []);
+        const answers = normalizeAnswers(questions, (parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {}) as Record<string, string>);
+        const at = typeof parsed.submitted_at === "string" && Number.isFinite(Date.parse(parsed.submitted_at)) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
+        if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("Response file has no valid form version", { key: "form.error.file-incomplete" });
+        h.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')",
+          [crypto.randomUUID(), id, JSON.stringify(answers), at, Number(parsed.form_version), JSON.stringify(questions.map(questionContent)), requestId]);
+        imported += 1;
+      } catch (error) {
+        rejected.push({ name, reason: error instanceof ActionError && error.text_key
+          ? t.text(error.text_key, error.text_args) : t.text("form.error.file-unreadable") });
+      }
+    }
+    if (imported) h.changed?.(id);
+    return { imported, skipped, rejected };
+  });
+}
+
+function buildExportRecord(store: FormStore, id: string): PlacementExport {
+  const current = store.get(id);
+  const submissions = handleOf(store).db.all("SELECT id, answers_json, submitted_at, form_version, questions_json, request_id, source FROM submissions WHERE form_id = ? ORDER BY rowid", [id])
+    .map(row => JSON.stringify(row));
+  const { title, description, source_text, status, share_id, questions, created_at, updated_at, version } = current;
+  // A move must include child writes which do not advance the parent's edit version.
+  const record = { title, description, source_text: source_text ?? null, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions };
+  const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+  return { subject: { kind: "form", id }, revision, record };
+}
+
+function writeCarriedRecord(store: FormStore, record: PlacementRecord, requestId: string, targetId?: string): FormRecord {
+  const h = handleOf(store);
+  const carried = carriedForm(record);
+  if (targetId === undefined) return store.copyDraft(formContent(carried), requestId, null, carried.source_text);
+  return h.atomically(() => {
+    // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
+    if (h.db.get("SELECT 1 FROM forms WHERE id = ?", [targetId])) {
+      if (sameCarriedRecord(buildExportRecord(store, targetId).record, { ...record, title: carried.title, description: carried.description, questions_json: JSON.stringify(carried.questions) })) return store.get(targetId);
+      throw formErrors.conflict("Destination form or responses differ", { key: "form.error.destination-conflict" });
+    }
+    h.db.run("DELETE FROM submissions WHERE form_id = ?", [targetId]);
+    h.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [targetId, carried.title, carried.description, carried.source_text ?? null, carried.status, carried.share_id, JSON.stringify(carried.questions), carried.created_at, carried.updated_at, carried.version]);
+    for (const row of carried.submissions) {
+      h.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [row.id, targetId, row.answers_json, row.submitted_at, row.form_version, row.questions_json, row.request_id, row.source]);
+    }
+    h.changed?.(targetId);
+    return store.get(targetId);
+  });
+}
+
+function submitAnswers(store: FormStore, id: string, answers: Readonly<Record<string, string>>, requestId: string | undefined, source: Exclude<FormSubmissionSource, "file">): FormSubmissionRecord {
+  const h = handleOf(store);
+  return h.atomically(() => {
+    const form = store.get(id);
+    assertTakesAnswers(form, source);
+    if (requestId) {
+      const existing = h.db.get("SELECT * FROM submissions WHERE form_id = ? AND request_id = ?", [id, requestId]) as SubmissionRow | undefined;
+      if (existing) {
+        const prior = submissionFromRow(existing);
+        const normalized = normalizeAnswers(prior.questions, answers);
+        if (Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
+          throw formErrors.request_conflict("Submission already saved with different answers", { key: "form.error.submission-conflict" });
+        return prior;
+      }
+    }
+    const normalized = normalizeAnswers(form.questions, answers);
+    const submission: FormSubmissionRecord = { id: crypto.randomUUID(), form_id: id, answers: normalized,
+      submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions.map(questionContent), request_id: requestId ?? null, source };
+    h.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(submission.questions), requestId ?? null, source]);
+    h.changed?.(id);
+    return submission;
+  });
+}
 
 /** Whether two questions ask the same thing: position, stamps and the copy marker are not content. */
 function sameQuestion(a: FormQuestion, b: FormQuestion): boolean {
@@ -454,7 +538,6 @@ function sameQuestion(a: FormQuestion, b: FormQuestion): boolean {
  */
 function mergeQuestions(current: readonly FormQuestion[], input: readonly FormQuestionInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): FormQuestion[] {
   const body = normalizeQuestions(input);
-  // A question sent without an id is new: the id the store gives it counts as edited.
   const fresh = body.filter((_, index) => !input[index]?.id).map(question => question.id);
   const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameQuestion, bothChanged: "keep_both", newId: () => crypto.randomUUID() }).items;
   return stampItems(current, merged.map((question, index) => ({ ...question, order: index + 1 })), version, sameQuestion);
@@ -464,7 +547,7 @@ function mergeQuestions(current: readonly FormQuestion[], input: readonly FormQu
 export function readFixedForm(value: unknown): FixedForm {
   const question = (q: unknown): q is FixedForm["questions"][number] => {
     if (!isRecord(q) || typeof q.title !== "string" || !q.title.trim() || typeof q.required !== "boolean") return false;
-    const type = QUESTION_TYPES.find(type => type === q.type);
+    const type = QUESTION_TYPES.find(item => item === q.type);
     if (!type) return false;
     return usesOptions(type)
       ? Array.isArray(q.options) && q.options.every(option => isRecord(option) && typeof option.label === "string" && option.label.trim())
@@ -498,10 +581,8 @@ function submissionFromRow(row: SubmissionRow): FormSubmissionRecord {
 
 /**
  * A form takes answers while it is collecting (`published`). A draft, and a form whose collection stopped, take only what
- * the person does at the Host's own page (`preview`): the trial fill, and importing the answer files people sent back,
- * which the page promises still works after collection stops. The fill page is for collecting, and what an agent, an
- * external tool, a workflow or a plugin submits or imports is refused until the person starts collecting. Checked in the
- * submit or import transaction, so a form that is stopped between the check and the write cannot take the answer.
+ * the person does at the Host's own page (`preview`): the trial fill, and importing the answer files people sent back.
+ * Checked in the submit or import transaction, so a form stopped between the check and the write cannot take the answer.
  */
 function assertTakesAnswers(form: FormRecord, source: Exclude<FormSubmissionSource, "file">, how: "submit" | "import" = "submit"): void {
   if (form.status === "published" || source === "preview") return;
@@ -514,14 +595,7 @@ function assertTakesAnswers(form: FormRecord, source: Exclude<FormSubmissionSour
   throw formErrors.closed(`Cannot ${how} responses to a ${form.status} form as ${source}`, { key });
 }
 
-function normalizeTitle(value: string): string {
-  return value.trim();
-}
-
-function usesOptions(type: FormQuestionType): boolean {
-  return type === "singleChoice" || type === "multiChoice" || type === "dropdown";
-}
-
+const normalizeTitle = (value: string): string => value.trim();
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 
 function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[] {
@@ -543,7 +617,6 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
       required: Boolean(question.required),
       order: index + 1,
       options,
-      // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
       ...stamp("added_at_version", question.added_at_version), ...stamp("changed_at_version", question.changed_at_version),
       ...(typeof question.copy_of === "string" && question.copy_of ? { copy_of: question.copy_of } : {}),
     };
@@ -552,10 +625,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
   return normalized;
 }
 
-function normalizeAnswers(
-  questions: readonly FormQuestion[],
-  answers: Readonly<Record<string, string>>,
-): Record<string, string> {
+function normalizeAnswers(questions: readonly FormQuestion[], answers: Readonly<Record<string, string>>): Record<string, string> {
   const next: Array<[string, string]> = [];
   const ids = new Set(questions.map(question => question.id));
   if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("Answer refers to an unknown question", { key: "form.error.questions-changed" });
@@ -571,14 +641,12 @@ function normalizeAnswers(
         throw formErrors.invalid("Unknown or repeated choice", { key: "form.error.choice-invalid", args: { title: question.title } });
     }
     if (value && question.type === "rating" && !/^[1-5]$/.test(value)) throw formErrors.invalid("Rating outside 1 to 5", { key: "form.error.rating-invalid" });
-    if (value && question.type === "date" && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value))
+    if (value && question.type === "date" && !isValidCalendarDate(value))
       throw formErrors.invalid("Invalid calendar date", { key: "form.error.date-invalid" });
     next.push([question.id, value]);
   }
   return Object.fromEntries(next);
 }
-
-const SUBMISSION_SOURCES: readonly string[] = ["preview", "fill", "file", "agent", "mcp", "workflow", "plugin"];
 
 /** A carried form's record, as `exportRecord` wrote it; its questions and every answer are checked before a row is written. */
 function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_id"> & { submissions: SubmissionRow[] } {
@@ -592,7 +660,7 @@ function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_
     const row = parse(text) as Partial<SubmissionRow> | null;
     if (!row || typeof row.id !== "string" || !row.id || typeof row.answers_json !== "string" || typeof row.submitted_at !== "string"
       || !Number.isSafeInteger(row.form_version) || typeof row.questions_json !== "string" || row.request_id !== null && typeof row.request_id !== "string"
-      || !SUBMISSION_SOURCES.includes(row.source as string)) throw invalid();
+      || !(SUBMISSION_SOURCES as readonly string[]).includes(row.source as string)) throw invalid();
     normalizeAnswers(normalizeQuestions(parse(row.questions_json) as FormQuestionInput[]), parse(row.answers_json) as Record<string, string>);
     return row as SubmissionRow;
   });

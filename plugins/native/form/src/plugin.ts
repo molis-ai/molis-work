@@ -1,8 +1,7 @@
-import { formAggregates } from "./replication.js";
+import { formAggregates, formManifest } from "./manifest.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { formManifest } from "./manifest.js";
 import { createFormActionHandlers, formActions, type FormActionPorts } from "./actions.js";
 import { createFormContentHandlers } from "./content-actions.js";
 import { FormStore, type FormStores } from "./store.js";

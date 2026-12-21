@@ -1,9 +1,8 @@
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, listArg, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MAX_SELECTED, reload, renderAskLine, renderDrafts } from "./list.js";
-import { filterValue, noticeFailure, part, q, type CogniaPage } from "./page.js";
-import type { Ask, AskInput, Draft } from "./types.js";
+import { reload, renderAskLine, renderDrafts } from "./list.js";
+import { MAX_SELECTED, filterValue, noticeFailure, part, q, type Ask, type AskInput, type CogniaPage, type Draft } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -26,8 +25,11 @@ function giveBack(page: CogniaPage, question: string): void {
   void reload(page);
 }
 
+const askHead = (state: "running" | "failed", title: string): string =>
+  `${renderStateRing({ state, size: 14 })}<span class="cognia-name"><strong title="${esc(title)}">${esc(title)}</strong></span>`;
+
 function drawRunning(ask: Ask): void {
-  ask.row.innerHTML = `${renderStateRing({ state: "running", size: 14 })}<span class="cognia-name"><strong title="${esc(ask.title)}">${esc(ask.title)}</strong></span>`
+  ask.row.innerHTML = askHead("running", ask.title)
     + `<span class="cognia-ask-say" role="status">${uiText(ask.input.mode === "query" ? "cognia.ask.looking" : "cognia.ask.reading")}</span>`
     + renderButton({ label: uiText.text("cognia.ask.stop"), variant: "ghost", size: "sm", attrs: { "data-cognia-ask-stop": "" } });
 }
@@ -37,7 +39,7 @@ function drawFailed(page: CogniaPage, ask: Ask, error: unknown): void {
   const held = ask.row.contains(document.activeElement);
   const details = (error as { body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } })?.body?.details;
   const answered = codeOf(error) === "cognia.model_invalid" && (details?.truncated === true || details?.json_invalid === true) && typeof details.text === "string" ? details.text : "";
-  ask.row.innerHTML = `${renderStateRing({ state: "failed", size: 14 })}<span class="cognia-name"><strong title="${esc(ask.title)}">${esc(ask.title)}</strong></span>`
+  ask.row.innerHTML = askHead("failed", ask.title)
     + (ask.input.mode === "query" ? renderButton({ label: uiText.text("cognia.ask.reword"), variant: "ghost", size: "sm", attrs: { "data-cognia-ask-reword": "" } }) : "")
     + renderButton({ label: uiText.text("cognia.ask.dismiss"), icon: "x", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-cognia-ask-drop": "" } })
     + `<p class="cognia-ask-why" role="alert" data-cognia-ask-why></p>${answered ? `<pre class="cognia-ask-reply" data-cognia-ask-reply tabindex="0">${esc(answered)}</pre>` : ""}`;
@@ -119,6 +121,7 @@ export function closeSynthesis(page: CogniaPage, back = false): boolean {
   if (back) form.parentElement?.querySelector<HTMLElement>("[data-cognia-action=synthesize], [data-cognia-more] > summary")?.focus({ preventScroll: true });
   return true;
 }
+
 let chosen: readonly { readonly id: string; readonly revision: number; readonly title: string }[] = [];
 
 /** Asks which way to put the chosen materials together, right at the button: the direction may stay empty. */
@@ -161,6 +164,7 @@ export async function goForModel(page: CogniaPage): Promise<void> {
   try { await back(page, await page.host.returns.go({ kind: "model" }, { step: "query", draft_key: QUESTION })); }
   catch (error) { noticeFailure(page, error); }
 }
+
 async function back(page: CogniaPage, outcome: UiReturnOutcome): Promise<void> {
   const kept = outcome.carry.draft_key === QUESTION ? await page.drafts.read<string>(QUESTION).then(entry => entry.value, () => null) : null;
   if (kept && !searchBox(page).value) write(page, kept);

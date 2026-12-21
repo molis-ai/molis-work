@@ -1,15 +1,11 @@
-import { pptAggregates } from "./replication.js";
-import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
-import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isActionError, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPluginActionRoute, isActionError, projectRouteFields, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID, type OutlineDocument } from "./contract.js";
-import { pptErrors } from "./error.js";
 import { pptManifest } from "./manifest.js";
-import { createPptActionHandlers, pptActions, type PptActionPorts } from "./actions.js";
-import { createPptContentHandlers } from "./content-actions.js";
-import { PptStore, type PptStores } from "./store.js";
+import { createPptActionHandlers, createPptContentHandlers, pptActions, type PptActionPorts } from "./actions.js";
+import { pptAggregates, pptErrors, PptStore, type PptStores } from "./store.js";
 import { pptUiContribution } from "./ui.js";
 import { promptBodies } from "./native-markdown.js";
 

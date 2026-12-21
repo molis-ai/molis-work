@@ -17,7 +17,6 @@ const NS = {
   p: "http://schemas.openxmlformats.org/presentationml/2006/main",
   rel: "http://schemas.openxmlformats.org/package/2006/relationships",
   ct: "http://schemas.openxmlformats.org/package/2006/content-types",
-  officeRel: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
 };
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const W = 12192000, H = 6858000;
@@ -26,6 +25,11 @@ const W = 12192000, H = 6858000;
 const clean = (value: string): string => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/gu, "");
 const esc = (value: string): string => escapeHtml(clean(value));
 const hex = (color: string, fallback: string): string => /^#[0-9a-f]{6}$/iu.test(color) ? color.slice(1).toUpperCase() : fallback;
+const palette = (deck: Deck) => ({
+  primary: hex(deck.color_primary, "5E6AD2"),
+  background: hex(deck.color_background, "FCFCFB"),
+  text: hex(deck.color_text, "292A2E"),
+});
 
 /**
  * The language the text is marked in (`lang` on a run): the active one, so PowerPoint spell-checks and picks fonts for the language the deck
@@ -34,7 +38,7 @@ const hex = (color: string, fallback: string): string => /^#[0-9a-f]{6}$/iu.test
 const lang = (): string => { const tag = activeUiIntlLocale(); return tag ? ` lang="${esc(tag)}"` : ""; };
 
 function rels(entries: readonly { id: string; type: string; target: string }[]): string {
-  return XML + `<Relationships xmlns="${NS.rel}">` + entries.map(entry => `<Relationship Id="${entry.id}" Type="${NS.officeRel}/${entry.type}" Target="${entry.target}"/>`).join("") + "</Relationships>";
+  return XML + `<Relationships xmlns="${NS.rel}">` + entries.map(entry => `<Relationship Id="${entry.id}" Type="${NS.r}/${entry.type}" Target="${entry.target}"/>`).join("") + "</Relationships>";
 }
 
 const run = (text: string, size: number, color: string, bold = false) =>
@@ -42,7 +46,7 @@ const run = (text: string, size: number, color: string, bold = false) =>
 
 function slideXml(deck: Deck, index: number): string {
   const slide = deck.slides[index]!;
-  const primary = hex(deck.color_primary, "5E6AD2"), background = hex(deck.color_background, "FCFCFB"), text = hex(deck.color_text, "292A2E");
+  const { primary, background, text } = palette(deck);
   const title = slide.title || (index === 0 ? deck.title : "");
   const bullets = slide.bullets.length ? slide.bullets.map(bullet => `<a:p><a:pPr marL="342900" indent="-342900"><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${run(bullet, 2400, text)}</a:p>`).join("")
     : index === 0 && deck.description ? `<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>${run(deck.description, 2400, text)}</a:p>` : `<a:p><a:endParaRPr${lang()} sz="2400"/></a:p>`;
@@ -89,7 +93,7 @@ function master(): string {
   return XML + `<p:sldMaster xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>${placeholders(true)}</p:cSld>`
     + `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`
     + `<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>`
-    + `<p:txStyles><p:titleStyle>${level(4000, false).replace('<a:lvl1pPr', '<a:lvl1pPr').replace('kern="1200"', 'kern="1200" b="1"')}</p:titleStyle><p:bodyStyle>${level(2400, true)}</p:bodyStyle><p:otherStyle>${level(1800, false)}</p:otherStyle></p:txStyles></p:sldMaster>`;
+    + `<p:txStyles><p:titleStyle>${level(4000, false).replace('kern="1200"', 'kern="1200" b="1"')}</p:titleStyle><p:bodyStyle>${level(2400, true)}</p:bodyStyle><p:otherStyle>${level(1800, false)}</p:otherStyle></p:txStyles></p:sldMaster>`;
 }
 
 function layout(): string {
@@ -107,7 +111,7 @@ function notesMaster(): string {
 /** The complete .pptx package bytes. Deterministic for the same saved deck. */
 export function buildPptx(deck: Deck): Uint8Array {
   const count = deck.slides.length;
-  const primary = hex(deck.color_primary, "5E6AD2"), background = hex(deck.color_background, "FCFCFB"), text = hex(deck.color_text, "292A2E");
+  const { primary, background, text } = palette(deck);
   const slides = Array.from({ length: count }, (_, index) => index + 1);
   const parsedModified = Number.isFinite(Date.parse(deck.updated_at)) ? new Date(Date.parse(deck.updated_at)).toISOString().replace(/\.\d{3}Z$/u, "Z") : "2026-01-01T00:00:00Z";
   const modified = esc(parsedModified);
@@ -126,9 +130,9 @@ export function buildPptx(deck: Deck): Uint8Array {
       + `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>`
       + `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>`
       + `<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`,
-    "_rels/.rels": XML + `<Relationships xmlns="${NS.rel}"><Relationship Id="rId1" Type="${NS.officeRel}/officeDocument" Target="ppt/presentation.xml"/>`
+    "_rels/.rels": XML + `<Relationships xmlns="${NS.rel}"><Relationship Id="rId1" Type="${NS.r}/officeDocument" Target="ppt/presentation.xml"/>`
       + `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>`
-      + `<Relationship Id="rId3" Type="${NS.officeRel}/extended-properties" Target="docProps/app.xml"/></Relationships>`,
+      + `<Relationship Id="rId3" Type="${NS.r}/extended-properties" Target="docProps/app.xml"/></Relationships>`,
     "docProps/core.xml": XML + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`
       + `<dc:title>${esc(deck.title)}</dc:title><dc:creator>Molis Work</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${modified}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${modified}</dcterms:modified></cp:coreProperties>`,
     "docProps/app.xml": XML + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Molis Work</Application><PresentationFormat>Widescreen</PresentationFormat><Slides>${count}</Slides><Notes>${count}</Notes></Properties>`,

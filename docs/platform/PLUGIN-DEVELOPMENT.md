@@ -1400,7 +1400,7 @@ How to write work delegation declarations, and the first boundaries for Pages, a
 - [ACTION_ERROR_KINDS](../../packages/contracts/src/platform/action-errors.ts)
 - [SDK](../../packages/plugin-sdk/src/errors.ts)
 - [SDK reader](../../packages/plugin-sdk/src/skill-frontmatter.ts)
-- [Cognia action contract](../../plugins/native/cognia/src/action-schema.ts)
+- [Cognia action contract](../../plugins/native/cognia/src/actions.ts)
 - [`@molis-ai/molis-work-contracts/platform/plugin-readers`](../../packages/contracts/src/platform/plugin-readers.ts)
 - [Dropbox search](../../plugins/official-integrations/catalog/src/services/dropbox/actions.ts)
 - [Linear read](../../plugins/official-integrations/catalog/src/services/linear/actions.ts)

@@ -1,10 +1,23 @@
-import type { FormQuestion, FormQuestionType } from "./contract.js";
+import type { FormQuestion, FormQuestionType, FormSubmissionSource } from "./contract.js";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishCursorPage, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageResult = { next_cursor: pageFields.cursor };
 export const DEFAULT_PAGE_SIZE = 50;
+
+export const QUESTION_TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
+export const SUBMISSION_SOURCES: readonly FormSubmissionSource[] = ["preview", "fill", "file", "agent", "mcp", "workflow", "plugin"];
+
+export function usesOptions(type: string | undefined): boolean {
+  return type === "singleChoice" || type === "multiChoice" || type === "dropdown";
+}
+
+export function isValidCalendarDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString().slice(0, 10) === value;
+}
 
 export function comparePageKeys([time, id]: readonly [string, string], [otherTime, otherId]: readonly [string, string]): number {
   if (time !== otherTime) return time > otherTime ? -1 : 1;

@@ -1,11 +1,229 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { Directory } from "./directory.js";
-import { required } from "./dom.js";
-import { pptRequest } from "./request.js";
-import type { Elements, Ppt, PptHost, PptPage, PptState } from "./types.js";
+import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbort, pluginRequest, requiredQuery, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import type { PptRecord, PptSlide } from "../contract.js";
+import { comparePageKeys, DEFAULT_PAGE_SIZE } from "../pagination.js";
 
 const uiText = globalThis.t;
+
+export type Ppt = PptRecord;
+export type Slide = PptSlide;
+
+/** What the workbench hands PPT's client: the shared host fields it uses. */
+export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "actionAvailability" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope">;
+
+/** A failed request: the Host's plain Error with its `code`. */
+export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } };
+
+/** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx`). */
+export type PptRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
+
+/** The fixed ordinal is a directory projection. A local edit only replaces deck fields. */
+export type DirectoryEntry = PptRecord & { fixed_ordinal?: number };
+
+export interface Directory {
+  records: DirectoryEntry[];
+  depth: number;
+  next: string | null;
+  read(run: () => Promise<void>): Promise<void>;
+  applyPage(page: Page<DirectoryEntry>, more: boolean): void;
+  applyChanges(changes: ReadonlyMap<string, DirectoryEntry | null>): void;
+}
+
+/** Mounted elements. Optional controls are `null` when absent. */
+export interface Elements {
+  readonly bench: HTMLElement;
+  readonly list: HTMLElement;
+  readonly rowsEl: HTMLElement;
+  readonly empty: HTMLElement;
+  readonly workspace: HTMLElement;
+  readonly titleEl: HTMLElement;
+  readonly statusEl: HTMLElement;
+  readonly slideCount: HTMLElement | null;
+  readonly titleInput: HTMLInputElement;
+  readonly descriptionInput: HTMLTextAreaElement;
+  readonly colorPrimary: HTMLElement;
+  readonly colorBackground: HTMLElement;
+  readonly colorText: HTMLElement;
+  readonly slideList: HTMLElement;
+  readonly slideTitle: HTMLInputElement;
+  readonly slideBullets: HTMLTextAreaElement;
+  readonly slideNotes: HTMLTextAreaElement;
+  readonly previewEl: HTMLElement;
+  readonly note: HTMLElement | null;
+  readonly confirmDialog: HTMLDialogElement | null;
+  readonly outBox: HTMLDialogElement | null;
+  readonly outlineForm: HTMLFormElement | null;
+}
+
+export type OutlineMode = "local" | "ai";
+export type OutlineKind = "text" | "page";
+
+/** The outline request in flight: what it was started with, so an answer that arrives after the dialog moved on is dropped. */
+export interface OutlineAttempt {
+  readonly controller: AbortController;
+  readonly submit: HTMLButtonElement;
+  readonly label: string;
+  readonly id: string;
+  readonly revision: number;
+  readonly mode: OutlineMode;
+  readonly source: OutlineKind;
+  readonly text: string;
+}
+
+export interface PptState {
+  directory: Directory;
+  /** The deck open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
+  selected: Ppt | null;
+  /** The deck as the Host last returned it: a save says what changed since, and which version it read. */
+  read: Ppt | null;
+  slideKey: string;
+  saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Edits made, and the edits a save has taken: a deck is unsaved while the first is ahead of the second. */
+  editRev: number;
+  savedRev: number;
+  saveRun: Promise<Ppt | null> | null;
+  saveError: unknown;
+  /** Deck id observed removed from this partition while a save of it was still in flight. */
+  removedId: string | null;
+  /** The save line beside the title (`followSave`), for the open deck. */
+  autosave: AutosaveController | null;
+  /** The note on show says why a save failed: the next save that lands takes it back. */
+  saveNote: boolean;
+  aiAvailable: boolean;
+  aiUnavailableReason: string;
+  editorSeq: number;
+  outlineMode: OutlineMode;
+  outlineKind: OutlineKind;
+  outline: OutlineAttempt | null;
+}
+
+/**
+ * The page the parts share. The parts that draw, load and save install their operations on it (`installStatus`, `installSlides`,
+ * `installList`, `installEditor`, `installOutline`, `installPresent`) before the page is used.
+ */
+export interface PptPage {
+  readonly host: PptHost;
+  readonly el: Elements;
+  readonly s: PptState;
+  readonly work: PageWork;
+  readonly request: PptRequest;
+  /** The deck routes under this plugin. */
+  readonly api: string;
+  showFailure(error: unknown, fallback?: string): void;
+  showSaveFailure(error: unknown): void;
+  showNote(text: string, isError?: boolean): void;
+  /** What was just added washes once, so the eye finds it. */
+  land(node: Element | null | undefined): void;
+  /** Tells the placement bar what happened and where the result is. */
+  placed(detail: Record<string, unknown>): void;
+  /** The shared confirmation box, always about losing something; with `run` the request goes out inside it and a refusal is said there. */
+  ask(message: string, okLabel: string, run?: () => Promise<unknown>): Promise<boolean>;
+  /** The deck in the editor; it is a mistake to ask for it when none is open. */
+  open(): Ppt;
+  // Installed by the status part.
+  publishContext(): void;
+  paintStatus(record: Ppt): void;
+  // Installed by the slides part.
+  currentSlide(): Slide | undefined;
+  slidesFromEditor(): Slide[];
+  setColor(root: Element | null, value: string): void;
+  liveRecord(): Ppt;
+  paintView(record: Ppt): void;
+  /** Brings the chosen slide into view in the preview, which scrolls by itself. */
+  showCurrentCard(): void;
+  renderSlideList(record: Ppt): void;
+  syncSlideLabel(): void;
+  fillSlideFields(slide: Slide | undefined): void;
+  // Installed by the list part.
+  renderList(): void;
+  markSelected(id: string): void;
+  remember(record: Ppt): void;
+  loadList(more?: boolean): Promise<void>;
+  refresh(event: RefreshEvent): Promise<void>;
+  listFailed(error: unknown): void;
+  // Installed by the editor part.
+  fillEditor(record: Ppt): void;
+  closeEditor(): void;
+  unsaved(): boolean;
+  save(): Promise<Ppt | null>;
+  queueSave(): void;
+  // Installed by the outline part.
+  openOutline(): void;
+  paintOutlineModes(): void;
+  refreshOutlineSource(signal: AbortSignal): Promise<void>;
+  // Installed by the present part.
+  present(record: Ppt, start: number): void;
+  printDeck(record: Ppt): void;
+}
+
+/** A required element of the mounted page. */
+export const required = requiredQuery(selector => `PPT page is missing ${selector}`);
+export { textCell };
+
+/** The first line of a text. */
+export const firstLine = (value: string): string => value.trim().split("\n")[0]!.trim();
+
+export const deckTitle = (title?: string): string => title || uiText.text("ppt.deck.untitled");
+
+export const deckUrl = (page: PptPage, id: string, tail = ""): string => `${page.api}/${encodeURIComponent(id)}${tail}`;
+
+export function pagePath(path: string, size: number, cursor: string | null): string {
+  return path + "?page_size=" + size + (cursor === null ? "" : "&cursor=" + encodeURIComponent(cursor));
+}
+
+const keyOf = (row: PptRecord) => [row.updated_at, row.id] as const;
+
+/** The visible prefix and its continuation. Serialize page reads with targeted updates so neither can undo the other. */
+function createDirectory(): Directory {
+  let pending = Promise.resolve();
+  const directory: Directory = {
+    records: [],
+    depth: DEFAULT_PAGE_SIZE,
+    next: null,
+    read(run) {
+      const result = pending.then(run);
+      pending = result.catch(() => { /* The caller reports the failure. The next read can retry. */ });
+      return result;
+    },
+    applyPage(page, more) {
+      if (more) {
+        const records = new Map(directory.records.map(row => [row.id, row]));
+        for (const row of page.items) records.set(row.id, row);
+        directory.records = [...records.values()].sort((a, b) => comparePageKeys(keyOf(a), keyOf(b)));
+        directory.depth += DEFAULT_PAGE_SIZE;
+      } else directory.records = [...page.items];
+      directory.next = page.next_cursor;
+    },
+    applyChanges(changes) {
+      const records = new Map(directory.records.map(row => [row.id, row]));
+      const boundary: [string, string] | null = directory.next === null ? null : JSON.parse(directory.next);
+      for (const [id, row] of changes) {
+        if (row && (!boundary || comparePageKeys(keyOf(row), boundary) <= 0)) records.set(id, { ...records.get(id), ...row });
+        else records.delete(id);
+      }
+      directory.records = [...records.values()].sort((a, b) => comparePageKeys(keyOf(a), keyOf(b)));
+      if (directory.records.length > directory.depth) {
+        directory.records.length = directory.depth;
+        directory.next = JSON.stringify(keyOf(directory.records[directory.depth - 1]!));
+      }
+    },
+  };
+  return directory;
+}
+
+/** PPT's routes carry the current project and accept an individual generation request's abort signal. */
+function pptRequest(host: PptHost): PptRequest {
+  return pluginRequest(host, {
+    project: { id: () => host.projectId(), missing: () => uiText.text("ppt.error.no-project"), includeInRequest: true },
+    readRefusal: true,
+    scope: host.scope,
+    fallback: () => uiText.text("ppt.error.request"),
+    codes: { "ppt.conflict": () => uiText.text("ppt.error.conflict") },
+  });
+}
 
 const elementsOf = (bench: HTMLElement): Elements => {
   const optional = <T extends Element>(selector: string) => bench.querySelector<T>(selector);
@@ -36,45 +254,39 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): PptState => ({
-  directory: new Directory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, saveNote: false,
+  directory: createDirectory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, saveNote: false,
   aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`PPT page: ${name} is not installed`); };
 
+function updateNote(page: PptPage, saveNote: boolean, isError: boolean, hidden: boolean, draw?: (note: HTMLElement) => void): void {
+  const { note } = page.el;
+  if (!note) return;
+  page.s.saveNote = saveNote;
+  note.hidden = hidden;
+  note.classList.toggle("is-error", isError);
+  draw?.(note);
+  if (isError && !hidden) note.scrollIntoView({ block: "nearest" });
+}
+
 /** Page modules share the mounted elements, state and requests. */
 export function createPage(host: PptHost, bench: HTMLElement): PptPage {
-  const readText = uiText.text, el = elementsOf(bench), s = initialState();
+  const el = elementsOf(bench), s = initialState();
   const page: PptPage = {
-    host, readText, el, s, work: createPageWork(bench), request: pptRequest(host), api: "/ppt",
+    host, el, s, work: createPageWork(bench), request: pptRequest(host), api: "/ppt",
     showFailure(error, fallback = uiText.text("ppt.error.request")) {
-      const { note } = el;
-      if (!note || isAbort(error)) return;
-      s.saveNote = false;
-      note.hidden = false;
-      note.classList.add("is-error");
-      molisWorkRequest.show(note, error, fallback);
-      note.scrollIntoView({ block: "nearest" });
+      if (isAbort(error)) return;
+      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, fallback));
     },
     showSaveFailure(error) {
-      const { note } = el;
-      if (!note || isAbort(error)) return;
+      if (isAbort(error)) return;
       // The same retry as on the save line, where the failure names it.
       const retry = () => { if (s.saveError !== error) return; s.saveError = null; void page.save().catch(page.showSaveFailure); };
-      s.saveNote = true;
-      note.hidden = false;
-      note.classList.add("is-error");
-      molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry });
-      note.scrollIntoView({ block: "nearest" });
+      updateNote(page, true, true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry }));
     },
     showNote(text, isError) {
-      const { note } = el;
-      if (!note) return;
-      s.saveNote = false;
-      note.hidden = !text;
-      note.textContent = text || "";
-      note.classList.toggle("is-error", Boolean(isError && text));
-      if (isError && text) note.scrollIntoView({ block: "nearest" });
+      updateNote(page, false, Boolean(isError && text), !text, note => { note.textContent = text || ""; });
     },
     land(node) { if (node) window.molisCraft?.land(node); },
     placed(detail) { window.dispatchEvent(new CustomEvent("molis:placement-result", { detail })); },
@@ -92,7 +304,7 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     },
     publishContext: notInstalled("publishContext"), paintStatus: notInstalled("paintStatus"),
     currentSlide: notInstalled("currentSlide"), slidesFromEditor: notInstalled("slidesFromEditor"), setColor: notInstalled("setColor"),
-    liveRecord: notInstalled("liveRecord"), draftFromDom: notInstalled("draftFromDom"), paintView: notInstalled("paintView"), showCurrentCard: notInstalled("showCurrentCard"),
+    liveRecord: notInstalled("liveRecord"), paintView: notInstalled("paintView"), showCurrentCard: notInstalled("showCurrentCard"),
     renderSlideList: notInstalled("renderSlideList"), syncSlideLabel: notInstalled("syncSlideLabel"), fillSlideFields: notInstalled("fillSlideFields"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), refresh: notInstalled("refresh"), listFailed: notInstalled("listFailed"),
@@ -101,4 +313,30 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     present: notInstalled("present"), printDeck: notInstalled("printDeck"),
   };
   return page;
+}
+
+/** What the person sees of the open deck's state, and what the Assistant is told about it. */
+export function installStatus(page: PptPage): void {
+  const { el, s } = page;
+
+  /** The deck on screen, for the placement bar and the Assistant: identity, version, unsaved edits. */
+  page.publishContext = () => {
+    const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: number; title: string }; unsaved?: boolean } = {
+      plugin_id: page.host.pluginId, surface_title: "PPT",
+    };
+    if (s.selected) {
+      context.object = { kind: "presentation", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };
+      if (page.unsaved()) context.unsaved = true;
+    }
+    el.bench.setAttribute("data-assistant-context", JSON.stringify(context));
+  };
+
+  /** How many slides there are, and what a reload and the Assistant are told. The save line beside the title paints itself (editor.ts). */
+  page.paintStatus = (record: Ppt) => {
+    // The deck's fields save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+    el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", !s.saveError);
+    const count = (record.slides || []).length;
+    if (el.slideCount) { el.slideCount.textContent = String(count); el.slideCount.title = uiText.text("ppt.slides.count", { count }); }
+    if (s.selected && s.selected.id === record.id) page.publishContext();
+  };
 }

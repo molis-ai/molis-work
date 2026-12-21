@@ -3,9 +3,9 @@ import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/me
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { DatasetEditedCell } from "../contract.js";
+import { appendMoreButton, datasetUrl, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
-const uiText = globalThis.t;
 const sameColumn = (a: Column, b: Column) => a.name === b.name && a.type === b.type;
 type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[] };
 type Sent = Pick<Draft, "title" | "description"> & Table;
@@ -74,36 +74,16 @@ function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
   if (caret) try { again.setSelectionRange(caret[0], caret[1]); } catch { /* a date or number input has no caret */ }
 }
 
-/** The open table: opening and closing the editor, and saving what has been typed. */
-export function installEditor(page: DatasetPage): void {
+function createVersionLoader(page: DatasetPage) {
   const { el, s, scope } = page;
-  scope.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
-
-  page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
-
-  page.showSaveFailure = (error) => {
-    page.showFailure(error, uiText.text("dataset.save.failed"));
-    s.saveNote = true;
-  };
-
-  /** The save line of the table now open. 「重试」 on it sends the same edits again. */
-  const watchSave = () => {
-    s.autosave?.dispose();
-    s.autosave = followSave(el.statusEl, {
-      words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
-        failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
-      save: () => store(),
-      retry: () => void page.save().catch(page.showSaveFailure),
-    });
-  };
-
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
-  page.loadVersions = async (id, signal, more = false) => {
+  const reset = () => { versionCount = 0; versionCursor = null; };
+  const load = async (id: string, signal?: AbortSignal, more = false) => {
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();
     if (more && versionCursor) query.set("cursor", versionCursor);
     else if (versionCount) query.set("page_size", String(Math.max(50, versionCount)));
-    const payload = await page.request<Page<Version>>("GET", `${page.api}/${encodeURIComponent(id)}/versions${query.size ? "?" + query : ""}`, undefined, signal);
+    const payload = await page.request<Page<Version>>("GET", datasetUrl(page, id, `/versions${query.size ? "?" + query : ""}`), undefined, signal);
     scope.assertCurrent(signal);
     if (read !== versionRead || epoch !== s.editorSeq || s.selected?.id !== id) return;
     versionCursor = payload.next_cursor;
@@ -111,69 +91,14 @@ export function installEditor(page: DatasetPage): void {
     el.versionsEl.querySelector("[data-more-versions]")?.remove();
     page.renderVersions(payload.items, more);
     if (versionCursor !== null) {
-      const button = document.createElement("button");
-      button.type = "button"; button.className = "mw-btn mw-btn--ghost"; button.dataset.moreVersions = "";
-      button.textContent = uiText.text("dataset.list.more");
-      button.addEventListener("click", () => {
-        button.disabled = true;
-        void page.loadVersions(id, undefined, true).catch(error => { button.disabled = false; page.showFailure(error); });
-      });
-      el.versionsEl.append(button);
+      appendMoreButton(el.versionsEl, uiText.text("dataset.list.more"), () => load(id, undefined, true), error => page.showFailure(error), "moreVersions");
     }
   };
+  return { reset, load };
+}
 
-  page.fillEditor = async (record) => {
-    scope.assertCurrent();
-    clearTimeout(s.saveTimer);
-    s.editRev = s.savedRev = 0;
-    s.saveError = null;
-    s.saveRun = null;
-    page.showNote("", false);
-    s.editorSeq++;
-    if (s.selected?.id !== record.id) { versionCount = 0; versionCursor = null; }
-    el.bench.setAttribute("data-expanded", "true");
-    el.openError.hidden = true;
-    el.workspace.hidden = false;
-    el.titleInput.value = record.title;
-    el.descInput.value = record.description || "";
-    s.read = record;
-    watchSave();
-    page.remember(record, true);
-    fit();
-    await page.loadVersions(record.id);
-  };
-
-  page.closeEditor = () => {
-    if (!scope.alive) return;
-    clearTimeout(s.saveTimer);
-    s.editRev = s.savedRev = 0;
-    s.saveError = null;
-    s.saveRun = null;
-    s.editorSeq += 1;
-    s.selected = s.read = null;
-    s.autosave?.dispose();
-    s.autosave = null;
-    el.bench.setAttribute("data-expanded", "false");
-    el.workspace.hidden = true;
-    // The list stops marking the closed table at once, before any refresh of the list arrives.
-    page.renderList();
-    page.publishContext();
-  };
-
-  const fit = () => { for (const field of [el.titleInput, el.descInput]) window.molisFit?.(field); };
-  const drawn = (table: Table) => JSON.stringify([table.columns.map(column => [column.id, column.name, column.type]),
-    table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))])]);
-  page.bringIn = (record, read = s.read ?? record, sent = read) => {
-    s.read = record;
-    const before = page.readDraft(), next = afterSave(read, sent, before, record);
-    // What came from elsewhere reaches the fields and the cells the person is not typing in.
-    if (next.title !== before.title) el.titleInput.value = next.title;
-    if (next.description !== before.description) el.descInput.value = next.description;
-    if (next.title !== before.title || next.description !== before.description) fit();
-    page.remember(next, false);
-    if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
-  };
-
+function createSaver(page: DatasetPage) {
+  const { s, scope } = page;
   // Preserve edits made while the previous request was in flight.
   const drain = async (): Promise<Dataset | null> => {
     s.saveError = null;
@@ -189,7 +114,7 @@ export function installEditor(page: DatasetPage): void {
         const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
         const edited = editedIds(read, draft), cells = editedCells(read, draft);
         const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
-        const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, {
+        const payload = await page.request<{ dataset: Dataset }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns: itemsForSave(read.columns, draft.columns, touched),
           rows: itemsForSave(read.rows, draft.rows, touched),
@@ -222,7 +147,7 @@ export function installEditor(page: DatasetPage): void {
     return run;
   };
 
-  page.save = () => {
+  const save = () => {
     const waiting = page.unsaved();
     const run = store();
     // The save line follows this same save; with nothing to store it stays silent.
@@ -230,7 +155,7 @@ export function installEditor(page: DatasetPage): void {
     return run;
   };
 
-  page.queueSave = () => {
+  const queueSave = () => {
     const seq = s.editorSeq;
     s.editRev += 1;
     s.saveError = null;
@@ -239,11 +164,97 @@ export function installEditor(page: DatasetPage): void {
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
       if (!scope.alive || seq !== s.editorSeq) return;
-      void page.save().catch((error: unknown) => {
+      void save().catch((error: unknown) => {
         if (scope.alive && seq === s.editorSeq) page.showSaveFailure(error);
       });
     }, 400);
   };
+
+  return { store, save, queueSave };
+}
+
+const drawn = (table: Table) => JSON.stringify([
+  table.columns.map(column => [column.id, column.name, column.type]),
+  table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))]),
+]);
+
+/** The open table: opening and closing the editor, and saving what has been typed. */
+export function installEditor(page: DatasetPage): void {
+  const { el, s, scope } = page;
+  const fit = () => { for (const field of [el.titleInput, el.descInput]) window.molisFit?.(field); };
+  const versions = createVersionLoader(page);
+  const saver = createSaver(page);
+  scope.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
+
+  page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
+  page.showSaveFailure = (error) => {
+    page.showFailure(error, uiText.text("dataset.save.failed"));
+    s.saveNote = true;
+  };
+  page.loadVersions = versions.load;
+  page.save = saver.save;
+  page.queueSave = saver.queueSave;
+
+  /** The save line of the table now open. 「重试」 on it sends the same edits again. */
+  const watchSave = () => {
+    s.autosave?.dispose();
+    s.autosave = followSave(el.statusEl, {
+      words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
+        failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
+      save: () => saver.store(),
+      retry: () => void saver.save().catch(page.showSaveFailure),
+    });
+  };
+
+  page.fillEditor = async (record) => {
+    scope.assertCurrent();
+    clearTimeout(s.saveTimer);
+    s.editRev = s.savedRev = 0;
+    s.saveError = null;
+    s.saveRun = null;
+    page.showNote("", false);
+    s.editorSeq++;
+    if (s.selected?.id !== record.id) versions.reset();
+    el.bench.setAttribute("data-expanded", "true");
+    el.openError.hidden = true;
+    el.workspace.hidden = false;
+    el.titleInput.value = record.title;
+    el.descInput.value = record.description || "";
+    s.read = record;
+    watchSave();
+    page.remember(record, true);
+    fit();
+    await versions.load(record.id);
+  };
+
+  page.closeEditor = () => {
+    if (!scope.alive) return;
+    clearTimeout(s.saveTimer);
+    s.editRev = s.savedRev = 0;
+    s.saveError = null;
+    s.saveRun = null;
+    s.editorSeq += 1;
+    s.selected = s.read = null;
+    s.autosave?.dispose();
+    s.autosave = null;
+    el.bench.setAttribute("data-expanded", "false");
+    el.workspace.hidden = true;
+    // The list stops marking the closed table at once, before any refresh of the list arrives.
+    page.renderList();
+    page.publishContext();
+  };
+
+  page.bringIn = (record, read = s.read ?? record, sent = read) => {
+    s.read = record;
+    const before = page.readDraft(), next = afterSave(read, sent, before, record);
+    // What came from elsewhere reaches the fields and the cells the person is not typing in.
+    if (next.title !== before.title) el.titleInput.value = next.title;
+    if (next.description !== before.description) el.descInput.value = next.description;
+    if (next.title !== before.title || next.description !== before.description) fit();
+    page.remember(next, false);
+    if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
+  };
+
   // The title, description and table save after a pause: a reload (a language switch) saves them now, and waits for it.
-  saveOnDraftFlush(document, () => s.selected ? page.save() : null, scope.signal);
+  saveOnDraftFlush(document, () => s.selected ? saver.save() : null, scope.signal);
 }

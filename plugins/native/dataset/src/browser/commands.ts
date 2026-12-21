@@ -1,6 +1,283 @@
-import * as record from "./record-commands.js";
-import * as grid from "./table-commands.js";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
+import { datasetDisplayTitle } from "../display-title.js";
+import { datasetUrl, uiText } from "./page.js";
+import * as grid from "./table.js";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
+
+type Reply = { dataset: Dataset };
+
+/** The import route takes the table bound the Manifest declares: a larger request is refused before anything is written. */
+const bodyBytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body)).byteLength;
+const assertTableSize = (bytes: number) => {
+  if (bytes > DATASET_TABLE_BODY_BYTES) throw new Error(uiText.text("dataset.error.too-large"));
+};
+
+/** Stores the open table before another takes its place. When it can't be stored the person decides; false when they stay. */
+async function leaveEditing(page: DatasetPage): Promise<boolean> {
+  if (!page.s.selected) return true;
+  // Don't retry an already-failed save when the user hasn't typed again since it failed; ask directly.
+  if (page.s.saveError && !page.s.saveRun) {
+    return page.ask(uiText.text("dataset.dialog.discard-confirm"), uiText.text("dataset.dialog.discard"));
+  }
+  try { await page.save(); return true; }
+  catch (error) {
+    page.showSaveFailure(error);
+    return page.ask(uiText.text("dataset.dialog.discard-confirm"), uiText.text("dataset.dialog.discard"));
+  }
+}
+
+/** Reads the open table again, asking first when what is typed would be lost. Also how a write whose outcome is not known is checked. */
+async function reload(page: DatasetPage): Promise<void> {
+  const { s } = page;
+  const seq = s.editorSeq;
+  clearTimeout(s.saveTimer);
+  if (s.saveRun) await s.saveRun.catch(() => {});
+  if (!page.scope.alive || seq !== s.editorSeq) return;
+  if (page.unsaved() && !await page.ask(uiText.text("dataset.dialog.reload-confirm"), uiText.text("dataset.action.reload"))) return;
+  if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
+  const id = s.selected.id, edits = s.editRev;
+  const payload = await page.request<Reply>("GET", datasetUrl(page, id));
+  // Typed on, or moved to another table, while it was being read: that stays.
+  if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
+  await page.fillEditor(payload.dataset);
+  await page.loadList();
+}
+
+async function createTable(page: DatasetPage): Promise<void> {
+  if (!await leaveEditing(page)) return;
+  const left = page.s.editRev;
+  const payload = await page.request<Reply>("POST", page.api, {});
+  await page.loadList();
+  // Typed on in the table still open while the new one was made: that is stored before it gives way.
+  if (page.s.editRev !== left && !await leaveEditing(page)) return;
+  await page.fillEditor(payload.dataset);
+  page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
+}
+
+async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {
+  const seq = page.s.editorSeq;
+  let payload: Reply;
+  try { payload = await page.request<Reply>("GET", datasetUrl(page, id), undefined, signal); }
+  catch (error) {
+    page.scope.assertCurrent(signal);
+    const status = statusOf(error);
+    if (status === 404 || status === 403) {
+      page.el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+      if (quiet && status === 404) return;
+    }
+    throw error;
+  }
+  page.scope.assertCurrent(signal);
+  // The table now open stays editable while the other one is read, so it is stored and left only once that one is here.
+  if (page.s.editorSeq !== seq || !await leaveEditing(page)) return;
+  page.scope.assertCurrent(signal);
+  if (page.s.editorSeq === seq) await page.fillEditor(payload.dataset);
+}
+
+async function backToList(page: DatasetPage): Promise<void> {
+  const seq = page.s.editorSeq;
+  if (!await leaveEditing(page) || !page.scope.alive || seq !== page.s.editorSeq) return;
+  page.closeEditor();
+  await page.loadList();
+}
+
+/** A pin leaves the editor's read version and any later edits alone. */
+async function pinFixed(page: DatasetPage): Promise<void> {
+  const id = page.s.selected!.id;
+  await page.save();
+  if (!page.scope.alive) return;
+  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", datasetUrl(page, id, "/promote"), {});
+  page.scope.assertCurrent();
+  page.placed({ verb: "versioned", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id }, artifact: payload.artifact,
+    note: uiText.text("dataset.fixed.done-note", { version: payload.ordinal }) });
+  await page.loadList();
+}
+
+/** The columns that were not there before: washed once and, unless the person is writing in the table, brought into view. */
+function showNewColumns({ el, land }: DatasetPage, before: Dataset): void {
+  const known = new Set(before.columns.map(column => column.id));
+  const added = [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]")].filter(cell => !known.has(cell.dataset.columnId ?? ""));
+  added.forEach(land);
+  if (!el.tableEl.contains(document.activeElement)) added.at(-1)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/**
+ * Adds a column from the prompt box: by its name, or named by the model. The table stays open to typing meanwhile, and may no longer be
+ * the one open when the answer comes; its list row is then all that changes.
+ */
+async function generateColumn(page: DatasetPage, withModel: boolean): Promise<void> {
+  const { el, s } = page;
+  const table = s.selected!, prompt = el.aiPrompt.value;
+  await page.save();
+  if (!page.scope.alive || s.selected?.id !== table.id) return;
+  // The same ask sent again is the same request: one key until the column is added, so a column already added is not added twice.
+  const ask = JSON.stringify([table.id, withModel, prompt]), key = s.columnAsks.get(ask) ?? crypto.randomUUID();
+  s.columnAsks.set(ask, key);
+  let payload: Reply;
+  try { payload = await page.request<Reply>("POST", datasetUrl(page, table.id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt }, undefined, key); }
+  catch (error) {
+    if (s.selected?.id === table.id || isAbort(error)) throw error;
+    page.host.showToast(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), true);
+    return;
+  }
+  s.columnAsks.delete(ask);
+  page.scope.assertCurrent();
+  if (el.aiPrompt.value === prompt) el.aiPrompt.value = "";
+  if (s.selected?.id === table.id) {
+    page.showNote("");
+    // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
+    if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
+    if (s.read?.id === table.id && payload.dataset.version > s.read.version) page.bringIn(payload.dataset);
+    showNewColumns(page, table);
+  }
+  await page.loadList();
+}
+
+async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<{ csv: string } | null>): Promise<Reply | null> {
+  if (!await page.ask(uiText.text("dataset.import.confirm"), uiText.text("dataset.import.action")) || !current()) return null;
+  return page.replacing(async () => {
+    await page.save();
+    if (!current()) return null;
+    const body = await readBody();
+    if (!body || !current()) return null;
+    return page.request<Reply>("POST", datasetUrl(page, id, "/import-csv"), body);
+  });
+}
+
+async function importPasted(page: DatasetPage): Promise<void> {
+  const { el, s } = page;
+  const seq = s.editorSeq, id = s.selected!.id, csv = el.csvInput.value;
+  const current = () => page.scope.alive && seq === s.editorSeq;
+  const payload = await replaceWithCsv(page, id, current, async () => ({ csv }));
+  if (!payload || !current() || s.selected?.id !== id) return;
+  await page.fillEditor(payload.dataset);
+  page.scope.assertCurrent();
+  if (el.csvInput.value === csv) el.csvInput.value = "";
+  page.showNote(uiText.text("dataset.import.done", { count: payload.dataset.rows.length }));
+  await page.loadList();
+}
+
+function chooseImportFile(page: DatasetPage): void {
+  const input = page.el.importInput;
+  if (!input) return;
+  input.value = "";
+  input.click();
+}
+
+/**
+ * Importing a CSV file. It takes its turn after the commands pressed before it; `editorSeq` invalidates pending reads and results when
+ * placement closes the editor, so a late answer never opens an editor the person has left.
+ */
+async function importFile(page: DatasetPage, input: HTMLInputElement, file: File, id: string): Promise<void> {
+  const { s } = page;
+  if (s.selected?.id !== id) return;
+  let seq = s.editorSeq;
+  const current = () => seq === s.editorSeq && page.scope.alive;
+  try {
+    // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
+    assertTableSize(file.size);
+    const payload = await replaceWithCsv(page, id, current, async () => {
+      const body = { csv: (await file.text()).replace(/^\uFEFF/, "") };
+      if (!current()) return null;
+      assertTableSize(bodyBytes(body));
+      return body;
+    });
+    if (!payload || !current()) return;
+    const filling = page.fillEditor(payload.dataset);
+    seq = s.editorSeq;
+    await filling;
+    await page.loadList();
+    if (s.selected?.id !== id || !page.scope.alive) return;
+    input.value = "";
+    page.showNote(uiText.text("dataset.import.done", { count: payload.dataset.rows.length }), false);
+  } catch (error) {
+    if (!current()) return;
+    if ((error as Failure).code === "dataset.conflict") s.saveError = error;
+    page.showFailure(error, uiText.text("dataset.import.failed"));
+  }
+}
+
+async function exportTable(page: DatasetPage, run: (target: Dataset, title: string, isCurrent: () => boolean) => Promise<void>): Promise<void> {
+  const { s } = page;
+  const seq = s.editorSeq;
+  await page.save();
+  if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
+  const target = s.selected;
+  const isCurrent = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === target.id;
+  await run(target, datasetDisplayTitle(target), isCurrent);
+}
+
+const download = (page: DatasetPage, filename: string, text: string, type: string) => {
+  page.scope.assertCurrent();
+  return page.host.download(new Blob([text], { type }), filename);
+};
+
+async function exportCsv(page: DatasetPage): Promise<void> {
+  await exportTable(page, async (target, title, isCurrent) => {
+    const payload = await page.request<{ csv?: string }>("GET", datasetUrl(page, target.id, "/export"));
+    if (!isCurrent()) return;
+    const name = title + ".csv";
+    await download(page, name, "\ufeff" + (payload.csv || ""), "text/csv;charset=utf-8");
+    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: (target.rows || []).length }) } });
+  });
+}
+
+async function exportJson(page: DatasetPage): Promise<void> {
+  await exportTable(page, async (target, title) => {
+    const name = title + ".json";
+    await download(page, name, JSON.stringify(datasetContent(target), null, 2), "application/json");
+    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.json-format") } });
+  });
+}
+
+async function saveVersion(page: DatasetPage): Promise<void> {
+  const { el, s } = page;
+  const seq = s.editorSeq;
+  await page.save();
+  if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
+  const id = s.selected.id, note = el.versionNote.value;
+  await page.request("POST", datasetUrl(page, id, "/versions"), { note });
+  page.scope.assertCurrent();
+  if (seq !== s.editorSeq || s.selected?.id !== id) return;
+  if (el.versionNote.value === note) el.versionNote.value = "";
+  await page.loadVersions(id);
+  if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
+  page.land(el.versionsEl.firstElementChild);
+  page.showNote(uiText.text("dataset.version.saved"));
+}
+
+async function rollBack(page: DatasetPage, versionId: string | undefined): Promise<void> {
+  const { s } = page;
+  const seq = s.editorSeq;
+  if (!await page.ask(uiText.text("dataset.dialog.rollback-confirm"), uiText.text("dataset.version.rollback"))) return;
+  if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
+  const id = s.selected.id;
+  const payload = await page.replacing(async () => {
+    await page.save();
+    if (!page.scope.alive || seq !== s.editorSeq) return null;
+    return page.request<Reply>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId });
+  });
+  if (!payload || !page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
+  await page.fillEditor(payload.dataset);
+  page.showNote(uiText.text("dataset.version.rolled-back"));
+  await page.loadList();
+}
+
+async function deleteTable(page: DatasetPage): Promise<void> {
+  const { el, s } = page;
+  const seq = s.editorSeq, table = s.selected!;
+  const same = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === table.id;
+  if (!await page.ask(uiText.text("dataset.dialog.delete-confirm", { title: datasetDisplayTitle({ ...table, title: el.titleInput.value }) }), uiText.text("dataset.action.delete"), async () => {
+    if (!same()) return;
+    clearTimeout(s.saveTimer);
+    if (s.saveRun) await s.saveRun.catch(() => {});
+    if (same()) await page.request("POST", datasetUrl(page, table.id, "/delete"), {});
+  })) return;
+  if (same()) page.closeEditor();
+  if (page.scope.alive) await page.loadList();
+}
 
 /**
  * One thing a click can mean: how to find its control, and what to do. A command that writes or opens something runs in turn
@@ -19,25 +296,25 @@ const withOpen = (selector: string, run: Command["run"], when?: Command["when"])
 
 /** In the order they are looked for: the first control the click is inside (and that can be used now) is the command. */
 const COMMANDS: readonly Command[] = [
-  withOpen("[data-dataset-reload]", (page) => record.reload(page)),
-  always("[data-dataset-new]", (page) => record.createTable(page)),
-  withOpen("[data-dataset-artifact]", (page) => record.pinFixed(page)),
-  always("[data-dataset-back]", (page) => record.backToList(page)),
+  withOpen("[data-dataset-reload]", reload),
+  always("[data-dataset-new]", createTable),
+  withOpen("[data-dataset-artifact]", pinFixed),
+  always("[data-dataset-back]", backToList),
   withOpen("[data-dataset-add-column]", (page, _found, open) => grid.addColumn(page, open), "here"),
   withOpen("[data-dataset-add-row]", (page, _found, open) => grid.addRow(page, open), "here"),
   withOpen("[data-dataset-more-rows]", (page) => page.showMoreRows(), "here"),
-  withOpen("[data-dataset-paste-open]", (page) => grid.openPaste(page), "here"),
+  withOpen("[data-dataset-paste-open]", grid.openPaste, "here"),
   withOpen("[data-column-remove]", (page, found, open) => grid.removeColumn(page, open, found), "here"),
   withOpen("[data-row-remove]", (page, found, open) => grid.removeRow(page, open, found), "here"),
-  withOpen("[data-dataset-generate]", (page) => record.generateColumn(page, false)),
-  withOpen("[data-dataset-generate-ai]", (page) => record.generateColumn(page, true), "beside"),
-  withOpen("[data-dataset-import]", (page) => record.importPasted(page)),
-  withOpen("[data-dataset-import-file]", (page) => record.chooseImportFile(page), "here"),
-  withOpen("[data-dataset-export-csv]", (page) => record.exportCsv(page)),
-  withOpen("[data-dataset-export-json]", (page) => record.exportJson(page)),
-  withOpen("[data-dataset-snapshot]", (page) => record.saveVersion(page)),
-  withOpen("[data-dataset-rollback]", (page, found) => record.rollBack(page, found.closest<HTMLElement>("[data-version-id]")?.dataset.versionId)),
-  withOpen("[data-dataset-delete]", (page) => record.deleteTable(page)),
+  withOpen("[data-dataset-generate]", (page) => generateColumn(page, false)),
+  withOpen("[data-dataset-generate-ai]", (page) => generateColumn(page, true), "beside"),
+  withOpen("[data-dataset-import]", importPasted),
+  withOpen("[data-dataset-import-file]", chooseImportFile, "here"),
+  withOpen("[data-dataset-export-csv]", exportCsv),
+  withOpen("[data-dataset-export-json]", exportJson),
+  withOpen("[data-dataset-snapshot]", saveVersion),
+  withOpen("[data-dataset-rollback]", (page, found) => rollBack(page, found.closest<HTMLElement>("[data-version-id]")?.dataset.versionId)),
+  withOpen("[data-dataset-delete]", deleteTable),
 ];
 
 /** Why a command failed, on the note line, with the way on it names. */
@@ -53,15 +330,14 @@ function showCommandFailure(page: DatasetPage, error: unknown): void {
   page.showFailure(error, undefined, truncated ? undefined : { check_result: () => {
     // The person looks now: whatever the table shows, the next ask is a new one.
     s.columnAsks.clear();
-    void page.work.inTurn(() => s.selected ? record.reload(page) : page.loadList()).catch((next: unknown) => page.showFailure(next));
+    void page.work.inTurn(() => s.selected ? reload(page) : page.loadList()).catch((next: unknown) => page.showFailure(next));
   } }, reply);
 }
 
 /** Runs the command a click means: at once, or after the ones pressed before it. */
 async function onClick(page: DatasetPage, event: Event): Promise<void> {
   const { s } = page;
-  const target = event.target as Element;
-  const button = target.closest("button");
+  const button = (event.target as Element).closest("button");
   if (!button || button.closest("dialog") || button.disabled) return;
   const row = button.closest<HTMLElement>("[data-dataset-id]");
   if (row) return page.choose(row.dataset.datasetId ?? "");
@@ -88,7 +364,7 @@ function installChoosing(page: DatasetPage): void {
     const done = new AbortController();
     const cancel = (event: Event) => { if (event.isTrusted) page.work.unchoose(); };
     if (quiet) for (const name of ["pointerdown", "keydown"]) document.addEventListener(name, cancel, { capture: true, signal: AbortSignal.any([scope.signal, done.signal]) });
-    void page.work.choose(signal => record.openTable(page, id, AbortSignal.any([scope.signal, signal]), quiet))
+    void page.work.choose(signal => openTable(page, id, AbortSignal.any([scope.signal, signal]), quiet))
       .catch((error: unknown) => page.showFailure(error))
       .finally(() => done.abort());
   };
@@ -105,7 +381,7 @@ function installChoosing(page: DatasetPage): void {
   }, { signal: scope.signal });
 }
 
-/** The page's own controls: clicks, typing in the table and changing a column's type. */
+/** The page's own controls: clicks, typing in the table, changing a column's type and importing a CSV file. */
 export function installCommands(page: DatasetPage): void {
   const { el, s, scope } = page;
   const { bench } = el;
@@ -126,5 +402,9 @@ export function installCommands(page: DatasetPage): void {
     s.selected = { ...s.selected, ...page.readDraft() };
     page.renderTable(s.selected);
     page.queueSave();
+  }, options);
+  el.importInput?.addEventListener("change", () => {
+    const file = el.importInput?.files?.[0], id = s.selected?.id;
+    if (file && id) void page.work.inTurn(() => importFile(page, el.importInput!, file, id));
   }, options);
 }

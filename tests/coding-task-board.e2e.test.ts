@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN as column } from "./fixtures/coding-conversation.js";
@@ -14,16 +15,47 @@ const box = `document.querySelector(${JSON.stringify(CODING_BOX)}).value`;
 function handsOut(answer: string, child: () => Promise<string>) {
   let dispatched = false;
   return async (request: CodingProviderRequest) => {
-    if (!request.tools?.some(tool => tool.name === "dispatch-subagent")) return cogniaModelResponse(await child());
+    if (!request.tools?.some(tool => tool.name === "delegate-work")) return cogniaModelResponse(await child());
     if (dispatched) return cogniaModelResponse(answer);
     const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
     assert.ok(character);
     dispatched = true;
-    return cogniaScriptedResponse({ name: "dispatch-subagent", input: {
+    return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
       instruction: "Count the steps of the release checklist", character, tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
-    } });
+    } } });
   };
 }
+
+for (const narrow of [false, true]) test("a queued Coding subtask opens from the board and can be stopped before any child request, narrow=" + narrow, { timeout: 120_000 }, async t => {
+  let calls = 0;
+  const { home, page, frame, read, work } = await openConversation(t, handsOut("I assigned the checklist.", async () => {
+    calls++;
+    return "The checklist has three steps.";
+  }));
+  const prefs = home.host.assistantStore!().preferences;
+  const limits = prefs.budgets(LOCAL_PERSON_ACTOR_ID);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
+  const { side } = await work("Ask a subtask to count the steps of the release checklist.");
+  const queued = "[data-coding-tasks] button[data-task][data-state=queued]:not([data-task-fold])";
+  await side.waitFor(`document.querySelector(${JSON.stringify(queued)})?.textContent.includes('Count the steps')`, 30_000);
+  if (narrow) {
+    await page.viewport(600, 900);
+    await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
+    const glance = "[data-coding-tasks-line] [data-tasks-glance]";
+    await frame.waitFor(`document.querySelector('${glance}')?.checkVisibility()`, 30_000);
+    await frame.waitFor(`document.querySelector('${glance} [data-state=queued]') && document.querySelector('${glance}').textContent.includes('Count the steps')`);
+    await frame.click(glance);
+    await frame.click("[data-coding-record-tasks] button[data-task][data-state=queued]:not([data-task-fold])");
+  } else await side.click(queued, 1, "center", 30_000);
+  const stop = "[data-subtask-live=ready] [data-subtask-action=stop]";
+  await frame.waitFor(`document.querySelector('${stop}')?.checkVisibility()`, 30_000);
+  await frame.click(stop);
+  await frame.waitFor("document.querySelector('[data-subtask-live=ready] [data-subtask-action=continue]')?.checkVisibility()", 30_000);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify(limits));
+  if (!narrow) await side.waitFor(`!document.querySelector(${JSON.stringify(queued)})`, 30_000);
+  assert.equal((await read()).status, 200);
+  assert.equal(calls, 0);
+});
 
 test("the task board opens beside the conversation when work is handed out, and in a tab where there is no room", { timeout: 240_000 }, async t => {
   const childAnswer = "The release checklist has three steps.";

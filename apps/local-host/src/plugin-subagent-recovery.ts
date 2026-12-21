@@ -1,0 +1,83 @@
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { sessionSubagentExecution, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import { repeatingFailure } from "./host-log.js";
+
+const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed");
+
+/** A successfully started installation may reclaim only its own unopened SDK children.
+ * Neither a page read nor an activation starts the model runtime. Reopen authority at admission. */
+export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost, started: Promise<void>,
+  store: SharedAssistantStore, authorize: () => Promise<AgentStartAuthority>) {
+  const { project_id, plugin_id, install_id, actor_id, signal } = caller;
+  if (!project_id) return;
+  void started.then(async () => {
+    if (signal?.aborted) return;
+    caller.assertActive();
+    const adapter = host.adapter("prologue"), port = adapter.subagents;
+    if (!port?.queuedParents || !port.queueCandidates || !port.resumeQueued || !port.assertCurrent) return;
+    const parents = await port.queuedParents({ project_id, plugin_id, install_id, actor_id });
+    if (!parents.size || signal?.aborted) return;
+    const capacity = store().delegationCapacity(LOCAL_PERSON_ACTOR_ID);
+    const candidates = [...port.queueCandidates(parents)].sort((a, b) => a.accepted_at - b.accepted_at);
+    for (const item of candidates) {
+      const { parent_run, child_run, reservation, subagent_id } = item;
+      const key = "subagent:" + child_run.session_id;
+      if (capacity.closed || capacity.reserved(key) || capacity.waiting(key)) continue;
+      const check = () => {
+        caller.assertActive();
+        if (!capacity.reserved(key) || capacity.closed) throw new Error("Child reservation withdrawn");
+      };
+      const resume = async () => {
+        check();
+        const session = await adapter.readSession({ runtime_id: "prologue", session_id: parent_run.session_id });
+        const owner = session.owner;
+        if (owner.actor_id !== actor_id || owner.project_id !== project_id || owner.install_id !== install_id || owner.plugin_id !== plugin_id
+          || session.checkpoint_busy || session.recovery || !session.runs.some(run => run.run_id === parent_run.run_id))
+          throw new Error("Original session cannot resume");
+        const parent = await adapter.read(parent_run), authority = await authorize();
+        const execution = sessionSubagentExecution(host, authority, session, parent.frozen);
+        const slot = await execution.childSlot?.(child_run.session_id);
+        if (!slot || slot.reservation !== reservation || await port.admission?.(parent_run, child_run) !== reservation)
+          throw new Error("Original child permission changed");
+        const fence = await slot.enter();
+        check();
+        // Verify the sealed attempt here. The SDK conditionally replaces it under its board lock.
+        // The following fences must keep checking the installation, permission and slot through that replacement.
+        port.assertCurrent!(parent_run, subagent_id, child_run);
+        await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
+          ...execution, childSlot: async () => slot,
+          assertBeforeStart: () => { execution.assertBeforeStart?.(); check(); fence(); },
+        } });
+        recovery.worked(key);
+      };
+      // A stopped sealed attempt has no live Run to release its place. Never remove a retry of the same session.
+      let unsubscribe: (() => void) | undefined;
+      const detach = () => {
+        unsubscribe?.();
+        signal?.removeEventListener("abort", withdraw);
+      };
+      const withdraw = () => {
+        detach();
+        capacity.detach(item);
+      };
+      const current = () => port.queueCandidates!(parents).some(candidate =>
+        candidate.subagent_id === subagent_id && candidate.child_run.run_id === child_run.run_id && candidate.reservation === reservation);
+      unsubscribe = await port.subscribe?.(parent_run, () => { if (!current()) withdraw(); });
+      if (signal?.aborted || capacity.closed || capacity.waiting(key) || capacity.reserved(key) || !current()) { detach(); continue; }
+      signal?.addEventListener("abort", withdraw, { once: true });
+      capacity.wait(key, { owner: item, accepted: item.accepted_at, grant() {
+        detach();
+        void resume().catch(error => {
+          capacity.forget(key);
+          if (!signal?.aborted && !capacity.closed) {
+            port.queueUnconfirmed?.(parent_run, subagent_id, child_run);
+            recovery.failed(key, error);
+          }
+        });
+      } });
+    }
+    recovery.worked(install_id);
+  }).catch(error => { if (!signal?.aborted) recovery.failed(install_id, error); });
+}

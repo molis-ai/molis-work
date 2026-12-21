@@ -238,7 +238,16 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       if (existing.frozen.text_materials.some(item => item.source_version_uuid === plan!.confirmed!.version_uuid)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
     }
   }
-  const role = roleForIntent(body.intent);
+  const background = body.resumes === "wait" && typeof body.background_wait_id === "string" ? body.background_wait_id : undefined;
+  // A report from an isolated writer must return to its read-only coordinator. The saved
+  // next-turn draft is for a person's later start and may select a different role.
+  const previous = background && record.runtime_session_id && typeof body.origin_run_id === "string"
+    ? (await codingActions(context, beforeWrite).invoke(agent.readRun, [
+      { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
+      { session_id: record.runtime_session_id, run_id: body.origin_run_id },
+    ])).frozen : undefined;
+  if (background && !previous?.role_id) throw codingErrors.invalid("Original role unavailable", { key: "coding.server.role-unavailable" });
+  const role = previous?.role_id ?? roleForIntent(body.intent);
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
@@ -260,12 +269,20 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
+  // Repairing a folder can retain its id while changing which repository it names.
+  if (previous && previous.directory?.canonical_path !== directory.canonical_path)
+    throw codingErrors.invalid("Original project directory changed", { key: "coding.server.authorize-workspace" });
   const control = codingActionControl(beforeWrite);
   let task = ownReads.length ? joinMaterialText(opening, "\n\n", worktreeReads(ownReads)) : opening;
   if (carried.left.length) task = joinMaterialText(task, "\n\n", leftOutMentions(carried.left));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
-  if (role === "writers") {
+  if (previous) {
+    if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("A result pickup cannot add writer assignments", { key: "coding.server.parallel-only" });
+    // The Host checks these exact ids and paths against the current Git registry again.
+    // There is no new writer assignment or integration request in a result pickup.
+    subagent_workspaces.push(...previous.subagent_workspaces ?? []);
+  } else if (role === "writers") {
     const assignments = codingWriterAssignments(body.writer_assignments, true);
     // A listed directory with a problem (its branch was switched by hand) is shown to the person, never assigned. Each writer works in a
     // worktree Git made of this folder, named by its `worktree_id`; agent-host checks it is still one when the round starts. Without Git
@@ -292,8 +309,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let listed: Promise<AgentSessionView | null> | undefined;
   const readSession = (session: { runtime_id: string; session_id: string }) => codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
   const priorSession = () => listed ??= record.runtime_session_id ? readSession({ runtime_id: record.runtime_id, session_id: record.runtime_session_id }) : Promise.resolve(null);
-  const { character, character_skill_ids, characterTools, pinCharacter } = await roundCharacter(context, record, body, execution, beforeWrite, priorSession);
-  const chosenActions = body.action_tools === undefined ? savedActions(context, record.session_id) : parseExactActionReferences(body.action_tools);
+  const selection = previous ? { character: previous.character?.ref ?? null, character_skill_ids: previous.character_skill_ids ?? [] } : body;
+  const { character, character_skill_ids, characterTools, pinCharacter } = await roundCharacter(context, record, selection, execution, beforeWrite, priorSession);
+  const chosenActions = previous ? savedActions(context, record.session_id).filter(action =>
+    previous.action_tools?.some(prior => prior.capability_id === action.capability_id && prior.provider_id === action.provider_id))
+    : body.action_tools === undefined ? savedActions(context, record.session_id) : parseExactActionReferences(body.action_tools);
   const chosenSkills = skillSelection(body.skills ?? []);
   const chosenMcpTools = mcpSelection(body.mcp_tools ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
@@ -364,13 +384,15 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // A local parked answer continues the session with all its waiting inputs (ai-input-receipts §4.8).
   // A delegated Work resumes only its accepted answer (subagent-interaction §12.12).
   const answer = body.resume_answer as AgentStartRequest["resume_answer"];
-  const queued = answer && body.resumes !== "parked_question_answered" ? [answer.queued_input_id] : "carry";
+  // Taking up a child's wait, even early, cannot send the person's next-round supplements.
+  const queued = background ? "leave" : answer && body.resumes !== "parked_question_answered" ? [answer.queued_input_id] : "carry";
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
     ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), ...(resume ? { resume } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...picks, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(reask ? { reask: true as const } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
     // A round queued behind another conversation takes over the cell that waited (named by its wait).
+    ...(background ? { background_wait_id: background } : {}),
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
     session_title: record.title,

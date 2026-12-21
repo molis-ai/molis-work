@@ -2216,6 +2216,7 @@
     "coding.subtask.phase.paused": "Paused",
     "coding.subtask.phase.pausing": "Pausing",
     "coding.subtask.phase.reconcile-required": "Needs reconciliation",
+    "coding.subtask.phase.queued": "Queued, waiting for a background slot",
     "coding.subtask.phase.running": "Working",
     "coding.subtask.phase.starting": "Starting",
     "coding.subtask.phase.stopped": "Stopped",

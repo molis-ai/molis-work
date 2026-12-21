@@ -66,6 +66,7 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
+  recoverSubagents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
   /** Whether work this instance runs in the project would end if the project closed: a background execution or job, or a terminal. */
   hasProjectWork(projectId: string): boolean;
@@ -215,6 +216,10 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
       assertCurrent: authorizePage }) : undefined;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
+      recoverSubagents: () => {
+        if (options.home && manifest.agent?.subagents && pluginCaller.project_id)
+          pluginAgentRuntime(options.home)?.recoverSubagents(pluginCaller);
+      },
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,

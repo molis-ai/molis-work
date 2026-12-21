@@ -200,6 +200,7 @@ export class PluginHostExecutor implements PluginExecutor {
         definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
+      session.recoverSubagents();
       return { actor_id: this.options.actor_id, contribution: delivered };
     } catch (error) {
       // Nothing above holds a start that did not return: once the plugin's own start ran, this start ends it as a stop would. The start's

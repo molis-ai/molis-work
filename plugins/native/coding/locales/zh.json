@@ -2006,6 +2006,7 @@
     "coding.subtask.phase.paused": "已暂停",
     "coding.subtask.phase.pausing": "正在暂停",
     "coding.subtask.phase.reconcile-required": "需要核对",
+    "coding.subtask.phase.queued": "排队中，等待后台空位",
     "coding.subtask.phase.running": "进行中",
     "coding.subtask.phase.starting": "正在启动",
     "coding.subtask.phase.stopped": "已停止",

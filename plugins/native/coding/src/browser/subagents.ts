@@ -20,6 +20,8 @@ export interface Child {
   readonly role_name: string;
   readonly workspace_path?: string;
   readonly state: string;
+  readonly queued?: true;
+  readonly queue_unconfirmed?: true;
   readonly task: string;
   readonly continuation_task?: AgentSubagentView["continuation_task"];
   readonly host_tools?: readonly string[];
@@ -99,7 +101,7 @@ const button = (panel: Panel, label: string, action: () => unknown, disabled?: b
 const column = (panel: Panel, child: Child) => {
   const box = el("article");
   box.className = "coding-compare-column";
-  box.append(el("h4", heading(panel, child)), el("p", panel.stateText(child.state)));
+  box.append(el("h4", heading(panel, child)), el("p", child.queued ? text("coding.subtask.phase.queued") : panel.stateText(child.state)));
   const files = edits(child);
   box.append(el("p", files.length ? text("coding.sub.files", { files: listArg(files) }) : text("coding.sub.no-files")));
   const tokens = child.usage?.tokens;
@@ -208,7 +210,7 @@ const feedback = (panel: Panel, child: Child) => {
 /** The buttons a subagent in its state is offered. */
 function offers(panel: Panel, row: HTMLElement, id: string, group: SubagentGroup, child: Child) {
   const { ports, pending } = panel, busy = pending.has(child.subagent_id);
-  if (child.state === "running") row.append(button(panel, text("coding.sub.stop"), () => act(panel, id, group, child, "stop"), busy));
+  if (child.state === "running" || child.queue_unconfirmed) row.append(button(panel, text("coding.sub.stop"), () => act(panel, id, group, child, "stop"), busy));
   // Ended badly but wrote files in its own directory: the work may be whole or partial, so it is shown, never assumed.
   if (["failed", "cancelled"].includes(child.state)) {
     if (child.integration_available && (child.activity || []).some(item => item.activity_kind === "file-change" && item.state === "completed")) {
@@ -269,7 +271,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
 }
 
 function childRow(panel: Panel, id: string, group: SubagentGroup, child: Child, opened: ReadonlySet<string | undefined>) {
-  const resultState = child.state === "completed" && child.verdict ? (child.verdict.status === "accepted" ? text("coding.sub.state.accepted") : text("coding.sub.state.needs-work")) : panel.stateText(child.state);
+  const resultState = child.queued ? text("coding.subtask.phase.queued") : child.state === "completed" && child.verdict ? (child.verdict.status === "accepted" ? text("coding.sub.state.accepted") : text("coding.sub.state.needs-work")) : panel.stateText(child.state);
   const row = el("details"), summary = el("summary", heading(panel, child) + " · " + resultState);
   row.dataset.child = child.subagent_id;
   row.open = opened.has(child.subagent_id);

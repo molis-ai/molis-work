@@ -2176,6 +2176,7 @@
     "coding.subtask.phase.paused": "一時停止中",
     "coding.subtask.phase.pausing": "一時停止中…",
     "coding.subtask.phase.reconcile-required": "要確認",
+    "coding.subtask.phase.queued": "バックグラウンドの空き待ち",
     "coding.subtask.phase.running": "作業中",
     "coding.subtask.phase.starting": "起動中",
     "coding.subtask.phase.stopped": "停止済み",

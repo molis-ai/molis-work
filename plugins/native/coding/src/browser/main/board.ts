@@ -4,7 +4,7 @@ import { followConversationBoard, t as uiText, type ConversationBoardState } fro
 import type { BoardAnswer, BoardAsk } from "../side-board.js";
 import { subtaskDescription } from "../subtask-words.js";
 import { sessionTitle } from "../session-title.js";
-import { boardActions, boardHtml, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
+import { boardActions, boardHtml, childIdOf, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
 import { loadEarlier } from "./live.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -109,7 +109,7 @@ async function loadRound(page: Page, run: string) {
 export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
-  const { holder, attempt } = task, child = holder?.kind === "session" && holder.relation === "subtask" ? holder.subagent_id : undefined;
+  const { holder, attempt } = task, child = childIdOf(task);
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {
     // The board hears of a subtask before the page's last read of its session can: read again, then look in the rounds not loaded yet.

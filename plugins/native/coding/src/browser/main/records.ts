@@ -1,6 +1,7 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderRecordPath, renderRecordTabs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { childIdOf } from "../task-lines.js";
 import { sessionTitle } from "../session-title.js";
 import { subtaskRecord } from "../subtask-conversation.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
@@ -25,9 +26,6 @@ const taskBinding = (task: AgentBoardTask) => JSON.stringify([
   task.attempt?.session_id,
   task.attempt?.run_id,
 ]);
-// A child can continue across attempts or finish and return to the parent while keeping the same subtask record.
-const childIdOf = (task: AgentBoardTask): string | undefined =>
-  task.holder?.kind === "session" && task.holder.relation === "subtask" ? task.holder.subagent_id : task.returned_by?.subagent_id;
 
 // Tasks done in one round, or steps of one plan, each have a tab: what they share is only where they are read.
 const keyOf = (target: RecordTarget, task?: string) => JSON.stringify([target, target.kind === "child" ? undefined : task]);

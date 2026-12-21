@@ -39,6 +39,7 @@ const words: Readonly<Record<string, (values?: Parameters<typeof text>[1]) => st
   "phase.paused": () => text("coding.subtask.phase.paused"),
   "phase.pausing": () => text("coding.subtask.phase.pausing"),
   "phase.reconcile-required": () => text("coding.subtask.phase.reconcile-required"),
+  "phase.queued": () => text("coding.subtask.phase.queued"),
   "phase.running": () => text("coding.subtask.phase.running"),
   "phase.starting": () => text("coding.subtask.phase.starting"),
   "phase.stopped": () => text("coding.subtask.phase.stopped"),

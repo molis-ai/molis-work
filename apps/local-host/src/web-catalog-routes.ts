@@ -66,7 +66,7 @@ export interface CatalogRequestContext {
 }
 
 /** One per Host, so the few-second answer a brief is good for is shared by every look at the chooser. */
-const projectArrivalHttps = new WeakMap<MolisWorkLocalHost, ReturnType<typeof createProjectArrivalHttp>>();
+const projectArrivalHttps = new WeakMap<object, ReturnType<typeof createProjectArrivalHttp>>();
 
 /** A settings page's `?project=`, as the Host resolves it: the project's reference, or null when there is no such project. */
 const settingsProjectReference = (projectSettings: { settingsProjects(home: string | undefined): Promise<ReadonlyArray<{ project_id: string; database_path: string }>> }, home: string | undefined) =>

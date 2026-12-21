@@ -6,7 +6,7 @@ import { calloutIconFor, safePagesCalloutTone } from "./callout.js";
 import { setColumnWidth } from "./table-edit.js";
 import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
 import type { Translate, PagesEditorMountOptions } from "./editor-types.js";
-import { t, dsIcon, keepFocus } from "./editor-view-ui.js";
+import { t, dsIcon, keepFocus, bindCardAction } from "./editor-view-ui.js";
 import { SIZE_KEYS, sizeHandle } from "./editor-size-keys.js";
 
 
@@ -282,8 +282,7 @@ export function mentionNodeView(node: Node, options: PagesEditorMountOptions) {
   const dom = document.createElement("span");
   dom.className = "pages-mention";
   dom.textContent = "@" + String(node.attrs.title || "");
-  dom.addEventListener("mousedown", (event) => {
-    event.preventDefault();
+  bindCardAction(dom, () => {
     if (node.attrs.page_id) options.onOpenPage?.(String(node.attrs.page_id));
   });
   return {

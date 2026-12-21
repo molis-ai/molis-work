@@ -203,9 +203,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 @container (max-width:600px){.dk>button>.b{width:auto;flex:1}.dk>button>.bar{display:none}.pbs.wide .nm{flex-basis:100%}}
 /* ---- 118-1 引导：上面一行是上一步、七步、跳过；跳过在每一步的同一个位置 ---- */
 .first.ob{justify-content:flex-start;gap:0;padding:14px 0 40px}.obb{flex:1;display:flex;flex-direction:column;justify-content:center;gap:24px;padding:28px 0 0}
-.obbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;min-height:40px}.obbar>:first-child{justify-self:start;margin-left:-13px}.obbar>.obsk{justify-self:end}
-.obst{display:flex;flex-direction:column;align-items:center;gap:6px}.obst ol{display:flex;gap:5px;list-style:none;margin:0;padding:0}.obst li{width:22px;height:4px;border-radius:2px;background:var(--line)}.obst li.d{background:var(--soft)}.obst li.c{background:var(--ink);width:34px}.obst li.x{background:var(--rule);width:10px}
-.obs1{display:none}.app.phone .obs1{display:inline}.app.phone .obbar .obl{display:none}
+.obs1{display:none}.app.phone .obs1{display:inline}
 .kb{font:500 11px/1 var(--face);padding:3px 5px;border-radius:5px;margin-left:4px;margin-right:-4px;background:color-mix(in srgb,var(--paper) 16%,transparent)}
 .obl3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.oblk{display:flex;flex-direction:column;gap:10px;padding:10px 10px 12px;border-radius:14px;box-shadow:0 0 0 1px var(--rule);font-weight:530;text-align:left}.oblk:hover{background:var(--mist)}.oblk[aria-checked=true]{box-shadow:0 0 0 2px var(--ink)}
 .obpv{display:grid;grid-template-columns:1fr 2fr;grid-template-rows:auto auto;gap:5px;height:66px;padding:8px;border-radius:9px;background:#fff;box-shadow:inset 0 0 0 1px rgb(0 0 0/.06)}.obpv i{border-radius:4px;background:#e7e9ee}.obpv i:first-child{grid-row:span 2}.oblk.dark .obpv{background:#1a1b20}.oblk.dark .obpv i{background:#33363f}.oblk.sys .obpv{background:linear-gradient(90deg,#fff 50%,#1a1b20 50%)}.oblk.sys .obpv i{background:#9ea3ad;opacity:.5}

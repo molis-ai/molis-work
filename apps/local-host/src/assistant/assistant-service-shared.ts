@@ -1,36 +1,34 @@
-import type { AgentSubjectReader } from "@molis-ai/molis-work-service-agent-host";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { CharacterRoleCatalog, CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, isTerminalAgentPhase, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
-import type { memorySources } from "../memory/memory-sources.js";
-import type { ExecutorHanded } from "./assistant-executor-input.js";
+import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
+import type { memorySources } from "../memory/memory-runtime-policy.js";
+import type { ExecutorHanded } from "./assistant-action-policy.js";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import type { AssistantFollowUpPorts } from "./assistant-followups.js";
-import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentSessionRef, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActionCallContext, ActionSubjectContext, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { assistantRoundOpen, type AssistantWork, type AssistantWorkObject, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantRoundOpen, type AssistantWork, type AssistantWorkObject, type AssistantWorkState, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantSendInput, type AssistantWorkView, type AssistantCharacter, type AssistantCharacterRef } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
-import type { AssistantRoundFactPorts } from "./assistant-directory.js";
+import type { AssistantRoundFactPorts } from "./assistant-round-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
 import type { ScopedRole } from "../plugin-role-offers.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
-
 import type { StoredWork } from "./assistant-store.js";
-import { assistantErrors } from "./assistant-errors.js";
-import type { MemoryService } from "@molis-ai/molis-work-service-memory";
+import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
 import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
-import type { AssistantLandingPorts } from "./assistant-landing.js";
+import type { AssistantLandingPorts } from "./assistant-external-sessions.js";
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
@@ -56,7 +54,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
   lastLocale?(): WebLocale;
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
-  workTitle?: import("./assistant-work-title.js").AssistantWorkTitler;
+  workTitle?: import("./assistant-service.js").AssistantWorkTitler;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
   authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, files?: readonly MaterialRef[]): Promise<AgentStartAuthority>;
@@ -115,7 +113,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
 /** The page acting for this request, bound to its own partition. */
 export interface AssistantCaller {
   /** Only the workbench's own Send / answer can hold a folder. */
-  holdFolder?(project: string, id: string): ReturnType<typeof import("./assistant-round-start.js").holdRoundFolder>;
+  holdFolder?(project: string, id: string): ReturnType<typeof holdRoundFolder>;
   readonly allowConnectionChoice?: boolean;
   /** Attested by the protected send owner, never read from a business input. */
   original_input?: Omit<HostOfferedOriginalInput, "action">;
@@ -136,6 +134,7 @@ export interface AssistantCaller {
 
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string };
+
 /** Internal round controls carry no authority to select an account. */
 export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "assertBeforeStart" | "reply_locale">;
 
@@ -198,7 +197,6 @@ export function workReference(work: StoredWork): LocalHostProjectReference {
   return work.project_ref;
 }
 
-
 export function assertSendCurrent(stillCurrent: (() => boolean) | undefined): void {
   if (stillCurrent && !stillCurrent()) throw assistantErrors.cancelled("Work changed before dispatch", { key: "workbench.assistant.error.send-cancelled" });
 }
@@ -219,4 +217,239 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
     if (found.location.project_id === workPartition(work)) return null;
     return { title: found.title, to: { title: found.location.title, kind: found.location.kind } };
   } catch { return null; }
+}
+
+export const decideInput = { type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, review_id: { type: "string", minLength: 1, maxLength: 200 },
+  version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1 } }, required: ["work_id", "review_id", "version", "decision"] } as const;
+
+export type ReviewDecision = Omit<InferActionInput<typeof decideInput>, "work_id">;
+
+const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength } as const);
+
+export const relatedInput = { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] } as const;
+
+export type RelatedInput = InferActionInput<typeof relatedInput>;
+
+export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "Plugin ID", pattern: UUID_PATTERN }, role_id: { type: "string", title: "Role ID", minLength: 1, maxLength: 71 } } } as const;
+
+export type RoleInput = InferActionInput<typeof roleInput>;
+
+/** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
+const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
+  $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
+
+const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"], ["plugin", "a plugin is no longer included with the app"]] as const;
+
+export const addRuleInput = { type: "object", required: ["kind", "label"], properties: {
+  kind: { type: "string", title: "Rule type", oneOf: [option("quiet", "Mute on selected pages"), option("pause", "Pause reminders until a time")], description: "quiet mutes selected pages. pause mutes until the specified time." },
+  surfaces: { type: "array", title: "Pages", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
+    description: "Page IDs. Use home for project home and the sidebar surface ID for an installed plugin. Unknown pages are refused with the current list." },
+  except: { type: "array", title: "Still notify on", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
+  until: { type: "string", format: "date-time", title: "Until", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
+  label: { type: "string", title: "Rule label", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
+}, anyOf: [{ properties: { kind: { const: "quiet" } } }, { required: ["until"] }] } as const;
+
+/**
+ * A rule as the person's settings page saves it: the action's own fields, and whether it is on. Its words are optional there, and it may
+ * name every page installed, however many.
+ */
+export const saveRuleInput = { type: "object", required: ["rule"], properties: {
+  rule: { type: "object", required: ["kind"], properties: { ...addRuleInput.properties,
+    surfaces: { type: "array", items: addRuleInput.properties.surfaces.items }, enabled: { type: "boolean" } } },
+  rule_id: { type: "string", minLength: 1, maxLength: 200 },
+} } as const;
+
+export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
+  text: { type: "string", title: "Task instruction", pattern: "\\S" },
+  at: { type: "string", format: "date-time", title: "First run time", description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
+  repeat: { type: "string", title: "Repeat", oneOf: [option("none", "Once"), option("daily", "Daily"), option("weekly", "Weekly")], description: "none runs once. daily and weekly repeat at the same time." },
+  label: { type: "string", title: "Schedule label", pattern: "\\S" },
+} } as const;
+
+export type AddFollowUpInput = InferActionInput<typeof addFollowUpInput>;
+
+export const threadId = { type: "string", minLength: 1, maxLength: 160 } as const;
+
+export const threadTarget = object({ provider_id: threadId, subject_kind: threadId, subject_id: threadId, thread_id: threadId });
+
+export const startThreadInput = object({ target: threadTarget, message_id: threadId,
+  draft: object({ text: { type: "string" }, revision: threadId }) }, ["target", "message_id"]);
+
+export type StartThreadReply = InferActionInput<typeof startThreadInput>;
+
+/** The caller holds this exact membership for one send. Recheck before starting and before each runtime dispatch. */
+export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string; directories?: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority["directories"] })[], project: string, id: string) {
+  const current = () => {
+    const row = typeof id === "string" && id && read(project, id).find(item => item.workspace_id === id);
+    if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", { key: "workbench.composer.folder-unavailable" });
+    return { ...row, canonical_path: row.canonical_path };
+  };
+  const { canonical_path, directories, ...folder } = current();
+  const readOnly = folder.access === "read";
+  return { folder, directory: { canonical_path, realpath_verified: true, ...(readOnly ? { read_only: true as const } : {}) },
+    authority: readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories },
+    assertCurrent() {
+      const latest = current();
+      if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed", { key: "workbench.composer.folder-unavailable" });
+    } };
+}
+
+/** Whose a work's rounds are on the Host: its project's, or the person's own when it belongs to none. */
+/** A work's sessions are owned by the partition it runs in (spec R15); personal work by the personal space. */
+export const ownerOf = (work: StoredWork) => workPartition(work);
+
+/** A trusted send owner may attest only the exact ordinary input, before any derived materials are added. */
+export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOfferedOriginalInput, "action"> | undefined, writtenBy?: string) {
+  if (!offered || writtenBy || input.written_by || input.reask !== undefined) return undefined;
+  if (offered.install_id !== ASSISTANT_INSTALL_ID || offered.input_id !== input.request_id || offered.text !== input.text || offered.written_by !== "person")
+    throw assistantErrors.invalid("Original input differs from accepted send", { key: "common.error.invalid" });
+  return Object.freeze({ ...offered });
+}
+
+/** The project's side panel is the person's work surface: the Assistant's own conversation may use it; a work delegated in the
+ * background, a reply in a thread and a report never drive it. The Host attaches it only where this says so (`sidePanel`). */
+export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target">, reportOnly: boolean | undefined): boolean {
+  return !(work.delegated_by || work.reply_target || reportOnly);
+}
+
+/**
+ * What a round of `work` asks the Host for: whose it is, the session and role it runs as, what it is told and shown,
+ * and how far it may go. The Host checks all of it again when it starts the round.
+ */
+export function roundStartInput(work: StoredWork, round: {
+  maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
+  materials: readonly AssistantMaterial[]; reask?: true; history?: "session" | "digest";
+  original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
+  resume_answer?: AgentStartRequest["resume_answer"];
+  queued?: AgentStartRequest["queued"];
+  directory?: AgentStartRequest["directory"];
+  /** A round that only reports. */
+  report_only?: true;
+  /** The person asked for this round to run without automatic Skills. */
+  auto_skills?: false;
+}): AgentStartRequest {
+  const { materials } = round;
+  return {
+    project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: round.actor_id,
+    session: round.session, role_id: round.role_id, task: round.task.text,
+    ...(round.task.material_notice_offsets ? { material_notice_offsets: round.task.material_notice_offsets } : {}),
+    action_gateway: !work.reply_target,
+    ...(round.directory ? { directory: round.directory } : {}),
+    text_materials: round.text_materials,
+    ...(round.reask ? { reask: true } : {}),
+    ...(round.original_input ? { original_input: { input_id: round.original_input.input_id, text: round.original_input.text, written_by: round.original_input.written_by, occurred_at: round.original_input.occurred_at } } : {}),
+    ...(round.continued_from ? { continued_from: round.continued_from } : {}),
+    ...(round.resume_answer ? { resume_answer: round.resume_answer } : {}),
+    // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
+    ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
+      .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
+    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
+    // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
+    ...(work.character ? { character: work.character.ref } : {}),
+  };
+}
+
+/**
+ * A question the Assistant asked before a restart, answered after it (specs/ai-interaction-experience §15.9, BL-156). A
+ * normal shutdown parks the round on its question; the answer ends that round and waits in the session's queue, and the
+ * next round takes it. These are the Assistant's words and rules for it; the service calls them where it answers and reads.
+ */
+
+/** What the person does about a session held for checking: answer the parked question it shows, or check the last round. */
+export const recoveryAction = (runs: ReadonlyArray<{ awaiting_input: ReadonlyArray<{ parked?: true }> } | null>) =>
+  runs.some(run => run?.awaiting_input.some(question => question.parked)) ? uiText.text("workbench.assistant-parked-answer.answer-question") : uiText.text("workbench.assistant-parked-answer.check-last-turn");
+
+/** A work's problem from its session: held for checking, or an answer still waiting for the round that takes it. */
+export function sessionProblem(recovery: AgentSessionView["recovery"], runs: Parameters<typeof recoveryAction>[0], session: AgentSessionView | null | undefined) {
+  if (recovery) return { problem: { message: recovery.reason, action: recoveryAction(runs) } };
+  const waiting = session?.queued_inputs?.some(input => input.key?.startsWith("answer.")) && (!session.latest_run || isTerminalAgentPhase(session.latest_run.phase));
+  return waiting ? { problem: { message: uiText.text("workbench.assistant-parked-answer.queued"), action: uiText.text("workbench.assistant-parked-answer.continue") } } : {};
+}
+
+/**
+ * The next round after the answer, started by `start`. Refused, the answer stays queued and the reason is returned; the
+ * person's next Send (「继续」) starts it. A session still busy is read once (`look`, which finishes handing the answer
+ * over) and the round tried once more, never in a loop.
+ */
+export async function roundAfterParkedAnswer(start: () => Promise<unknown>, look: () => Promise<unknown>): Promise<string | undefined> {
+  try { await start(); return undefined; } catch (error) {
+    if ((error as { code?: unknown }).code !== "agent.session_busy") return assistantFailureWords(error);
+  }
+  await look().catch(() => undefined);
+  try { await start(); return undefined; } catch (error) { return assistantFailureWords(error); }
+}
+
+/**
+ * The work after the answer (read once the next round was tried): it says so when that round did not start. The reason is
+ * already in the page's language, so the words around it are too (QA-001); the action is projected with the current view.
+ */
+export const afterParkedAnswer = (refused: string | undefined, view: AssistantWorkView): AssistantWorkView =>
+  refused ? { ...view, problem: { message: uiText.text("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: refused }), action: uiText.text("workbench.assistant-parked-answer.continue") } } : view;
+
+/** One capability of Characters, named the way the person's directory names it. */
+const reference = ({ capability_id }: { capability_id: string }) => ({ capability_id, provider_id: CHARACTER_PLUGIN_ID });
+
+/**
+ * The person's roles where a work is (role-service-design §3, §5), read as the person through Characters' public action in one call:
+ * their originals, this project's members, the two defaults and the role a new task gets. The Assistant holds no role record or Host
+ * port; it keeps only the stable choice and its title on a work.
+ */
+export async function assistantRoleCatalog(actions: PersonActions): Promise<CharacterRoleCatalog> {
+  return await actions.invoke(reference(characterRoleActions.list), {}) as CharacterRoleCatalog;
+}
+
+/** The role a new work gets now (`roles.resolve`): the task's own choice, else the defaults; never a version. */
+export async function assistantResolveRole(actions: PersonActions, selection?: CharacterTaskSelection): Promise<CharacterRoleResolution> {
+  return await actions.invoke(reference(characterRoleActions.resolve), selection ? { selection } : {}) as CharacterRoleResolution;
+}
+
+/** A stable key for a choice, the way a work, a delegation and the page name it: `personal:<id>` or `project:<id>`. */
+export const roleKey = (ref: AssistantCharacterRef | null | undefined): string | null => !ref ? null : ref.kind === "personal" ? `personal:${ref.character_id}` : `project:${ref.member_id}`;
+
+/** A choice the page or a round sent, if it is one: an original or a member, by its id alone. */
+export function parseRoleRef(value: unknown): AssistantCharacterRef | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>, keys = Object.keys(item);
+  if (keys.length !== 2) return null;
+  if (item.kind === "personal" && typeof item.character_id === "string" && item.character_id.trim() && item.character_id.length <= 200) return { kind: "personal", character_id: item.character_id };
+  if (item.kind === "project" && typeof item.member_id === "string" && item.member_id.trim() && item.member_id.length <= 200) return { kind: "project", member_id: item.member_id };
+  return null;
+}
+
+/** Project only the current stored choice contract, including on historical round views. */
+export function storedCharacter(value: AssistantCharacter | undefined): AssistantCharacter | undefined {
+  const ref = parseRoleRef(value?.ref);
+  if (ref && typeof value?.title === "string" && typeof value.character_id === "string") {
+    return { ref, title: value.title, character_id: value.character_id };
+  }
+}
+
+export function assertStoredCharacter(value: AssistantCharacter | undefined): void {
+  if (value !== undefined && !storedCharacter(value)) {
+    throw assistantErrors.character_unavailable("Stored character selection is unavailable", { key: "workbench.assistant.error.character-unavailable" }, { action: readWorkbenchText("workbench.assistant.error.choose-character") });
+  }
+}
+
+export function characterSelectionView(value: AssistantCharacter | undefined, executor: AssistantWork["executor"]): Pick<AssistantWork, "character" | "character_selection_required"> {
+  const character = storedCharacter(value);
+  if (character) return { character };
+  return value !== undefined && executor.kind === "assistant" ? { character_selection_required: true } : {};
+}
+
+/** One role of the catalog the person may choose here, as a work keeps it; its availability says whether it can be chosen now. */
+export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantCharacterRef): ({ character: AssistantCharacter } & CharacterRoleAvailability) | null {
+  if (ref.kind === "personal") {
+    const entry = catalog.originals.find(item => item.ref.character_id === ref.character_id);
+    return entry ? { character: { ref: entry.ref, title: entry.title, character_id: entry.ref.character_id }, ...entry.availability } : null;
+  }
+  const entry = catalog.members.find(item => item.role.current.member_id === ref.member_id);
+  return entry ? { character: { ref: { kind: "project", member_id: ref.member_id }, title: entry.title, character_id: entry.role.current.original.character_id },
+    ...entry.availability } : null;
+}
+
+/** The roles a round may hand a part to: those the person can choose here now (members available in the work's partition). */
+export function choosableRoles(catalog: CharacterRoleCatalog): AssistantCharacter[] {
+  return catalog.in_project
+    ? catalog.members.filter(item => item.availability.available).map(item => ({ ref: { kind: "project", member_id: item.role.current.member_id }, title: item.title, character_id: item.role.current.original.character_id }))
+    : catalog.originals.filter(item => item.availability.available).map(item => ({ ref: item.ref, title: item.title, character_id: item.ref.character_id }));
 }

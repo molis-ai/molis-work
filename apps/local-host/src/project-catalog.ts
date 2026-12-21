@@ -1,7 +1,7 @@
 import type { RuntimeContextBindingPage } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createCatalogCommit, type CatalogCommit } from "./catalog-commit.js";
-import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
+import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { createModelSecretPort } from "./configured-models.js";
 import { ModelProviderStore } from "./model-provider-store.js";
 import { assertStorageOwner, releaseHeldHomeSqlite, retainStorageOwner, type StorageOwner, ensureStorageSpace, bindDatabaseSpace } from "@molis-ai/molis-work-storage";

@@ -18,7 +18,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
-import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-composer-materials.js";
+import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 
 installHostUiText();
 

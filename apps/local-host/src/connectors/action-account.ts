@@ -1,21 +1,138 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionCallContext, type ActionDefinition,
-  type ActionInputAuthority, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_SUBJECT_KIND, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import {
+  ActionError,
+  SERVICE_REFUSAL_KEYS,
+  type ActionAccount,
+  type ActionCallContext,
+  type ActionDefinition,
+  type ActionInputAuthority,
+  type ActionProvider,
+  defineErrorCodes,
+  serviceOutcomeUnknown,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { isRecord, canonicalJsonText, createExecutionLifetime, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { MATERIALS_PROVIDER_ID, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { importedFileOf, isLibraryKeptVersion } from "@molis-ai/molis-work-module-artifacts";
+import { canonicalJsonText, createExecutionLifetime, isRecord, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import type { AssetReaderPorts } from "../asset-reader.js";
 import { integrationRegistryFor } from "../integration-registry.js";
+import { attachmentInfo, keepServiceMaterial, readConversationAttachment } from "../material-attachments.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { setOffByPluginPage } from "../plugin-page-commands.js";
-import { actionAccountRequest, matchesDeliveryPath } from "./access.js";
-import { apiOAuthContext, gatewayUrl } from "./oauth.js";
-import { materialOwner, selectedUpload } from "./action-files.js";
-import { keepServiceMaterial } from "../material-attachments.js";
 import type { ProjectVersionStores } from "../project-version-stores.js";
+import { pinnedFile } from "../system-materials-actions.js";
+import { libraryBodyJsonNow, openLibraryOriginal } from "../version-bodies.js";
+import { actionAccountRequest, matchesDeliveryPath } from "./access.js";
 import { CONNECTOR_RECORDS_READ_CAPABILITY_ID } from "./directory.js";
-import { connectionAccess, connectionSettingsPath, connectorBindingUseId, lastConnectorCheck, pluginBindingScope, shownState,
-  withConnectorConnections } from "./store.js";
+import { apiOAuthContext, gatewayUrl } from "./oauth.js";
+import {
+  connectionAccess,
+  connectionSettingsPath,
+  connectorBindingUseId,
+  lastConnectorCheck,
+  pluginBindingScope,
+  shownState,
+  withConnectorConnections,
+} from "./store.js";
+
+// ---------------------------------------------------------------------------
+// Selected upload & material owner resolution (merged from action-files.ts)
+// ---------------------------------------------------------------------------
+
+function denied(): never {
+  throw new ActionError("service.forbidden", "Choose an available file for this delivery", { text_key: SERVICE_REFUSAL_KEYS.forbidden });
+}
+
+export function materialOwner(caller: ActionCallContext) {
+  const plugin = caller.host_plugin;
+  return caller.selected_files?.owner ?? { plugin_id: plugin?.plugin_id ?? MATERIALS_PROVIDER_ID,
+    install_id: plugin?.install_id ?? caller.actor_id, project_id: caller.project_id ?? null };
+}
+
+function inlineUpload(name: string, data: Buffer, current: () => void) {
+  return { name, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex"), current, async read() { return data; } };
+}
+
+/**
+ * Resolve only a held, immutable file. The worker has neither the bytes nor a path it can open. An imported 成果's file is read as any read of
+ * that version is, for this caller (C-11): its body at once, for the card the person reviews, and an original over the inline size when sent.
+ */
+export function selectedUpload(home: string, caller: ActionCallContext, direct: boolean, input: unknown,
+  stores: () => ProjectVersionStores | undefined, permissions: AssetReaderPorts["permissions"]) {
+  if (!isRecord(input)) denied();
+  const selected = caller.selected_files?.refs;
+  const material = "subject" in input ? structuredClone(input) as unknown as MaterialRef : undefined;
+  if (material?.range) denied();
+  if (!direct || selected) {
+    if (!selected?.some(ref => isDeepStrictEqual(ref, material) ||
+      !ref.range && ref.pin.mode === "fixed" && isDeepStrictEqual(ref.pin.version, input))) denied();
+  }
+  if (material?.pin?.mode === "current") {
+    const owner = materialOwner(caller);
+    const info = attachmentInfo(home, owner, material);
+    if (!info || info.ref.pin.mode !== "current" || !isDeepStrictEqual(info.ref, material)) denied();
+    return {
+      name: info.title, bytes: info.byte_length, sha256: info.ref.pin.read_revision,
+      current() {
+        const now = attachmentInfo(home, owner, material);
+        if (!now || now.title !== info.title || now.byte_length !== info.byte_length) denied();
+      },
+      async read(signal: AbortSignal) {
+        const result = await readConversationAttachment(home, owner, material, { as: "original", signal });
+        return result.original ?? denied();
+      },
+    };
+  }
+  if (material && material.pin?.mode !== "fixed" && material.pin?.mode !== "snapshot") denied();
+  const snapshot = material?.pin.mode === "snapshot";
+  const reference = material ? material.pin.version : input as unknown as ArtifactReference;
+  const project = caller.project_id;
+  if (!project || !isUuid(reference?.version_uuid)) denied();
+  if (snapshot ? !caller.permissions.includes("workspace:read") :
+    !caller.permissions.includes("artifact:read") && !caller.permissions.includes("artifacts:read")) denied();
+  const artifact = !material || material.subject?.kind === ARTIFACT_SUBJECT_KIND;
+  if (artifact ? material && (snapshot || material.subject.id !== reference.version_uuid) : material.subject?.kind !== WORKSPACE_FILE_SUBJECT_KIND) denied();
+  const version = () => {
+    const store = stores();
+    const saved = snapshot ? undefined : store?.artifacts.query.getArtifactVersion(project, reference);
+    const record = snapshot ? store?.processItems.query.getArtifactVersion(project, reference) : saved;
+    if (!record || record.project_id !== project) denied();
+    return { record, saved };
+  };
+  const { record, saved } = version();
+  const { content, selection } = pinnedFile(caller, record, artifact ? null : material.subject.id, snapshot);
+  const current = () => {
+    const { record: now } = version();
+    if (now.content_digest !== record.content_digest || now.availability !== "available" || now.lifecycle_state !== "active") denied();
+  };
+  if (selection) denied();
+  if (content) return inlineUpload(content.path.at(-1)!, Buffer.from(content.text), current);
+  if (!artifact || saved?.origin.kind !== "imported" || saved.availability !== "available") denied();
+  // The body is in the row, or one the 成果库 keeps itself (batch 111-3b), read at once for the card the person reviews.
+  const reader = { homeDirectory: home, permissions }, kept = isLibraryKeptVersion(saved);
+  const file = importedFileOf(kept ? { ...saved, payload: libraryBodyJsonNow(reader, caller, saved) as typeof saved.payload } : saved);
+  if (!file) denied();
+  const { filename, mime, stored } = file;
+  if (!stored) return inlineUpload(filename, file.bytes, current);
+  // Only a body the 成果库 keeps itself names an original kept beside it.
+  if (!kept) denied();
+  return { name: filename, bytes: stored.size_bytes, sha256: stored.sha256, current,
+    async read(signal: AbortSignal) {
+      // The asset is checked to be the original the body names before it is opened, and its bytes against that digest as they are read.
+      return Buffer.from(await openLibraryOriginal(reader, { ...caller, signal }, saved, { mime, ...stored }).bytes());
+    } };
+}
+
+type SelectedUpload = ReturnType<typeof selectedUpload>;
+
+// ---------------------------------------------------------------------------
+// Action account selection & reviewed delivery validation
+// ---------------------------------------------------------------------------
 
 const serviceAccountErrors = defineErrorCodes("service", {
   account_required: "unavailable", account_choice: "conflict", account_unavailable: "unavailable", reauth_required: "forbidden",
@@ -59,6 +176,22 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
 
 export function listActionAccounts(home: string, caller: ActionCallContext, use: ActionAccount, permissions: Permissions) {
   return candidates(home, caller, use, permissions).rows.filter(item => !item.problem).map(item => item.choice);
+}
+
+function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
+  const id = use.service_id;
+  const { service, rows, profile } = candidates(home, caller, use, permissions, account);
+  if (service.owner !== provider.plugin_id) refuse("forbidden", id);
+  if (!rows.length) refuse(account === undefined ? "account_required" : "account_unavailable", id);
+  const usable = rows.filter(item => !item.problem);
+  if (!usable.length) refuse(rows[0]!.problem!, id);
+  if (usable.length > 1) refuse("account_choice", id, { accounts: usable.map(({ choice, missing }) =>
+    missing.length ? { ...choice, missing_scopes: missing } : choice) });
+  const selected = usable[0]!;
+  if (selected.missing.length) refuse("scope_required", id, { ...selected.choice, scopes: selected.missing,
+    repair: selected.row.auth_method === "token" ? "replace_token" : service.declaration.scope_upgrade });
+  if (!selected.origin) refuse("reauth_required", id);
+  return { ...selected, origin: selected.origin, service, profile };
 }
 
 function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string, query: unknown) {
@@ -153,25 +286,91 @@ function continuation(link: string | undefined, parameter?: string) {
   return { hasNext: false };
 }
 
+interface ActionRequestContext {
+  readonly use: ActionAccount;
+  readonly sendRequests: ReadonlyArray<{ method: string; path: string }>;
+  readonly fields: Record<string, unknown>;
+  readonly target: { url: URL; content: Record<string, unknown> } | undefined;
+  readonly nextPath: string | undefined;
+  readonly origin: string;
+  readonly reviewed: string | undefined;
+  readonly message: string | false | undefined;
+  readonly file: SelectedUpload | undefined;
+  readonly confirmedPost: Extract<NonNullable<ActionAccount["post"]>, { fixed: unknown }> | undefined;
+  readonly parameter: string | undefined;
+  position(): string | null;
+}
+
+function validateActionRequest(
+  ctx: ActionRequestContext,
+  path: string,
+  init: { method?: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: Record<string, string>; body?: string },
+) {
+  const { use, sendRequests, fields, target, nextPath, origin, reviewed, message, file, confirmedPost, parameter, position } = ctx;
+  const id = use.service_id, { send, post } = use;
+  if (typeof path !== "string" || !/^\/(?!\/)/u.test(path) || /[\\#\u0000-\u001f]/u.test(path)) refuse("forbidden", id);
+  const method = init.method ?? "GET";
+  const url = target?.url ?? new URL(path, origin);
+  if (url.origin !== origin) refuse("forbidden", id);
+  let body = init.body, headers = init.headers;
+  if (send) {
+    const json = file || message ? undefined : { "content-type": "application/json" };
+    if (method !== send.method || path !== send.path || !isDeepStrictEqual(headers, json) ||
+      body !== (json ? reviewed : undefined)) refuse("forbidden", id);
+    if (message) {
+      headers = { "content-type": "application/json" };
+      body = message;
+    }
+  } else if (post) {
+    if (method !== "POST" || !isDeepStrictEqual(headers, { "content-type": "application/json" }) ||
+      path !== (nextPath ?? post.path) ||
+      post.graphql === undefined && sendRequests.some(request => request.method === "POST" && matchesDeliveryPath(request.path, url))) refuse("forbidden", id);
+    if (nextPath) {
+      if (body !== JSON.stringify({ cursor: position() })) refuse("forbidden", id);
+    } else body = checkPost(post, body, id, fields.query);
+    if (confirmedPost && body !== reviewed) refuse("forbidden", id);
+    if (parameter) {
+      headers = confirmedPost ? {} : jsonHeader(parameter, body!);
+      body = undefined;
+    }
+  } else if (method !== "GET" && method !== "HEAD") refuse("forbidden", id);
+  return { method, url, headers, body };
+}
+
+async function encodeActionUpload(
+  uploadSpec: NonNullable<NonNullable<ActionAccount["send"]>["upload"]>,
+  file: SelectedUpload,
+  reviewed: string | undefined,
+  signal: AbortSignal,
+): Promise<{ headers: Record<string, string>; upload: Uint8Array }> {
+  let upload: Uint8Array = await file.read(signal);
+  const { content_type, metadata_part, field } = uploadSpec;
+  if (typeof metadata_part === "object") {
+    const boundary = randomUUID();
+    const headers = { "content-type": "multipart/related; boundary=" + boundary };
+    upload = Buffer.concat([
+      Buffer.from("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + reviewed +
+        "\r\n--" + boundary + "\r\nContent-Type: " + content_type + "\r\n\r\n"),
+      upload, Buffer.from("\r\n--" + boundary + "--\r\n"),
+    ]);
+    return { headers, upload };
+  }
+  if (metadata_part) {
+    const form = new FormData();
+    form.append(metadata_part, reviewed!);
+    form.append(field, new Blob([new Uint8Array(upload)], { type: content_type }), file.name);
+    const encoded = new Response(form);
+    return { headers: { "content-type": encoded.headers.get("content-type")! }, upload: Buffer.from(await encoded.arrayBuffer()) };
+  }
+  return { headers: { "content-type": content_type }, upload };
+}
+
 export function resolveActionAccount(home: string, caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown, permissions: Permissions,
   stores: () => ProjectVersionStores | undefined): ActionInputAuthority {
   const use = definition.action.account!, id = use.service_id;
   const { account, ...fields } = input as Record<string, unknown>;
   if (account !== undefined && typeof account !== "string") refuse("account_unavailable", id);
-  const resolve = () => {
-    const { service, rows, profile } = candidates(home, caller, use, permissions, account);
-    if (service.owner !== provider.plugin_id) refuse("forbidden", id);
-    if (!rows.length) refuse(account === undefined ? "account_required" : "account_unavailable", id);
-    const usable = rows.filter(item => !item.problem);
-    if (!usable.length) refuse(rows[0]!.problem!, id);
-    if (usable.length > 1) refuse("account_choice", id, { accounts: usable.map(({ choice, missing }) =>
-      missing.length ? { ...choice, missing_scopes: missing } : choice) });
-    const selected = usable[0]!;
-    if (selected.missing.length) refuse("scope_required", id, { ...selected.choice, scopes: selected.missing,
-      repair: selected.row.auth_method === "token" ? "replace_token" : service.declaration.scope_upgrade });
-    if (!selected.origin) refuse("reauth_required", id);
-    return { ...selected, origin: selected.origin, service, profile };
-  };
+  const resolve = () => selectActionCandidate(home, caller, use, provider, permissions, account);
   const first = resolve();
   const { row, service, origin } = first;
   const direct = caller.audience === "user" && isDirectHuman(caller) && !setOffByPluginPage(caller);
@@ -221,6 +420,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
         now.row.updated_at !== row.updated_at || now.service.generation !== service.generation || !isDeepStrictEqual(now.uses, first.uses))
       refuse("account_unavailable", id);
   };
+  const requestCtx: ActionRequestContext = { use, sendRequests: service.sendRequests, fields, target, nextPath, origin, reviewed, message, file, confirmedPost, parameter, position };
   return { selection, assertCurrent, dispose: () => lifetime?.dispose(),
     rethrow(error) {
       if (scopeDenied) scopeRefused();
@@ -245,55 +445,12 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
       const control = { signal: lifetime.signal, current, beforeEffect: execution.beforeEffect };
       return {
         cursor: { read() { current(); return position(); }, next(value) { current(); return page.encode(value); } },
-        async request(path, init = {}) {
+        async request(reqPath, init = {}) {
           current();
-          if (typeof path !== "string" || !/^\/(?!\/)/u.test(path) || /[\\#\u0000-\u001f]/u.test(path)) refuse("forbidden", id);
-          const method = init.method ?? "GET";
-          const url = target?.url ?? new URL(path, origin);
-          if (url.origin !== origin) refuse("forbidden", id);
-          let body = init.body, headers = init.headers;
-          if (send) {
-            const json = file || message ? undefined : { "content-type": "application/json" };
-            if (method !== send.method || path !== send.path || !isDeepStrictEqual(headers, json) ||
-              body !== (json ? reviewed : undefined)) refuse("forbidden", id);
-            if (message) {
-              headers = { "content-type": "application/json" };
-              body = message;
-            }
-          } else if (post) {
-            if (method !== "POST" || !isDeepStrictEqual(headers, { "content-type": "application/json" }) ||
-              path !== (nextPath ?? post.path) ||
-              post.graphql === undefined && service.sendRequests.some(request => request.method === "POST" && matchesDeliveryPath(request.path, url))) refuse("forbidden", id);
-            if (nextPath) {
-              if (body !== JSON.stringify({ cursor: position() })) refuse("forbidden", id);
-            } else body = checkPost(post, body, id, fields.query);
-            if (confirmedPost && body !== reviewed) refuse("forbidden", id);
-            if (parameter) {
-              headers = confirmedPost ? {} : jsonHeader(parameter, body!);
-              body = undefined;
-            }
-          } else if (method !== "GET" && method !== "HEAD") refuse("forbidden", id);
-          let upload = file && await file.read(control.signal);
-          if (upload && send?.upload) {
-            const { content_type, metadata_part, field } = send.upload;
-            if (typeof metadata_part === "object") {
-              const boundary = randomUUID();
-              headers = { "content-type": "multipart/related; boundary=" + boundary };
-              upload = Buffer.concat([
-                Buffer.from("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + reviewed +
-                  "\r\n--" + boundary + "\r\nContent-Type: " + content_type + "\r\n\r\n"),
-                upload, Buffer.from("\r\n--" + boundary + "--\r\n"),
-              ]);
-            } else if (metadata_part) {
-              const form = new FormData();
-              form.append(metadata_part, reviewed!);
-              form.append(field, new Blob([new Uint8Array(upload)], { type: content_type }), file!.name);
-              const encoded = new Response(form);
-              headers = { "content-type": encoded.headers.get("content-type")! };
-              upload = Buffer.from(await encoded.arrayBuffer());
-            } else {
-              headers = { "content-type": content_type };
-            }
+          let { method, url, headers, body } = validateActionRequest(requestCtx, reqPath, init);
+          let upload: Uint8Array | undefined;
+          if (file && send?.upload) {
+            ({ headers, upload } = await encodeActionUpload(send.upload, file, reviewed, control.signal));
           }
           current();
           if (selection.delivery) {

@@ -4,7 +4,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
+import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -3230,7 +3230,7 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
 
 test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and array i18n choices in background context and render in en/ja/zh", async () => {
   const { assistantReviewHtml, renderAgentReviewSurface } = await import("@molis-ai/molis-work-app-workbench");
-  const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-review-words.js");
+  const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-present.js");
   const { reviewPrimitives } = await import("./fixtures/agent-review-row.js");
 
   // Run outside any UI locale (background agent turn: no active UI locale, so tryUiText returns undefined).

@@ -1,4 +1,4 @@
-import { draftReferenceActions, type DraftReferences } from "./contextual/draft-references.js";
+import { draftReferenceActions, type DraftReferences } from "./contextual/contextual-service.js";
 import { resolveActionSubject, canonicalJsonText, compareCodeUnits, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { homeOfferActions, createHomeOfferHandlers, type HomeActionOffer } from "./home-offer-actions.js";
 import { callerDirectory, prepareSubjectOffers } from "./contextual/contextual-service.js";

@@ -1,4 +1,10 @@
-import type { SurfaceElementOutline, SurfaceOutline } from "../surface-node-types.js";
+interface SurfaceElementOutline {
+  role: string; name: string; value: string; states: string[]; x: number; y: number; href: string;
+}
+interface SurfaceOutline {
+  path: string; title: string; vw: number; vh: number; sy: number; max: number;
+  elements: SurfaceElementOutline[]; text: string;
+}
 
 type SurfaceElement = Element & Partial<{
   type: string; labels: NodeListOf<HTMLLabelElement> | null; innerText: string; value: string; disabled: boolean;

@@ -16,10 +16,10 @@ export {
 } from './personal-project-copy.js';
 
 export type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep } from "./installer/home-contract.js";
-export { computeBuildSourceDigest, writeMolisWorkBuildManifest, digestPaths } from "./installer/fingerprint.js";
-export type { MolisWorkBuildManifest } from "./installer/fingerprint.js";
+export { computeBuildSourceDigest, writeMolisWorkBuildManifest, digestPaths } from "./installer/home-source.js";
+export type { MolisWorkBuildManifest } from "./installer/home-source.js";
 export { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-export { readRuntimeConfigBackup, sealRuntimeConfigBackup, RUNTIME_CONFIG_BACKUP_OWNER, type RuntimeConfigBackupReference } from "./installer/runtime-config-backups.js";
+export { readRuntimeConfigBackup, sealRuntimeConfigBackup, RUNTIME_CONFIG_BACKUP_OWNER, type RuntimeConfigBackupReference } from "./installer/runtime-integration-contract.js";
 export { SUPPORTED_RUNTIME_IDS, isSupportedRuntimeId } from "./installer/runtime-integration-contract.js";
 export type { SupportedRuntimeId, RuntimeIntegrationAction, RuntimeConnectionState, RuntimeIntegrationDetection, RuntimeIntegrationChange, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResultStatus, RuntimeIntegrationResult, RuntimeIntegrationValidationContext, RuntimeIntegrationServiceOptions } from "./installer/runtime-integration-contract.js";
 export { RuntimeProjectConnection } from "./runtime-project-connection.js";
@@ -47,7 +47,7 @@ export { actionPermission, createHostPermissions, declaredPluginCapabilities, ha
 export { pluginPredecessorFor, type PluginPredecessorHandle, type PluginPredecessorOptions } from "./plugin-predecessor.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
-export { BrowserSiteDecisions } from "./browser/browser-surfaces.js";
+export { BrowserSiteDecisions } from "./browser/browser-http.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
 export { projectDatabases } from "./project-database-paths.js";
@@ -72,9 +72,9 @@ export * from "./local-host.js";
 export { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 export type { HomeInitializationFailure } from "./home-storage-lifetime.js";
 export { MolisWorkWebServiceManager } from "./installer/web-service.js";
-export { type MolisWorkWebServiceAction, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceManagerOptions } from "./installer/web-service-contract.js";
+export { type MolisWorkWebServiceAction, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceManagerOptions } from "./installer/web-service-platform.js";
 export { MolisWorkUninstallService } from "./installer/uninstall.js";
-export { type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallChange, type UninstallProjectAccess } from "./installer/uninstall-contract.js";
+export { type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallChange, type UninstallProjectAccess } from "./installer/uninstall-files.js";
 export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
 export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
@@ -82,7 +82,7 @@ export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } f
 export { createMolisWorkRuntimePayload, type MolisWorkRuntimePayloadOptions } from "./installer/runtime-payload.js";
 export { connectorApplicationReferences, defaultProjectPluginUuids, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
-export { createMolisWorkNpmPackageDirectory } from "./installer/npm-package.js";
+export { createMolisWorkNpmPackageDirectory } from "./installer/runtime-payload.js";
 
 export { LocalProjectDatabase } from "./project-database.js";
 export { createProjectEvidenceContent } from './project-replication-content.js';
@@ -119,8 +119,8 @@ export { projectDeletedHooksFor } from "./project-deleted-owners.js";
 export { homeProjectOwners } from "./project-deleted-owners.js";
 export { closeHomeEvaluation, evaluationForHome } from "./evaluation/host.js";
 export { answerInRoom, type RoomModel } from "./evaluation/room.js";
-export { evaluationBench } from "./evaluation/bench.js";
-export { evaluationJudge } from "./evaluation/judge.js";
+export { evaluationBench } from "./evaluation/host.js";
+export { evaluationJudge } from "./evaluation/host.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY,
@@ -164,7 +164,7 @@ export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions 
 export { pluginPackageExport } from "./plugin-package-export.js";
 export { pluginAgentRegistration } from "./plugin-instructions.js";
 export { agentMcpKitEntries } from "./kit-mcp-reports.js";
-export { promptOverrideActions } from "./agent-definitions/prompt-overrides.js";
+export { promptOverrideActions } from "./agent-definitions/kit-report.js";
 export { PluginInstallService, type BundledPluginList } from "./plugin-install-service.js";
 export { bundledPackagesDirectory } from "./bundled-packages.js";
 export { installedPluginViews } from "./plugin-installed-view.js";
@@ -205,7 +205,7 @@ export {
   ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
   parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
   type ConnectorBindingKey, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
-} from "./connectors/index.js";
+} from "./connectors/store.js";
 export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
 export { listConnectorConnectionViews } from "./connectors/access.js";
 export { startDeviceOAuth, pollDeviceOAuth, registerConnectorDevicePolling } from "./connectors/oauth.js";
@@ -239,13 +239,13 @@ export { hostCompleteText, hostTextGeneration, textModelAvailability, type HostC
 export { hostJudgment } from "./host-judgment.js";
 // Context-driven interaction: the judgment service and the readers of what a page claims, for the tests that drive them (new tests import the entry).
 export { createContextualJudgmentService, type ContextualJudgmentPorts, type ContextualJudgmentService } from "./contextual/judgment-service.js";
-export { readJudgeRequest, readLanding } from "./contextual/contextual-request.js";
+export { readJudgeRequest, readLanding } from "./contextual/contextual-service.js";
 export { handleContextualHttp } from "./contextual/contextual-http.js";
-export { draftRequest } from "./contextual/contextual-draft.js";
-export { createChosen, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-create.js";
-export { intakeKey } from "./contextual/contextual-choice.js";
+export { draftRequest } from "./contextual/contextual-http.js";
+export { createChosen, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
+export { intakeKey } from "./contextual/contextual-service.js";
 export { draftIntake, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
-export type { DraftTarget } from "./drafting/draft-data.js";
+export type { DraftTarget } from "./drafting/draft-service.js";
 /** For the Host's own call reports and its tests only: how a scheduled wakeup defers telling its pages until its receipt is checked. */
 
 export { sendLocalWebJson, sendUnhandledWebError, readLocalWebBody, authorizeLocalWebRequest, markMutationResponseFailed, finalizeLocalMutation, type LocalMutationState } from "./web-http.js";
@@ -341,56 +341,56 @@ export { registerProjectCapabilities } from "./project-capabilities.js";
 export { issuePluginCaller } from "./plugin-callers.js";
 export { classifyContextModelFailure } from "./context-onboarding-delta.js";
 export { AGENT_DEFINITIONS_BASELINE } from "./agent-definitions/agent-definitions.js";
-export { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
+export { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 export { homePrompts, platformPrompt, preparePrompt, promptEditor } from "./agent-definitions/instructions.js";
 export { PLACEMENT_BASELINE } from "./placement-actions.js";
 export { placementCallPorts } from "./placement-call.js";
 export { ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
 export { raiseConnectionNotice } from "./assistant/assistant-connection-notices.js";
-export { assistantConnectionCard } from "./assistant/assistant-connection-card.js";
+export { assistantConnectionCard } from "./assistant/assistant-work-connections.js";
 export { AssistantService } from "./assistant/assistant-service.js";
-export { hostWorkTitler, renameWork, titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./assistant/assistant-work-title.js";
+export { hostWorkTitler, renameWork, titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./assistant/assistant-service.js";
 export { stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant/assistant-work-permissions.js";
 export { AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport } from "./assistant/assistant-task-reports.js";
 export { reportTurn } from "./assistant/assistant-dispatch.js";
 export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant-agent.js";
-export { roundGetsSidePanel, roundStartInput } from "./assistant/assistant-round-start.js";
+export { roundGetsSidePanel, roundStartInput } from "./assistant/assistant-service-shared.js";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelActions, assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-export { assistantSurroundings } from "./assistant/assistant-surroundings.js";
+export { assistantSurroundings } from "./assistant/assistant-work-connections.js";
 export { AssistantFollowUps, AssistantFollowUpRecords, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
 export { agentQuestionHtml, questionErrors } from "./agent-question-card.js";
 export { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard, type NextStepReview, type OutcomeCard } from "./agent-next-steps.js";
 export { withPluginInteraction } from "./plugin-interaction-answer.js";
 export { pluginInteraction } from "./plugin-interaction.js";
-export { assistantCardHtml } from "./assistant/assistant-card-view.js";
+export { assistantCardHtml } from "./assistant/assistant-view-html.js";
 export { assistantStepRow, drawAssistantReply } from "./assistant/assistant-view-html.js";
-export { assistantOutcomeSteps } from "./assistant/assistant-outcome.js";
-export { deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable, type DeliveryNote } from "./assistant/assistant-delivery.js";
+export { assistantOutcomeSteps } from "./assistant/assistant-view-html.js";
+export { deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable, type DeliveryNote } from "./assistant/assistant-view-html.js";
 export { assistantRoundActions } from "./assistant/assistant-round-actions.js";
 // Test fixtures exercising the real attachment owner without an HTTP server.
 export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
 export { openAssetBlob, type AssetReaderPorts } from "./asset-reader.js";
 export { libraryBodyJsonNow, openLibraryOriginal, openVersionBody, versionBodyContent, versionBodyJson, type LibraryOriginalRecord, type VersionBodyRecord } from "./version-bodies.js";
 export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetInstallationAttachments } from "./material-attachments.js";
-export { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
+export { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";
 export { memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, skillConsumerOf } from "./memory/memory-plugin-scene.js";
-export { memorySources, type MemorySourceOwner } from "./memory/memory-sources.js";
+export { memorySources, type MemorySourceOwner } from "./memory/memory-runtime-policy.js";
 export { memoryCaller } from "./memory/memory-effect.js";
-export { memoryInputSnapshots } from "./memory/memory-source-identity.js";
-export { memoryExtractor } from "./memory/memory-extractor.js";
-export { registerMemoryProjectDeletion } from "./memory/memory-project-deletion.js";
+export { memoryInputSnapshots } from "./memory/memory-plugin-scene.js";
+export { memoryExtractor } from "./memory/memory-upkeep.js";
+export { registerMemoryProjectDeletion } from "./memory/memory-effect.js";
 export { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
 export { COMPUTER_RECORD_FILE, ComputerRecords } from "./computer/computer-records.js";
 export { handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
-export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-related-action.js";
+export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-line-actions.js";
 export { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource } from "./assistant/assistant-line-actions.js";
-export { assistantThreadActions } from "./assistant/assistant-thread-actions.js";
+export { assistantThreadActions } from "./assistant/assistant-line-actions.js";
 export { ComputerDesk } from "./computer/computer-desk.js";
 export { ComputerSettings } from "./computer/computer-settings.js";
-export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer/computer-apps.js";
+export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer/computer-settings.js";
 export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
 export {
   createDesktopActionRiskAssessor,
@@ -402,13 +402,13 @@ export {
 export { HelperConnection } from "./computer/helper-connection.js";
 export { BrowserHost } from "./browser/browser-host.js";
 export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
-export { helperFailure, isRefused } from "./computer/computer-errors.js";
+export { helperFailure, isRefused } from "./computer/computer-policy.js";
 export {
   COMPUTER_RECORD_SOURCE_ID,
   computerRecordFileSource,
   handleUnscopedComputerFiles,
   recordsOwnedBy,
-} from "./computer/computer-record-source.js";
+} from "./computer/computer-records.js";
 export {
   refuseCapture,
   refuseDespiteWindowText,
@@ -417,7 +417,7 @@ export {
   reviewProjectFor,
   type ComputerRoundHolder,
 } from "./computer/computer-policy.js";
-export { ASSISTANT_RULES_PROVIDER } from "./assistant/assistant-rule-actions.js";
+export { ASSISTANT_RULES_PROVIDER } from "./assistant/assistant-line-actions.js";
 
 export {fileAccountSecrets,PersonalAuth,personalCloudConfig} from './personal-auth.js';
 export {personalReturnPath} from './personal-http.js';
@@ -434,7 +434,7 @@ export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./
 export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./attention-changes.js";
 export { onPlatformChange, platformChanged } from "./platform-changes.js";
 export { handleBrowserHttp } from "./browser/browser-http.js";
-export { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";
+export { attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
 export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
 export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, type HomeScheduledRuns, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource, type HomeRun, type HomeRunsOwner } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -444,7 +444,7 @@ export { hostLog, captureHostLog, eachListener, logPreviewFailure, logSearchInde
 export { PLUGIN_STOP_HOOK_MS } from "./plugin-stop-hook.js";
 
 
-export { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
+export { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
 export { connectorLocalActions } from "./connectors/cli.js";
 export { connectorCliActions } from "./connectors/cli.js";
 export { handleProjectRecycleHttp } from "./web-project-recycle.js";
@@ -517,19 +517,19 @@ export { offerProjectAutomation } from "./automation-proactive.js";
 export { codeClientKey, codeClientRequest, codeStyleKey, codeStyleRequest, handleInstalledPluginHttp, installedCodeClient, installedCodeStyle, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
-export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
+export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 export { pluginDatabaseClient } from "./plugin-database-client.js";
 export { isRoutedControl, projectRouteControl } from "./plugin-actions-client.js";
 export { servicesUntilStopped } from "./plugin-stopped-services.js";
 export { joinPluginTransaction } from "./plugin-transaction.js";
 export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
-export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
+export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/extension-host.js";
 export { pluginStudioAgentPort, type PluginStudioAgentPorts } from "./plugin-studio-agent.js";
 export { closePluginStudioSandbox, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_PARTITION, studioSandboxClientKey, studioSandboxLibraryScope, studioSandboxPreviewHandle, studioSandboxPreviewKey, type StudioSandboxOptions, type StudioSandboxPreviewHandle, type StudioSandboxPreviewMeta } from "./plugin-studio-sandbox.js";
 export { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
 export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
-export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
+export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/marshal.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { assertCodeRoots, PREINSTALLED_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";

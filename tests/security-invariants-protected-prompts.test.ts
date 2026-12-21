@@ -22,7 +22,7 @@ import {
   withWebSessionRequest,
 } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { handleAgentDefinitionsHttp } from "../apps/local-host/dist/agent-definitions/agent-definitions-http.js";
+import { handleAgentDefinitionsHttp } from "../apps/local-host/dist/agent-definitions/skill-settings-http.js";
 import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { WEB_PAGE_SESSION_HEADER } from "../apps/local-host/dist/web-sessions.js";
 import { kitHost } from "./fixtures/kit-host.js";

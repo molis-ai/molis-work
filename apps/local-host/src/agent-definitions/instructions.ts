@@ -1,18 +1,42 @@
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
-import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
-import type { HostTextRequestOptions } from "../host-complete-text.js";
-import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
-import { modelRoundLocale, replyLanguage } from "../reply-language.js";
-import type { WebLocale } from "../web-locale.js";
-import { homeAgentDefinitions } from "./builtin-registrations.js";
-import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
-import { systemSkillPacks } from "./system-skill-packs.js";
-import { hostMethod } from "./host-methods.js";
 import type { AgentSkillRegistration, SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
+import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
+import type { HostTextRequestOptions } from "../host-complete-text.js";
+import { heldInstalls } from "../plugin-holders.js";
+import { modelRoundLocale, replyLanguage } from "../reply-language.js";
+import type { WebLocale } from "../web-locale.js";
+import { agentDefinitionsFor, type AgentDefinitions } from "./agent-definitions.js";
+import { builtinRegistrations } from "./builtin-agents.js";
+import { hostMethod, systemSkillPacks } from "./host-methods.js";
+
+/** The Home's one register of Agent definitions, with the system's and the catalog's registered, and what running plugins add. */
+export function homeAgentDefinitions(homeDirectory: string): AgentDefinitions {
+  return agentDefinitionsFor(homeDirectory, builtinRegistrations);
+}
+
+/** A Home installation supplies the scopes without their own installation. Project installations keep their own choices. */
+export function reconcileSkillSettings(home: string, scope: string, installId: string, kept: readonly string[] | null): void {
+  const store = homeAgentDefinitions(home).skills;
+  const stored = store.scopes(installId);
+  let scopes = scope === "home" ? stored : stored.filter(value => value === scope);
+  if (!scopes.length) return;
+  if (scope === "home") {
+    const projects = new Set(scopes.filter(value => value !== "home"));
+    const independent = new Set(heldInstalls(home, undefined, { home: false, projects }).filter(row => row.scope.kind === "project" && row.record.install_id === installId && row.record.state !== "uninstalled")
+      .map(row => row.scope.kind === "project" ? row.scope.project_id : "home"));
+    scopes = scopes.filter(value => !independent.has(value));
+  }
+  for (const target of scopes) {
+    if (kept === null) store.forget(target, installId);
+    else store.keep(target, installId, kept);
+  }
+}
 
 /** The Home's prompt register, with what the system and the running plugins ship already in it. */
 export function homePrompts(homeDirectory: string): PromptRegister {

@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
-import { promptOverrideActions } from "./agent-definitions/prompt-overrides.js";
+import { promptOverrideActions } from "./agent-definitions/kit-report.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";

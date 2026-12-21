@@ -1,12 +1,192 @@
 /**
- * How values cross between the Host and a plugin's worker in the ExtensionHost. The channel clones data (Node's `advanced`
- * serialization: plain objects, arrays, Map, Set, Date, typed arrays, bigint, errors); a function cannot cross, so each side keeps the
- * functions it hands out in a table (`FunctionTable`) and sends a reference instead. The other side turns the reference into a stub
- * that calls back over the channel. A reference only ever names a function of the side that made it, in the table of that one plugin,
- * so a forged reference reaches nothing but that plugin's own functions or the Host functions already handed to that plugin.
+ * How values, wire messages, mailslots, handle lifetimes and stderr framing cross between the Host and a plugin's worker in the
+ * ExtensionHost. The channel clones data (Node's `advanced` serialization: plain objects, arrays, Map, Set, Date, typed arrays, bigint,
+ * errors); a function cannot cross, so each side keeps the functions it hands out in a table (`FunctionTable`) and sends a reference
+ * instead. The other side turns the reference into a stub that calls back over the channel. A reference only ever names a function of
+ * the side that made it, in the table of that one plugin, so a forged reference reaches nothing but that plugin's own functions or the
+ * Host functions already handed to that plugin.
  *
  * This file is bundled into the ExtensionHost entry and the worker: it imports nothing but Node's built-ins.
  */
+import { receiveMessageOnPort, type MessagePort } from "node:worker_threads";
+
+// ---------------------------------------------------------------------------
+// Wire protocol and database bridge shapes
+// ---------------------------------------------------------------------------
+
+export type Outcome = { readonly value: unknown } | { readonly error: unknown };
+export type Answer = Outcome | { readonly pending: true };
+
+/** What a plugin's worker and the Host say to each other: the same six messages each way. */
+export type CallMessage =
+  /**
+   * Call a function of the other side by reference. `token` names the Host call the plugin is running in: the Host issues it on its
+   * calls, the worker sends it back on its own, and the Host refuses one that is not a live call of this plugin. `within` is the call
+   * of the other side the caller is running synchronously inside, if any: the other side is blocked on it, and serves this call while
+   * it waits (a callback such as `join(tx, write)` or a view rendering through a service).
+   */
+  | { readonly t: "call"; readonly id: number; readonly token: string; readonly ref: number; readonly args: unknown; readonly within?: number }
+  /** What the callee's function returned (or threw), or that it returned a promise. */
+  | { readonly t: "answer"; readonly id: number; readonly answer: Answer }
+  /** The outcome of a call answered `pending`. */
+  | { readonly t: "settle"; readonly id: number; readonly outcome: Outcome }
+  /** A function of the other side this side no longer holds. */
+  | { readonly t: "release"; readonly ref: number }
+  /** The outcome of a promise this side sent inside a value, by the number it sent it as. */
+  | { readonly t: "resolve"; readonly promise: number; readonly outcome: Outcome }
+  /** An AbortSignal this side sent inside a value aborted with `reason`. */
+  | { readonly t: "abort"; readonly signal: number; readonly reason: unknown };
+
+/** Worker → Host (the ExtensionHost's main thread adds `plugin`). */
+export type FromWorker =
+  | CallMessage
+  /** The worker loaded the plugin's code: its definition, functions by reference. */
+  | { readonly t: "loaded"; readonly definition: unknown }
+  | { readonly t: "load_failed"; readonly error: unknown };
+
+/** Host → worker. */
+export type ToWorker = CallMessage;
+
+/** Host → ExtensionHost process. */
+export type ToExtensionHost =
+  /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root. */
+  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly textProvider?: unknown; readonly proxy?: string }
+  | { readonly t: "unload"; readonly plugin: string }
+  | { readonly t: "to_worker"; readonly plugin: string; readonly message: ToWorker };
+
+/** ExtensionHost process → Host. */
+export type FromExtensionHost =
+  | { readonly t: "ready"; readonly platform: string }
+  | { readonly t: "from_worker"; readonly plugin: string; readonly message: FromWorker }
+  /** The plugin's worker ended: stopped by the Host, or crashed. */
+  | { readonly t: "exited"; readonly plugin: string; readonly code: number; readonly error?: unknown };
+
+/** What a plugin's worker is given at start. */
+export interface WorkerStart {
+  readonly entry: string;
+  /** The Host's UI text provider encoded as Host function refs, installed before importing the plugin's entry. */
+  readonly textProvider?: unknown;
+  /** The worker's mailslot: every Host message reaches the worker here, so it can take one while it is blocked. */
+  readonly signal: SharedArrayBuffer;
+  readonly mailslot: MessagePort;
+}
+
+type Row = Record<string, unknown>;
+
+/** The shape the plugin's database crosses in (`host-adapters.ts` makes it, `worker-main.ts` reads it). */
+export interface ExtensionHostDatabaseBridge {
+  /** Reads outside a transaction, and the database's other plain members (journal reads, approval rules and history). */
+  readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
+  readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
+  readonly [member: string]: unknown;
+  /** The checks before the plugin's own wait (`beforeEffect`). */
+  readonly prepare: () => void;
+  /** The checks after it and the whole transaction, in one Host turn: the Host calls `body` back and commits when it returns. */
+  readonly write: (body: (transaction: ExtensionHostTransaction) => void) => void;
+}
+
+/** One open transaction, as the plugin's body is handed it. Every member is refused once it committed or rolled back. */
+export interface ExtensionHostTransaction {
+  /** Opaque Host-issued token identifying this live transaction handle for `joinPluginTransaction` (`contextLedger.join`, `sync.retain`). */
+  readonly token: string;
+  readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
+  readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
+  readonly run: (sql: string, parameters?: readonly unknown[]) => { changes: number | bigint };
+  readonly journal?: unknown;
+  readonly decision: () => unknown;
+  /** A savepoint around `body`, which the Host calls back: it says whether to keep its writes. */
+  readonly savepoint: (body: () => boolean) => void;
+}
+
+// ---------------------------------------------------------------------------
+// Blocking mailslot (used by both the worker and the Host's relay thread)
+// ---------------------------------------------------------------------------
+
+/**
+ * A message port the receiving thread can also take from while it is blocked. The sender posts, then sets one shared `Int32` and wakes
+ * the receiver; the receiver, when it must wait, sleeps on that `Int32` and takes messages off the port synchronously.
+ */
+export class Mailslot<Message> {
+  readonly #flag: Int32Array;
+  constructor(signal: SharedArrayBuffer, readonly port: MessagePort) { this.#flag = new Int32Array(signal); }
+
+  /** The next message, sleeping until one is in; `undefined` once `deadline` (a `Date.now()` time) has passed. */
+  take(deadline = Number.POSITIVE_INFINITY): Message | undefined {
+    for (;;) {
+      Atomics.store(this.#flag, 0, 0);
+      const received = receiveMessageOnPort(this.port);
+      if (received) return received.message as Message;
+      const left = deadline - Date.now();
+      if (left <= 0) return undefined;
+      Atomics.wait(this.#flag, 0, 0, Number.isFinite(left) ? left : undefined);
+    }
+  }
+}
+
+/** The sending side: post, then wake the receiver if it is waiting. */
+export function deliver(signal: SharedArrayBuffer, port: MessagePort, message: unknown): void {
+  const flag = new Int32Array(signal);
+  port.postMessage(message);
+  Atomics.store(flag, 0, 1);
+  Atomics.notify(flag, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Handle lifetimes (Host services whose handles outlive the call that made them)
+// ---------------------------------------------------------------------------
+
+const lifetimes = new WeakMap<object, PromiseLike<unknown>>();
+
+/** Mark `handle`: its functions stay callable until `until` settles. */
+export function outlivesCall<T extends object>(handle: T, until: PromiseLike<unknown>): T {
+  lifetimes.set(handle, until);
+  return handle;
+}
+
+/** The promise a marked handle's life ends with; none for any other value. */
+export const handleLifetime = (value: object): PromiseLike<unknown> | undefined => lifetimes.get(value);
+
+// ---------------------------------------------------------------------------
+// Stderr line framing (`host-relay.ts`)
+// ---------------------------------------------------------------------------
+
+export const EXTENSION_HOST_LOG_LINE_CHARS = 4096;
+
+const STDERR_PREFIX = "[extension-host] ";
+const STDERR_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+const shownStderr = (text: string) => text.replace(STDERR_CONTROL, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+
+/**
+ * How the ExtensionHost's stderr reaches the Host's log (`host-relay.ts`). Every line starts with `[extension-host] `, C0/DEL/C1
+ * control characters are shown as `\xNN`, and each line keeps at most `EXTENSION_HOST_LOG_LINE_CHARS` characters.
+ */
+export function extensionHostStderrLines(cap = EXTENSION_HOST_LOG_LINE_CHARS): (chunk: string) => string {
+  let lineStart = true, kept = 0, cut = 0;
+  return chunk => {
+    let out = "";
+    for (const part of chunk.split(/(?<=\n)/)) {
+      if (part === "") continue;
+      if (lineStart) out += STDERR_PREFIX;
+      const ends = part.endsWith("\n");
+      const body = ends ? part.slice(0, -1) : part;
+      const room = body.slice(0, Math.max(0, cap - kept));
+      out += shownStderr(room);
+      kept += room.length;
+      cut += body.length - room.length;
+      if (ends) {
+        out += `${cut > 0 ? ` [${cut} more characters not shown]` : ""}\n`;
+        kept = 0;
+        cut = 0;
+      }
+      lineStart = ends;
+    }
+    return out;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Value marshaling, function table, and error serialization
+// ---------------------------------------------------------------------------
 
 /** The key a reference object carries; never a key of the values a plugin or a service sends. */
 const REF = "molis.extension_host.function";
@@ -26,12 +206,12 @@ const ERROR = "molis.extension_host.error";
 const PROMISE = "molis.extension_host.promise";
 /**
  * A Host service that is not a plain set of functions crosses in a form of its own (`host-adapters.ts`), tagged with this key and the
- * service's name; the worker rebuilds the plugin-facing object from it (`worker-adapters.ts`).
+ * service's name; the worker rebuilds the plugin-facing object from it (`worker-main.ts`).
  */
 export const BRIDGE = "molis.extension_host.bridge";
 /** An AbortSignal, sent as either a live signal id or an already-aborted marker (`peer.ts`). */
 const SIGNAL = "molis.extension_host.signal";
-/** An opaque Host-issued token naming a live synchronous transaction handle (`host-adapters.ts` / `worker-adapters.ts`). */
+/** An opaque Host-issued token naming a live synchronous transaction handle (`host-adapters.ts` / `worker-main.ts`). */
 const HANDLE = "molis.extension_host.handle";
 /** A factory for a remote async iterator, or the next method of an iterator that is itself iterable. */
 const ITERATE = "molis.extension_host.iterate";
@@ -43,13 +223,13 @@ const ITERATE = "molis.extension_host.iterate";
 let bridgeOf: (value: object, binding: unknown, onDrop?: (cleanup: () => void) => void) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
 export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
 
-/** How this side maps a bridged transaction handle object back to its opaque Host-issued token (`worker-adapters.ts`). */
+/** How this side maps a bridged transaction handle object back to its opaque Host-issued token (`worker-main.ts`). */
 let handleOf: (value: object) => string | undefined = () => undefined;
 export function sendHandlesAs(find: typeof handleOf): void { handleOf = find; }
 
 /**
  * How this side tells a handle whose functions outlive the call it is sent in: the promise its life ends with, or nothing. Only the
- * Host sets it (`handle-lifetimes.ts`); the table then binds the handle's functions to what `FunctionTable.outlive` gives.
+ * Host sets it (`host-adapters.ts`); the table then binds the handle's functions to what `FunctionTable.outlive` gives.
  */
 let lifetimeOf: (value: object) => PromiseLike<unknown> | undefined = () => undefined;
 export function sendLifetimesAs(find: typeof lifetimeOf): void { lifetimeOf = find; }

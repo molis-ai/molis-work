@@ -444,8 +444,8 @@ test("RAC-651-ROUTES Web and HTTP entrypoints do not bind or invoke raw Host act
   const names = scanned.map(([name]) => name);
   assert.ok(names.includes("acceptance-http.ts"), "scans acceptance-http.ts (.invoke)");
   assert.ok(names.includes("agent-definitions/skill-settings-http.ts"), "scans nested *-http.ts with const client");
-  assert.ok(names.includes("assistant/assistant-person-actions.ts"), "scans non-http assistant action entrypoints");
-  assert.ok(names.includes("assistant/assistant-executor-input.ts"), "scans executor input action wrapper");
+  assert.ok(names.includes("assistant/assistant-action-policy.ts"), "scans non-http assistant action entrypoints");
+  assert.ok(names.includes("assistant/assistant-action-policy.ts"), "scans executor input action wrapper");
   assert.ok(names.includes("local-web-actions.ts"), "scans local-web-actions.ts");
   assert.ok(names.includes("project-review-entry.ts"), "scans project-review-entry.ts");
   assert.ok(names.includes("project-review-commands.ts"), "scans project-review-commands.ts");

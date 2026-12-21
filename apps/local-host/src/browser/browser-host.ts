@@ -1,4 +1,3 @@
-import { browserErrors, isBrowserError } from "./errors.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,13 +5,12 @@ import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserPageProblem, BrowserStartFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
-import { BrowserSearch } from "./browser-search.js";
-import { BrowserPage } from "./browser-page.js";
-export { BrowserPage, browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
-export type { BrowserListener } from "./browser-page.js";
-import { CdpConnection, type CdpParams } from "./cdp.js";
-import { locateBrowser, type LocatedBrowser } from "./locate.js";
 import { trackHostChildEndpoint } from "../host-endpoints.js";
+import { createBrowserPage, type BrowserPage } from "./browser-page.js";
+import { browserErrors, BrowserSearch, CdpConnection, isBrowserError, locateBrowser, type CdpParams, type LocatedBrowser } from "./cdp.js";
+
+export { browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
+export type { BrowserListener, BrowserPage } from "./browser-page.js";
 
 /**
  * The side panel's browser (specs/archive/side-panel D03/D04): one Chrome-family process per Home, started on first use with
@@ -59,7 +57,7 @@ export class BrowserHost {
   /** The page for a project, created on first use. Nothing starts until a page is attached or driven. */
   page(projectId: string): BrowserPage {
     let page = this.pages.get(projectId);
-    if (!page) this.pages.set(projectId, page = new BrowserPage(projectId, this));
+    if (!page) this.pages.set(projectId, page = createBrowserPage(projectId, this));
     return page;
   }
 

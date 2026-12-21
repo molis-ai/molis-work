@@ -1,4 +1,4 @@
-import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-saved-text.js";
+import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";

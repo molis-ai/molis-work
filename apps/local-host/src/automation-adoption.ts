@@ -12,7 +12,7 @@ import { connectorSetupAction } from "./connectors/actions.js";
 import { connectorManagementActions } from "./connectors/actions.js";
 import { listConnectorSettingsCards } from "./connectors/directory.js";
 import { takeAutomationCardDecision } from "./automation-adoption-authority.js";
-import { withSkillSettingReceipt } from "./agent-definitions/skill-setting-receipt.js";
+import { withSkillSettingReceipt } from "./agent-definitions/skill-catalog.js";
 
 /**
  * Turning on what the Assistant's card offered (specs/automation-recommender §7, AUT-06, AUT-08). Only the person calls it — the card

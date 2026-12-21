@@ -1,7 +1,31 @@
+import fs, { readFileSync } from "node:fs";
+import path, { join } from "node:path";
+import { ActionError, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
 import { WebSocket } from "ws";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "../host-log.js";
-import { browserErrors } from "./errors.js";
+
+export const browserErrors = defineErrorCodes("browser", {
+  not_found: "invalid",
+  start_failed: "invalid",
+  profile_in_use: "invalid",
+  load_failed: "invalid",
+  blocked_scheme: "invalid",
+  invalid: "invalid",
+  project_missing: "not_found",
+  page_missing: "conflict",
+  download_missing: "not_found",
+});
+
+/** The original BrowserError domain, including codes the page state reports without raising. */
+export function isBrowserError(error: unknown): error is ActionError & { readonly code: BrowserProblemCode } {
+  return error instanceof ActionError && [
+    "browser.not_found", "browser.start_failed", "browser.profile_in_use", "browser.crashed",
+    "browser.page_crashed", "browser.load_failed", "browser.blocked_scheme",
+  ].includes(error.code);
+}
 
 /**
  * One DevTools connection to the browser, with page sessions multiplexed over it (`Target.attachToTarget` with
@@ -114,5 +138,97 @@ export class CdpConnection {
     this.waiting.clear();
     for (const handler of this.closeHandlers) handler(reason);
     this.closeHandlers.clear();
+  }
+}
+
+// --- Locate local Chrome-family browser ---
+
+/**
+ * Which Chrome-family browser on this machine the side panel drives (specs/archive/side-panel D03). Only browsers that speak
+ * CDP qualify; none is bundled. `MOLIS_WORK_BROWSER_PATH` names one explicitly (tests, unusual installs).
+ */
+export interface LocatedBrowser { readonly path: string; readonly name: string }
+
+const MAC_BROWSERS: ReadonlyArray<readonly [string, string]> = [
+  ["Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
+  ["Chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium"],
+  ["Microsoft Edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
+  ["Brave", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"],
+  ["Google Chrome Canary", "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"],
+];
+const LINUX_BROWSERS = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
+const WINDOWS_BROWSERS: ReadonlyArray<readonly [string, string]> = [
+  ["Google Chrome", "Google\\Chrome\\Application\\chrome.exe"],
+  ["Microsoft Edge", "Microsoft\\Edge\\Application\\msedge.exe"],
+  ["Brave", "BraveSoftware\\Brave-Browser\\Application\\brave.exe"],
+];
+
+const isExecutableFile = (candidate: string): boolean => {
+  try { fs.accessSync(candidate, fs.constants.X_OK); return fs.statSync(candidate).isFile(); } catch { return false; }
+};
+
+export function locateBrowser(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): LocatedBrowser | null {
+  const explicit = env.MOLIS_WORK_BROWSER_PATH?.trim();
+  if (explicit) return isExecutableFile(explicit) ? { path: explicit, name: path.basename(explicit) } : null;
+  if (platform === "darwin") {
+    const home = env.HOME ?? "";
+    for (const [name, candidate] of MAC_BROWSERS) {
+      if (isExecutableFile(candidate)) return { path: candidate, name };
+      const personal = path.join(home, candidate);
+      if (home && isExecutableFile(personal)) return { path: personal, name };
+    }
+    return null;
+  }
+  if (platform === "win32") {
+    const roots = [env["PROGRAMFILES"], env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((root): root is string => !!root);
+    for (const [name, relative] of WINDOWS_BROWSERS) for (const root of roots) {
+      const candidate = path.join(root, relative);
+      if (isExecutableFile(candidate)) return { path: candidate, name };
+    }
+    return null;
+  }
+  // Only absolute `PATH` entries are searched (C-06): a relative one would resolve against whatever the Host's working directory is.
+  for (const command of LINUX_BROWSERS) {
+    const found = resolveLocalExecutable(command, env.PATH ?? "");
+    if (found) return { path: found, name: command };
+  }
+  return null;
+}
+
+// --- Address-bar search engine selection ---
+
+// R8 catalog data (Q8): public address-bar search templates. Only an explicit selection enables one.
+const SEARCH_ENGINES = [
+  { id: "bing", name: "Bing", template: "https://www.bing.com/search?q={query}" },
+  { id: "google", name: "Google", template: "https://www.google.com/search?q={query}" },
+  { id: "duckduckgo", name: "DuckDuckGo", template: "https://duckduckgo.com/?q={query}" },
+  { id: "brave", name: "Brave Search", template: "https://search.brave.com/search?q={query}" },
+];
+
+export class BrowserSearch {
+  private readonly file: string;
+  readonly choices = SEARCH_ENGINES.map(({ id, name }) => ({ id, name }));
+
+  constructor(directory: string) { this.file = join(directory, "search-engine"); }
+
+  selected() {
+    try {
+      const saved = readFileSync(this.file, "utf8");
+      return SEARCH_ENGINES.find(engine => engine.id === saved);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
+  select(id: unknown): void {
+    const engine = SEARCH_ENGINES.find(candidate => candidate.id === id);
+    if (!engine) throw browserErrors.load_failed("Unknown browser search engine", { key: "common.error.invalid" });
+    atomicWriteFileSync(this.file, engine.id, { durable: true });
+  }
+
+  resolve(query: string): { url: string } | { query: string } {
+    const engine = this.selected();
+    return engine ? { url: engine.template.replace("{query}", () => encodeURIComponent(query)) } : { query };
   }
 }

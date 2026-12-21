@@ -1,6 +1,6 @@
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import { createLocalUninstallService } from "./local-uninstall.js";
-import type { MolisWorkUninstallPlan } from "./installer/uninstall-contract.js";
+import type { MolisWorkUninstallPlan } from "./installer/uninstall-files.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 function printUninstallHelp(): void {

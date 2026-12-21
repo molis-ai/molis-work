@@ -1,29 +1,38 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { accessSync, constants } from "node:fs";
+import type http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer, type WebSocket } from "ws";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
+import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { hostLog } from "../host-log.js";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
+import type { PeriodicTasks } from "../periodic-tasks.js";
+import { onHomePermissionRevoked } from "../permission-host.js";
+import { bindWebSocketAuthority } from "../socket-authority.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
 import { writeLocalJson } from "../web-http.js";
-import type { ComputerDesk } from "./computer-desk.js";
-import { computerErrors } from "./computer-errors.js";
-import { presentComputerRecord, type ComputerRecords } from "./computer-records.js";
-import type { ComputerSettings } from "./computer-settings.js";
-import { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer-apps.js";
-import type { HelperConnection, HelperPermission } from "./helper-connection.js";
+import { resolveWebLocale } from "../web-locale.js";
+import { createDesktopActionRiskAssessor } from "./computer-action-risk.js";
+import { ComputerDesk } from "./computer-desk.js";
+import { computerErrors } from "./computer-policy.js";
+import { ComputerRecords, presentComputerRecord } from "./computer-records.js";
+import { ComputerSettings, listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer-settings.js";
+import { HelperConnection, type HelperPermission } from "./helper-connection.js";
 
-/**
- * The computer tab's HTTP side (specs/computer-use): the master switch and forbidden apps, system-permission status and
- * guidance, and the per-round operation records with their redacted screenshots. Every mutation passes the Host's local
- * control check before it reaches here; the records hold screen content and never leave this Home over the network to
- * anywhere but the person's own panel.
- */
+// ── Computer tab HTTP endpoints ──────────────────────────────────────────────
+
 interface ComputerHttpPorts {
   readonly settings: ComputerSettings;
   readonly helper: HelperConnection;
   readonly desk: ComputerDesk;
   readonly records: ComputerRecords;
-  /** Shelf's public actions as the person at this computer, one bound client per request (PG-057). */
   readonly shelf: () => ComputerShelf;
-  /** Optional app discovery override for tests; defaults to read-only local `.app` bundle inspection. */
   readonly listApps?: (userForbidden: ReadonlyArray<{ readonly bundle_id: string; readonly name: string }>) => Promise<readonly DiscoveredComputerApp[]>;
 }
 
@@ -36,6 +45,67 @@ export interface ComputerShelf {
 const PERMISSIONS: readonly HelperPermission[] = ["accessibility", "screen_recording", "input_monitoring"];
 const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 
+async function handleComputerRecordsHttp(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  ports: ComputerHttpPorts,
+  json: (status: number, body: unknown) => void,
+  fail: (error: unknown) => void,
+): Promise<boolean> {
+  if (url.pathname === "/api/computer/records" && request.method === "GET") {
+    const session = url.searchParams.get("session") ?? undefined;
+    json(200, { records: ports.records.list(session ? { session_id: session } : {}).map(record => ({
+      id: record.id, goal: record.goal, started_at: record.started_at, ended_at: record.ended_at, outcome: record.outcome,
+      steps: record.steps.length, project_id: record.project_id })) });
+    return true;
+  }
+  const recordMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})$/u.exec(url.pathname);
+  if (recordMatch) {
+    const id = recordMatch[1]!;
+    if (request.method === "GET") {
+      const record = ports.records.get(id);
+      if (record) json(200, { record: presentComputerRecord(record) });
+      else fail(computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" }));
+      return true;
+    }
+    if (request.method === "DELETE") { json(200, { removed: ports.records.remove(id) }); return true; }
+  }
+  const shelfMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/receive$/u.exec(url.pathname);
+  if (shelfMatch && request.method === "POST") {
+    const record = ports.records.get(shelfMatch[1]!);
+    if (!record) { fail(computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" })); return true; }
+    const shelf = ports.shelf();
+    let itemId = "";
+    try {
+      const body = await readNativePluginJsonBody(request, 300_000);
+      if (typeof body?.title !== "string" || !body.title || typeof body.text !== "string" || !body.text) {
+        throw new ActionError("actions.input_invalid", "Missing record title or body", { text_key: "workbench.computer-record.error.content-required" });
+      }
+      itemId = (await shelf.admit({ title: body.title, text: body.text })).item?.item_id ?? "";
+      if (!itemId) throw computerErrors.failed("Missing receipt for saved computer record", { key: "workbench.computer-record.error.save-failed" });
+      const shot = [...record.steps].reverse().find(step => step.shot)?.shot;
+      const bytes = shot ? ports.records.shot(record.id, shot) : null;
+      if (shot && !bytes) throw computerErrors.not_found("Computer record screenshot missing", { key: "workbench.computer-record.error.shot-missing" });
+      if (shot && bytes) await shelf.admit({ filename: shot, mime: "image/png", bytes_base64: bytes.toString("base64") });
+      json(200, { item_id: itemId, shot: Boolean(shot) });
+    } catch (error) {
+      if (itemId && !await shelf.remove(itemId).then(() => true, () => false)) await shelf.remove(itemId).catch(() => undefined);
+      fail(error);
+    }
+    return true;
+  }
+  const shotMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/(\d+\.png)$/u.exec(url.pathname);
+  if (shotMatch && request.method === "GET") {
+    const bytes = ports.records.shot(shotMatch[1]!, shotMatch[2]!);
+    if (!bytes) { fail(computerErrors.not_found("Computer record screenshot missing", { key: "workbench.computer-record.error.shot-missing" })); return true; }
+    response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    response.end(bytes);
+    return true;
+  }
+  return false;
+}
+
 export async function handleComputerHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ComputerHttpPorts): Promise<boolean> {
   const json = (status: number, body: unknown) => writeLocalJson(response, status, body);
   const fail = (error: unknown) => {
@@ -44,13 +114,11 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
   };
 
   if (url.pathname === "/api/computer/settings") {
-    // The master switch (off by default) and the apps the person added to the forbidden tier.
     if (request.method === "GET") { json(200, { enabled: ports.settings.enabled, forbidden: ports.settings.forbidden() }); return true; }
     if (request.method === "POST") {
       try {
         const body = await readNativePluginJsonBody(request, 2_000);
         if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean computer setting", { text_key: "common.error.invalid" });
-        // Turning it off ends any round's hold on the computer at once, even when the setting cannot be saved (it then reads as off).
         try { ports.settings.setEnabled(body.enabled); }
         finally { if (!body.enabled) ports.desk.pause(); }
         json(200, { enabled: ports.settings.enabled });
@@ -82,16 +150,11 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
   }
 
   if (url.pathname === "/api/computer/permissions") {
-    // The person asks the helper to open the system prompt and the matching pane of System Settings; only the person can grant.
     if (request.method === "GET") {
       try { const status = await ports.helper.ensure(); json(200, { permissions: status.permissions }); }
       catch (error) {
         const problem = localizeWebErrorMessage(error, "common.error.unavailable");
-        json(200, {
-          permissions: null,
-          problem,
-          ...(error instanceof ActionError ? { problem_code: error.code } : {}),
-        });
+        json(200, { permissions: null, problem, ...(error instanceof ActionError ? { problem_code: error.code } : {}) });
       }
       return true;
     }
@@ -127,53 +190,149 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
     return true;
   }
 
-  // The per-round operation records and their screenshots.
-  if (url.pathname === "/api/computer/records" && request.method === "GET") {
-    const session = url.searchParams.get("session") ?? undefined;
-    json(200, { records: ports.records.list(session ? { session_id: session } : {}).map(record => ({
-      id: record.id, goal: record.goal, started_at: record.started_at, ended_at: record.ended_at, outcome: record.outcome,
-      steps: record.steps.length, project_id: record.project_id })) });
-    return true;
-  }
-  const recordMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})$/u.exec(url.pathname);
-  if (recordMatch) {
-    const id = recordMatch[1]!;
-    if (request.method === "GET") { const record = ports.records.get(id); record ? json(200, { record: presentComputerRecord(record) }) : fail(computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" })); return true; }
-    if (request.method === "DELETE") { json(200, { removed: ports.records.remove(id) }); return true; }
-  }
-  // 「放到…」 for the round's record (specs/computer-use §5, M4): the words the panel wrote, then the latest screenshot as a png, to the
-  // platform's receiver (the Shelf, reached through its public actions); if the screenshot cannot follow, the text copy is taken back.
-  const shelfMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/receive$/u.exec(url.pathname);
-  if (shelfMatch && request.method === "POST") {
-    const record = ports.records.get(shelfMatch[1]!);
-    if (!record) { fail(computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" })); return true; }
-    const shelf = ports.shelf();
-    let itemId = "";
-    try {
-      const body = await readNativePluginJsonBody(request, 300_000);
-      if (typeof body?.title !== "string" || !body.title || typeof body.text !== "string" || !body.text) {
-        throw new ActionError("actions.input_invalid", "Missing record title or body", { text_key: "workbench.computer-record.error.content-required" });
-      }
-      itemId = (await shelf.admit({ title: body.title, text: body.text })).item?.item_id ?? "";
-      if (!itemId) throw computerErrors.failed("Missing receipt for saved computer record", { key: "workbench.computer-record.error.save-failed" });
-      const shot = [...record.steps].reverse().find(step => step.shot)?.shot;
-      const bytes = shot ? ports.records.shot(record.id, shot) : null;
-      if (shot && !bytes) throw computerErrors.not_found("Computer record screenshot missing", { key: "workbench.computer-record.error.shot-missing" });
-      if (shot && bytes) await shelf.admit({ filename: shot, mime: "image/png", bytes_base64: bytes.toString("base64") });
-      json(200, { item_id: itemId, shot: Boolean(shot) });
-    } catch (error) {
-      if (itemId && !await shelf.remove(itemId).then(() => true, () => false)) await shelf.remove(itemId).catch(() => undefined);
-      fail(error);
+  return handleComputerRecordsHttp(request, response, url, ports, json, fail);
+}
+
+// ── Computer tab WebSocket channel (S-04, S-web-sessions) ────────────────────
+
+const sendSocket = (ws: WebSocket, message: ComputerServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
+
+export function attachMolisWorkComputerSocket(server: http.Server, controlToken: string, desk: () => ComputerDesk | null): void {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    let pathname = "";
+    try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
+    if (pathname !== COMPUTER_SOCKET_PATH) return;
+    const httpHost = loopbackHost(request.headers.host);
+    const origin = request.headers.origin;
+    let sameHost = !!httpHost;
+    if (sameHost && typeof origin === "string") {
+      try { const parsed = new URL(origin); sameHost = parsed.protocol === "http:" && parsed.host === httpHost; } catch { sameHost = false; }
     }
-    return true;
-  }
-  const shotMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/(\d+\.png)$/u.exec(url.pathname);
-  if (shotMatch && request.method === "GET") {
-    const bytes = ports.records.shot(shotMatch[1]!, shotMatch[2]!);
-    if (!bytes) { fail(computerErrors.not_found("Computer record screenshot missing", { key: "workbench.computer-record.error.shot-missing" })); return true; }
-    response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    response.end(bytes);
-    return true;
-  }
-  return false;
+    if (!sameHost) { socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
+    wss.handleUpgrade(request, socket, head, ws => wss.emit("connection", ws, request));
+  });
+
+  wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
+    const refuse = (error: ActionError) => {
+      const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
+      sendSocket(ws, { type: "error", code: error.code, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)],
+        message: localizeWebErrorMessage(error, "common.error.internal", locale) });
+      ws.close();
+    };
+    let authed = false;
+    let authority: ReturnType<typeof bindWebSocketAuthority>;
+    const bindAuthority = (proof: unknown) => {
+      authority = bindWebSocketAuthority(request, controlToken, proof, ws);
+      return authority !== null && authority.valid();
+    };
+    let visible = true;
+    let offState: (() => void) | null = null;
+    let offFrame: (() => void) | null = null;
+    let inFlight = 0;
+
+    const detach = () => { offState?.(); offFrame?.(); offState = offFrame = null; };
+
+    ws.on("message", (raw: Buffer) => {
+      if (authority && !authority.valid()) { ws.close(); return; }
+      let message: ComputerClientMessage;
+      try { message = JSON.parse(raw.toString("utf8")) as ComputerClientMessage; } catch { return; }
+      if (!authed) {
+        if (message.type !== "auth" || !bindAuthority(message.token)) {
+          return refuse(new ActionError("actions.unauthenticated", "Computer socket authentication failed", { text_key: "workbench.computer.error.authentication" }));
+        }
+        authed = true;
+        const current = desk();
+        if (!current) return refuse(computerErrors.driver_unavailable("Computer desk unavailable", { key: "workbench.side-panel-computer.computer-helper-unavailable-right-now" }));
+        sendSocket(ws, { type: "ready" });
+        sendSocket(ws, { type: "state", state: current.state() });
+        offState = current.onState(state => sendSocket(ws, { type: "state", state }));
+        offFrame = current.onFrame(png => {
+          if (!visible || ws.readyState !== ws.OPEN || inFlight > 1) return;
+          inFlight += 1;
+          ws.send(png, () => { inFlight -= 1; });
+        });
+        return;
+      }
+      const current = desk();
+      if (!current) return;
+      switch (message.type) {
+        case "visible": visible = message.visible; break;
+        case "pause": current.pause(); break;
+        case "takeover": current.takeOver(); break;
+        case "handback": current.handBack(); break;
+        case "stop": current.pause(); break;
+      }
+    });
+    ws.on("close", detach);
+    ws.on("error", detach);
+  });
+}
+
+// ── Host desktop surface registration & wiring ───────────────────────────────
+
+interface ComputerSurfaceProvider {
+  desktop(): HostSurfaceDriver | null;
+}
+
+const providers = new WeakMap<object, ComputerSurfaceProvider>();
+const holders = new WeakMap<object, () => { sessionId: string; projectId: string | null } | null>();
+
+export function computerHolderFor(owner: object): (() => { sessionId: string; projectId: string | null } | null) | undefined {
+  return holders.get(owner);
+}
+
+export function computerSurfacesFor(owner: object): ComputerSurfaceProvider | undefined {
+  return providers.get(owner);
+}
+
+function resolveComputerHelperApp(): string | null {
+  const override = process.env.MOLIS_WORK_COMPUTER_HELPER;
+  if (override) return override;
+  if (process.platform !== "darwin") return null;
+  try {
+    const base = path.dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host")));
+    const app = path.resolve(base, "../native/computer/bin/Molis Work Computer Helper.app");
+    accessSync(path.join(app, "Contents/MacOS/computer-helper"), constants.X_OK);
+    return app;
+  } catch { return null; }
+}
+
+/** Everything the web server needs for the Assistant's desktop (specs/computer-use). */
+export function installComputerDesk(localHost: object, homeDirectory: string, periodic: PeriodicTasks, shelf: () => ComputerShelf): InstalledComputerDesk {
+  const settings = new ComputerSettings(homeDirectory);
+  const records = new ComputerRecords(homeDirectory);
+  const helper = new HelperConnection({ appPath: resolveComputerHelperApp() });
+  const desk = new ComputerDesk({
+    helper, settings, records,
+    onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener),
+    assessActionRisk: createDesktopActionRiskAssessor(homeDirectory),
+  });
+  const provider: ComputerSurfaceProvider = { desktop: () => (settings.enabled ? desk.driver() : null) };
+  const readHolder = () => desk.holding();
+  providers.set(localHost, provider);
+  holders.set(localHost, readHolder);
+  const stopSweep = periodic.every({ id: "computer.records", title: { key: "workbench.periodic-tasks.computer-records" }, owner: "local-host", intervalMs: 60 * 60 * 1000, run: () => records.sweep() });
+  let closing: Promise<void> | undefined;
+  const dispose = () => closing ??= (async () => {
+    if (providers.get(localHost) === provider) providers.delete(localHost);
+    if (holders.get(localHost) === readHolder) holders.delete(localHost);
+    stopSweep(); desk.close(); await helper.close();
+  })().catch(error => { closing = undefined; throw error; });
+  return {
+    desk,
+    close: dispose,
+    handleHttp: (request, response, url) => handleComputerHttp(request, response, url, { settings, helper, desk, records, shelf }),
+    attach: (server, controlToken) => {
+      attachMolisWorkComputerSocket(server, controlToken, () => desk);
+      server.once("close", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); });
+    },
+  };
+}
+
+export interface InstalledComputerDesk {
+  readonly desk: ComputerDesk;
+  close(): Promise<void>;
+  handleHttp(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean>;
+  attach(server: http.Server, controlToken: string): void;
 }

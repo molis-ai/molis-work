@@ -23,7 +23,7 @@ import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMate
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-send-materials.js";
+import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";

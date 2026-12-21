@@ -7,7 +7,7 @@ import { workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-wor
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { assistantWorkPermission } from "./assistant/assistant-work-permissions.js";
 import { whenThere } from "./assistant/assistant-errors.js";
-import { resolveAssistantDelegationChoices } from "./assistant/assistant-delegation-candidates.js";
+import { resolveAssistantDelegationChoices } from "./assistant/assistant-delegation-actions.js";
 import { keptScopes } from "./assistant/assistant-delegation-actions.js";
 import type { AssistantStore, StoredWork } from "./assistant/assistant-store.js";
 

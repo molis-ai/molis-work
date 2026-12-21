@@ -1,4 +1,4 @@
-import { outlivesCall } from "./extension-host/handle-lifetimes.js";
+import { outlivesCall } from "./extension-host/marshal.js";
 import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";

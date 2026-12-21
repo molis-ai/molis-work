@@ -45,7 +45,7 @@ import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
-import { handleLifetime } from "../apps/local-host/dist/extension-host/handle-lifetimes.js";
+import { handleLifetime } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { gatewayActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";

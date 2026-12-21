@@ -29,11 +29,11 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleAgentReviewHttp } from "./agent-review-http.js";
-import { computerHolderFor } from "./computer/computer-surfaces.js";
+import { computerHolderFor } from "./computer/computer-http.js";
 import { isPluginEventManagementPath } from "./plugin-event-http.js";
 import { handleInstalledPluginHttp, handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./assistant/assistant-http.js";
-import { assistantWords } from "./assistant/assistant-saved-text.js";
+import { assistantWords } from "./assistant/assistant-errors.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
 import { personalAccessAttention } from "./personal-access-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
@@ -61,7 +61,7 @@ import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequest
 import type { WebRoute } from "./web-route-table.js";
 import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
-import { handleEvaluationHttp } from "./evaluation/http.js";
+import { handleEvaluationHttp } from "./evaluation/host.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
 
 // The project's own platform routes (specs/archive/repository-anti-corruption W5-07). None names a plugin package; the plugin

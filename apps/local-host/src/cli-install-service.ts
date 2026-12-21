@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installMolisWorkHome } from "./installer/home.js";
 import type { MolisWorkHomeInstallResult } from "./installer/home-contract.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import type { MolisWorkWebServiceAction, MolisWorkWebServicePlan } from "./installer/web-service-contract.js";
+import type { MolisWorkWebServiceAction, MolisWorkWebServicePlan } from "./installer/web-service-platform.js";
 
 function printInstallHelp(): void {
   printCliLine(`molis-work install [--home PATH] [--source PATH] [--version VERSION] [--json]

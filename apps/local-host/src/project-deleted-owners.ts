@@ -16,7 +16,7 @@ import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
 import { declarationText } from "./ui-text-provider.js";
-import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
+import { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
 import { forgetProjectConnectionBindings } from "./connectors/access.js";
 
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */

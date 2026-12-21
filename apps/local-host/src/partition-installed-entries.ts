@@ -2,7 +2,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/home-extension-host.js";
+import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";

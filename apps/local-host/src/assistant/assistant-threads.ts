@@ -1,20 +1,16 @@
-import { savedFailure, type SavedFailure } from "./assistant-saved-text.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { savedFailure, type SavedFailure, assistantErrors } from "./assistant-errors.js";
+import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
-import { workPartition } from "./assistant-service-shared.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { workPartition, type StartThreadReply } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isTerminalAgentPhase, type AgentRunView, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import type { StartThreadReply } from "./assistant-action-schema.js";
-import type { ThreadReplyStatus } from "./assistant-thread-types.js";
 
 interface ThreadPorts {
   actorId: string;
@@ -24,7 +20,9 @@ interface ThreadPorts {
   caller(project: LocalHostProjectReference): Promise<ActionCallContext>;
   alive(): boolean;
 }
+
 const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+
 const identity = (input: StartThreadReply["target"]): string => JSON.stringify([input.provider_id, input.subject_kind, input.subject_id, input.thread_id]);
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */
@@ -302,4 +300,31 @@ export class AssistantThreads {
       || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "Malformed comment context from provider", { text_key: "common.error.internal" });
     return context as AssistantThreadContext;
   }
+}
+
+export interface AssistantThreadRound {
+  request_id: string;
+  attempt_id: string;
+  message_id: string;
+  run_id: string | null;
+  state: "failed" | "starting" | "running" | "delivered" | "delivery-failed" | "stopped" | "needs-check";
+  error?: string;
+  context: AssistantThreadContext;
+  reader: ActionReference;
+  writer: ActionReference;
+}
+
+export interface ThreadReplyStatus {
+  work_id: string;
+  revision: number;
+  message_id: string;
+  state: string;
+  error?: string;
+}
+
+/** Discussion rounds consume only the owner-frozen snapshot; ordinary work memories and method catalogs stay out. */
+export function threadReplyMaterials(round: AssistantThreadRound) {
+  const title = round.context.title + " · Thread context";
+  return { materials: [planTextMaterial({ material_id: "thread-" + round.attempt_id, title, text: round.context.text })],
+    told: { undos: [] as string[], unsettled: [] as string[] } };
 }

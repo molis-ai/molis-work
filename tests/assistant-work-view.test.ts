@@ -7,7 +7,7 @@ import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
 
 const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor", "origin", "revision", "scope", "session_id", "state", "title", "updated_at", "work_id"];
 

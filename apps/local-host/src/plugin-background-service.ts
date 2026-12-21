@@ -4,7 +4,7 @@ import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createPluginBackgroundClient, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { onHomePermissionRevoked } from "./permission-host.js";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
-import { outlivesCall } from "./extension-host/handle-lifetimes.js";
+import { outlivesCall } from "./extension-host/marshal.js";
 
 /**
  * Definitions that declare a background command or an activation's jobs; only they get `services.background`, whether the plugin is the Host's

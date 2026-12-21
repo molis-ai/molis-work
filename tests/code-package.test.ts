@@ -28,7 +28,7 @@ import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginFixedVersionsFor } from "../apps/local-host/dist/plugin-fixed-versions.js";
 import { encode } from "../apps/local-host/dist/extension-host/marshal.js";
 import { Peer, type PeerSide } from "../apps/local-host/dist/extension-host/peer.js";
-import type { CallMessage } from "../apps/local-host/dist/extension-host/protocol.js";
+import type { CallMessage } from "../apps/local-host/dist/extension-host/marshal.js";
 import { person } from "./fixtures/home-sandbox.js";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-03T00:00:00.000Z";

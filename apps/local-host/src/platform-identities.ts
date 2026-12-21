@@ -2,10 +2,10 @@ import type { ActionDefinition, ActionSceneDefinition } from "@molis-ai/molis-wo
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
 import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION } from "./assistant/assistant-line-actions.js";
-import { assistantRelatedAction } from "./assistant/assistant-related-action.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "./assistant/assistant-rule-actions.js";
-import { assistantThreadActions } from "./assistant/assistant-thread-actions.js";
-import { computerRecordActions } from "./computer/computer-record-source.js";
+import { assistantRelatedAction } from "./assistant/assistant-line-actions.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "./assistant/assistant-line-actions.js";
+import { assistantThreadActions } from "./assistant/assistant-line-actions.js";
+import { computerRecordActions } from "./computer/computer-records.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_SCENES } from "./home-actions.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS } from "./project-runtime-setting-actions.js";

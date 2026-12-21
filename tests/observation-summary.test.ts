@@ -12,7 +12,7 @@ import { observeHostTextUsage, hostTextOrigin } from "../apps/local-host/dist/ho
 import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
-import { flushPendingOfferedSkills, recordSkillStage } from "../apps/local-host/dist/agent-definitions/skill-round-records.js";
+import { flushPendingOfferedSkills, recordSkillStage } from "../apps/local-host/dist/agent-definitions/skill-catalog-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observationHome, person, pluginCaller } from "./fixtures/observation-home.js";
 

@@ -1,5 +1,5 @@
 import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
-import { installedAuthPins } from "./connectors/install-auth.js";
+import { installedAuthPins } from "./connectors/service-records.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';

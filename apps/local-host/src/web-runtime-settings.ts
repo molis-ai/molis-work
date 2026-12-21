@@ -7,7 +7,7 @@ import { decodeLocalWebPathPart, sendLocalWebRefusal, sendLocalWebJson as sendJs
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { isSupportedRuntimeId, type SupportedRuntimeId } from "./installer/runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import type { MolisWorkWebServiceAction } from "./installer/web-service-contract.js";
+import type { MolisWorkWebServiceAction } from "./installer/web-service-platform.js";
 import { hostLog } from "./host-log.js";
 
 export function serviceProcessId(): number {

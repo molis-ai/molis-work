@@ -1,19 +1,131 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { browserErrors, isBrowserError } from "./errors.js";
-import fs from "node:fs";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import type http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
+import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { localizeActionErrorResponse } from "../ui-error-words.js";
+import { homePermissionServiceFor } from "../permission-host.js";
+import { bindWebSocketAuthority } from "../socket-authority.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
-import { type BrowserHost } from "./browser-host.js";
-import type { BrowserSiteDecisions } from "./browser-surfaces.js";
+import { resolveWebLocale } from "../web-locale.js";
+import type { BrowserHost, BrowserListener, BrowserPage } from "./browser-host.js";
+import { browserErrors, isBrowserError } from "./cdp.js";
+
+// --- Surface registry and per-site permission decisions ---
+
+interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allow" | "block"; readonly at: string }
+
+interface BrowserSurfaceProvider {
+  driverFor(projectId: string): Promise<HostSurfaceDriver | null>;
+  siteDecisions(): readonly SurfaceSiteDecision[];
+}
+
+const providers = new WeakMap<object, BrowserSurfaceProvider>();
+
+export function registerBrowserSurfaces(owner: object, provider: BrowserSurfaceProvider): () => void {
+  providers.set(owner, provider);
+  return () => { if (providers.get(owner) === provider) providers.delete(owner); };
+}
+
+export function browserSurfacesFor(owner: object): BrowserSurfaceProvider | undefined {
+  return providers.get(owner);
+}
+
+const PERSON_CALLER: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+const HOME_SCOPE = { kind: "home" } as const;
+const BROWSER_SUBJECT_PREFIX = "browser:";
+const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
+const SITE_ORIGIN_PATTERN = /^https?:\/\/[^/?#\s]+$/u;
 
 /**
- * The browser's HTTP side (spec §3.2): files the person picks for a page's file chooser, finished downloads, and the
- * page text 交给助理 takes. Mutations pass the Host's usual local control check before they reach here.
+ * Sites the person allowed without asking or blocked outright, and the Assistant-browser switch.
+ * Stored solely in UnifiedPermissionService (`permission_grants`, Decision 70 / D-26 · zero legacy migration):
+ * any leftover `browser/sites.json` on disk is ignored so revoked grants cannot resurrect across restarts (`C-09`).
  */
+export class BrowserSiteDecisions {
+  constructor(private readonly homeDirectory: string) {}
+
+  private service() {
+    return homePermissionServiceFor(this.homeDirectory);
+  }
+
+  get assistantEnabled(): boolean {
+    const denies = this.service().listGrantsSync({
+      scopeKey: "home",
+      subjectKey: ASSISTANT_SUBJECT,
+      capabilityPrefix: capability.operateBrowser,
+      effect: "deny",
+    });
+    return !denies.some(row => row.capability === capability.operateBrowser);
+  }
+
+  setAssistantEnabled(enabled: boolean): void {
+    this.service().patchToggleSync(PERSON_CALLER, {
+      scope: HOME_SCOPE,
+      subjectKey: ASSISTANT_SUBJECT,
+      capability: capability.operateBrowser,
+      enabled,
+    });
+  }
+
+  list(): readonly SurfaceSiteDecision[] {
+    return this.service()
+      .listGrantsSync({ scopeKey: "home", capabilityPrefix: capability.operateSurface })
+      .filter(row => row.subjectKey.startsWith(BROWSER_SUBJECT_PREFIX) && row.capability === capability.operateSurface)
+      .map(row => ({
+        scope: row.subjectKey.slice(BROWSER_SUBJECT_PREFIX.length),
+        decision: row.effect === "allow" ? ("allow" as const) : ("block" as const),
+        at: row.createdAt,
+      }));
+  }
+
+  blocked(scope: string): boolean {
+    return this.service().listGrantsSync({
+      scopeKey: "home",
+      subjectKey: subjectKeyOf({ kind: "browser", origin: scope }),
+      capabilityPrefix: capability.operateSurface,
+      effect: "deny",
+    }).some(row => row.capability === capability.operateSurface);
+  }
+
+  set(scope: string, decision: "allow" | "block" | "forget"): readonly SurfaceSiteDecision[] {
+    if (!SITE_ORIGIN_PATTERN.test(scope)) throw browserErrors.invalid("Expected an HTTP or HTTPS origin", { key: "workbench.browser.error.site-address" });
+    const service = this.service();
+    const subjectKey = subjectKeyOf({ kind: "browser", origin: scope });
+    if (decision === "forget") {
+      const existing = service.listGrantsSync({ scopeKey: "home", subjectKey, capabilityPrefix: capability.operateSurface })
+        .filter(row => row.capability === capability.operateSurface);
+      if (existing.length) service.applySync(PERSON_CALLER, existing.map(row => ({ kind: "revoke" as const, grantId: row.grantId })));
+      return this.list();
+    }
+    service.applySync(PERSON_CALLER, [{
+      kind: "store",
+      input: {
+        scope: HOME_SCOPE,
+        subjectKey,
+        capability: capability.operateSurface,
+        origin: "explicit_grant",
+        source: "ui_toggle",
+        subjectLabel: { literal: scope },
+      },
+      effect: decision === "allow" ? "allow" : "deny",
+      liftsDeny: true,
+    }]);
+    return this.list();
+  }
+}
+
+// --- Browser HTTP endpoints ---
+
 interface BrowserHttpPorts {
   readonly browsers: () => BrowserHost;
   readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
@@ -25,8 +137,7 @@ interface BrowserHttpPorts {
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 /** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
 const MAX_NAME_BYTES = 255;
-const ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
-const SITE_ORIGIN_PATTERN = /^https?:\/\/[^/?#\s]+$/u;
+const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
   const fail = (error: unknown) => {
@@ -80,7 +191,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       return true;
     }
   }
-  const match = ROUTE.exec(url.pathname);
+  const match = PROJECT_BROWSER_ROUTE.exec(url.pathname);
   if (!match) return false;
   const projectId = decodeURIComponent(match[1]!);
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
@@ -145,4 +256,199 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     }
     return true;
   }
+}
+
+// --- Side-panel browser WebSocket (`/browser`) ---
+
+interface BrowserSocketOptions {
+  readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
+  /** The person started using the page while the assistant drove it (spec D09): the assistant pauses first. */
+  readonly onTakeover?: (page: BrowserPage) => void | Promise<void>;
+}
+
+const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
+  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+};
+
+interface BrowserSocketSession {
+  readonly ws: WebSocket;
+  readonly browsers: () => BrowserHost;
+  readonly options: BrowserSocketOptions;
+  readonly listener: BrowserListener;
+  readonly isClosed: () => boolean;
+  readonly authorityValid: () => boolean;
+  readonly currentPage: () => BrowserPage | null;
+  readonly enqueueInput: (task: () => Promise<void>) => Promise<void>;
+}
+
+async function takeoverFirst(page: BrowserPage, onTakeover?: (page: BrowserPage) => void | Promise<void>): Promise<void> {
+  if (page.controlMode !== "assistant") return;
+  page.setControl({ mode: "taken-over", work_id: page.snapshot().control.work_id, activity: null });
+  await onTakeover?.(page);
+}
+
+async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activePage: BrowserPage, message: BrowserClientMessage): Promise<void> {
+  const { ws, browsers, options, listener, isClosed, authorityValid, currentPage, enqueueInput } = session;
+  const takeover = async (): Promise<boolean> => {
+    await takeoverFirst(activePage, options.onTakeover);
+    if (isClosed()) return false;
+    if (!authorityValid()) { ws.close(); return false; }
+    return true;
+  };
+  switch (message.type) {
+    case "visible": activePage.setVisible(listener, !!message.visible); return;
+    case "resize": await activePage.resize(message.viewport); return;
+    case "navigate": {
+      if (!await takeover()) return;
+      if (message.search_engine !== undefined) browsers().search.select(message.search_engine);
+      const result = await activePage.navigate(message.input);
+      if (result?.query !== undefined) sendSocketMessage(ws, { type: "choose-search-engine", input: message.input, engines: browsers().search.choices });
+      return;
+    }
+    case "history": if (await takeover()) await activePage.history(message.delta === 1 ? 1 : -1); return;
+    case "reload": if (await takeover()) await activePage.reload(); return;
+    case "stop": await activePage.stop(); return;
+    case "restart": await browsers().restart(); return;
+    case "popup-close": await activePage.closePopup(); return;
+    case "takeover":
+      activePage.setControl({ mode: "taken-over", work_id: activePage.snapshot().control.work_id, activity: null });
+      await options.onTakeover?.(activePage);
+      return;
+    case "handback":
+      if (activePage.controlMode === "taken-over") activePage.setControl({ mode: "person", work_id: null, activity: null });
+      return;
+    case "mouse": case "key": case "text": case "compose": case "copy":
+      // An immediate copy follows the input that created its selection, even across async page calls.
+      await enqueueInput(async () => {
+        if (isClosed() || currentPage() !== activePage || !authorityValid()) return;
+        if (message.type === "copy") {
+          const text = await activePage.selectedText();
+          if (!isClosed() && currentPage() === activePage && authorityValid()) sendSocketMessage(ws, { type: "copied", text, request_id: message.request_id });
+          return;
+        }
+        if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
+        await takeoverFirst(activePage, options.onTakeover);
+        if (isClosed() || currentPage() !== activePage) return;
+        if (!authorityValid()) { ws.close(); return; }
+        await activePage.input(message);
+      });
+      return;
+    case "dialog": await activePage.answerDialog(String(message.id), !!message.accept, message.prompt_text); return;
+    case "file-chooser-cancel": activePage.cancelFileChooser(String(message.id)); return;
+    default: return;
+  }
+}
+
+function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
+  const socketLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
+  const fail = (error: unknown) => {
+    const { body } = actionErrorResponse(error);
+    sendSocketMessage(ws, { type: "error", code: body.code, text_key: body.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)],
+      message: localizeWebErrorMessage(error, "common.error.internal", socketLocale) });
+  };
+  let authed = false, closed = false, inFlight = 0;
+  let authority: ReturnType<typeof bindWebSocketAuthority>;
+  let page: BrowserPage | null = null;
+  let detach: (() => void) | null = null;
+  // A slow link must not queue frames without end: at most two are in flight. A frame that comes while two are is held,
+  // replacing any held before it, and goes out as soon as one is written.
+  let held: Buffer | null = null;
+  const sendFrame = (jpeg: Buffer) => {
+    inFlight++;
+    ws.send(jpeg, { binary: true }, () => {
+      inFlight--;
+      const next = held;
+      held = null;
+      if (next && ws.readyState === ws.OPEN) sendFrame(next);
+    });
+  };
+  const listener: BrowserListener = {
+    state: state => sendSocketMessage(ws, { type: "state", state }),
+    frame: jpeg => {
+      if (ws.readyState !== ws.OPEN) return;
+      if (inFlight > 1) { held = jpeg; return; }
+      sendFrame(jpeg);
+    },
+    copied: text => sendSocketMessage(ws, { type: "copied", text }),
+  };
+  ws.on("close", () => { closed = true; page = null; detach?.(); detach = null; });
+  // Binding the page (watch, attach) waits on the project check, and the panel sends what follows right behind it.
+  let bound: Promise<void> = Promise.resolve();
+  let inputTail: Promise<void> = Promise.resolve();
+  const bind = async (message: Extract<BrowserClientMessage, { type: "watch" | "attach" }>) => {
+    if (typeof message.project_id !== "string" || !await options.projectExists(message.project_id)) {
+      fail(browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
+      return;
+    }
+    if (closed) return;
+    if (!authority?.valid()) { ws.close(); return; }
+    if (message.type === "watch") {
+      if (page) return;
+      page = browsers().page(message.project_id);
+      detach = page.watch(listener);
+      return;
+    }
+    detach?.();
+    page = browsers().page(message.project_id);
+    detach = page.attach(listener, message.viewport);
+  };
+  const session: BrowserSocketSession = {
+    ws, browsers, options, listener,
+    isClosed: () => closed,
+    authorityValid: () => Boolean(authority?.valid()),
+    currentPage: () => page,
+    enqueueInput: task => { const next = inputTail.then(task); inputTail = next.catch(() => undefined); return next; },
+  };
+  ws.on("message", async (raw: RawData, binary: boolean) => {
+    if (authority && !authority.valid()) { ws.close(); return; }
+    if (binary) return;
+    let message: BrowserClientMessage;
+    try { message = JSON.parse(String(raw)) as BrowserClientMessage; } catch { return; }
+    try {
+      if (!authed) {
+        authority = message.type === "auth" ? bindWebSocketAuthority(request, controlToken, message.token, ws) : null;
+        if (!authority?.valid()) {
+          fail(new ActionError("actions.unauthenticated", "Browser socket authentication failed", { text_key: "common.error.browser-auth-failed" }));
+          ws.close();
+          return;
+        }
+        authed = true; sendSocketMessage(ws, { type: "ready" }); return;
+      }
+      if (message.type === "watch" || message.type === "attach") {
+        const binding = bound.then(() => bind(message));
+        bound = binding.catch(() => undefined);
+        await binding;
+        return;
+      }
+      await bound;
+      if (closed) return;
+      if (!authority?.valid()) { ws.close(); return; }
+      if (!page) return;
+      await dispatchBrowserSocketMessage(session, page, message);
+    } catch (error) { fail(error); }
+  });
+}
+
+/**
+ * The side panel's browser channel: screencast frames down, the person's input up. Authenticated like the terminal
+ * channel — same-host origin, then the control token as the first message — and bound to one project's page.
+ */
+export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    let pathname = "";
+    try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
+    if (pathname !== BROWSER_SOCKET_PATH) return;
+    const httpHost = loopbackHost(request.headers.host);
+    const origin = request.headers.origin;
+    let sameHost = !!httpHost;
+    if (sameHost && typeof origin === "string") {
+      try { const parsed = new URL(origin); sameHost = parsed.protocol === "http:" && parsed.host === httpHost; } catch { sameHost = false; }
+    }
+    if (!sameHost) { socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
+    wss.handleUpgrade(request, socket, head, ws => wss.emit("connection", ws, request));
+  });
+  wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
+    handleBrowserSocketConnection(ws, request, controlToken, browsers, options);
+  });
 }

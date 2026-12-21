@@ -130,7 +130,7 @@ test("action field labels, booleans and lists localize via readText while preser
 });
 
 test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {
-  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
+  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
   const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
   const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
   const rule = ASSISTANT_RULE_ACTIONS.add.action.input_schema;

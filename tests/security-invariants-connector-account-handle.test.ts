@@ -12,7 +12,7 @@ import { HomeServices } from "../apps/local-host/dist/connectors/service-records
 import { lastConnectorCheck } from "../apps/local-host/dist/connectors/store.js";
 import { githubIntegrationManifest, catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { createHostSessionsPorts } from "../apps/local-host/dist/sessions-ports.js";
-import { installedAuthPins } from "../apps/local-host/dist/connectors/install-auth.js";
+import { installedAuthPins } from "../apps/local-host/dist/connectors/service-records.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { readPluginIdentity, checkCandidateKey, checkConnectorConnection, inspectApiConnection } from "../apps/local-host/dist/connectors/access.js";
 import { cliCall, cliLoginJob, connectCli, inspectCliConnection, readCliIdentity, startCliLogin } from "../apps/local-host/dist/connectors/cli.js";

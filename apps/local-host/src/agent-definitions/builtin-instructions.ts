@@ -1,5 +1,5 @@
 import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
-import { ASSISTANT_ROUND_PROMPTS } from "../assistant/assistant-round-prompts.js";
+import { ASSISTANT_ROUND_PROMPTS } from "../assistant/assistant-agent.js";
 import { CONVERSATION_ASIDE, DRAFT_RESULT } from "../draft-instructions.js";
 import { CONTEXTUAL_RULES } from "@molis-ai/molis-work-kernel/contextual";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";

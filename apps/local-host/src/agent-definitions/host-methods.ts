@@ -1,10 +1,17 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { declaresOnly, type PluginAgentBody, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SHELF_PLUGIN_ID, shelfManifest, shelfMethods } from "@molis-ai/molis-work-module-shelf/surface";
-import { platformSurfaceText } from "../ui-text-provider.js";
+import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import { hostLog } from "../host-log.js";
+import { readKeptPackage, type KeptPackage } from "../plugin-package.js";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { skillDisplayWords, type SkillDisplayWords } from "./skill-display-words.js";
+import { platformSurfaceText } from "../ui-text-provider.js";
+import { skillDisplayWords, type SkillDisplayWords } from "./display-words.js";
 
 const methodBody = (id: string) => readFileSync(new URL(`../../methods/${id}.md`, import.meta.url), "utf8").trimEnd();
 
@@ -29,6 +36,7 @@ const ASSISTANT_METHODS: readonly PluginMethodDefinition[] = [
     when_not_to_use: "Carrying out the work a Skill describes.",
     applies_to: "assistant", tools: [], body: methodBody("skill-authoring") },
 ];
+
 /** Their words in the Workbench's language files, each key written out so the translation check sees it read. */
 const assistantMethodWords = (skillId: string, locale: string | null): SkillDisplayWords | undefined => {
   const t = (key: string) => readWorkbenchText(key, locale);
@@ -72,4 +80,62 @@ export const hostMethodInstallId = (ownerId: string) => `host:${ownerId}`;
 /** One host method by its reference, for an instruction that follows it. */
 export function hostMethod(ownerId: string, skillId: string): PluginMethodDefinition | undefined {
   return HOST_METHOD_OWNERS.find(owner => owner.owner_id === ownerId)?.methods.find(method => method.skill_id === skillId);
+}
+
+// ── System Skill packs ────────────────────────────────────────────────────────
+// Packs under `plugins/content/` whose `pack-content.json` writes `system`, packed by `pnpm build` into `system-skills/`.
+
+/** A system pack's place in a `SkillSelection`: there is no installation, so its id is the pack's. */
+export const systemPackInstallId = (pluginId: string) => `system:${pluginId}`;
+
+export interface SystemSkillPack {
+  manifest: PluginManifest;
+  digest: string;
+  bodies: readonly PluginAgentBody[];
+  localePacks: KeptPackage["localePacks"];
+  default_state: "auto" | "manual";
+  skill_default_states?: Readonly<Record<string, "auto" | "manual">>;
+  /** A declared resource's bytes, by its package path. */
+  file(path: string): Uint8Array | undefined;
+}
+
+export function systemSkillsDirectory(): string {
+  return path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "system-skills");
+}
+
+const readPacks = new Map<string, readonly SystemSkillPack[]>();
+
+/** Every pack in the folder, read once per process: the folder is build output and does not change under a running Host. */
+export function systemSkillPacks(directory = systemSkillsDirectory()): readonly SystemSkillPack[] {
+  const held = readPacks.get(directory);
+  if (held) return held;
+  const packs: SystemSkillPack[] = [];
+  let names: string[] = [];
+  try { names = readdirSync(directory).filter(name => name.endsWith(".json")).sort(); } catch { /* A build without system packs has no folder. */ }
+  for (const name of names) {
+    try {
+      const { default_state, skill_default_states: rawOverrides, manifest: declared, files } = JSON.parse(readFileSync(path.join(directory, name), "utf8")) as {
+        default_state?: unknown; skill_default_states?: unknown; manifest: Record<string, unknown>; files: Array<{ path: string; content_base64: string }> };
+      if (default_state !== "auto" && default_state !== "manual") throw new Error("Skill default_state must be auto or manual");
+      let skill_default_states: Record<string, "auto" | "manual"> | undefined;
+      if (rawOverrides !== undefined) {
+        if (!rawOverrides || typeof rawOverrides !== "object" || Array.isArray(rawOverrides)) {
+          throw new Error("Skill skill_default_states must be an object");
+        }
+        skill_default_states = {};
+        for (const [skillId, state] of Object.entries(rawOverrides as Record<string, unknown>)) {
+          if (state !== "auto" && state !== "manual") throw new Error(`Skill default state for ${skillId} must be auto or manual`);
+          skill_default_states[skillId] = state;
+        }
+      }
+      const payload = completeContentPackagePayload({ manifest: declared, files }, { publisher_id: "molis-work" });
+      const kept = readKeptPackage(payload);
+      if (!declaresOnly(kept.manifest) || name !== `${kept.manifest.plugin_uuid}.json`) throw new Error("Expected a content-only system skill pack named by plugin UUID");
+      const bytes = new Map(files.map(file => [file.path, Buffer.from(file.content_base64, "base64")]));
+      packs.push({ manifest: kept.manifest, digest: pluginPackageDigest(payload), bodies: "agentBodies" in kept ? kept.agentBodies : [], localePacks: kept.localePacks, default_state,
+        ...(skill_default_states ? { skill_default_states } : {}), file: at => bytes.get(at) });
+    } catch (error) { hostLog.warn("skills", "system_pack_unreadable", error, { file: name }); }
+  }
+  readPacks.set(directory, packs);
+  return packs;
 }

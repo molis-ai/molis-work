@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { collectRuntimeDependencies, removedByOverrides } from "../apps/local-host/src/installer/home-dependencies.ts";
+import { collectRuntimeDependencies, removedByOverrides } from "../apps/local-host/src/installer/home-source.ts";
 import type { RuntimeDependencyPackage } from "../apps/local-host/src/installer/home-contract.ts";
 
 const root = fileURLToPath(new URL("../package.json", import.meta.url));

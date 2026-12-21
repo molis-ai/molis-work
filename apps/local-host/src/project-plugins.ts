@@ -21,7 +21,7 @@ import { type ProjectPluginState, projectPluginPlatforms, type StartedProject, s
 import { installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
-import { closeStandaloneExtensionHost } from "./extension-host/home-extension-host.js";
+import { closeStandaloneExtensionHost } from "./extension-host/extension-host.js";
 import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf } from "./plugin-install-records.js";
 import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 import { partitionPluginHostFor, PartitionPeers, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";

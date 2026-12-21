@@ -18,7 +18,7 @@ import {
   registerHomeTables, type HomeStoreDeclaration, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
-import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/agent-declarations.js";
+import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";

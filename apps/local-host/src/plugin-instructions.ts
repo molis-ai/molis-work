@@ -8,7 +8,7 @@ import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
-import { notRunning } from "./agent-definitions/agent-declarations.js";
+import { notRunning } from "./agent-definitions/skill-settings.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { pluginPackageText } from "./ui-text-provider.js";

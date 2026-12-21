@@ -15,7 +15,7 @@ import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-loca
 import { readWorkbenchRef, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
 import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
-import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";
+import { locateBrowser } from "../apps/local-host/dist/browser/cdp.js";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserPageState, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 

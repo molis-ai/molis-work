@@ -4,7 +4,7 @@ import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledge
 import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 import { idempotentSqliteSchema, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
-import { SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-cases.js";
+import { SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
 import { SKILL_TABLES_SQL } from "./agent-definitions/skill-settings.js";
 
 /**

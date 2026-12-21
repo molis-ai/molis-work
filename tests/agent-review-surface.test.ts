@@ -12,7 +12,7 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-backgrou
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
-import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-review-words.js";
+import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 import { agentReviewDeckDecisions, AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 

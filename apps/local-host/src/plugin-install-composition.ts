@@ -1,5 +1,5 @@
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
-import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { activeScopeSkillScenes } from "./agent-definitions/skill-catalog-host.js";
 import { skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { homedir } from "node:os";
@@ -19,7 +19,7 @@ import { SkillAuthoringService, draftSkill } from "./skill-authoring.js";
 import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
-import { skillModel } from "./agent-definitions/skill-workshop.js";
+import { skillModel } from "./agent-definitions/skill-catalog-host.js";
 import { textModelAvailability, type HostCompleteText } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
 import type { SkillAuthoring } from "./plugin-install-actions.js";

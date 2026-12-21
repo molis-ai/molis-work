@@ -32,7 +32,7 @@ import {
   type TypeSafeProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { FunctionsHttpRouteTable } from "../apps/local-host/dist/judgment-rules-http/routes.js";
-import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/route-handlers.js";
+import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/routes.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
 import { renderFunctionsSettings } from "../apps/workbench/dist/judgment-rules/ui.js";

@@ -1,9 +1,13 @@
-import type { AssistantTokenUsage, AssistantUsageTotals as UsageTotals } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentRunUsage, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantTokenUsage, AssistantUsageTotals as UsageTotals, AssistantUsage, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AgentRunUsage, type AgentUsageCoverage, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { RUNTIME, type AssistantServicePorts } from "./assistant-service-shared.js";
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+
 /** The provider's totals and provenance for the three token fields shown by the Assistant. */
 export function assistantTokenUsage(usage?: AgentRunUsage): AssistantTokenUsage {
   const source = (field: keyof AssistantTokenUsage["coverage"]) => usage?.tokens[field] == null ? "unknown" : usage.coverage?.[field] ?? "unknown";
@@ -19,11 +23,14 @@ const totalsOf = (field: "input" | "output" | "cached") => `COALESCE(SUM(${field
       THEN CASE WHEN MAX(${field}_source IN ('estimated','partial-estimated')) THEN 'partial-estimated' ELSE 'partial' END
     WHEN MAX(${field}_source='estimated') THEN 'estimated'
     ELSE 'reported' END AS ${field}_source`;
+
 const TOTALS = `${totalsOf("input")}, ${totalsOf("output")}, ${totalsOf("cached")}, COUNT(*) AS rounds,
   COUNT(*) FILTER (WHERE input_source IN ('unknown','partial','partial-estimated')
     OR output_source IN ('unknown','partial','partial-estimated')) AS unreported`;
+
 type TotalsRow = { input: number; output: number; cached: number; rounds: number; unreported: number;
   input_source: AgentUsageCoverage; output_source: AgentUsageCoverage; cached_source: AgentUsageCoverage };
+
 const totals = (row: TotalsRow): UsageTotals =>
   ({ input: Number(row.input), output: Number(row.output), cached_input: Number(row.cached), rounds: Number(row.rounds), unreported_rounds: Number(row.unreported),
     coverage: { input: row.input_source, output: row.output_source, cached_input: row.cached_source } });
@@ -89,4 +96,37 @@ export function startOfToday(now: Date, zone: string): string {
     else right = mid;
   }
   return new Date(right).toISOString();
+}
+
+/** Usage of the Assistant's finished rounds, from the runtime's receipts. */
+export class AssistantUsageStats {
+  constructor(private readonly store: Pick<AssistantStore, "usage">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly delegations: Pick<AssistantDelegations, "parentOf">) {}
+
+  async today(): Promise<AssistantUsage["today"]> {
+    const since = startOfToday(this.now(), this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+    await this.collect();
+    return this.store.usage.since(this.actorId, since);
+  }
+
+  /** A sub-task shares the total of the work that delegated it, including its other sub-tasks. */
+  async forWork(work: StoredWork): Promise<NonNullable<AssistantWorkView["usage"]>> {
+    const owner = this.delegations.parentOf(work) ?? work;
+    const ids = this.store.usage.workIds(this.actorId, owner);
+    await this.collect(ids);
+    const used = this.store.usage.of(this.actorId, ids);
+    return { ...used, tokens: used.input + used.output };
+  }
+
+  private async collect(workIds?: readonly string[]): Promise<void> {
+    const pending = this.store.usage.unrecorded(this.actorId, workIds);
+    if (!pending.length) return;
+    const host = await this.ports.host().catch(() => null);
+    if (!host) return;
+    const adapter = host.adapter(RUNTIME);
+    for (const { work_id, session_id, run_id } of pending) {
+      const view = await adapter.read({ session_id, run_id }).catch(() => null);
+      if (!view || !isTerminalAgentPhase(view.phase)) continue;
+      this.store.usage.record(this.actorId, { work_id, run_id, ended_at: view.ended_at ?? this.now().toISOString(), ...assistantTokenUsage(view.usage) });
+    }
+  }
 }

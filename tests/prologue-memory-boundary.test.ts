@@ -13,7 +13,7 @@ import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-selection.js";
+import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**

@@ -15,7 +15,7 @@ import { handleWebSearchSettingsHttp } from "./web-search-http.js";
 import { handlePlacementHttp } from "./placement-http.js";
 import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
-import { handleEvaluationHttp } from "./evaluation/http.js";
+import { handleEvaluationHttp } from "./evaluation/host.js";
 import { bindLocalWebActions, invokeLocalWebCatalogAction } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";

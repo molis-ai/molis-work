@@ -8,7 +8,7 @@ import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/ag
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
-import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
+import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/host-methods.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";

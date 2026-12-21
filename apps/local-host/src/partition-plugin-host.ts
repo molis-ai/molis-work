@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
-import { sweepHomeExtensionHosts } from "./extension-host/home-extension-host.js";
+import { sweepHomeExtensionHosts } from "./extension-host/extension-host.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { manifestWordResolver, pluginDisplayName, pluginPackageText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";

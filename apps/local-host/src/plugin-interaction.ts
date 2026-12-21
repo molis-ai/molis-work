@@ -6,7 +6,7 @@ import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assi
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { agentQuestionView } from "./agent-question-card.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-next-steps.js";
-import { assistantCardView } from "./assistant/assistant-card-view.js";
+import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { isWebLocale, readText, pageLocale, runWithLocale } from "./web-locale.js";
 

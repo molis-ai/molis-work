@@ -14,7 +14,7 @@ import { namedDatabasePath, prepareLocalProjectStorage } from "./project-storage
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { ensureHomeStorageOwner } from "./home-storage-lifetime.js";
-import { preflightMemoryHome } from "./memory/memory-initialization.js";
+import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { cliText, dispatchCliProjectCommand, cliFlagValue as value,
   readCliJsonPayload as payload, printV1Help } from "@molis-ai/molis-work-app-cli";
 

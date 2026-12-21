@@ -2,7 +2,7 @@ import { matchLocale, type PluginLocaleReader } from '@molis-ai/molis-work-plugi
 import { activeLocale } from './web-locale.js';
 import { stripSkillFrontmatter } from '@molis-ai/molis-work-plugin-sdk';
 import { cutCharacters } from '@molis-ai/molis-work-plugin-sdk/whole-units';
-import { skillDisplayWords } from './agent-definitions/skill-display-words.js';
+import { skillDisplayWords } from './agent-definitions/display-words.js';
 /**
  * What the install preview says about a package's Skills (specs/skill-packs/contract-design.md §4.3, §5): every Skill its Manifest's
  * `methods` declare, in the declaration's own words with its body's opening, and in an upgrade what changed against the installed

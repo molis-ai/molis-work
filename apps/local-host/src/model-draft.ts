@@ -9,7 +9,7 @@ import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
-import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";

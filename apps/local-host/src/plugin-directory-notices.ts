@@ -2,7 +2,7 @@ import { DIRECTORY_NOTICE_KEYS } from "@molis-ai/molis-work-contracts/services/a
 import { randomUUID } from "node:crypto";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
-import { assistantWords } from "./assistant/assistant-saved-text.js";
+import { assistantWords } from "./assistant/assistant-errors.js";
 import type { DirectoryReadOrigin, PluginDirectoryReadResult } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 
 /**

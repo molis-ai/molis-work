@@ -12,7 +12,7 @@ import { createAggregateReplica, createAggregateCopy, createCollectionCopy } fro
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
-import { outlivesCall } from './extension-host/handle-lifetimes.js';
+import { outlivesCall } from './extension-host/marshal.js';
 
 /** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */
 export interface PluginSyncLibraryPort {

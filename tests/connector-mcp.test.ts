@@ -1,5 +1,5 @@
 import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
-import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { fixtureIntegrations, startFixture, startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -2658,7 +2658,7 @@ test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (def
 });
 
 test("a slow MCP answer is delivered once, while explicitly cancelling another request still reaches the server", async t => {
-  const { ConnectorMcpClient } = await import("../apps/local-host/dist/connectors/mcp-client.js");
+  const { ConnectorMcpClient } = await import("../apps/local-host/dist/connectors/mcp-local.js");
   const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
   const [local, peer] = InMemoryTransport.createLinkedPair();
   const reply = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();

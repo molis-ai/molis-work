@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantContributions } from "../apps/local-host/src/assistant/assistant-contributions.js";
+import { assistantContributions } from "../apps/local-host/src/assistant/assistant-round-actions.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const view = (provider: string, capability: string, action: Partial<ActionView["action"]>, operation: "query" | "command" = "query"): ActionView => ({

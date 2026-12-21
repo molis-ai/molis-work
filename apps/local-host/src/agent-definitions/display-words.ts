@@ -1,4 +1,4 @@
-import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { roleDisplayKeys, SKILL_DISPLAY_FIELDS, skillDisplayKey, type PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PromptDefinition, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -7,10 +7,35 @@ import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { listArg, createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
+export type SkillDisplayWords = Pick<PluginMethodDeclaration, (typeof SKILL_DISPLAY_FIELDS)[number]>;
+
 interface DisplaySource { reader: PluginTextReader; namespace: string; source: AgentDefinitionSource }
 
 // Only the current trusted construction binds these objects. JSON declarations and user edits carry no marker.
 const sources = new WeakMap<object, DisplaySource>();
+
+/** Lookup a zero-argument localized string from selected/fallback packs. */
+function plainMessage(selected: ReturnType<PluginTextReader["pack"]> | null, fallback: ReturnType<PluginTextReader["pack"]>, key: string): string | undefined {
+  const message = selected?.messages[key] ?? fallback?.messages[key];
+  return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : undefined;
+}
+
+/**
+ * The caller supplies the reader for this exact registration or verified package. Optional keys only project fields it declares. The keys
+ * start with the prefix the reader carries (its Manifest's), installed or only previewed alike.
+ */
+export function skillDisplayWords(declaration: PluginMethodDeclaration, reader: PluginTextReader | null, locale: string | null): SkillDisplayWords {
+  if (!reader) return declaration;
+  const selected = locale === null ? null : reader.pack(locale);
+  const fallback = reader.pack(reader.default);
+  const projected: SkillDisplayWords = { ...declaration };
+  for (const field of SKILL_DISPLAY_FIELDS) {
+    if (declaration[field] === undefined) continue;
+    const message = plainMessage(selected, fallback, skillDisplayKey(reader.textOwner.prefix, declaration.skill_id, field));
+    if (message !== undefined) projected[field] = message;
+  }
+  return projected;
+}
 
 /**
  * Says whose words a declaration's rows are read in. Each prompt also takes its owner's default-language words along as the fallback of its
@@ -66,9 +91,8 @@ function words(source: DisplaySource, id: string, original: { name: string; purp
   const result = { ...original };
   if (!role) return result;
   for (const field of Object.keys(original) as (keyof typeof original)[]) {
-    const key = role[field];
-    const message = selected?.messages[key] ?? fallback?.messages[key];
-    if (typeof message === "string" && localeMessageArguments(message).length === 0) result[field] = message;
+    const message = plainMessage(selected, fallback, role[field]);
+    if (message !== undefined) result[field] = message;
   }
   return result;
 }
@@ -175,8 +199,7 @@ export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: st
   const key = source?.namespace ? SOURCE_TITLES[source.namespace] : owner.source.kind === "system" ? SOURCE_TITLES[owner.source.module] : undefined;
   if (!key) return owner.source.title;
   const reader = source?.namespace ? source.reader : workbenchPlatformText;
-  const message = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
-  return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : owner.source.title;
+  return plainMessage(locale ? reader.pack(locale) : null, reader.pack(reader.default), key) ?? owner.source.title;
 }
 
 export function displayAgentRole(role: AgentRoleView, model: DisplayModel): AgentRoleView {

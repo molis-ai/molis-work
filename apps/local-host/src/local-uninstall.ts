@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { LocalCatalogMetadata, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { MolisWorkUninstallService } from "./installer/uninstall.js";
-import type { MolisWorkUninstallServiceOptions, UninstallProjectAccess } from "./installer/uninstall-contract.js";
+import type { MolisWorkUninstallServiceOptions, UninstallProjectAccess } from "./installer/uninstall-files.js";
 import { listCatalogProjectsForUninstall } from "@molis-ai/molis-work-module-projects";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { resolveConfiguredHome } from "./product-home.js";

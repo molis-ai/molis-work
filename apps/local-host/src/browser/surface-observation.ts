@@ -1,11 +1,256 @@
-import { randomUUID } from "node:crypto";
-import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-import type { HostSurfaceObservationKind, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostSurfaceContext, HostSurfaceExpectedTarget, HostSurfaceObservationKind } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { readTextRange, ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { browserErrors } from "./errors.js";
-import type { SurfaceElementOutline } from "./surface-node-types.js";
-import type { BrowserSurfaceRound, BrowserSurfaceSession } from "./surface-round.js";
+import type { BrowserPage } from "./browser-host.js";
+import { browserErrors } from "./cdp.js";
+
+/** The serialized outline shared by the Node owner and its DOM program, without either environment's APIs. */
+export interface SurfaceElementOutline {
+  role: string; name: string; value: string; states: string[]; x: number; y: number; href: string;
+}
+export interface SurfaceOutline {
+  path: string; title: string; vw: number; vh: number; sy: number; max: number;
+  elements: SurfaceElementOutline[]; text: string;
+}
+
+// --- Retained DOM node outline ---
+
+type PageSession = Awaited<ReturnType<BrowserPage["session"]>>;
+interface Outline extends Omit<SurfaceOutline, "elements"> {
+  elements: Array<SurfaceElementOutline & { node: string }>;
+}
+interface RetainedNodes {
+  session: PageSession; contextId: number; group: string; objectId: string; url: string; takeovers: number; popupDepth: number; nodes: Map<string, number>;
+}
+interface RemoteValue<T> { result?: { objectId?: string; value?: T }; exceptionDetails?: unknown }
+
+// Built from the type-checked DOM program, following the same bundle/read pattern as the workbench's clients.
+const OUTLINE_SCRIPT = readFileSync(new URL("./surface-capture.js", import.meta.url), "utf8").trim();
+const READ_OUTLINE = readFileSync(new URL("./surface-read.js", import.meta.url), "utf8").trim();
+const RESOLVE_NODE = readFileSync(new URL("./surface-resolve.js", import.meta.url), "utf8").trim();
+
+const targetUnavailable = () => browserErrors.load_failed("Observed browser target unavailable", { key: "workbench.browser.error.target-unavailable" });
+
+/** One observation owned by this browser driver, shared by approval description and pointer injection. */
+export class BrowserSurfaceNodes {
+  private retained: RetainedNodes | null = null;
+  private generation = 0;
+
+  constructor(private readonly page: BrowserPage, private readonly assertRound: () => void) {}
+
+  async clear(): Promise<number> {
+    const generation = ++this.generation;
+    const retained = this.retained;
+    this.retained = null;
+    if (retained) await retained.session.send("Runtime.releaseObjectGroup", { objectGroup: retained.group }).catch(() => undefined);
+    return generation;
+  }
+
+  private current(retained: RetainedNodes, session: PageSession): boolean {
+    this.assertRound(); retained.session.assertCurrent(); session.assertCurrent();
+    const state = this.page.snapshot();
+    return retained.session.targetId === session.targetId && retained.url === state.url && retained.takeovers === this.page.takeoverCount && retained.popupDepth === state.popup_depth && !state.loading;
+  }
+
+  /** Called after the driver invalidates the preceding observation, including any non-tree look. */
+  async observe(generation: number, original: () => void): Promise<Outline> {
+    original(); this.assertRound();
+    if (generation !== this.generation) throw targetUnavailable();
+    const session = await this.page.session(() => { original(); this.assertRound(); });
+    const tree = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } };
+    original(); this.assertRound(); session.assertCurrent();
+    const frameId = tree.frameTree?.frame?.id;
+    if (!frameId) throw targetUnavailable();
+    const world = await session.send("Page.createIsolatedWorld", { frameId, worldName: "molis-surface-nodes" });
+    original(); this.assertRound(); session.assertCurrent();
+    if (!Number.isInteger(world.executionContextId)) throw targetUnavailable();
+    const contextId = world.executionContextId as number;
+    const retained: RetainedNodes = { session, contextId, group: `molis-browser-nodes-${randomUUID()}`, objectId: "", url: this.page.snapshot().url, takeovers: this.page.takeoverCount, popupDepth: this.page.snapshot().popup_depth, nodes: new Map() };
+    const assertCurrent = () => { original(); if (generation !== this.generation || !this.current(retained, session)) throw targetUnavailable(); };
+    try {
+      const captured = await session.send("Runtime.evaluate", { contextId: retained.contextId, expression: OUTLINE_SCRIPT, objectGroup: retained.group, returnByValue: false }, assertCurrent) as RemoteValue<never>;
+      assertCurrent();
+      if (captured.exceptionDetails || !captured.result?.objectId) throw targetUnavailable();
+      retained.objectId = captured.result.objectId;
+      const read = await session.send("Runtime.callFunctionOn", { objectId: retained.objectId, functionDeclaration: READ_OUTLINE, returnByValue: true }, assertCurrent) as RemoteValue<Omit<Outline, "elements"> & { elements: SurfaceElementOutline[] }>;
+      assertCurrent();
+      if (read.exceptionDetails || !read.result?.value) throw targetUnavailable();
+      const outline = read.result.value;
+      const elements = outline.elements.map((element, index) => {
+        const node = `node_${randomUUID().replaceAll("-", "")}`;
+        retained.nodes.set(node, index);
+        return { ...element, node };
+      });
+      this.retained = retained;
+      return { ...outline, elements };
+    } catch (error) {
+      await session.send("Runtime.releaseObjectGroup", { objectGroup: retained.group }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async resolve(node: string, original: () => void): Promise<{ x: number; y: number; label: string; session: PageSession; assertCurrent(): void; release(): Promise<void> }> {
+    original(); this.assertRound();
+    const retained = this.retained, index = retained?.nodes.get(node), generation = this.generation;
+    if (!retained || index === undefined) throw targetUnavailable();
+    let documentId: string | undefined;
+    try {
+      const session = await this.page.session(() => { original(); this.assertRound(); });
+      original();
+      if (retained !== this.retained || !this.current(retained, session)) throw targetUnavailable();
+      const assertCurrent = () => {
+        original();
+        if (retained !== this.retained || generation !== this.generation || !this.current(retained, session)) throw targetUnavailable();
+      };
+      const document = await session.send("Runtime.evaluate", { contextId: retained.contextId, expression: "document", objectGroup: retained.group, returnByValue: false }, assertCurrent) as RemoteValue<never>;
+      if (document.exceptionDetails || !document.result?.objectId) throw targetUnavailable();
+      documentId = document.result.objectId;
+      assertCurrent();
+      // This is the final awaited check before the caller dispatches input. The temporary document handle is released
+      // after that input, so neither cleanup nor another asynchronous identity read can stale the checked point.
+      const resolved = await session.send("Runtime.callFunctionOn", { objectId: retained.objectId, functionDeclaration: RESOLVE_NODE,
+        arguments: [{ value: index }, { objectId: documentId }], returnByValue: true }, assertCurrent) as RemoteValue<{ x: number; y: number; label: string } | null>;
+      assertCurrent();
+      if (resolved.exceptionDetails || !resolved.result?.value) throw targetUnavailable();
+      return { ...resolved.result.value, session: retained.session, assertCurrent,
+        async release() { await session.send("Runtime.releaseObject", { objectId: documentId }).catch(() => undefined); } };
+    } catch (error) {
+      if (documentId) await retained.session.send("Runtime.releaseObject", { objectId: documentId }).catch(() => undefined);
+      throw error;
+    }
+  }
+}
+
+// --- Round state for a single Assistant session ---
+
+const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+// Namespace for range references issued by this driver, independent of page content.
+export const OBSERVATION_ID_PREFIX = "browser-";
+const observationExpired = () => browserErrors.load_failed("Browser observation expired", { key: "workbench.computer.error.observation-expired" });
+
+/** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
+export class BrowserSurfaceRound {
+  readonly nodes: BrowserSurfaceNodes;
+  private live = true;
+  private idle: ReturnType<typeof setTimeout> | undefined;
+  private readonly screens: string[] = [];
+  private readonly inputs = new Set<Promise<void>>();
+  private observation?: { id: string; text?: string; assertCurrent(): void };
+
+  constructor(readonly page: BrowserPage, readonly context: HostSurfaceContext,
+    private readonly enabled: () => boolean, private readonly blocked: (origin: string) => boolean) {
+    this.nodes = new BrowserSurfaceNodes(page, this.assertCurrent);
+  }
+
+  assertCurrent = (): void => {
+    requireSynchronous(this.context.assertCurrent());
+    if (!this.live) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
+    if (!this.enabled()) throw new ActionError("actions.forbidden", "Assistant browser access disabled", { text_key: "workbench.side-panel-browser.assistant-no-longer-uses-side-panel-browser" });
+    if (this.page.controlMode === "taken-over") throw browserErrors.load_failed("Person took over the browser", { key: "workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand" });
+    const state = this.page.snapshot();
+    if (this.page.sourceKnown && !state.origin && state.url !== "") throw browserErrors.load_failed("Page has no web origin", { key: "workbench.browser.error.unsupported-page" });
+    if (this.blocked(state.origin)) throw new ActionError("actions.forbidden", "Assistant access to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });
+  };
+  assertDestination(url: string): void {
+    this.assertCurrent();
+    if (this.blocked(new URL(url).origin)) throw new ActionError("actions.forbidden", "Navigation to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });
+  }
+
+  async ready(): Promise<void> {
+    this.assertCurrent(); await this.context.beforeEffect(); this.assertCurrent();
+  }
+
+  identity(targetId: string): string {
+    return `${targetId}\u0000${this.page.snapshot().url}\u0000${this.page.takeoverCount}\u0000${this.page.documentGeneration}`;
+  }
+
+  async session(expected?: HostSurfaceExpectedTarget) {
+    const original = () => { requireSynchronous(expected?.assertCurrent()); this.assertCurrent(); };
+    original();
+    const session = await this.page.session(original);
+    original(); session.assertCurrent();
+    if (expected && (expected.identity !== this.identity(session.targetId) || expected.scope !== (this.page.snapshot().origin || "about:blank"))) {
+      throw browserErrors.load_failed("Observed page or origin changed", { key: "workbench.prologue.error.surface-changed" });
+    }
+    const url = this.page.snapshot().url, takeovers = this.page.takeoverCount;
+    const assertCurrent = () => {
+      original(); session.assertCurrent();
+      if (this.page.snapshot().url !== url || this.page.takeoverCount !== takeovers) throw browserErrors.load_failed("Page URL or takeover count changed", { key: "workbench.prologue.error.surface-changed" });
+    };
+    return { ...session, assertCurrent,
+      send: (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => session.send(method, params, () => { assertCurrent(); requireSynchronous(beforeSend?.()); }),
+      cleanup: session.send,
+    };
+  }
+
+  mark(summary: string, point: { x: number; y: number } | null): void {
+    this.assertCurrent();
+    this.page.setControl({ mode: "assistant", work_id: this.context.session_id, activity: { summary, point, at: new Date().toISOString() } });
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => { if (this.live) this.releaseControl(); }, 60_000);
+    this.idle.unref?.();
+  }
+
+  private releaseControl(): void {
+    if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
+  }
+
+  beginObservation(assertCurrent: () => void) {
+    assertCurrent();
+    const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: OBSERVATION_ID_PREFIX + randomUUID(), assertCurrent };
+    this.observation = observation;
+    return {
+      id: observation.id,
+      retain: (text: string) => {
+        assertCurrent();
+        if (this.observation !== observation) throw observationExpired();
+        observation.text = text;
+      },
+    };
+  }
+
+  readObservationText(id: string, offset: number, length?: number): TextRange {
+    this.assertCurrent();
+    const observation = this.observation;
+    if (observation?.id !== id || observation.text === undefined) throw observationExpired();
+    observation.assertCurrent();
+    return readTextRange(observation.text, offset, length);
+  }
+
+  rememberScreen(bytes: Uint8Array): void {
+    this.assertCurrent(); this.screens.push(digest(bytes));
+    if (this.screens.length > 32) this.screens.shift();
+  }
+  masked(bytes: Uint8Array): boolean { return this.live && this.screens.includes(digest(bytes)); }
+
+  input(operation: () => Promise<void>): Promise<void> {
+    this.assertCurrent(); const pending = operation(); this.inputs.add(pending);
+    return pending.finally(() => { this.inputs.delete(pending); });
+  }
+  async drainInputs(): Promise<void> { await Promise.allSettled(this.inputs); }
+
+  async settle(): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, 250)); this.assertCurrent();
+    for (let waited = 0; this.page.snapshot().loading && waited < 10_000; waited += 200) {
+      await new Promise(resolve => setTimeout(resolve, 200)); this.assertCurrent();
+    }
+  }
+
+  async release(): Promise<void> {
+    if (!this.live) return;
+    this.live = false; this.observation = undefined; clearTimeout(this.idle); this.screens.length = 0; this.releaseControl();
+    await this.drainInputs();
+    await this.nodes.clear();
+  }
+}
+
+export type BrowserSurfaceSession = Awaited<ReturnType<BrowserSurfaceRound["session"]>>;
+
+// --- Surface observation, focus inspection, and masked screenshot ---
 
 // Inline preview sizes. The round retains the uncut observation for range reads.
 const OBSERVATION_PREVIEW_UNITS = 20_000;
@@ -21,9 +266,7 @@ interface CollectedFrame {
   readonly foreignToParent: boolean;
 }
 
-function isOpaqueOrigin(origin: string | undefined): boolean {
-  return !origin || origin === "null" || origin === "://";
-}
+const isOpaqueOrigin = (origin: string | undefined): boolean => !origin || origin === "null" || origin === "://";
 
 function collectFrames(node: FrameTreeNode | undefined, parentId?: string, parentOrigin?: string, out: CollectedFrame[] = []): CollectedFrame[] {
   const id = typeof node?.frame?.id === "string" && node.frame.id ? node.frame.id : undefined;
@@ -75,9 +318,8 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
 
 /**
  * The focused text field, or null when focus is verifiably on no place that takes typing: the page itself, or an ordinary
- * element such as a button or link (an SPA that has just re-rendered often leaves focus there). The page body goes through the
- * same native check as any element. Refused like before: a frame, an element with a shadow root the page cannot see into
- * (the body included), a non-field that says it is a text box, and any element marked as a password, card or one-time code.
+ * element such as a button or link. Refused: a frame, an element with a shadow root the page cannot see into,
+ * a non-field that says it is a text box, and any element marked as a password, card or one-time code.
  */
 export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (field: SurfaceField | null) => T | Promise<T>): Promise<T> {
   const frame = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode }; session.assertCurrent();
@@ -124,76 +366,73 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
 
 const MASK_CSS = 'input[type="password" i],input[autocomplete*="cc-" i],input[autocomplete="one-time-code" i]{color:transparent!important;text-shadow:none!important;background:#1d1d1f!important;caret-color:transparent!important}';
 
+const injectMaskStyleScript = (maskId: string) => `(() => {
+  const css = ${JSON.stringify(MASK_CSS)}, id = ${JSON.stringify(maskId)};
+  let unreadable = 0;
+  const apply = (root) => {
+    if (!root) return;
+    const target = root === document ? (document.head || document.documentElement) : root;
+    if (target && !root.getElementById?.(id) && !target.querySelector?.('#' + id)) {
+      const s = document.createElement('style'); s.id = id; s.textContent = css; target.append(s);
+    }
+    for (const el of root.querySelectorAll ? root.querySelectorAll('*') : []) {
+      if (el.localName === 'iframe' || el.localName === 'frame') {
+        let readable = false;
+        try { readable = Boolean(el.contentDocument); } catch { readable = false; }
+        if (!readable) unreadable += 1;
+      }
+      if (el.shadowRoot) apply(el.shadowRoot);
+    }
+  };
+  apply(document);
+  return unreadable;
+})()`;
+
+const coverForeignFramesScript = (maskId: string) => `(() => {
+  const id = ${JSON.stringify(maskId)}, docEl = document.documentElement;
+  if (!docEl) return;
+  let idx = 0;
+  const cover = (root) => {
+    if (!root || !root.querySelectorAll) return;
+    for (const f of root.querySelectorAll('iframe,frame')) {
+      let readable = false;
+      try { readable = Boolean(f.contentDocument); } catch { readable = false; }
+      if (readable) continue;
+      const r = f.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const ov = document.createElement('div');
+      ov.id = id + '_ov_' + (idx++);
+      ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+      docEl.append(ov);
+    }
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) cover(el.shadowRoot);
+  };
+  cover(document);
+})()`;
+
+const cleanupMaskScript = (maskId: string) => `(() => {
+  const id = ${JSON.stringify(maskId)};
+  const clear = (root) => {
+    if (!root || !root.querySelectorAll) return;
+    for (const node of root.querySelectorAll('[id^="' + id + '"]')) node.remove();
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) clear(el.shadowRoot);
+  };
+  clear(document);
+})()`;
+
 async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSession): Promise<Uint8Array> {
   const maskId = `__molis_side_mask_${randomUUID().replaceAll("-", "")}`;
   const maskedContexts: number[] = [];
-  const injectStyleExpression = `(() => {
-    const css = ${JSON.stringify(MASK_CSS)};
-    const id = ${JSON.stringify(maskId)};
-    let unreadable = 0;
-    const apply = (root) => {
-      if (!root) return;
-      const target = root === document ? (document.head || document.documentElement) : root;
-      if (target && !root.getElementById?.(id) && !target.querySelector?.('#' + id)) {
-        const s = document.createElement('style');
-        s.id = id;
-        s.textContent = css;
-        target.append(s);
-      }
-      const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
-      for (const el of all) {
-        if (el.localName === 'iframe' || el.localName === 'frame') {
-          let readable = false;
-          try { readable = Boolean(el.contentDocument); } catch { readable = false; }
-          if (!readable) unreadable += 1;
-        }
-        if (el.shadowRoot) apply(el.shadowRoot);
-      }
-    };
-    apply(document);
-    return unreadable;
-  })()`;
-  const coverForeignFramesExpression = `(() => {
-    const id = ${JSON.stringify(maskId)};
-    const docEl = document.documentElement;
-    if (!docEl) return;
-    let idx = 0;
-    const cover = (root) => {
-      if (!root || !root.querySelectorAll) return;
-      for (const f of root.querySelectorAll('iframe,frame')) {
-        let readable = false;
-        try { readable = Boolean(f.contentDocument); } catch { readable = false; }
-        if (readable) continue;
-        const r = f.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const ov = document.createElement('div');
-        ov.id = id + '_ov_' + (idx++);
-        ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
-        docEl.append(ov);
-      }
-      for (const el of root.querySelectorAll('*')) {
-        if (el.shadowRoot) cover(el.shadowRoot);
-      }
-    };
-    cover(document);
-  })()`;
-  const cleanupExpression = `(() => {
-    const id = ${JSON.stringify(maskId)};
-    const clear = (root) => {
-      if (!root || !root.querySelectorAll) return;
-      for (const node of root.querySelectorAll('[id^="' + id + '"]')) node.remove();
-      for (const el of root.querySelectorAll('*')) {
-        if (el.shadowRoot) clear(el.shadowRoot);
-      }
-    };
-    clear(document);
-  })()`;
+  const injectStyleExpression = injectMaskStyleScript(maskId);
+  const coverForeignFramesExpression = coverForeignFramesScript(maskId);
+  const cleanupExpression = cleanupMaskScript(maskId);
+  const maskFailed = () => browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
   try {
     const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
     session.assertCurrent();
     const frames = collectFrames(tree.frameTree);
     const mainFrame = frames[0];
-    if (!mainFrame) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    if (!mainFrame) throw maskFailed();
     let childMaskFailed = false;
     const maskedForeignChildren = new Map<string, number>();
     const unreadableByFrame = new Map<string, number>();
@@ -219,32 +458,20 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
     maskedContexts.push(mainContextId);
     const mainMask = await session.send("Runtime.evaluate", { contextId: mainContextId, expression: injectStyleExpression, returnByValue: true });
     session.assertCurrent();
-    if (mainMask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    if (mainMask.exceptionDetails) throw maskFailed();
     const mainUnreadable = (mainMask.result as { value?: unknown } | undefined)?.value;
     if (typeof mainUnreadable === "number") unreadableByFrame.set(mainFrame.id, mainUnreadable);
     else childMaskFailed = true;
     // Cross-site OOPIFs may be omitted from `Page.getFrameTree` altogether; cover unreadable frames whenever any child mask
     // failed or any accessible frame sees more unreadable child frames than were masked under it.
-    let needsForeignOverlay = childMaskFailed;
-    if (!needsForeignOverlay) {
-      for (const [frameId, unreadable] of unreadableByFrame) {
-        if (unreadable > (maskedForeignChildren.get(frameId) ?? 0)) {
-          needsForeignOverlay = true;
-          break;
-        }
-      }
-    }
+    const needsForeignOverlay = childMaskFailed || [...unreadableByFrame].some(([frameId, unreadable]) => unreadable > (maskedForeignChildren.get(frameId) ?? 0));
     if (needsForeignOverlay) {
       for (const contextId of maskedContexts) {
         let overlay: Record<string, unknown>;
-        try {
-          overlay = await session.send("Runtime.evaluate", { contextId, expression: coverForeignFramesExpression });
-        } catch {
-          session.assertCurrent();
-          throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
-        }
+        try { overlay = await session.send("Runtime.evaluate", { contextId, expression: coverForeignFramesExpression }); }
+        catch { session.assertCurrent(); throw maskFailed(); }
         session.assertCurrent();
-        if (overlay.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+        if (overlay.exceptionDetails) throw maskFailed();
       }
     }
     const { width, height } = round.page.snapshot().viewport;

@@ -5,7 +5,7 @@ import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contract
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { awaitWebServerShutdown } from "./web-server-close.js";
 import { WEB_ACCOUNT_COOKIE, type WebAccountSession } from "./personal-web-sessions.js";
-import { prepareMemoryHome, preflightMemoryHome } from "./memory/memory-initialization.js";
+import { prepareMemoryHome, preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { bindPersonalSpaceAuthority } from './personal-space-authority.js';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';

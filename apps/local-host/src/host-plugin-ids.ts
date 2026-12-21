@@ -2,7 +2,7 @@ import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import type { ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
 import { bundledPackagesDirectory, releasePackageIds, releasePackages } from "./bundled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-import { systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
+import { systemSkillPacks } from "./agent-definitions/host-methods.js";
 
 /**
  * The platform parts' own ids (S-75, ac-trust T6): its surfaces, Shelf and system Skill packs, which no installation in any project or the

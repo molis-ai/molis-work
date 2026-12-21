@@ -6,17 +6,17 @@
  * taking the last one away takes the package off. Only text: no resources, no scripts.
  */
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { SkillModel } from './agent-definitions/skill-workshop.js';
+import type { SkillModel } from './agent-definitions/skill-catalog-host.js';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
-import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
+import type { SkillCaseStore } from './agent-definitions/skill-settings.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { contentPackageDraft, mintAssetUuid, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
-import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
+import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-catalog-host.js';
 import { textModelRequired, type HostTextRequestOptions } from './host-complete-text.js';
 import { hostLog } from './host-log.js';
 import { readWorkbenchText } from './ui-error-words.js';

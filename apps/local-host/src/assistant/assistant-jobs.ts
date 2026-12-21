@@ -1,4 +1,4 @@
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
 import { createHash } from "node:crypto";
 import { ActionError, actionDotPathValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -7,17 +7,18 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantBackgroundJob 
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
-import { ownerOf } from "./assistant-round-start.js";
+import { ownerOf, RUNTIME } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { hostLog } from "../host-log.js";
 
-const RUNTIME = "prologue";
 /** How often its owner is asked: after 15 s, then twice as long each time, at most every 5 minutes. */
 const JOB_LOOKS = { first_ms: 15_000, max_ms: 300_000 };
+
 type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
+
 type Ended = NonNullable<JobStep["job"]["ended"]>;
+
 const JOB_KEYS = {
   done: "workbench.assistant-job.done",
   expired: "workbench.assistant-job.expired",
@@ -86,65 +87,15 @@ export class AssistantJobs {
     const key = `${work.work_id}.${tag}`;
     let following = this.#following.get(key);
     if (!following) {
-      following = this.#registerFollow(work, view, declared, action, jobId, key, control);
+      following = registerJobFollow(this.ports, () => this.#listening === null,
+        (w, ctrl) => this.#ensureGraph(w, ctrl), graphs => this.#listen(graphs),
+        work, view, declared, action, jobId, key, control);
       this.#following.set(key, following);
       void following.finally(() => {
         if (this.#following.get(key) === following) this.#following.delete(key);
       }).catch(() => undefined);
     }
     return await following;
-  }
-
-  async #registerFollow(
-    work: StoredWork,
-    view: ActionView,
-    declared: NonNullable<ActionView["action"]["background_job"]>,
-    action: { capability_id: string; provider_id: string },
-    jobId: string | number,
-    key: string,
-    control?: AgentActionReviewControl,
-  ): Promise<{ taskboard_id: string; node_id: string } | null> {
-    const taskboard_id = await this.#ensureGraph(work, control);
-    if (!taskboard_id || this.#listening === null) return null;
-    const host = await this.ports.host();
-    if (this.#listening === null) return null;
-    const adapter = host.adapter(RUNTIME);
-    const graphs = adapter.collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
-    const inputHold = this.ports.store.permissionTransitions.holdWorkInput(work.work_id);
-    try {
-      const assertCurrent = () => {
-        if (this.#listening === null) throw assistantErrors.cancelled("Assistant job service closed", { key: "common.error.cancelled" });
-        inputHold.assertCurrent();
-        control?.assertCurrent();
-        const current = this.ports.store.get(this.ports.actorId, work.work_id);
-        if (current.archived || current.delegated_by?.taken_back_at || AssistantJobs.graphOf(current) !== taskboard_id) {
-          throw assistantErrors.state("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
-        }
-      };
-      const effectControl: AgentActionReviewControl = {
-        beforeEffect: async () => { await control?.beforeEffect(); assertCurrent(); },
-        assertCurrent,
-      };
-      // Check authority synchronously before arming the SDK wait, without entering `adapter.withEffect`:
-      // `graphs.follow` arms `checkLane`'s background `setTimeout`, which would otherwise inherit the
-      // short-lived `AsyncLocalStorage` write fence and fail on future polls after `inputHold.release()`.
-      await effectControl.beforeEffect();
-      effectControl.assertCurrent();
-      this.#listen(graphs);
-      const { node_id } = await graphs.follow({
-        taskboard_id,
-        key,
-        job_id: String(jobId),
-        title: `${view.provider.title} · ${view.action.title}`,
-        every: JOB_LOOKS,
-        ...(declared.deadline_ms === undefined ? {} : { deadline_ms: declared.deadline_ms }),
-        query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] },
-      });
-      return { taskboard_id, node_id };
-    } finally {
-      inputHold.release();
-    }
   }
 
   async #ensureGraph(work: StoredWork, control?: AgentActionReviewControl): Promise<string | null> {
@@ -156,94 +107,13 @@ export class AssistantJobs {
     if (current.executor.kind !== "assistant") return null;
     let opening = this.#opening.get(work.work_id);
     if (!opening) {
-      opening = this.#openGraph(current, control);
+      opening = openJobWorkGraph(this.ports, () => this.#listening === null, current, control);
       this.#opening.set(work.work_id, opening);
       void opening.finally(() => {
         if (this.#opening.get(work.work_id) === opening) this.#opening.delete(work.work_id);
       }).catch(() => undefined);
     }
     return await opening;
-  }
-
-  async #openGraph(initial: StoredWork, control?: AgentActionReviewControl): Promise<string | null> {
-    if (this.#listening === null) return null;
-    const host = await this.ports.host();
-    if (this.#listening === null) return null;
-    const adapter = host.adapter(RUNTIME);
-    const graphs = adapter.collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
-    const inputHold = this.ports.store.permissionTransitions.holdWorkInput(initial.work_id);
-    try {
-      const readCurrent = (): StoredWork => {
-        if (this.#listening === null) throw assistantErrors.cancelled("Assistant job service closed", { key: "common.error.cancelled" });
-        inputHold.assertCurrent();
-        control?.assertCurrent();
-        const current = this.ports.store.get(this.ports.actorId, initial.work_id);
-        if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== "assistant"
-          || ownerOf(current) !== ownerOf(initial)) {
-          throw assistantErrors.state("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
-        }
-        return current;
-      };
-      const effectControl: AgentActionReviewControl = {
-        beforeEffect: async () => { await control?.beforeEffect(); readCurrent(); },
-        assertCurrent: () => { readCurrent(); },
-      };
-      let current = readCurrent();
-      const already = AssistantJobs.graphOf(current);
-      if (already) return already;
-      if (typeof graphs.open !== "function") {
-        throw assistantErrors.unsupported("Cannot open task graph for background jobs", { key: "common.error.invalid" });
-      }
-
-      if (!current.session_id) {
-        const role = current.reply_target ? "thread-reply" : ASSISTANT_ROLE_ID;
-        const sessionInput = {
-          project_id: ownerOf(current),
-          plugin_id: ASSISTANT_PLUGIN_ID,
-          install_id: ASSISTANT_INSTALL_ID,
-          actor_id: this.ports.actorId,
-          title: current.title,
-          role_id: role,
-        };
-        const created = typeof host.createSession === "function"
-          ? await host.createSession(RUNTIME, sessionInput, {
-              manifest: ASSISTANT_AGENT,
-              authorizedDirectories: [],
-              beforeStart: effectControl.beforeEffect,
-              assertBeforeStart: effectControl.assertCurrent,
-            })
-          : typeof adapter.createSession === "function"
-            ? await adapter.createSession(sessionInput, {
-                beforeStart: effectControl.beforeEffect,
-                assertBeforeStart: effectControl.assertCurrent,
-              })
-            : (() => { throw assistantErrors.unsupported("Cannot create a session for background jobs", { key: "common.error.invalid" }); })();
-        current = this.#persistSessionOnce(initial.work_id, readCurrent, created.session_id);
-        const openedAlready = AssistantJobs.graphOf(current);
-        if (openedAlready) return openedAlready;
-      }
-
-      await effectControl.beforeEffect();
-      effectControl.assertCurrent();
-      const opened = await ensureRootWorkGraph(async () => graphs, this.ports.store, this.ports.actorId, current, effectControl.assertCurrent);
-      return AssistantJobs.graphOf(opened) ?? null;
-    } finally {
-      inputHold.release();
-    }
-  }
-
-  #persistSessionOnce(workId: string, readCurrent: () => StoredWork, sessionId: string): StoredWork {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const latest = readCurrent();
-      if (latest.session_id) return latest;
-      try {
-        return this.ports.store.update(this.ports.actorId, workId, latest.revision, { session_id: sessionId }, false);
-      } catch (error) {
-        if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
-      }
-    }
-    throw assistantErrors.conflict("Concurrent changes prevented saving the session", { key: "workbench.assistant.error.save-conflict" });
   }
 
   /**
@@ -391,8 +261,129 @@ export class AssistantJobs {
   }
 
   async #graphs(): Promise<AgentConversationBoardPort> {
-    const graphs = (await this.ports.host()).adapter(RUNTIME).collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
-    return graphs;
+    return requireJobBoards(await this.ports.host());
+  }
+}
+
+function requireJobBoards(host: AgentHost): AgentConversationBoardPort {
+  const graphs = host.adapter(RUNTIME).collaboration?.boards;
+  if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
+  return graphs;
+}
+
+function readLiveJobWork(
+  ports: JobPorts,
+  workId: string,
+  isClosed: () => boolean,
+  inputHold: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>,
+  control: AgentActionReviewControl | undefined,
+  stillOwned: (current: StoredWork) => boolean,
+): StoredWork {
+  if (isClosed()) throw assistantErrors.cancelled("Assistant job service closed", { key: "common.error.cancelled" });
+  inputHold.assertCurrent();
+  control?.assertCurrent();
+  const current = ports.store.get(ports.actorId, workId);
+  if (current.archived || current.delegated_by?.taken_back_at || !stillOwned(current)) {
+    throw assistantErrors.state("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
+  }
+  return current;
+}
+
+async function registerJobFollow(
+  ports: JobPorts,
+  isClosed: () => boolean,
+  ensureGraph: (work: StoredWork, control?: AgentActionReviewControl) => Promise<string | null>,
+  listen: (graphs: AgentConversationBoardPort) => void,
+  work: StoredWork,
+  view: ActionView,
+  declared: NonNullable<ActionView["action"]["background_job"]>,
+  action: { capability_id: string; provider_id: string },
+  jobId: string | number,
+  key: string,
+  control?: AgentActionReviewControl,
+): Promise<{ taskboard_id: string; node_id: string } | null> {
+  const taskboard_id = await ensureGraph(work, control);
+  if (!taskboard_id || isClosed()) return null;
+  const host = await ports.host();
+  if (isClosed()) return null;
+  const graphs = requireJobBoards(host);
+  const inputHold = ports.store.permissionTransitions.holdWorkInput(work.work_id);
+  try {
+    const assertCurrent = () => { readLiveJobWork(ports, work.work_id, isClosed, inputHold, control, current => AssistantJobs.graphOf(current) === taskboard_id); };
+    const effectControl: AgentActionReviewControl = { beforeEffect: async () => { await control?.beforeEffect(); assertCurrent(); }, assertCurrent };
+    await effectControl.beforeEffect();
+    effectControl.assertCurrent();
+    listen(graphs);
+    const { node_id } = await graphs.follow({
+      taskboard_id,
+      key,
+      job_id: String(jobId),
+      title: `${view.provider.title} · ${view.action.title}`,
+      every: JOB_LOOKS,
+      ...(declared.deadline_ms === undefined ? {} : { deadline_ms: declared.deadline_ms }),
+      query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] },
+    });
+    return { taskboard_id, node_id };
+  } finally {
+    inputHold.release();
+  }
+}
+
+function persistJobSessionOnce(ports: JobPorts, workId: string, readCurrent: () => StoredWork, sessionId: string): StoredWork {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const latest = readCurrent();
+    if (latest.session_id) return latest;
+    try {
+      return ports.store.update(ports.actorId, workId, latest.revision, { session_id: sessionId }, false);
+    } catch (error) {
+      if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
+    }
+  }
+  throw assistantErrors.conflict("Concurrent changes prevented saving the session", { key: "workbench.assistant.error.save-conflict" });
+}
+
+async function openJobWorkGraph(ports: JobPorts, isClosed: () => boolean, initial: StoredWork, control?: AgentActionReviewControl): Promise<string | null> {
+  if (isClosed()) return null;
+  const host = await ports.host();
+  if (isClosed()) return null;
+  const adapter = host.adapter(RUNTIME);
+  const graphs = requireJobBoards(host);
+  const inputHold = ports.store.permissionTransitions.holdWorkInput(initial.work_id);
+  try {
+    const readCurrent = () => readLiveJobWork(ports, initial.work_id, isClosed, inputHold, control,
+      current => current.executor.kind === "assistant" && ownerOf(current) === ownerOf(initial));
+    const effectControl: AgentActionReviewControl = { beforeEffect: async () => { await control?.beforeEffect(); readCurrent(); }, assertCurrent: () => { readCurrent(); } };
+    let current = readCurrent();
+    const already = AssistantJobs.graphOf(current);
+    if (already) return already;
+    if (typeof graphs.open !== "function") {
+      throw assistantErrors.unsupported("Cannot open task graph for background jobs", { key: "common.error.invalid" });
+    }
+    if (!current.session_id) {
+      const role = current.reply_target ? "thread-reply" : ASSISTANT_ROLE_ID;
+      const sessionInput = {
+        project_id: ownerOf(current), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+        actor_id: ports.actorId, title: current.title, role_id: role,
+      };
+      const created = typeof host.createSession === "function"
+        ? await host.createSession(RUNTIME, sessionInput, {
+            manifest: ASSISTANT_AGENT, authorizedDirectories: [],
+            beforeStart: effectControl.beforeEffect, assertBeforeStart: effectControl.assertCurrent,
+          })
+        : typeof adapter.createSession === "function"
+          ? await adapter.createSession(sessionInput, {
+              beforeStart: effectControl.beforeEffect, assertBeforeStart: effectControl.assertCurrent,
+            })
+          : (() => { throw assistantErrors.unsupported("Cannot create a session for background jobs", { key: "common.error.invalid" }); })();
+      current = persistJobSessionOnce(ports, initial.work_id, readCurrent, created.session_id);
+      const openedAlready = AssistantJobs.graphOf(current);
+      if (openedAlready) return openedAlready;
+    }
+    await effectControl.beforeEffect();
+    effectControl.assertCurrent();
+    const opened = await ensureRootWorkGraph(async () => graphs, ports.store, ports.actorId, current, effectControl.assertCurrent);
+    return AssistantJobs.graphOf(opened) ?? null;
+  } finally {
+    inputHold.release();
   }
 }

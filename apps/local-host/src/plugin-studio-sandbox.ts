@@ -29,7 +29,7 @@ import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, Studio
 import { readSnapshotFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ExtensionHost } from "./extension-host/extension-host.js";
-import { homeExtensionHost } from "./extension-host/home-extension-host.js";
+import { homeExtensionHost } from "./extension-host/extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "./installed-code-definition.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";

@@ -10,7 +10,7 @@ import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-pl
 import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { modelRoundLocale } from "./reply-language.js";
-import { handleAgentDefinitionsHttp } from "./agent-definitions/agent-definitions-http.js";
+import { handleAgentDefinitionsHttp } from "./agent-definitions/skill-settings-http.js";
 import { HOSTED_PART_ROUTES, PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
 import { arriveAtProjectPage } from "./web-settings-arrival.js";

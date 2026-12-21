@@ -2,7 +2,7 @@ import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/mo
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { CharactersActionPorts } from "@molis-ai/molis-work-module-characters";
 import type { OfferedRoleView } from "./agent-definitions/agent-definitions.js";
-import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 
 /**
  * An offered role in one scope: its installation is one of the project's or the Home's running install rows. `assertCurrent` holds

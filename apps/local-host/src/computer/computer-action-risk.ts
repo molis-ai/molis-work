@@ -8,7 +8,7 @@ import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { isRefused } from "./computer-errors.js";
+import { isRefused } from "./computer-policy.js";
 
 /**
  * C-08 / Decision 88 Ruling 28 D9 desktop action risk assessment:

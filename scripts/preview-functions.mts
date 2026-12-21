@@ -11,8 +11,7 @@ import { FUNCTIONS_STYLES } from '../apps/workbench/src/judgment-rules/styles.ts
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from '../apps/workbench/src/judgment-rules/client.ts';
 import { FUNCTIONS_EN } from '../apps/workbench/src/judgment-rules/en.ts';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
-import { createFunctionsRouteHandlers } from '../apps/local-host/src/judgment-rules-http/route-handlers.ts';
-import { FunctionsHttpRouteTable } from '../apps/local-host/src/judgment-rules-http/routes.ts';
+import { createFunctionsRouteHandlers, FunctionsHttpRouteTable } from '../apps/local-host/src/judgment-rules-http/routes.ts';
 import { actionErrorResponse } from '@molis-ai/molis-work-plugin-sdk';
 import { liveHostJudgmentRuleAuthoringCatalog } from '../apps/local-host/src/recommendation-catalog.ts';
 import { renderMolisWorkWorkbenchStylesheet } from '../tests/workbench-renderer-fixture.ts';

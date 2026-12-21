@@ -1,35 +1,30 @@
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-capabilities.js";
-import { hostWorkTitler } from "./assistant-work-title.js";
-import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments } from "./assistant-attachments.js";
-import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./assistant-service.js";
+import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
+import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { holdRoundFolder } from "./assistant-round-start.js";
+import { holdRoundFolder, RUNTIME, workReference, saveRuleInput, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
 import { scopedRoles } from "../plugin-role-offers.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
-import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
+import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "../attention-changes.js";
 import { platformChanged } from "../platform-changes.js";
-import { announceAssistantWorkChanged } from "./assistant-work-change-events.js";
-import { assistantRelatedRegistration, type RelatedWorksSource } from "./assistant-related-action.js";
-import { executorInputActions } from "./assistant-executor-input.js";
+import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-relations.js";
+import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";
 import { AssistantThreads } from "./assistant-threads.js";
-import { assistantThreadActions, assistantThreadRegistration } from "./assistant-thread-actions.js";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
-import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, readNativePluginBytes, writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
@@ -41,72 +36,40 @@ import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type BoundActionClient, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
-import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
-import { assistantCandidate } from "./assistant-memory-tools.js";
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type BoundActionClient, type EffectClass, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services/memory";
+import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
+import { assistantCandidate } from "./assistant-memory-bridge.js";
 import { assistantRoundActions } from "./assistant-round-actions.js";
 import { registerWorkAuthority } from "../agent-work-authority.js";
-import { assistantSettingActions, assistantSettingOwner } from "./assistant-settings-actions.js";
-import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
-import { RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
-import { assistantSurroundings } from "./assistant-surroundings.js";
-import { saveRuleInput } from "./assistant-action-schema.js";
+import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
-import { assistantPersonActions } from "./assistant-person-actions.js";
-import { assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
-import { assistantResolveRole, assistantRoleCatalog } from "./assistant-characters.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantContributions } from "./assistant-contributions.js";
-import { registerAssistantRuleActions } from "./assistant-rule-actions.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
 import { memoryHostFor } from "../memory/memory-host.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
-import { purgeAssistantProject } from "./assistant-project-purge.js";
-import { actionErrorKind, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
-import { AssistantQuestionDrafts } from "./assistant-questions.js";
-import { followAssistantWork } from "./assistant-stream.js";
-import { checkDelivery } from "./assistant-inputs.js";
-import { readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-work-access.js";
-import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.js";
-import { recordAssistantWorkStep } from "./assistant-work-records.js";
 import { cancelConnectorAuthorizationsForSession } from "../connectors/oauth.js";
-import { assistantSetupMaterial } from "./assistant-setup-material.js";
+import { assistantSetupMaterial } from "./assistant-round-materials.js";
 import { currentRoundPageContext } from "./assistant-external-sessions.js";
-import { pageChoices } from "./assistant-pages.js";
+import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
 import { hostLog } from "../host-log.js";
-import { assistantConnectionCard } from "./assistant-connection-card.js";
-import { authorizationSettingsControl, webEffectControl } from "../authorization-settings-control.js";
-import { captureWebSessionAuthority } from "../web-sessions.js";
-import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
-import { workPermissionHttp } from "./assistant-work-permission-http.js";
-import { handleAssistantSurfaceHttp } from "./assistant-surface-http.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.js";
-import { markSyncUnchanged } from "../web-http.js";
-import { assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-composer-materials.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
 const projectDirectoryActions = pinProvider(projectDirectoryContract, PROJECT_WORKSPACE_PROVIDER_ID);
-const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
 const skillCatalogActions = pinProvider(skillsContract, SKILLS_PROVIDER_ID);
 
 /** The works related to an object, and each one's objects, as `assistant.works.related@1` and its HTTP read them. */
 const relatedSource = (service: AssistantService): RelatedWorksSource => ({ related: (projectId, subject) => service.reads.related(projectId, subject), read: workId => service.read(workId) });
-
-/** The local Web's single person. The same identity every other local write uses. */
-const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
-/** How long one working-out of the person's grants is reused by the calls that follow it. */
 
 export interface AssistantHttpPorts {
   localHost: MolisWorkLocalHost;
@@ -130,9 +93,6 @@ function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { 
   rememberUiLocale(ports.homeDirectory, reply_locale);
   return { reply_locale };
 }
-
-/** Half-written answers to a work's questions, kept with the work. */
-const questionDrafts = (store: AssistantStore) => new AssistantQuestionDrafts({ store, actorId: WEB_ACTOR });
 
 /**
  * Tasks no conversation started report to the Assistant once they end (`reports_to: "assistant"`), read where something changed.
@@ -376,20 +336,32 @@ export async function assistantNotices(ports: AssistantHttpPorts, surface: strin
 
 /** What the panel's route hands its writes for one request (B9): the Assistant's ports with the page's project, and the page's language. */
 interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: WebLocale }; readonly page: ReturnType<typeof pluginPageRequest> }
+
 const door = webEntryDoor<AssistantPageEntry>("assistant:panel");
+
 /** The panel's fields as their owner reads them: the owner checks each one, the action's schema bounds only the envelope. */
 const pageBody = <T>(body: Readonly<Record<string, unknown>>): T => body as unknown as T;
+
 const pageId = { type: "string", minLength: 1, maxLength: 200 } as const, body = { type: "object", additionalProperties: true } as const;
+
 const ofPanel = { type: "object", properties: { body }, required: ["body"] } as const;
+
 const ofRule = { type: "object", properties: { rule_id: pageId }, required: ["rule_id"] } as const;
+
 const ofWork = { type: "object", properties: { work_id: pageId, body }, required: ["work_id", "body"] } as const;
+
 const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, body }, required: ["work_id", "item", "body"] } as const;
+
 const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
+
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
+
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
   decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: ["permanent"] }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
+
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
+
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);
   // The click speaks for its own page. The adoption checks this partition against the stored work before any effect.
@@ -397,10 +369,12 @@ const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext)
     entry: entry.page ? undefined : caller.user_action, assertCurrent: control.assertCurrent,
     beforeEffect: async () => { await control.beforeEffect(); } };
 };
+
 const panel = <const S extends ActionSchema, Output>(name: string, effect: EffectClass, title: string, input_schema: S,
   handle: (entry: AssistantPageEntry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>, metered = false, draft?: true) =>
   door.define({ capability_id: `assistant.panel.${name}`, title, description: `助理面板：${title}。`, scope: "home", effect, input_schema, ...(metered ? { metered } : {}), ...(draft ? { draft } : {}) },
     async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, of(entry).store, name, input, output); return output; });
+
 const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
 
 const folderAccess = (entry: AssistantPageEntry) => entry.page ? {} : {
@@ -546,9 +520,11 @@ export const assistantPanelActions = {
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
+
 export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
 
 type Panel<S> = { readonly definition: ActionDefinition<InferActionInput<S>, unknown> };
+
 const named = <T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined => key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
 
 /** The panel's write a POST names, called as the person through the panel's door; undefined when the path is not one of them. */
@@ -591,347 +567,12 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
 export async function handleAssistantHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }, accountCurrent?: () => void): Promise<boolean> {
   return handleAssistantSurfaceHttp(request, response, url, ports.localHost, ports.projectRef, () => assistantServiceFor(ports).store)
-    ?? handleAssistantActions(request, response, url, ports, accountCurrent);
-}
-
-function handleAssistantActions(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }, accountCurrent?: () => void): Promise<boolean> {
-  const policyControl = authorizationSettingsControl(request, response, ports.localHost, accountCurrent);
-  const requestControl = webEffectControl(request, response, ports.localHost, accountCurrent);
-  const composerDraft = url.pathname === "/api/assistant/composer-draft";
-  // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
-  const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
-  const filename = url.pathname === "/api/assistant/attachments" ? request.headers["x-molis-work-filename"] : undefined;
-  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
-    // Read a single chosen file under its own byte contract. The same panel action still owns validation and admission.
-    ...(typeof filename === "string" ? { async readBody(upload: IncomingMessage) {
-      let name: string;
-      try { name = decodeURIComponent(filename); } catch { throw assistantErrors.invalid("Cannot decode attachment filename", { key: "common.error.invalid" }); }
-      const bytes = await readNativePluginBytes(upload, CONVERSATION_ATTACHMENT_LIMITS.document_bytes);
-      return { name, data: bytes.toString("base64") };
-    } } : {}),
-    async handle({ method, pathname, body }) {
-      if (composerDraft) {
-        const project = ports.projectRef;
-        if (method !== "POST" || !project || project.project_id === PERSONAL_SPACE_PROJECT_ID) return null;
-        if (!body || Array.isArray(body) || Object.keys(body).some(key => !["key", "value", "expected", "typedBase"].includes(key)))
-          throw assistantErrors.invalid("Invalid draft payload", { key: "common.error.invalid" });
-        markSyncUnchanged(response);
-        policyControl.assertCurrent();
-        return { status: 200, body: teamPageDraft(ports.homeDirectory,
-          { actor_id: WEB_ACTOR, plugin_id: "assistant", install_id: ASSISTANT_INSTALL_ID, project_id: project.project_id }, body) };
-      }
-      const { service, store, surroundings } = assistantServiceFor(ports);
-      const pagePartition = () => service.partitionOf(ports.projectRef);
-      const parts = pathname.slice("/api/assistant/".length).split("/").map(decodeURIComponent);
-      if (parts.length === 3 && parts[0] === "works" && parts[2] === "permission") {
-        return workPermissionHttp(parts[1]!, method, method === "GET" ? url.searchParams : body, { ...ports, projectRef: await pagePartition() }, store, policyControl);
-      }
-      if (parts.length === 1 && parts[0] === "preferences") {
-        policyControl.assertCurrent();
-        const client = bindLocalWebActions(ports.localHost, ports.projectRef, [], { assertCurrent: policyControl.assertCurrent, signal: responseAbortSignal(response) });
-        if (method === "GET") return { status: 200, body: await client.invoke({ ...assistantSettingActions.read, provider_id: assistantSettingOwner.provider_id }, { keys: assistantSettingOwner.settings_entries.entries.map(entry => entry.key) }) };
-        if (method === "POST") return { status: 200, body: await client.invoke<unknown, SettingsValues>({ ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id }, body) };
-      }
-      // The places the person may grant the assistant's cross-project overview reads in (设置 › 个人助理, overview-readers): every partition now.
-      if (method === "GET" && pathname === "/api/assistant/folders") {
-        if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can choose a folder", { key: "common.error.forbidden" });
-        const project = await pagePartition();
-        policyControl.assertCurrent();
-        return { status: 200, body: ports.localHost.assistantFolders(project.project_id) };
-      }
-      if (method === "GET" && parts.length === 1 && parts[0] === "overview-places") {
-        policyControl.assertCurrent();
-        return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: place.display_name })) } };
-      }
-      const sessionCurrent = captureWebSessionAuthority();
-      const retainedAssertCurrent = () => {
-        sessionCurrent();
-        requireSynchronous(accountCurrent?.(), "Final authority check must be synchronous");
-        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Local host is closing", { text_key: "common.error.unavailable" });
-      };
-      const thread = await handleThreadHttp(parts, method, url, body, ports, {
-        signal: responseAbortSignal(response),
-        assertCurrent: requestControl.assertCurrent,
-        retainedAssertCurrent,
-      });
-      if (thread) return thread;
-      // The search text stays out of URLs. Page exactly the same partition-filtered lists as the directory.
-      if (method === "POST" && pathname === "/api/assistant/works/search") {
-        if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can search conversations", { key: "common.error.forbidden" });
-        if (typeof body.query !== "string" || !body.query.trim() || typeof body.archived !== "boolean"
-          || (body.cursor != null && typeof body.cursor !== "string")) throw assistantErrors.invalid("Invalid search", { key: "common.error.invalid" });
-        markSyncUnchanged(response);
-        policyControl.assertCurrent();
-        const query = body.query.trim().toLocaleLowerCase();
-        const page = store.workPage(WEB_ACTOR, { archived: body.archived, cursor: body.cursor ?? null, page_size: 12 });
-        const allowed = readableWorkPartitions(ports, page.items);
-        const matches = [];
-        for (const work of page.items) {
-          if (!allowed.has(work.scope.project_id)) continue;
-          const match = await withAssistantWork(response, ports, store, work.work_id, work.scope.project_id,
-            policyControl.assertCurrent, service.continuations.signal, "read",
-            control => service.reads.matchesConversation(work, query, service.dispatcher, control.assertCurrent));
-          if (match) matches.push(work);
-        }
-        policyControl.assertCurrent();
-        const visible = readableWorkPartitions(ports, matches);
-        return { status: 200, body: { items: matches.filter(work => visible.has(work.scope.project_id)).map(work => work.work_id), next_cursor: page.next_cursor } };
-      }
-      if (method === "GET" && parts.length === 1 && parts[0] === "works") {
-        const size = url.searchParams.get("page_size");
-        policyControl.assertCurrent();
-        const page = await service.workPage({ archived: url.searchParams.get("archived") === "true", cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) },
-          rows => readableWorkPartitions(ports, rows));
-        policyControl.assertCurrent();
-        return { status: 200, body: page };
-      }
-      // The works that relate to one object here: for that object's own page ("belongs to …", continue it).
-      if (method === "GET" && parts.length === 1 && parts[0] === "related") {
-        const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
-        if (!kind || !id) throw assistantErrors.invalid("Missing object kind or ID", { key: "common.error.invalid" });
-        // Both Host surfaces show titles and relations. Only the plugin action
-        // requests result links, so these suggestions never open conversations.
-        const project = await pagePartition();
-        return withAssistantPageRead(response, ports, project, policyControl.assertCurrent, service.continuations.signal,
-          async control => ({ status: 200, body: { works: await service.reads.related(project.project_id, { kind, id }, control.assertCurrent) } }));
-      }
-      const inWork = (id: string, project: string | undefined,
-        handle: (control: { signal: AbortSignal; assertCurrent(): void }) => Promise<NativePluginJsonResult | null>) =>
-        withAssistantWork(response, ports, store, id, project, policyControl.assertCurrent, service.continuations.signal,
-          method === "GET" ? "read" : parts[0] === "works" && (parts[2] === "cards" && parts[4] === "run" || parts[2] === "undo") ? "decision" : "write", handle);
-      const partition = ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
-      // Characters the person may choose here: for a work (its own project), or for a new work on this page.
-      if (method === "GET" && parts.length === 1 && parts[0] === "characters") {
-        const work = url.searchParams.get("work") ?? undefined;
-        const role_tools = ASSISTANT_AGENT.roles.find(role => role.role_id === ASSISTANT_ROLE_ID)?.host_tools ?? [];
-        const read = async () => ({ status: 200, body: { catalog: await service.characters(work, ports.projectRef), role_tools } });
-        return work ? inWork(work, ports.projectRef?.project_id, read) : read();
-      }
-      // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
-      if (method === "GET" && parts.length === 1 && parts[0] === "executors") {
-        return { status: 200, body: { executors: await service.dispatcher.executors(await pagePartition()) } };
-      }
-      // The panel's own writes (send, a card a page prepared, an attachment, notices, a follow-up) are actions behind its door (B9).
-      if (method === "POST" && parts[0] !== "works") {
-        const write = async (control: { signal: AbortSignal; assertCurrent(): void }) => {
-          const written = await panelWrite(parts, body, ports, request, control);
-          return written ? { status: 200, body: written.result } : null;
-        };
-        if (parts.length === 1 && parts[0] === "send") {
-          checkDelivery(pageBody<AssistantSendInput>(body));
-          // Repetition without a work id still returns the first work's receipt.
-          const id = typeof body.work_id === "string" && body.work_id
-            || (typeof body.request_id === "string" && store.requests.workOf(WEB_ACTOR, body.request_id));
-          if (id) return inWork(id, partition, write);
-        }
-        const written = await write({ signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
-        if (written) return written;
-      }
-      if (method === "GET" && parts.length === 2 && parts[0] === "requests") {
-        policyControl.assertCurrent();
-        const key = parts[1]!, id = store.requests.workOf(WEB_ACTOR, key);
-        const receipt = async () => ({ status: 200, body: store.requests.read(WEB_ACTOR, key) });
-        return id ? inWork(id, ports.projectRef?.project_id, receipt) : receipt();
-      }
-
-      // What the Assistant may use here, and what the person switched off for it.
-      if (method === "GET" && parts.length === 1 && parts[0] === "capabilities") {
-        return { status: 200, body: { capabilities: await assistantActionPolicies(ports.localHost, store, await pagePartition()) } };
-      }
-      // The runtime's assembly and the latest rounds with their exact identities (developer diagnostics).
-      if (method === "GET" && parts.length === 1 && parts[0] === "diagnostics") return { status: 200, body: await service.reads.diagnostics() };
-      // What each plugin here contributes for the Assistant, and exactly what is missing (developer diagnostics).
-      if (method === "GET" && parts.length === 1 && parts[0] === "contributions") {
-        const reference = ports.projectRef;
-        const caller = { actor_id: WEB_ACTOR, project_id: reference?.project_id ?? null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
-        const catalog = (await ports.localHost.inspectActions(caller, reference)).filter(view => !view.provider.project_id || view.provider.project_id === caller.project_id);
-        return { status: 200, body: { contributions: assistantContributions(catalog) } };
-      }
-      if (method === "POST" && parts.length === 1 && parts[0] === "capabilities") {
-        policyControl.assertCurrent();
-        const { capability_id, provider_id, expected, enabled, confirm_always } = body;
-        if (typeof capability_id !== "string" || !capability_id
-          || typeof provider_id !== "string" || !provider_id || typeof expected !== "string" || !/^[0-9a-f]{64}$/.test(expected)
-          || (enabled !== undefined && typeof enabled !== "boolean") || (confirm_always !== undefined && typeof confirm_always !== "boolean")
-          || (enabled === undefined && confirm_always === undefined)) throw assistantErrors.invalid("Missing action identity or policy revision", { key: "common.error.invalid" });
-        const current = await changeAssistantActionPolicy(ports.localHost, store, await pagePartition(), { capability_id, provider_id }, { expected, enabled, confirm_always }, policyControl);
-        return { status: 200, body: { ok: true, ...current } };
-      }
-      if (method === "GET" && parts.length === 1 && parts[0] === "notices") return { status: 200, body: { notices: await assistantNotices(ports, url.searchParams.get("surface") || null) } };
-      // Methods Plugins offer that this scope can use (for “/”).
-      if (method === "GET" && parts.length === 1 && parts[0] === "methods") return { status: 200, body: { methods: await service.reads.methods(await pagePartition()) } };
-      // Which object kind each surface's tab items are, and each kind's icon, from the plugins' search source declarations.
-      if (method === "GET" && parts.length === 1 && parts[0] === "surface-kinds") {
-        const project = await pagePartition();
-        return withAssistantPageRead(response, ports, project, policyControl.assertCurrent, service.continuations.signal,
-          async control => ({ status: 200, body: await service.reads.surfaceKinds(project, control.signal) }));
-      }
-      // What the Assistant's own rounds used today, and the person's daily cap.
-      if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: { today: await service.usage.today() } };
-      // What the person asked the Assistant to keep: personal, and this project's when on a project's page.
-      if (method === "GET" && parts.length === 1 && parts[0] === "memories") {
-        return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null), prefs: service.memory.memoryPrefs() } };
-      }
-      if (method === "POST" && parts.length === 1 && parts[0] === "memories") {
-        requestControl.assertCurrent();
-        const action = body.action === "update" || body.action === "disable" || body.action === "enable" || body.action === "remove" ? body.action : null;
-        if (!action) throw assistantErrors.invalid("Unknown assistant operation", { key: "common.error.invalid" });
-        const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
-        const version = body.expected_version === undefined ? {} : { expected_version: body.expected_version as number };
-        if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, ...version });
-        else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, ...version,
-          ...(body.text === undefined ? {} : { text: body.text as string }) });
-        return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
-      }
-      if (method === "POST" && parts.length === 1 && parts[0] === "memory-prefs") {
-        requestControl.assertCurrent();
-        return { status: 200, body: { prefs: service.memory.saveMemoryPrefs(body as never) } };
-      }
-      // What works suggest keeping: the person accepts (optionally reworded) or declines each.
-      if (method === "GET" && parts.length === 1 && parts[0] === "memory-candidates") return { status: 200, body: { candidates: await service.memory.memoryCandidates().catch(error => {
-        if (error instanceof ActionError && actionErrorKind(error) !== "internal") throw error;
-        throw new ActionError("actions.execution_failed", "Failed to read memory candidates", { text_key: "workbench.assistant-island.memory-candidates-unavailable", cause: error });
-      }) } };
-      // Keeping or declining a suggestion is Memory's own action, with the version the panel saw (B9).
-      if (method === "POST" && parts.length === 3 && parts[0] === "memory-candidates" && (parts[2] === "accept" || parts[2] === "discard")) {
-        requestControl.assertCurrent();
-        return { status: 200, body: await settleMemoryCandidate(ports, parts[1]!, parts[2], body, responseAbortSignal(response), requestControl.assertCurrent) };
-      }
-      if (method === "GET" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: service.followUps.rules(), pages: pageChoices(await ports.pages(), ports.homeDirectory) } };
-      if (parts[0] !== "works" || !parts[1]) return null;
-      const workId = parts[1];
-      if (method === "GET" && parts.length === 3 && parts[2] === "stream") {
-        // A plugin follows its own runs and boards through its bound SDK port.
-        policyControl.assertCurrent();
-        await followAssistantWork(response, ports, workId, ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID,
-          { service, store }, policyControl.assertCurrent, view => drawWork(ports, view));
-        return { status: 200, body: null };
-      }
-      // Home opens the person's work and saves its draft across windows before
-      // a project is selected. No explicit partition can be substituted.
-      const global = method === "GET" && parts.length === 2 || method === "POST" && parts.length === 3 && parts[2] === "draft";
-      const project = global ? ports.projectRef?.project_id : partition;
-      return inWork(workId, project, async control => {
-        const { signal } = control;
-        if (method === "GET" && parts[2] !== "cards") {
-          if (parts.length === 2) return { status: 200, body: await service.read(workId) };
-          if (parts.length === 3 && parts[2] === "handoff") {
-            if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can preview a handoff", { key: "common.error.forbidden" });
-            return { status: 200, body: await service.handoff.preview(workId, partition) };
-          }
-          if (parts.length === 3 && parts[2] === "objects") {
-            const size = url.searchParams.get("page_size");
-            return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
-          }
-          // The earlier rounds of a work, a page at a time before the round named (`AssistantWorkView.earlier_rounds`).
-          if (parts.length === 3 && parts[2] === "rounds") {
-            const page = await service.rounds(workId, url.searchParams.get("before") ?? "");
-            control.assertCurrent();
-            const work = store.get(WEB_ACTOR, workId);
-            drawAssistantRounds(page.rounds, [], readText, questionDrafts(store).read(workId), work.executor.kind === "assistant");
-            return { status: 200, body: page };
-          }
-          if (parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };
-          if (parts.length >= 5 && parts[2] === "sdk-subtasks") {
-            const parentRun = parts[3]!, child = parts[4]!;
-            if (parts.length === 5) return { status: 200, body: await service.sdkSubtasks.read(workId, parentRun, child) };
-            if (parts.length === 7 && parts[5] === "requests") return { status: 200, body: await service.sdkSubtasks.check(workId, parentRun, child, parts[6]!) };
-          }
-          if (parts.length === 3 && parts[2] === "subtask") return { status: 200, body: await service.readSubtask(workId) };
-          if (parts.length === 5 && parts[2] === "subtask" && parts[3] === "requests") {
-            return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
-          }
-          if (parts.length === 3 && parts[2] === "recovery") return { status: 200, body: await service.recovery(workId) };
-          if (parts.length === 3 && parts[2] === "surroundings") {
-            const size = url.searchParams.get("page_size");
-            return { status: 200, body: await surroundings(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
-          }
-          if (parts[2] === "materials" && parts[3] && (parts.length === 4 || parts.length === 5)) {
-            const id = parts[3], run = url.searchParams.get("run") ?? undefined;
-            if (parts.length === 4) return { status: 200, body: { material: await service.materialAccess.material(workId, id, { runId: run, signal }) } };
-            if (parts[4] === "image") return { status: 200, body: { image: await service.materialAccess.materialImage(workId, id, run, signal) } };
-            if (parts[4] === "original") return { status: 200, ...await service.materialAccess.materialOriginal(workId, id, signal, run) };
-          }
-          throw assistantErrors.not_found("Unknown Assistant work route.", { key: "common.error.not-found" });
-        }
-        // The connection card of a result that left a connection to finish (ASC-69): read, and cancelled, as whoever prepared it.
-        if (parts.length === 5 && parts[2] === "cards" && parts[4] === "connection" && (method === "GET" || method === "POST" && body.step === "cancel")) {
-          control.assertCurrent();
-          return { status: 200, body: await assistantConnectionCard(ports.localHost, ports.homeDirectory, store.get(WEB_ACTOR, workId), service.offers.card(workId, parts[3]!), method === "GET" ? "read" : "cancel", readText, control) };
-        }
-        if (method !== "POST") throw assistantErrors.not_found("Unknown Assistant work route.", { key: "common.error.not-found" });
-        const threadWork = await threadWorkRoute(workId, parts, body, ports, control);
-        if (threadWork) return threadWork;
-        const written = await panelWrite(parts, body, ports, request, control);
-        if (!written) throw assistantErrors.not_found("Unknown Assistant work route.", { key: "common.error.not-found" });
-        return { status: 200, body: written.result };
-      });
-    },
-    // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
-    write: composerDraft ? writeNativePluginJsonResponse : (response, result) => writeDrawn(ports, response, result),
-  });
-}
-
-/** The one caller the thread routes use; the action gateway still checks the current authority on every call. */
-const threadCaller = (host: MolisWorkLocalHost, reference: LocalHostProjectReference, control?: { signal?: AbortSignal; assertCurrent?: () => void }) =>
-  localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {});
-
-/** Thread requests keep the page's trusted project and pass through the common action gateway. */
-async function handleThreadHttp(parts: string[], method: "GET" | "POST", url: URL, body: Record<string, unknown>,
-  ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference },
-  control?: { signal?: AbortSignal; assertCurrent?: () => void; retainedAssertCurrent?: () => void }) {
-  if (parts.length !== 2 || parts[0] !== "threads" || !ports.projectRef) return null;
-  const action = parts[1] === "start" ? assistantThreadActions.start : parts[1] === "status" ? assistantThreadActions.status
-    : parts[1] === "retry" ? assistantThreadActions.retry : parts[1] === "stop" ? assistantThreadActions.stop : null;
-  if (!action || method === "GET" && parts[1] !== "status") return null;
-  if (method === "POST") control?.assertCurrent?.();
-  // `start` and `retry` retain caller authority past the HTTP response for background thread replies:
-  // bind retained checks to session/account/host lifecycle rather than the finished HTTP response stream.
-  const retainsBackground = parts[1] === "start" || parts[1] === "retry";
-  const callerControl = retainsBackground
-    ? (control?.retainedAssertCurrent ? { assertCurrent: control.retainedAssertCurrent } : undefined)
-    : control;
-  const input = method === "GET" ? { target: { provider_id: url.searchParams.get("provider_id"), subject_kind: url.searchParams.get("subject_kind"), subject_id: url.searchParams.get("subject_id"), thread_id: url.searchParams.get("thread_id") } } : body;
-  const result = await ports.localHost.actionClient(ports.projectRef).invoke(await threadCaller(ports.localHost, ports.projectRef, callerControl), action, input);
-  return { status: 200, body: parts[1] === "status" ? { status: result } : result };
-}
-
-/** Thread replies keep their original gateway authority even when stopped from the Assistant view. */
-async function threadWorkRoute(workId: string, parts: string[], body: Record<string, unknown>, ports: AssistantHttpPorts,
-  control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<NativePluginJsonResult | null> {
-  const { service, store } = assistantServiceFor(ports);
-  const bound = store.get(WEB_ACTOR, workId);
-  if (!bound.reply_target || ["rename", "archive", "recovery"].includes(parts[2] ?? "")) return null;
-  if (parts[2] !== "control" || body.kind !== "stop" || !bound.project_ref) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
-  control?.assertCurrent?.();
-  await ports.localHost.actionClient(bound.project_ref).invoke(await threadCaller(ports.localHost, bound.project_ref, control), assistantThreadActions.stop, { work_id: workId });
-  return { status: 200, body: await service.read(workId) };
-}
-
-/** A reply with its questions, cards and next steps drawn (the page only binds them). */
-function writeDrawn(ports: AssistantHttpPorts, response: ServerResponse, result: NativePluginJsonResult): void {
-  if (result.bytes) {
-    const filename = encodeURIComponent(Buffer.from(result.filename ?? "attachment", "utf8").toString("utf8"))
-      .replace(/['()*]/gu, character => "%" + character.charCodeAt(0).toString(16).toUpperCase());
-    response.writeHead(result.status, { "content-type": "application/octet-stream", "cache-control": "no-store",
-      "content-length": String(result.bytes.length), "x-content-type-options": "nosniff", "content-security-policy": "sandbox",
-      "content-disposition": `attachment; filename*=UTF-8''${filename}` });
-    response.end(result.bytes);
-    return;
-  }
-  if (response.headersSent || response.destroyed) return; // A followed work wrote its own SSE response.
-  drawWork(ports, result.body);
-  writeNativePluginJsonResponse(response, result);
-}
-
-function drawWork(ports: AssistantHttpPorts, body: unknown) {
-  const { service, store } = assistantServiceFor(ports);
-  drawAssistantReply(body, { say: readText, card: card => service.offers.html(card, readText),
-    drafts: workId => { try { return questionDrafts(store).read(workId); } catch (error) {
-      if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "question_drafts_read_failed", error);
-      return {};
-    } } });
+    ?? handleAssistantActions(request, response, url, ports, {
+      serviceFor: assistantServiceFor,
+      notices: assistantNotices,
+      panelWrite,
+      settleMemoryCandidate,
+    }, accountCurrent);
 }
 
 /** An answer as the question card's fields hold it (specs/ai-interaction-experience A1): it becomes the Runtime's answer, and its draft goes once the answer is taken. */

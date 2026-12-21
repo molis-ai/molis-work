@@ -42,10 +42,10 @@ import { createLocalWebComposition, type LocalWebPlatform } from "./web-composit
 import type { WebServerOptions } from "./web-types.js";
 import { handleMolisWorkWebRequest } from "./web-request.js";
 import { assistantServiceFor } from "./assistant/assistant-http.js";
-import { installedPagesPort } from "./assistant/assistant-pages.js";
+import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachWebAssistant } from "./web-assistant.js";
 import { trackHostListener } from "./host-endpoints.js";
-import { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";
+import { attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
 import { handleBrowserHttp } from "./browser/browser-http.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
 import { createWebStorageResources } from "./web-storage-resources.js";

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { homeKey } from "@molis-ai/molis-work-storage";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
-import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
+import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions } from './installed-code-definition.js';
@@ -27,7 +27,7 @@ import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleCo
 import { isPackageReadFailure, RecoveryErrors } from './installed-recovery-errors.js';
 import type { TextArgs } from '@molis-ai/molis-work-contracts/platform/ui';
 import { hostLog } from './host-log.js';
-import { homeExtensionHost } from './extension-host/home-extension-host.js';
+import { homeExtensionHost } from './extension-host/extension-host.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 
 

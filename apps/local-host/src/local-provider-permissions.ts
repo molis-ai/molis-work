@@ -1,7 +1,7 @@
 import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_INSTALL_WRITE } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { CONNECTOR_MCP_PROVIDER_PREFIX, CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { DRAFT_REFERENCE_PERMISSION } from "./contextual/draft-references.js";
+import { DRAFT_REFERENCE_PERMISSION } from "./contextual/contextual-service.js";
 
 /**
  * Pure leaf provider ID and permission constants for Host-registered services.

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectRuntimeDependencies } from "../apps/local-host/src/installer/home-dependencies.js";
+import { collectRuntimeDependencies } from "../apps/local-host/src/installer/home-source.js";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 test("T405-FULL-10: Feed's own release dependency collection includes its rich-text runtime peers", async () => {

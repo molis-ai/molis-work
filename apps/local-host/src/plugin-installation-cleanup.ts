@@ -1,6 +1,6 @@
 import { uninstallConnectionServices } from "./connectors/oauth.js";
 import { observationPluginDataCleared } from "./observation-host.js";
-import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
+import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
 import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
 import { closeInstallationMcpSessions } from "./connectors/mcp-transport.js";

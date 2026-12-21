@@ -1,5 +1,5 @@
 import { observationSettingOwner } from "@molis-ai/molis-work-service-observation";
-import { assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
+import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 import { memorySettingOwner } from "@molis-ai/molis-work-service-memory";
 import { projectRuntimeSettingOwner } from "./project-runtime-setting-actions.js";
 

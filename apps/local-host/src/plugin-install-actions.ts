@@ -9,7 +9,7 @@ import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import type { BundledPluginList, PluginInstallConfirmResult, PluginInstallPreviewResult, PluginInstallService } from "./plugin-install-service.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
-import type { SkillCaseStore } from "./agent-definitions/skill-cases.js";
+import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import type { SkillImportService } from "./skill-import.js";
 
 // Installing a plugin from a package, as the person's own act (ac-trust T2, specs/archive/repository-anti-corruption/slices/ac-trust-install.md

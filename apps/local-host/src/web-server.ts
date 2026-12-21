@@ -188,7 +188,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     };
     const closed = new AbortController(), upgrades: Array<Parameters<WebCoreAttachments["onUpgrade"]>[0]> = [];
     const attachments: WebCoreAttachments = { onUpgrade: handler => { upgrades.push(handler); }, closed: closed.signal };
-    const handleRequest = (request: http.IncomingMessage, response: http.ServerResponse): void => { void withWebSessionRequest(request, () => runWithMolisWorkHome(storageHome, () => withCallId(newCallId(), async () => {
+    const handleRequest = (request: http.IncomingMessage, response: http.ServerResponse): Promise<void> => withWebSessionRequest(request, () => runWithMolisWorkHome(storageHome, () => withCallId(newCallId(), async () => {
       const requested = parseLocalRequestUrl(request.url);
       if (!requested) {
         if (!refuseForeignRequest(request, response)) {
@@ -267,7 +267,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       } finally {
         finalizeLocalMutation(response, mutationKeys);
       }
-    }))); };
+    })));
     // SSE is an active HTTP response, so its streams stop before a listener's connections are waited for. The side panel's browser is
     // asked to quit at once, not when the last connection ends: a shutdown that is cut short still leaves its sign-ins written.
     let disposal: Promise<void> | undefined;

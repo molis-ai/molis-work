@@ -101,7 +101,8 @@ type SelectedSpace = { space:StorageSpace; directory:string; session:WebAccountS
  * where it listens (`WebServerOptions.listener`).
  */
 export interface SpaceWebSurface {
-  handleRequest(request:IncomingMessage,response:ServerResponse):void;
+  /** Settles once the request has been answered, for a caller that waits for it. */
+  handleRequest(request:IncomingMessage,response:ServerResponse):void|Promise<void>;
   handleUpgrade(request:IncomingMessage,socket:Duplex,head:Buffer):void;
   /** Stops its streams, then the Home's transport and the Host it owns; settles once they have released the Home. */
   close():Promise<void>;

@@ -1,24 +1,36 @@
 {
   "revision": "c8f720585eea4824b7d266e4d741854f47576ca2",
-  "generatedAt": "2026-12-21T17:11:09Z",
+  "generatedAt": "2026-12-21T17:15:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
-    "next": 3,
+    "active": 8,
+    "next": 9,
     "ready": 6,
-    "design": 6,
+    "design": 0,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "122-1",
+      "121-1",
+      "115-1",
+      "120-1",
+      "123-1",
       "124-1",
-      "125-1"
+      "125-1",
+      "132-1"
     ],
     "next": [
+      "115-2",
+      "115-6",
+      "120-2",
+      "123-2",
+      "123-3",
       "124-4",
       "125-2",
-      "125-4"
+      "125-4",
+      "132-2"
     ],
     "ready": [
       "62-4B-2",
@@ -28,14 +40,7 @@
       "119-2",
       "119-3"
     ],
-    "design": [
-      "122-1",
-      "121-1",
-      "115-1",
-      "120-1",
-      "123-1",
-      "132-1"
-    ],
+    "design": [],
     "check": [],
     "paused": [
       "130-1"
@@ -257,15 +262,19 @@
       "batch": "122",
       "title": "主线与事项整理定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3649"
+      ],
+      "openPrs": [
+        "3649"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3649 feature/122-1-design-checks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -276,15 +285,19 @@
       "batch": "121",
       "title": "智能呈现定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3650"
+      ],
+      "openPrs": [
+        "3650"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3650 feature/121-1-design-checks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6531,15 +6544,19 @@
       "batch": "115",
       "title": "Coding 现状核查与第一轮定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3651"
+      ],
+      "openPrs": [
+        "3651"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3651 feature/115-1-design-checks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6687,15 +6704,19 @@
       "batch": "120",
       "title": "输入与回执定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3652"
+      ],
+      "openPrs": [
+        "3652"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3652 feature/120-1-design-checks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6706,15 +6727,19 @@
       "batch": "123",
       "title": "文稿与数据定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3653"
+      ],
+      "openPrs": [
+        "3653"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3653 feature/123-1-design-checks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7174,15 +7199,19 @@
       "batch": "132",
       "title": "IM · 现状核对与交互定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3654"
+      ],
+      "openPrs": [
+        "3654"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3654 feature/132-1-design-checks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7352,7 +7381,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-1",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7373,7 +7402,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-1",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7520,7 +7549,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 120-1",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7571,7 +7600,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 123-1",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7592,7 +7621,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 123-1",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7751,7 +7780,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 132-1",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

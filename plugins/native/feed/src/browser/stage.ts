@@ -57,12 +57,15 @@ export function feedStage(page: FeedPage) {
     // A selected source adds a row above the filter. Measure where this pane actually put it.
     panel.style.setProperty("--feed-filter-top", panel.getBoundingClientRect().top + "px");
   };
-  const setFilterOpen = (open: boolean) => {
+  const setFilterOpen = (open: boolean, scrollTop?: number) => {
     const panel = q("[data-feed-filter-panel]");
     if (!panel) return;
     panel.hidden = !open;
     q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(open));
-    if (open) fitFilter();
+    if (open) {
+      fitFilter();
+      if (scrollTop !== undefined) panel.scrollTop = scrollTop;
+    }
   };
   const defaults = { search: "", "source-filter": "all", "type-filter": "all", "time-filter": "all", "status-filter": "active", sort: "newest" };
   const setFilters = (saved?: { quick?: string; fields?: Record<string, string> }) => {

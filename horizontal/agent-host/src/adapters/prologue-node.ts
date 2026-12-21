@@ -8,8 +8,8 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createPrologueError, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
-import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
-import { commandCaches } from "./command-caches.js";
+import { createNodeHost } from "@prologue/sdk/node";
+import { commandBoundary } from "./command-boundary.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
@@ -45,7 +45,6 @@ import { createSessionIndexStore } from "./prologue-session-index.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
 import { acquirePrologueStorageOwner } from "./prologue-storage-owner.js";
 import { createPrologueSurfaces, type PrologueSurfaces } from "./prologue-surfaces.js";
-import { resolveModelHostname } from "./node-model-dns.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { PrologueAgentAdapter } from "./prologue.js";
 import { agentErrors } from "../errors.js";
@@ -163,15 +162,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
   const node = createNodeHost({
     storageRoot: options.storageRoot,
-    resolveHost: resolveModelHostname,
-    // Commands run in the system sandbox without network unless a command asks for it (`grants.network`, reviewed like any
-    // command); one that does reaches only these hosts, through the Host's CONNECT relay and the same address check (fake-IP
-    // proxy addresses resolved as above). The common development package sources, as decided for the swap (decision 98 ④);
-    // the person's switch and rules come with 115-2.
-    network: { env: process.env, commandHosts: DEVELOPMENT_PACKAGE_HOSTS },
-    // A command reads and runs the whole disk except protected files, and beyond its workspace and temporary directory writes
-    // only the package managers' caches (decision 99 ⑧).
-    ...commandCaches({ path: process.env.PATH, storageRoot: options.storageRoot }),
+    ...commandBoundary(options.storageRoot),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
     beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),

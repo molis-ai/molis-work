@@ -12,6 +12,7 @@ export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { createWorkWaits } from "./adapters/prologue-work-waits.js";
 export { commandCaches } from "./adapters/command-caches.js";
+export { openCommandBoundary } from "./adapters/command-boundary.js";
 export { waitForRunChange, runViewVersion } from "./run-wait.js";
 export { prologueEffects } from "./adapters/prologue-effects.js";
 export { createRoundResourceExpiry, ROUND_RESOURCE_WINDOW_MS } from "./adapters/prologue-round-resources.js";

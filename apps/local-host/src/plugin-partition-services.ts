@@ -30,9 +30,9 @@ function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsC
   return scope.caller;
 }
 
-// Each installation's subscribers and the one notice waiting for them: they leave with their subscribers, never with a Host.
+// Each installation's subscribers leave with them, never with a Host; a notice waiting for them is the Host's.
 const settingsListeners = homeListeners<{ readonly installId: string; readonly notify: () => void | Promise<void> }>("person-settings-listeners");
-const pendingSettings = homeSlot("person-settings-pending", () => new Set<string>(), { lifetime: "process" });
+const pendingSettings = homeSlot("person-settings-pending", () => new Set<string>());
 
 /** Read after the owner's transaction has returned, including the sync receiver's surrounding transaction. */
 export function personSettingsChanged(home: string, installId: string): void {

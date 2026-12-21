@@ -19,8 +19,8 @@ import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "./home-ta
 type Hold = { pendingGeneration?: string };
 type HeldVersion = { order: number; holds: Set<Hold>; registration: AgentDefinitionRegistration | null };
 type Installation = { owner: string; nextOrder: number; versions: Map<string, HeldVersion>; remembered?: HeldVersion };
-// Each installation's holds are its running instances': they leave with them, whether or not a Host still serves the Home.
-const holders = homeSlot("plugin-instruction-holds", () => new Map<string, Installation>(), { lifetime: "process" });
+// Each installation's holds are its running instances': they leave with them, and every instance stops before its Host lets the Home go.
+const holders = homeSlot("plugin-instruction-holds", () => new Map<string, Installation>());
 const heldInstallation = (home: PluginPlatformHome, installId: string) => existingHomeTable(home.directory, holders)?.get(installId);
 let hostOwners: ReadonlySet<string> | undefined;
 

@@ -11,6 +11,7 @@ import { ExtensionHost } from "./extension-host.js";
 import { PREINSTALLED_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
 import { startNetworkForwarder, type NetworkForwarder } from "./network-forwarder.js";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
+import { hostLog } from "../host-log.js";
 
 interface HomeHosts {
   readonly tiers: Map<string, Promise<ExtensionHost>>;
@@ -19,7 +20,10 @@ interface HomeHosts {
   closing?: Promise<void>;
 }
 
-const hosts = homeSlot<HomeHosts>("extension-hosts", () => ({ tiers: new Map() }));
+// Its Host ends them first (`closeHomeExtensionHost`); a pool still there when the Home is let go is ended here, never left running.
+const hosts = homeSlot<HomeHosts>("extension-hosts", () => ({ tiers: new Map() }), {
+  release: pool => { void stopPool(pool).catch(error => hostLog.warn("extension_host", "close_failed", error)); },
+});
 const standaloneHosts = new Map<string, { started: Promise<ExtensionHost>; closing?: Promise<void> }>();
 const networkTiers = ["network", "files+network"];
 const stopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { text_key: "common.error.unavailable", kind: "unavailable" });
@@ -123,13 +127,17 @@ export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: num
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
   const pool = existingHomeTable(homeDirectory, hosts);
   if (!pool) return;
+  return stopPool(pool).finally(() => { dropHomeTable(homeDirectory, hosts, pool); });
+}
+
+function stopPool(pool: HomeHosts): Promise<void> {
   return pool.closing ??= (async () => {
     // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
     const forwarder = await pool.forwarder?.catch(() => undefined);
     forwarder?.stopIssuing();
     await Promise.allSettled([pool.retiring, ...Array.from(pool.tiers.values(), started => started.then(host => host.stop()))]);
     await forwarder?.close();
-  })().finally(() => { dropHomeTable(homeDirectory, hosts, pool); });
+  })();
 }
 
 /** End a standalone Home-free project's ExtensionHost, when one was started. */

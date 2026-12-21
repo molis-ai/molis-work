@@ -172,7 +172,8 @@ export interface PartitionPlatformServicesOptions {
   readonly now?: () => Date;
 }
 
-const running = homeBinding<PartitionPlatformServices>("partition-platform-services");
+// Its partition host closes it first; one left running when the Home is let go is closed here, not lost.
+const running = homeBinding<PartitionPlatformServices>("partition-platform-services", { release: services => services.close() });
 
 /** The services the Host runs for this Home now, if it runs them: a plugin's own due entry then arms the timer at once. */
 export function runningPartitionPlatformServices(home: string): PartitionPlatformServices | undefined {

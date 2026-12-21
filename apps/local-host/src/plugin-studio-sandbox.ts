@@ -35,7 +35,8 @@ import type { InstalledRelease } from "./installed-release.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { actionErrorTextArgs, pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
 import { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding, homeTablesKey } from "./home-tables.js";
+import { hostLog } from "./host-log.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
@@ -534,7 +535,10 @@ class StudioSandbox implements StudioSandboxPort {
 }
 
 /** Each Home's sandbox. The container remembers the Home's real path, so closing finds it even once the Home is gone. */
-const sandboxes = homeBinding<StudioSandbox>("studio-sandbox");
+const sandboxes = homeBinding<StudioSandbox>("studio-sandbox", {
+  // Its Host closes it first (`closePluginStudioSandbox`); one left bound when the Home is let go is closed here, not lost.
+  release: sandbox => { void sandbox.close().catch(error => hostLog.warn("studio", "sandbox_close_failed", error)); },
+});
 
 /**
  * The Home's sandbox. The first call in a Host (its start) removes what an earlier run left; `closePluginStudioSandbox` removes it all
@@ -543,7 +547,7 @@ const sandboxes = homeBinding<StudioSandbox>("studio-sandbox");
 export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptions = {}): StudioSandboxPort {
   const existing = sandboxes.get(home);
   if (existing) return existing;
-  const sandbox = new StudioSandbox(realpathSync(home), options);
+  const sandbox = new StudioSandbox(homeTablesKey(home), options);
   sandbox.clearLeftovers();
   sandboxes.bind(home, sandbox);
   return sandbox;

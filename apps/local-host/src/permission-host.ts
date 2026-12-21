@@ -245,7 +245,7 @@ export interface HostPermissions {
 
 const activeHomePermissions = homeBinding<LocalPermissionService>("permissions");
 // Used where no Host serves the Home (the CLI, an MCP call), so it outlives a Host (user decision 2026-12-21).
-const standaloneHomePermissions = homeBinding<{ readonly service: LocalPermissionService; readonly invalidate: () => void }>("standalone-permissions", "process");
+const standaloneHomePermissions = homeBinding<{ readonly service: LocalPermissionService; readonly invalidate: () => void }>("standalone-permissions", { lifetime: "process" });
 type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
 // A subscription leaves with its subscriber, never with a Host: one still listening must hear every revocation (C-09).
 const homeRevocationListeners = homeSlot("permission-revocation-listeners", () => new Set<RevocationListener>(), { lifetime: "process" });

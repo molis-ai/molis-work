@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, releaseHomeTables } from "../apps/local-host/dist/home-tables.js";
+import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, releaseHomeTables } from "../apps/local-host/dist/home-tables.js";
 import { activePermissionService } from "../apps/local-host/dist/permission-host.js";
 import { liveObservation } from "../apps/local-host/dist/observation-live.js";
 
@@ -25,6 +25,19 @@ test("62-4B-2d one Home's tables are found by every spelling of its path", async
   assert.equal(homeTable(join(root, "link"), slot), value, "through a link to it");
   const typed = join(root, "home");
   if (existsSync(typed)) assert.equal(homeTable(typed, slot), value, "in another letter case on a disk that does not tell them apart");
+});
+
+test("62-4B-2d a link pointed at another folder once the Host let its Home go names that folder", async t => {
+  const root = await folder(t, "relink"), first = join(root, "first"), second = join(root, "second"), link = join(root, "link");
+  mkdirSync(first); mkdirSync(second);
+  symlinkSync(first, link);
+  const kept = homeSlot("test-relink", () => ({}), { lifetime: "process" });
+  homeTable(link, kept);
+  t.after(() => { releaseHomeTables(first); releaseHomeTables(second); });
+  assert.equal(homeTablesKey(link), homeTablesKey(first));
+  releaseHomeTables(link);
+  rmSync(link); symlinkSync(second, link);
+  assert.equal(homeTablesKey(link), homeTablesKey(second), "the link is read again, even while the first Home keeps tables");
 });
 
 test("62-4B-2d a Host's release drops its Home's tables, keeps what outlives a Host, and leaves other Homes alone", async t => {
@@ -55,7 +68,13 @@ test("62-4B-2d closing a Host and opening its Home again gives none of the last 
   t.after(() => other.close());
   const permissions = activePermissionService(a), otherPermissions = activePermissionService(b);
   assert.ok(permissions && otherPermissions);
+  const ownedByHost = homeSlot("test-host-owned", () => ({})), outlivesHost = homeSlot("test-outlives-host", () => ({}), { lifetime: "process" });
+  const kept = homeTable(a, outlivesHost);
+  homeTable(a, ownedByHost); homeTable(b, ownedByHost);
   await first.close();
+  assert.equal(existingHomeTable(a, ownedByHost), undefined, "the Home's own tables went with its Host");
+  assert.equal(existingHomeTable(a, outlivesHost), kept, "what outlives a Host stays");
+  assert.ok(existingHomeTable(b, ownedByHost), "another Home's tables are untouched");
   assert.equal(activePermissionService(a), undefined, "a closed Host's services are not found under its Home");
   assert.equal(activePermissionService(b), otherPermissions, "closing one Home leaves another Home's Host as it was");
   const again = new MolisWorkLocalHost({ homeDirectory: a, completeText: null });

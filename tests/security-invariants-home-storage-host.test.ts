@@ -256,7 +256,7 @@ for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pendin
     }
     assert.equal(f.state.pluginCloses, pending ? 1 : 3);
     assert.equal(f.state.kernelCloses, 1, "successfully closed real Kernel resources are not closed again on retry");
-    if (mode === "web") assert.equal(f.state.serverCloses, beforeTransport ? 0 : 1, "only the HTTP listener that actually existed was closed, exactly once");
+    if (mode === "web") assert.equal(f.state.serverCloses, beforeTransport ? 0 : 1, "the listener closes only when the core it serves stops, exactly once");
     f.restoreUpgrade();
     const next = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
     assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "the same process can reopen immediately after cleanup, and excludes the peer again");

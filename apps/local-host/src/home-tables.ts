@@ -13,10 +13,11 @@ import { hostLog } from "./host-log.js";
  *   grants or connections. An owner that ends its own table earlier (a close step, the Home's stores being released) drops it then.
  * - `process`: the process. For what the other entries on this machine (the CLI, an MCP call, a catalog opened without a Host) share with
  *   a Host while it runs and after it closes: the owners a project deletion clears, the connector registry, folder grants, the membership
- *   epoch, the permission service used without a Host (user decision 2026-12-21).
+ *   epoch, the permission service used without a Host (user decision 2026-12-21). And for tables that empty themselves: subscriptions
+ *   (`homeListeners`) and requests under way leave with their subscriber or request, never with a Host: one still listening must hear every
+ *   revocation (C-09), and a request still running must stay where a change can abort it. Such a table goes when its last entry does.
  *
- * Operations under way (a refresh, a lock, a held folder) keep their own markers where they run: they leave when the operation settles,
- * and dropping them with a Home could let a second run start while the first still goes on.
+ * Other operations under way (a refresh, a lock, a held folder) keep their own markers where they run, for the same reason.
  */
 export interface HomeSlot<T> {
   readonly name: string;
@@ -31,7 +32,10 @@ export function homeSlot<T>(name: string, create: (home: string) => T,
 }
 
 const homes = new Map<string, Map<HomeSlot<unknown>, unknown>>();
-/** A path's real path, read once: the app opens one Home for its life and never moves the link to it. One not made yet is asked again. */
+/**
+ * A path's real path, read once: a link to a Home is never moved while a Host holds it. The Host's release forgets every spelling of its
+ * Home, so a Home opened again (a test's, a restore's, a link pointed elsewhere) is resolved afresh. One not made yet is asked again.
+ */
 const known = new Map<string, string>();
 
 /** The one name of a Home in memory, however its path is spelled. */
@@ -86,18 +90,22 @@ export interface HomeBinding<T> {
   drop(home: string, value: T): void;
 }
 
-export function homeBinding<T>(name: string, lifetime: "host" | "process" = "host"): HomeBinding<T> {
-  const slot = homeSlot<{ value: T | undefined }>(name, () => ({ value: undefined }), { lifetime });
+export function homeBinding<T>(name: string, options: { readonly lifetime?: "host" | "process"; readonly release?: (value: T) => void } = {}): HomeBinding<T> {
+  const { release } = options;
+  const slot = homeSlot<{ value: T | undefined }>(name, () => ({ value: undefined }), {
+    ...(options.lifetime ? { lifetime: options.lifetime } : {}),
+    ...(release ? { release: (holder: { value: T | undefined }) => { if (holder.value !== undefined) release(holder.value); } } : {}),
+  });
   return {
     get: home => existingHomeTable(home, slot)?.value,
     bind(home, value) {
       const holder = homeTable(home, slot);
       holder.value = value;
-      return () => { if (holder.value === value) dropHomeTable(home, slot, holder); };
+      return () => { if (holder.value === value) { holder.value = undefined; dropHomeTable(home, slot, holder); } };
     },
     drop(home, value) {
       const holder = existingHomeTable(home, slot);
-      if (holder?.value === value) dropHomeTable(home, slot, holder);
+      if (holder?.value === value) { holder.value = undefined; dropHomeTable(home, slot, holder); }
     },
   };
 }
@@ -136,10 +144,15 @@ export function releaseHomeTables(home: string): void {
     slots.delete(slot);
     try { slot.release?.(value); } catch (error) { hostLog.warn("host", "home_table_release_failed", error, { table: slot.name }); }
   }
-  if (slots.size === 0) forgetHome(key);
+  if (slots.size === 0) homes.delete(key);
+  forgetSpellings(key);
 }
 
 function forgetHome(key: string): void {
   homes.delete(key);
+  forgetSpellings(key);
+}
+
+function forgetSpellings(key: string): void {
   for (const [given, real] of known) if (real === key) known.delete(given);
 }

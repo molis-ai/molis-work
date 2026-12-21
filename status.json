@@ -1,6 +1,6 @@
 {
   "revision": "e68ce67fd385803e654ef81d46ad597e565a4c34",
-  "generatedAt": "2026-12-21T07:11:55Z",
+  "generatedAt": "2026-12-21T07:22:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -217,8 +217,8 @@
       "batch": "118",
       "title": "首次使用与场景包定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10093,6 +10093,10 @@
     {
       "number": 3626,
       "title": "fix(form): 补全问卷新增题型、标题和模型设置链接的触屏范围"
+    },
+    {
+      "number": 3627,
+      "title": "docs(review): 补强横向平台能力复用与逻辑分叉审查规范，并入库全仓端到端审计 Goal Prompt"
     }
   ]
 }

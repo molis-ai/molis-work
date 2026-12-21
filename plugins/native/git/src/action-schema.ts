@@ -17,7 +17,12 @@ export type GitResultsInput = InferActionInput<typeof resultsInput>;
 export const operationsInput = object({ ...paging, operation_id: id }, []);
 export type GitOperationsInput = InferActionInput<typeof operationsInput>;
 export const selectDiffInput = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] } });
-export const indexInput = object({ workspace_id: id, path, action: { enum: ["stage", "unstage"] }, revision: id, operation_id: id });
+/**
+ * Files to stage or unstage under one review, or every change on that side when none is named. A file the caller inspected carries that
+ * revision and is refused once it moved; the card shows every file either way.
+ */
+export const indexInput = object({ workspace_id: id, action: { enum: ["stage", "unstage"] }, operation_id: id,
+  files: { type: "array", minItems: 1, items: object({ path, revision: id }, ["path"]) } }, ["workspace_id", "action", "operation_id"]);
 export type GitIndexInput = InferActionInput<typeof indexInput>;
 export const conflictInput = object({ path: { ...limited(1000), minLength: 1 }, workspace_id: id }, ["path"]);
 export const saveResultInput = object({ workspace_id: id, review_id: id });

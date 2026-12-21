@@ -2372,6 +2372,7 @@
     "workbench.catalog-board.ch.sum-label": "今月の使用量",
     "workbench.catalog-board.ch.sum-spec": "合計しかないとき：線は描かず、数値と比べられる予算だけを示します",
     "workbench.catalog-board.ch.sum-unit": "万字",
+    "workbench.catalog-board.ch.sum-value": "2,480",
     "workbench.catalog-board.ch.title": "データチャート",
     "workbench.catalog-board.ch.two-caption": "今週は 128 件完了、先週より 14 件多い",
     "workbench.catalog-board.ch.two-end": "日",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { compareChangeSet, compareRunChangeSet } from "@molis-ai/molis-work-plugin-diff";
-import { headLabel, projectGit, sayUpstream } from "@molis-ai/molis-work-plugin-git";
+import { headLabel, projectGit } from "@molis-ai/molis-work-plugin-git";
 import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
@@ -72,23 +72,12 @@ test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () =
 });
 
 test("VUX-40: the Git surface's branch, upstream and status lines read in English; the upstream is fields the page says (⑧)", () => {
-  const en = pageText("en", "git"), zh = pageText("zh", "git");
   const view = (record: string) => withPageText("en", ["git"], () => projectGit({ phase: "ready", status: parsePorcelainStatus({ stdout: `${record}\0` }) }));
   // User 2026-10-23 ⑧: the view gives the upstream's name and how far ahead and behind; the page writes the sentence.
-  const cases: Array<[record: string, fields: { name: string; ahead: number; behind: number }, zh: string, en: string]> = [
-    ["## main...origin/main", { name: "origin/main", ahead: 0, behind: 0 }, "与 origin/main 同步", "Up to date with origin/main"],
-    ["## main...origin/main [ahead 2]", { name: "origin/main", ahead: 2, behind: 0 }, "origin/main：领先 2", "origin/main: 2 ahead"],
-    ["## main...origin/main [behind 3]", { name: "origin/main", ahead: 0, behind: 3 }, "origin/main：落后 3", "origin/main: 3 behind"],
-    ["## main...origin/main [ahead 2, behind 1]", { name: "origin/main", ahead: 2, behind: 1 }, "origin/main：领先 2 · 落后 1", "origin/main: 2 ahead · 1 behind"],
-  ];
-  for (const [record, fields, chinese, english] of cases) {
-    const upstream = view(record).upstream;
-    assert.deepEqual(upstream, fields, "what an Agent reads is the upstream's fields");
-    assert.equal(sayUpstream(en, upstream), english);
-    assert.equal(sayUpstream(zh, upstream), chinese);
+  for (const [record, ahead, behind] of [["## main...origin/main", 0, 0], ["## main...origin/main [ahead 2]", 2, 0], ["## main...origin/main [behind 3]", 0, 3], ["## main...origin/main [ahead 2, behind 1]", 2, 1]] as const) {
+    assert.deepEqual(view(record).upstream, { name: "origin/main", ahead, behind }, "what an Agent reads is the upstream's fields");
   }
   assert.equal(view("## main").upstream, null, "no upstream, no fields");
-  assert.equal(sayUpstream(en, null), "");
   assert.equal(withPageText("en", ["git"], () => headLabel({ kind: "detached", commit: "0123456789abcdef" })), "Detached at 01234567");
   const unborn = view("## No commits yet on main");
   assert.equal(unborn.head, "main (no commits yet)");

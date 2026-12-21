@@ -46,7 +46,7 @@ export const CHART_STYLES = `
   .mw-columns__compare { position: absolute; inset-inline: calc(50% - 15px); block-size: 2px; margin-block-end: -1px; border-radius: 1px; background: var(--muted); pointer-events: none; }
   .mw-columns__value {
     position: absolute; inset-block-end: calc(100% + 6px); inset-inline-start: 50%; translate: -50% 0; display: grid; justify-items: center;
-    color: var(--ink); font-size: 12px; line-height: 16px; font-weight: var(--weight-title, 600); white-space: nowrap;
+    color: var(--ink); font-size: 12px; line-height: 16px; font-style: normal; font-weight: var(--weight-title, 600); white-space: nowrap;
     opacity: 0; transition: opacity var(--dur-reveal, 90ms) var(--ease-reveal, ease-out);
     small { display: none; color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
   }

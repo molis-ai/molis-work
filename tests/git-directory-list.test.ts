@@ -14,6 +14,7 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createGitPlugin, gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
+import { pageText } from "./fixtures/page-text.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 async function gitDirectory(t: TestContext) {
@@ -124,7 +125,7 @@ test("Git orders conflicts, staged files and changes as on the page and counts a
     [["merge.txt"], ["both.txt", "renamed.txt"], ["another.txt", "both.txt"]]);
   assert.equal(all.more, 0);
   assert.equal(new Set(all.sections.flatMap(section => section.rows.map(row => row.id))).size, 5);
-  for (const [locale, labels] of [["zh", ["冲突", "已暂存", "改动"]], ["en", ["Conflicts", "Staged", "Changes"]], ["ja", ["競合", "ステージ済み", "変更"]]] as const) {
+  for (const [locale, labels] of [["zh", ["冲突", "已暂存", "未暂存"]], ["en", ["Conflicts", "Staged", "Not staged"]], ["ja", ["競合", "ステージ済み", "未ステージ"]]] as const) {
     const pack = shippedPagePack("git", locale);
     assert.deepEqual(all.sections.map(({ title_text }) => {
       assert.ok(title_text && "key" in title_text);
@@ -144,12 +145,12 @@ test("the shipped page opens the selected side by directory id, even before the 
   const name = '两 边,["v1"].ts', file = join(root, "src", name);
   writeFileSync(file, "index\n"); git("add", "src");
   writeFileSync(file, "worktree\n");
-  for (let i = 0; i < 30; i++) writeFileSync(join(root, "file-" + i), "new\n");
-  const { sections } = await list(60);
+  for (let i = 0; i < 70; i++) writeFileSync(join(root, "file-" + i), "new\n");
+  const { sections } = await list(100);
   const staged = sections[0]!.rows[0]!, change = sections[1]!.rows.at(-1)!;
-  assert.equal(staged.title, "src/" + name);
+  assert.equal(staged.title, name + " · src", "the file's own name first: the directory is narrow");
   assert.equal(change.title, staged.title);
-  const side = { workspace_id: "repo", workspace_name: "Repo", path: staged.title, source_plugin_id: gitManifest.plugin_uuid, content_version: 1 };
+  const side = { workspace_id: "repo", workspace_name: "Repo", path: "src/" + name, source_plugin_id: gitManifest.plugin_uuid, content_version: 1 };
   const page = mountGitClientHarness(t, (path, _method, body, query) => {
     if (path === "/git/state") return state(Number(query.get("page_size")), query.get("cursor"));
     if (path === "/git/summary") return { workspace: { workspace_id: "repo" }, summary: null };
@@ -159,12 +160,12 @@ test("the shipped page opens the selected side by directory id, even before the 
   });
   const select = (itemId: string) => page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId } });
   const check = async (itemId: string, side: string) => {
-    await waitUntil(() => page.q("[data-git-scope]").dataset.mwState === (side === "index" ? "staged" : "unstaged")
-      && !page.q("[data-git-index-action]").hidden, "diff opened on " + side);
+    const action = pageText("zh", "git")(side === "index" ? "git.action.unstage" : "git.action.stage");
+    await waitUntil(() => !page.q("[data-git-index-action]").hidden && page.q("[data-git-index-action]").textContent === action, "diff opened on " + side);
     assert.deepEqual(structuredClone(page.bodies.get("POST /git/diff")!.at(-1)), { workspace_id: "repo", path: ["src", name], side });
-    assert.equal(page.q("[data-git-title]").textContent, staged.title);
+    assert.equal(page.q("[data-git-title]").textContent, "src/" + name);
     assert.equal(page.q("[data-git-diff] [data-kind=insert] code").textContent, "+comparison");
-    assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-selected").map(row => row.dataset.gitPath), [itemId]);
+    assert.deepEqual([page.q("[data-git-browser]").hidden, page.q("[data-git-results]").hidden], [true, false], "the open file has the whole page");
     assert.equal(JSON.parse(page.root.getAttribute("data-assistant-context")!).object.id, itemId);
   };
   page.setVisible(true);
@@ -175,6 +176,7 @@ test("the shipped page opens the selected side by directory id, even before the 
   assert.equal(page.count("POST /git/diff"), 2);
   page.q("[data-git-close]").click();
   assert.equal(page.root.getAttribute("data-assistant-context"), null);
+  assert.deepEqual([page.q("[data-git-browser]").hidden, page.q("[data-git-results]").hidden], [false, true]);
   select("unrelated");
   assert.equal(page.count("POST /git/diff"), 2);
 });
@@ -204,5 +206,5 @@ test("a newer choice on the first page wins while a directory selection is loadi
   page.pending.get(read)![0]!.resolve(second);
   await waitUntil(() => page.root.querySelectorAll("[data-git-path]").length === 2, "second page loaded");
   assert.equal(page.count("POST /git/diff"), 1);
-  assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-selected").map(row => row.dataset.gitPath), [sections[0]!.rows[0]!.id]);
+  assert.equal(JSON.parse(page.root.getAttribute("data-assistant-context")!).object.id, sections[0]!.rows[0]!.id);
 });

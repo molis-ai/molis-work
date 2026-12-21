@@ -286,7 +286,7 @@ async function openGitHost(t: TestContext, clean = false) {
   t.after(() => store.close());
   return {
     host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
-    stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, path: ["README.md"], action: "stage" as const, revision, operation_id }),
+    stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, files: [{ path: ["README.md"], revision }], action: "stage" as const, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
     async start(name: string, grants: readonly string[]) {
@@ -379,7 +379,7 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   const revision = await h.revisions(holder.actions);
   const invalid: Array<[string, typeof gitActions.prepareIndex | typeof gitActions.prepareOperation | typeof gitActions.results, unknown]> = [
     ["an index action other than stage or unstage", gitActions.prepareIndex, { ...h.stage(revision.index, "index-reset"), action: "reset" }],
-    ["a staging input with no operation id", gitActions.prepareIndex, { workspace_id: h.workspaceId, path: ["README.md"], action: "stage", revision: revision.index }],
+    ["a staging input with no operation id", gitActions.prepareIndex, { workspace_id: h.workspaceId, files: [{ path: ["README.md"], revision: revision.index }], action: "stage" }],
     ["an operation id that is too short", gitActions.prepareOperation, h.branch(revision.operation, "short")],
     ["an operation id with a path in it", gitActions.prepareOperation, h.branch(revision.operation, "../../operation")],
     ["an operation Git does not offer", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],

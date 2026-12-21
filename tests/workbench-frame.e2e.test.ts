@@ -57,6 +57,15 @@ test("the directory is closed until asked for, lists what is in front, and is re
   await b.settle();
   const names = await b.evaluate<string[]>("[...document.querySelectorAll('[data-directory-list] .mw-text-dir__group')].map(node => node.textContent.trim())");
   assert.equal(names.length, 1, `one plugin is in front, so one group: ${names}`);
+  // The places at the top have a glyph each, as a group's name has; what is in a group stands in under that name.
+  const drawn = await b.evaluate<{ home: boolean; places: number[]; group: number; rows: number[] }>(`(() => {
+    const words = node => Math.round(node.querySelector(':scope > span').getBoundingClientRect().left), all = selector => [...document.querySelectorAll('[data-directory-list] ' + selector)];
+    return { home: Boolean(document.querySelector('[data-directory-list] [data-directory-place="home"] > svg')), places: all('section:first-child > .mw-text-dir__row').map(words),
+      group: words(all('.mw-text-dir__group')[0]), rows: all('[data-directory-row]').map(words) };
+  })()`);
+  assert.equal(drawn.home, true);
+  assert.deepEqual(new Set(drawn.places), new Set([drawn.group]), "their names start on one line");
+  assert.ok(drawn.rows.length && drawn.rows.every(left => left >= drawn.group), JSON.stringify(drawn));
   assert.ok((await b.box("[data-plugin-stage]")).left > before.left + 100, "the work gives way");
   assert.ok((await b.box("[data-directory-list]")).right <= (await b.box("[data-plugin-stage]")).left + 1, "nothing is covered");
 

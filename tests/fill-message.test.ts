@@ -33,8 +33,8 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
   runInNewContext(pageTextScriptForPacks("en", countPacks), page);
   assert.ok(page.t);
   for (const read of [t.text, page.t.text]) {
-    assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 staged file…");
-    assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 staged files…");
+    assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 file");
+    assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 files");
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {

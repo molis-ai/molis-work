@@ -43,13 +43,13 @@ export function reviewDiffFields(diff: TextDiff): DiffPageField[] {
   return pages;
 }
 
-/** All pages are part of this immutable card. Opening a page needs neither a new read grant nor a network round trip. */
+/** All pages are part of this immutable card. Opening a page needs neither a new read grant nor a network round trip. `detail` can carry a file name. */
 export function renderFullChange(pages: readonly { label: string; value: string }[], detail: string, escape: Escape): string {
   const body = pages.map((page, index) => {
     const content = `<pre translate="no"><code>${escape(page.value)}</code></pre>`;
-    return pages.length === 1 ? content : `<details data-review-detail="${detail}-${index}"${index === 0 ? " open" : ""}><summary>${escape(page.label)}</summary>${content}</details>`;
+    return pages.length === 1 ? content : `<details data-review-detail="${escape(`${detail}-${index}`)}"${index === 0 ? " open" : ""}><summary>${escape(page.label)}</summary>${content}</details>`;
   }).join("");
-  return `<details class="agent-review-full" data-review-detail="${detail}"><summary>${escape(t.text("workbench.agent-review.full-change"))}</summary>${body}</details>`;
+  return `<details class="agent-review-full" data-review-detail="${escape(detail)}"><summary>${escape(t.text("workbench.agent-review.full-change"))}</summary>${body}</details>`;
 }
 
 export function renderTextDiff(diff: TextDiff, detail: string, escape: Escape): { html: string; added: number; removed: number } {

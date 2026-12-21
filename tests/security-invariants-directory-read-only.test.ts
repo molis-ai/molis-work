@@ -84,7 +84,7 @@ async function openHost(t: TestContext) {
   };
 }
 const gitIn = (repo: string, ...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
-const stage = (workspace_id: string, revision: string, operation_id: string) => ({ workspace_id, path: ["README.md"], action: "stage" as const, revision, operation_id });
+const stage = (workspace_id: string, revision: string, operation_id: string) => ({ workspace_id, files: [{ path: ["README.md"], revision }], action: "stage" as const, operation_id });
 const commit = (workspace_id: string, revision: string, operation_id: string) => ({ workspace_id, operation_id, revision, operation: { action: "commit" as const, message: "from a read-only folder" } });
 
 test("S-directory-read-only SSC-15 Git does not stage in a folder that is read-only: no review, nothing staged", { timeout: 60_000 }, async t => {

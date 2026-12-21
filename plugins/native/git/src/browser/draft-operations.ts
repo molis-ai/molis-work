@@ -7,9 +7,8 @@ import type { OperationRecord } from "./types.js";
 /** Store only the original edit and operation identity, before preparing. Outcomes always come from Host operations. */
 export async function rememberOperation(page: GitPage, operationId: string, operation: { action: string } & Record<string, unknown>): Promise<void> {
   const form = page.formDraft;
-  if (!form || form.workspace !== page.scWorkspace) throw new Error(globalThis.t.text("git.draft.not-ready"));
+  if (!form || form.workspace !== page.workspace) throw new Error(globalThis.t.text("git.draft.not-ready"));
   const fields: PreparedEdit["fields"] = operation.action === "commit" ? { message: String(operation.message) }
-    : operation.action === "branch-create" ? { branchName: String(operation.name) }
     : operation.action === "pr-create" ? { prTitle: String(operation.title), prBody: String(operation.body) } : {};
   const conflict = operation.action === "resolve" ? page.conflictDraft : null;
   if (!Object.keys(fields).length && !conflict) return;

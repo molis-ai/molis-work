@@ -4,7 +4,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pathLabel } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 import type { GitChange, GitHead, GitStatus } from "./porcelain.js";
-import { changeGroups, changeId, sideOf, type GitListKind } from "./changes.js";
+import { changeGroups, changeId, changeTitle, sideOf, type GitListKind } from "./changes.js";
 export type { GitListKind } from "./changes.js";
 
 /**
@@ -82,7 +82,7 @@ export function gitDirectorySections(view: GitView) {
   const { items } = pageGitChanges(view, { page_size: size });
   return changeGroups.map(({ kind, title_text }) => ({
     title_text,
-    rows: items.filter(item => item.kind === kind).map(({ path }) => ({ id: changeId(path, sideOf(kind)), title: pathLabel(path) })),
+    rows: items.filter(item => item.kind === kind).map(({ path }) => ({ id: changeId(path, sideOf(kind)), title: changeTitle(path) })),
   }));
 }
 

@@ -4,7 +4,7 @@
 import type { AgentBoardHolder, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   conversationTaskLines, escapeHtml, foldTaskLines, icon, renderButton, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs,
-  renderTaskBoard, renderTaskGlance, renderTaskMark, type TaskLine, type TaskLineState, type TaskWorker,
+  renderTaskBoard, renderTaskGlance, renderTaskMark, type PluginIconName, type TaskLine, type TaskLineState, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarCircles, renderBarTools, renderCapsule, renderSideBlock, renderSideColumn, renderTextDirectory } from "@molis-ai/molis-work-design-system";
 import { weeklyReport, WEEKLY_STYLES } from "./catalog-weekly.js";
@@ -162,11 +162,11 @@ export function recordTabsSection(say: CatalogSay): string {
 }
 
 function directory(say: CatalogSay): string {
-  const row = (label: string, more: { live?: boolean; current?: boolean; mark?: string; attrs?: Record<string, string> } = {}) => ({ label, ...more });
+  const row = (label: string, more: { icon?: PluginIconName; live?: boolean; current?: boolean; mark?: string; attrs?: Record<string, string> } = {}) => ({ label, ...more });
   const mark = (state: TaskLineState, worker?: TaskWorker) => renderTaskMark({ state, label: stateLabel(say, state), plain: true, ...(worker ? { worker } : {}) });
   return renderTextDirectory({
     label: say("workbench.catalog-board.ws.directory-label"),
-    top: [row(say("workbench.catalog-board.ws.home")), row(say("workbench.catalog-board.ws.todo")), row(say("workbench.catalog-board.ws.calendar"))],
+    top: [row(say("workbench.catalog-board.ws.home"), { icon: "home" }), row(say("workbench.catalog-board.ws.todo"), { icon: "list" }), row(say("workbench.catalog-board.ws.calendar"), { icon: "calendar" })],
     groups: [
       { label: say("workbench.catalog-board.ws.group-docs"), icon: "file", hue: "blue", rows: [row(say("workbench.catalog-board.ws.doc-guide"), { live: true, current: true, mark: mark("waiting"), attrs: { "data-ws-page": "doc" } }), row(say("workbench.catalog-board.ws.doc-volunteers"), { live: true }), row(say("workbench.catalog-board.ws.doc-rain"))] },
       { label: "Coding", icon: "code", hue: "mint", rows: [row(say("workbench.catalog-board.ws.code-picker"), { live: true, mark: mark("running") }), row(say("workbench.catalog-board.ws.code-mail"))] },
@@ -206,7 +206,7 @@ export function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idl
 function directoryWithKeys(say: CatalogSay): string {
   const key = (pressed: boolean) => ({ icon: pressed ? "check" as const : "plus" as const, pressed, label: say("workbench.publishing.put") }), put = (label: string, pressed: boolean, note?: string, current = false) => ({ label, current, key: key(pressed), ...(note ? { note } : {}) });
   return renderTextDirectory({
-    label: say("workbench.catalog-board.ws.directory-label"), top: [{ label: say("workbench.catalog-board.ws.home") }],
+    label: say("workbench.catalog-board.ws.directory-label"), top: [{ label: say("workbench.catalog-board.ws.home"), icon: "home" }],
     groups: [
       { label: say("workbench.catalog-board.ws.group-docs"), icon: "file", hue: "blue", rows: [put(say("workbench.catalog-board.ws.doc-guide"), false, undefined, true), put(say("workbench.catalog-board.ws.doc-volunteers"), true, say("workbench.publishing.in-projects", { n: 2 }))] },
       { label: say("workbench.publishing.from-personal"), icon: "home", rows: [{ label: say("workbench.catalog-board.ws.table-kit"), note: say("workbench.publishing.newer-short"), news: true }, { label: say("workbench.catalog-board.ws.table-signups"), note: say("workbench.publishing.withdrawn") }] },

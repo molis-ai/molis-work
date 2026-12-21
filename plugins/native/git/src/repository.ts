@@ -46,17 +46,33 @@ interface Entry { mode: string; oid: string }
 export async function indexRecords(vcs: PluginVcsClient, workspaceId: string, name: string): Promise<string[]> {
   return (await runGit(vcs, folder(workspaceId), ["ls-files", "--stage", "-z", "--", name])).split("\0").filter(record => record.slice(record.indexOf("\t") + 1) === name);
 }
-async function indexEntry(vcs: PluginVcsClient, workspaceId: string, name: string): Promise<{ raw: string; entry: Entry | null }> {
-  const records = await indexRecords(vcs, workspaceId, name), raw = records.map(record => `${record}\0`).join("");
-  if (records.length > 1 || records.some(record => !/^\d+ [a-f0-9]+ 0\t/.test(record))) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
-  const match = /^(\d+) ([a-f0-9]+) 0\t/.exec(records[0] ?? "");
-  return { raw, entry: match ? { mode: match[1]!, oid: match[2]! } : null };
+interface IndexEntry { raw: string; entry: Entry | null; conflicted: boolean }
+/** Paths per run: they go after `--`, and a command line has a length. */
+const PATHS_PER_RUN = 200;
+/** What the index holds for these paths, each with its own records as Git printed them. */
+async function indexEntries(vcs: PluginVcsClient, workspaceId: string, names: readonly string[]): Promise<Map<string, IndexEntry>> {
+  const found = new Map<string, IndexEntry>(names.map(name => [name, { raw: "", entry: null, conflicted: false }]));
+  for (let at = 0; at < names.length; at += PATHS_PER_RUN) {
+    const raw = await runGit(vcs, folder(workspaceId), ["ls-files", "--stage", "-z", "--", ...names.slice(at, at + PATHS_PER_RUN)]);
+    for (const record of raw.split("\0").filter(Boolean)) {
+      const match = /^(\d+) ([a-f0-9]+) (\d)\t([\s\S]+)$/.exec(record), own = match && found.get(match[4]!);
+      if (!match || !own) continue;
+      own.raw += record + "\0";
+      if (match[3] === "0") own.entry = { mode: match[1]!, oid: match[2]! }; else own.conflicted = true;
+    }
+  }
+  return found;
 }
-async function treeEntry(vcs: PluginVcsClient, workspaceId: string, commit: string | null, name: string): Promise<Entry | null> {
-  if (!commit) return null;
-  const raw = await runGit(vcs, folder(workspaceId), ["ls-tree", "-z", "--end-of-options", commit, "--", name]);
-  const match = /^(\d+) (?:blob|commit) ([a-f0-9]+)\t/.exec(raw);
-  return match ? { mode: match[1]!, oid: match[2]! } : null;
+async function treeEntries(vcs: PluginVcsClient, workspaceId: string, commit: string | null, names: readonly string[]): Promise<Map<string, Entry>> {
+  const found = new Map<string, Entry>();
+  if (commit) for (let at = 0; at < names.length; at += PATHS_PER_RUN) {
+    const raw = await runGit(vcs, folder(workspaceId), ["ls-tree", "-z", "--end-of-options", commit, "--", ...names.slice(at, at + PATHS_PER_RUN)]);
+    for (const record of raw.split("\0").filter(Boolean)) {
+      const match = /^(\d+) (?:blob|commit) ([a-f0-9]+)\t([\s\S]+)$/.exec(record);
+      if (match) found.set(match[3]!, { mode: match[1]!, oid: match[2]! });
+    }
+  }
+  return found;
 }
 /** A blob as text, at most 256 KiB; links and submodules are not opened as plain files. */
 export async function blobText(vcs: PluginVcsClient, directory: Parameters<typeof runGit>[1], entry: Entry | null): Promise<string> {
@@ -79,86 +95,147 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
   return "text_key" in result ? { outcome: result.outcome, message: gitSays(result.text_key, result.text_args) } : result;
 }
 
-/** An index review needs the same refusal as the read, before it becomes a display string. */
+export type GitDiffRead = Extract<WorkspaceGitResult, { outcome: "diff" }>;
+/** A read that could not be shown, as a key: an index review needs the same refusal before it becomes a display string. */
+export type GitReadFailure = GitReadText & { outcome: ReadOutcome };
+function readFailure(error: unknown): GitReadFailure {
+  const outcome = readOutcome(error);
+  if (outcome) return { outcome, ...gitFailureText(error, "git.error.diff.read-failed") };
+  if (notRepository(error)) return { outcome: "not-a-repository", text_key: "git.error.not-repository" };
+  if (runFailure(error)) return { outcome: "error", text_key: "git.error.diff.read-failed" };
+  // The platform refused the folder (not the project's, moved, a parent repository above it): the person picks another.
+  if (deniedByPlatform(error)) return { outcome: "denied", text_key: "git.error.diff.workspace-denied" };
+  throw error;
+}
+
 export async function readRepository(context: GitReadContext, query: Extract<WorkspaceGitQuery, { kind: "status" | "diff" }>)
-  : Promise<Extract<WorkspaceGitResult, { outcome: "status" | "diff" }> | (GitReadText & { outcome: ReadOutcome })> {
+  : Promise<Extract<WorkspaceGitResult, { outcome: "status" }> | GitDiffRead | GitReadFailure> {
   const { vcs } = context, id = query.workspace_id;
+  if (query.kind === "diff") {
+    const read = await readDiffs(context, id, query.side, [query.path]);
+    return Array.isArray(read) ? read[0]! : read;
+  }
   try {
     if (!await vcs.available("git")) return { outcome: "not-a-repository", text_key: "git.error.not-repository" };
     const [beforeHead, porcelain] = await Promise.all([headCommit(vcs, id), statusText(vcs, id)]);
+    if (beforeHead !== await headCommit(vcs, id)) failure("changed", "HEAD changed during status read", { key: "git.error.diff.branch-changed" });
+    return { outcome: "status", porcelain, head_commit: beforeHead };
+  } catch (error) { return readFailure(error); }
+}
+
+/** Files of one review read at the same time: each is several runs, and a review can hold many. */
+const FILES_AT_ONCE = 8;
+async function eachFile<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(FILES_AT_ONCE, items.length) }, async () => {
+    while (next < items.length) await work(items[next++]!);
+  }));
+}
+
+interface ReadingDiff {
+  name: string;
+  segments: readonly string[];
+  previous?: readonly string[];
+  failed?: GitReadFailure;
+  index: IndexEntry;
+  beforeEntry: Entry | null;
+  before: string;
+  after: string;
+  afterExists: boolean;
+  afterMode: GitFileMode | null;
+  fingerprint?: string;
+  diskMode?: GitFileMode;
+}
+
+/**
+ * Changes on one side, in the order asked. What every file shares (HEAD, the status, the index, whether modes count) is read once for all
+ * of them, and compared again after the last one. A file that cannot be shown answers its own reason beside the others; a folder that
+ * cannot be read answers one for all.
+ */
+export async function readDiffs(context: GitReadContext, id: string, side: "index" | "worktree", paths: readonly (readonly string[])[]): Promise<(GitDiffRead | GitReadFailure)[] | GitReadFailure> {
+  const { vcs } = context, worktree = side === "worktree";
+  try {
+    if (!await vcs.available("git")) return { outcome: "not-a-repository", text_key: "git.error.not-repository" };
+    const files: ReadingDiff[] = paths.map(path => {
+      const segments = parseFilePath(path);
+      return { name: segments.join("/"), segments, index: { raw: "", entry: null, conflicted: false }, beforeEntry: null, before: "", after: "", afterExists: false, afterMode: null };
+    });
+    /** Runs one file's part; what makes it unshowable stays with it. */
+    const own = async (file: ReadingDiff, work: () => Promise<void> | void) => {
+      if (file.failed) return;
+      try { await work(); } catch (error) {
+        if (!readOutcome(error)) throw error;
+        file.failed = readFailure(error);
+      }
+    };
+    const [head, porcelain, tracks] = await Promise.all([headCommit(vcs, id), statusText(vcs, id), worktree ? tracksFileMode(vcs, id) : true]);
     const status = parsePorcelainStatus({ stdout: porcelain });
-    if (query.kind === "status") {
-      if (beforeHead !== await headCommit(vcs, id)) failure("changed", "HEAD changed during status read", { key: "git.error.diff.branch-changed" });
-      return { outcome: "status", porcelain, head_commit: beforeHead };
-    }
-    const segments = parseFilePath(query.path), name = segments.join("/");
-    if (status.conflicted.some(item => item.path.join("/") === name)) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
-    const candidates = query.side === "index" ? status.staged : [...status.unstaged, ...status.untracked];
-    const selected = candidates.find(item => item.path.join("/") === name);
-    if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
-    const previousPath = query.side === "index" ? selected.orig_path : undefined;
-    for (const file of previousPath ? [name, previousPath.join("/")] : [name]) if (await vcs.isCredentialFile({ directory: folder(id), path: file })) {
-      failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
-    }
-    let index: { raw: string; entry: Entry | null };
-    let beforeEntry: Entry | null;
-    let before: string;
-    let after = "", afterExists = false, fingerprint: string | undefined, diskMode: GitFileMode | undefined;
-    let afterMode: GitFileMode | null = null;
-    let trackMode = true;
-    if (query.side === "index") {
-      [index, beforeEntry] = await Promise.all([indexEntry(vcs, id, name), treeEntry(vcs, id, beforeHead, previousPath?.join("/") ?? name)]);
-      [before, after] = await Promise.all([blobText(vcs, folder(id), beforeEntry), blobText(vcs, folder(id), index.entry)]);
-      afterExists = index.entry !== null;
-      afterMode = index.entry?.mode as GitFileMode ?? null;
-    } else {
-      const worktreeRead = context.files({ workspace_id: id, path: segments, kind: "text" });
-      worktreeRead.catch(() => undefined);
-      const fileModeRead = tracksFileMode(vcs, id);
-      fileModeRead.catch(() => undefined);
-      index = await indexEntry(vcs, id, name);
-      beforeEntry = index.entry;
-      const [beforeText, tracks, read] = await Promise.all([blobText(vcs, folder(id), beforeEntry), fileModeRead, worktreeRead]);
-      before = beforeText;
-      trackMode = tracks;
+    const byName = (changes: typeof status.staged) => new Map(changes.map(change => [change.path.join("/"), change]));
+    const conflicted = byName(status.conflicted), changed = byName(worktree ? [...status.unstaged, ...status.untracked] : status.staged);
+    await eachFile(files, file => own(file, async () => {
+      if (conflicted.has(file.name)) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
+      const selected = changed.get(file.name);
+      if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
+      if (!worktree && selected.orig_path) file.previous = selected.orig_path;
+      for (const path of file.previous ? [file.name, file.previous.join("/")] : [file.name]) if (await vcs.isCredentialFile({ directory: folder(id), path })) {
+        failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
+      }
+    }));
+    const names = files.filter(file => !file.failed).map(file => file.name);
+    const [indexed, committed] = await Promise.all([
+      indexEntries(vcs, id, names),
+      worktree ? new Map<string, Entry>() : treeEntries(vcs, id, head, files.filter(file => !file.failed).map(file => file.previous?.join("/") ?? file.name)),
+    ]);
+    await eachFile(files, file => own(file, async () => {
+      const index = file.index = indexed.get(file.name)!;
+      if (index.conflicted) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
+      if (!worktree) {
+        file.beforeEntry = committed.get(file.previous?.join("/") ?? file.name) ?? null;
+        [file.before, file.after] = await Promise.all([blobText(vcs, folder(id), file.beforeEntry), blobText(vcs, folder(id), index.entry)]);
+        file.afterExists = index.entry !== null;
+        file.afterMode = index.entry?.mode as GitFileMode ?? null;
+        return;
+      }
+      file.beforeEntry = index.entry;
+      const [before, read] = await Promise.all([blobText(vcs, folder(id), index.entry), context.files({ workspace_id: id, path: [...file.segments], kind: "text" })]);
+      file.before = before;
       if (read.outcome === "text") {
-        after = read.text;
-        afterExists = true;
-        fingerprint = read.fingerprint;
-        diskMode = read.mode;
-        if (!diskMode) failure("unsupported", "Worktree file mode is missing", { key: "git.error.diff.mode-unread" });
-        afterMode = trackMode ? diskMode : (index.entry?.mode as GitFileMode ?? "100644");
+        file.after = read.text;
+        file.afterExists = true;
+        file.fingerprint = read.fingerprint;
+        file.diskMode = read.mode;
+        if (!read.mode) failure("unsupported", "Worktree file mode is missing", { key: "git.error.diff.mode-unread" });
+        file.afterMode = tracks ? read.mode : (index.entry?.mode as GitFileMode ?? "100644");
       }
       else if (read.outcome !== "missing") {
         const outcome = read.outcome === "directory" || read.outcome === "bytes" ? "unsupported" : read.outcome;
         const key = read.outcome === "binary" ? "git.error.diff.binary" : read.outcome === "changed" ? "git.error.diff.file-changed" : "git.host.read-unsupported";
         throw gitErrors.read_failed(`Worktree text read returned ${read.outcome}`, { key }, { outcome, text: "git.host.read-unsupported", args: { reason: read.outcome } });
       }
+    }));
+    const [indexNow, headNow, tracksNow] = await Promise.all([
+      indexEntries(vcs, id, files.filter(file => !file.failed).map(file => file.name)), headCommit(vcs, id), worktree ? tracksFileMode(vcs, id) : true,
+      worktree ? eachFile(files, file => own(file, async () => {
+        const verify = await context.files({ workspace_id: id, path: [...file.segments], kind: "text" });
+        if (file.afterExists ? verify.outcome !== "text" || verify.fingerprint !== file.fingerprint || verify.mode !== file.diskMode : verify.outcome !== "missing") {
+          failure("changed", "Worktree file changed during diff read", { key: "git.error.diff.file-changed" });
+        }
+      })) : undefined,
+    ]);
+    const answers: (GitDiffRead | GitReadFailure)[] = [];
+    for (const file of files) {
+      await own(file, () => {
+        if (indexNow.get(file.name)?.raw !== file.index.raw || head !== headNow) failure("changed", "Index entry or HEAD changed during diff read", { key: "git.error.diff.index-changed" });
+        if (tracks !== tracksNow) failure("changed", "File mode setting changed during diff read", { key: "git.error.diff.mode-config-changed" });
+        if (!file.beforeEntry && !file.afterExists) failure("missing", "Neither side of the selected diff exists", { key: "git.error.diff.file-gone" });
+      });
+      if (file.failed) { answers.push(file.failed); continue; }
+      const snapshot = { path: file.segments, ...(file.previous ? { previous_path: file.previous } : {}), side,
+        before_exists: file.beforeEntry !== null, after_exists: file.afterExists, before: file.before, after: file.after,
+        before_mode: file.beforeEntry?.mode as GitFileMode ?? null, after_mode: file.afterMode };
+      const revision = createHash("sha256").update(JSON.stringify({ ...snapshot, head, index: file.index.raw, before_mode: file.beforeEntry?.mode })).digest("hex");
+      answers.push({ outcome: "diff", ...snapshot, revision });
     }
-    if (query.side === "worktree") {
-      const [afterIndex, afterHead, verify, afterTrackMode] = await Promise.all([
-        indexEntry(vcs, id, name), headCommit(vcs, id), context.files({ workspace_id: id, path: segments, kind: "text" }), tracksFileMode(vcs, id),
-      ]);
-      if (index.raw !== afterIndex.raw || beforeHead !== afterHead) failure("changed", "Index entry or HEAD changed during diff read", { key: "git.error.diff.index-changed" });
-      if (afterExists ? verify.outcome !== "text" || verify.fingerprint !== fingerprint || verify.mode !== diskMode : verify.outcome !== "missing") failure("changed", "Worktree file changed during diff read", { key: "git.error.diff.file-changed" });
-      if (trackMode !== afterTrackMode) failure("changed", "File mode setting changed during diff read", { key: "git.error.diff.mode-config-changed" });
-    } else {
-      const [afterIndex, afterHead] = await Promise.all([indexEntry(vcs, id, name), headCommit(vcs, id)]);
-      if (index.raw !== afterIndex.raw || beforeHead !== afterHead) failure("changed", "Index entry or HEAD changed during diff read", { key: "git.error.diff.index-changed" });
-    }
-    const snapshot = { path: segments, ...(previousPath ? { previous_path: previousPath } : {}), side: query.side,
-      before_exists: beforeEntry !== null, after_exists: afterExists, before, after,
-      before_mode: beforeEntry?.mode as GitFileMode ?? null, after_mode: afterMode };
-    if (!snapshot.before_exists && !snapshot.after_exists) failure("missing", "Neither side of the selected diff exists", { key: "git.error.diff.file-gone" });
-    const revision = createHash("sha256").update(JSON.stringify({ ...snapshot, head: beforeHead, index: index.raw, before_mode: beforeEntry?.mode })).digest("hex");
-    return { outcome: "diff", ...snapshot, revision };
-  } catch (error) {
-    const outcome = readOutcome(error);
-    if (outcome) return { outcome, ...gitFailureText(error, "git.error.diff.read-failed") };
-    if (notRepository(error)) return { outcome: "not-a-repository", text_key: "git.error.not-repository" };
-    if (runFailure(error)) return { outcome: "error", text_key: "git.error.diff.read-failed" };
-    // The platform refused the folder (not the project's, moved, a parent repository above it): the person picks another.
-    if (deniedByPlatform(error)) return { outcome: "denied", text_key: "git.error.diff.workspace-denied" };
-    throw error;
-  }
+    return answers;
+  } catch (error) { return readFailure(error); }
 }

@@ -1,4 +1,4 @@
-import { motionCurve, motionDuration, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isCraftStill, motionCurve, motionDuration, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WorkflowLinkKind } from "../model.js";
@@ -40,16 +40,14 @@ export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 /** Motion: nothing moves for a person who asked for less of it. */
-export const calm = () => Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+export const calm = isCraftStill;
 /** Everything here moves on the product's one curve, as the page's tokens have it (DESIGN.md Motion; POLISH-33). A station
  *  or a link's pill is wider than 32px, so none of them springs (POLISH-35). */
 type Clock = () => number;
 export const motion = (node: Element | null | undefined, frames: Keyframe[], { duration, delay, ...options }: Omit<KeyframeAnimationOptions, "duration" | "delay"> & { duration: Clock; delay?: Clock }) =>
   (!node || !node.animate || calm()) ? null : node.animate(frames, { easing: motionCurve(), ...options, duration: duration(), ...(delay ? { delay: delay() } : {}) });
 export const arrive = (node: HTMLElement | null) => {
-  if (!node || calm()) return;
-  node.classList.remove("is-arriving"); void node.offsetWidth; node.classList.add("is-arriving");
-  node.addEventListener("animationend", () => node.classList.remove("is-arriving"), { once: true });
+  window.molisCraft?.land(node);
 };
 /** The page's clocks, read from the tokens (DESIGN.md Motion): a hover-sized change, a move, and the step between two that follow. */
 export const HOVER = () => motionDuration("--dur-hover", 130);
